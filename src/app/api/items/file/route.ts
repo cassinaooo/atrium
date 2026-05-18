@@ -3,6 +3,8 @@ import { auth } from "@/auth";
 import { getUserId } from "@/lib/db";
 import { createServiceClient } from "@/lib/supabase";
 import { rateLimit } from "@/lib/rate-limit";
+import { logger } from "@/lib/logger";
+import { withLogging } from "@/lib/with-logging";
 
 export const runtime = "nodejs";
 
@@ -13,7 +15,7 @@ const ALLOWED_TYPES: Record<string, "pdf" | "epub"> = {
 
 // Returns a signed upload URL for the client to PUT the file directly to Supabase Storage.
 // After upload, the client calls /api/items/file/confirm to create the DB record.
-export async function POST(req: Request) {
+export const POST = withLogging(async (req) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -56,7 +58,11 @@ export async function POST(req: Request) {
     .from("reader-files")
     .createSignedUploadUrl(filePath);
 
-  if (error) return NextResponse.json({ error: error.message }, { status: 500 });
+  if (error) {
+    logger.error("upload.url_failed", { type });
+    return NextResponse.json({ error: error.message }, { status: 500 });
+  }
 
+  logger.info("upload.url_generated", { type });
   return NextResponse.json({ signedUrl: data.signedUrl, filePath, type });
-}
+});

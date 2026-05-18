@@ -1,6 +1,7 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
 import { createClient } from "@supabase/supabase-js";
+import { logger } from "@/lib/logger";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -25,10 +26,11 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       );
 
       if (error) {
-        console.error("[auth] Supabase upsert failed:", JSON.stringify(error));
+        logger.error("auth.upsert_failed", { code: error.code });
         return false;
       }
 
+      logger.info("auth.sign_in", { provider: "google" });
       return true;
     },
 

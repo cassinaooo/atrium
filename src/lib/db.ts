@@ -1,4 +1,5 @@
 import { createServiceClient } from "./supabase";
+import { logger } from "./logger";
 
 export type ItemType = "link" | "pdf" | "epub";
 
@@ -31,6 +32,7 @@ export async function getUserId(googleId: string): Promise<string | null> {
 
 export async function getItems(googleId: string): Promise<Item[]> {
   const db = createServiceClient();
+  const start = Date.now();
   const userId = await getUserId(googleId);
   if (!userId) return [];
 
@@ -40,7 +42,9 @@ export async function getItems(googleId: string): Promise<Item[]> {
     .eq("user_id", userId)
     .order("position", { ascending: true });
 
-  return (data as Item[]) ?? [];
+  const items = (data as Item[]) ?? [];
+  logger.info("db.get_items", { count: items.length, ms: Date.now() - start });
+  return items;
 }
 
 export async function getItemsSince(
@@ -48,6 +52,7 @@ export async function getItemsSince(
   since: string
 ): Promise<Item[]> {
   const db = createServiceClient();
+  const start = Date.now();
   const userId = await getUserId(googleId);
   if (!userId) return [];
 
@@ -58,7 +63,9 @@ export async function getItemsSince(
     .gt("updated_at", since)
     .order("position", { ascending: true });
 
-  return (data as Item[]) ?? [];
+  const items = (data as Item[]) ?? [];
+  logger.info("db.get_items_since", { count: items.length, ms: Date.now() - start });
+  return items;
 }
 
 export async function createItem(
@@ -66,6 +73,7 @@ export async function createItem(
   item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at">
 ): Promise<Item> {
   const db = createServiceClient();
+  const start = Date.now();
   const userId = await getUserId(googleId);
   if (!userId) throw new Error("User not found");
 
@@ -75,7 +83,12 @@ export async function createItem(
     .select()
     .single();
 
-  if (error) throw error;
+  if (error) {
+    logger.error("db.create_item_failed", { type: item.type, error: error.message, ms: Date.now() - start });
+    throw error;
+  }
+
+  logger.info("db.create_item", { type: item.type, ms: Date.now() - start });
   return data as Item;
 }
 
@@ -85,6 +98,7 @@ export async function updateItem(
   patch: Partial<Pick<Item, "title" | "is_read" | "position">>
 ): Promise<void> {
   const db = createServiceClient();
+  const start = Date.now();
   const userId = await getUserId(googleId);
   if (!userId) throw new Error("User not found");
 
@@ -94,7 +108,12 @@ export async function updateItem(
     .eq("id", id)
     .eq("user_id", userId);
 
-  if (error) throw error;
+  if (error) {
+    logger.error("db.update_item_failed", { error: error.message, ms: Date.now() - start });
+    throw error;
+  }
+
+  logger.info("db.update_item", { ms: Date.now() - start });
 }
 
 export async function deleteItem(
@@ -102,6 +121,7 @@ export async function deleteItem(
   id: string
 ): Promise<void> {
   const db = createServiceClient();
+  const start = Date.now();
   const userId = await getUserId(googleId);
   if (!userId) throw new Error("User not found");
 
@@ -111,7 +131,12 @@ export async function deleteItem(
     .eq("id", id)
     .eq("user_id", userId);
 
-  if (error) throw error;
+  if (error) {
+    logger.error("db.delete_item_failed", { error: error.message, ms: Date.now() - start });
+    throw error;
+  }
+
+  logger.info("db.delete_item", { ms: Date.now() - start });
 }
 
 // Returns the smallest position value among all user's items

@@ -3,6 +3,8 @@
 // For serverless/multi-instance production use, replace the store
 // with a shared Redis/Upstash backend.
 
+import { logger } from "./logger";
+
 const store = new Map<string, number[]>();
 
 export function rateLimit(
@@ -12,7 +14,10 @@ export function rateLimit(
 ): boolean {
   const now = Date.now();
   const timestamps = (store.get(key) ?? []).filter((t) => now - t < windowMs);
-  if (timestamps.length >= limit) return false;
+  if (timestamps.length >= limit) {
+    logger.warn("rate_limit.exceeded", { action: key.split(":")[0], limit, windowMs });
+    return false;
+  }
   timestamps.push(now);
   store.set(key, timestamps);
   return true;
