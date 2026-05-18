@@ -5,7 +5,7 @@ const required = [
   "AUTH_GOOGLE_ID",
   "AUTH_GOOGLE_SECRET",
   "NEXT_PUBLIC_SUPABASE_URL",
-  "SUPABASE_SERVICE_ROLE_KEY",
+  "SUPABASE_SECRET_KEY",
 ] as const;
 
 for (const key of required) {
@@ -17,6 +17,6 @@ for (const key of required) {
 export const env = {
   AUTH_SECRET: process.env.AUTH_SECRET!,
   SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  SUPABASE_SERVICE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY!,
-  SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+  SUPABASE_SECRET_KEY: process.env.SUPABASE_SECRET_KEY!,
+  SUPABASE_PUBLISHABLE_KEY: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!,
 };
