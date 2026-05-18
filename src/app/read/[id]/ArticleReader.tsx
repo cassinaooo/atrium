@@ -9,17 +9,29 @@ interface Props {
   item: Item;
 }
 
+function safeHref(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return ["http:", "https:"].includes(parsed.protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function ArticleReader({ item }: Props) {
   const [html, setHtml] = useState(item.content_html ?? "");
 
   useEffect(() => {
-    // Try to get content from IndexedDB if server didn't provide it
+    // Fall back to IndexedDB if server didn't populate content_html
     if (!html) {
       offlineDb.items.get(item.id).then((local) => {
         if (local?.content_html) setHtml(local.content_html);
       });
     }
   }, [item.id, html]);
+
+  const originalHref = safeHref(item.url);
 
   return (
     <div className="min-h-screen bg-white">
@@ -28,9 +40,9 @@ export default function ArticleReader({ item }: Props) {
           ←
         </Link>
         <h1 className="flex-1 font-medium text-gray-900 truncate">{item.title}</h1>
-        {item.url && (
+        {originalHref && (
           <a
-            href={item.url}
+            href={originalHref}
             target="_blank"
             rel="noopener noreferrer"
             className="text-xs text-gray-400 hover:text-blue-600"
@@ -42,6 +54,7 @@ export default function ArticleReader({ item }: Props) {
 
       <main className="max-w-2xl mx-auto px-4 py-8">
         {html ? (
+          // Content is sanitized by DOMPurify at write time in src/lib/extract.ts
           <div
             className="prose prose-gray max-w-none"
             dangerouslySetInnerHTML={{ __html: html }}
@@ -49,8 +62,8 @@ export default function ArticleReader({ item }: Props) {
         ) : (
           <div className="text-center py-24 text-gray-400">
             <p>Content not available offline.</p>
-            {item.url && (
-              <a href={item.url} className="text-blue-500 underline mt-2 block">
+            {originalHref && (
+              <a href={originalHref} className="text-blue-500 underline mt-2 block">
                 Open original
               </a>
             )}

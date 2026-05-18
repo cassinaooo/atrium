@@ -5,7 +5,9 @@ import { between } from "@/lib/positions";
 
 export const runtime = "nodejs";
 
-// Receives { id, prevPosition, nextPosition } and computes the new fractional position
+const isFiniteOrNull = (v: unknown): v is number | null | undefined =>
+  v === null || v === undefined || (typeof v === "number" && isFinite(v));
+
 export async function POST(req: Request) {
   const session = await auth();
   if (!session?.user?.id) {
@@ -13,10 +15,16 @@ export async function POST(req: Request) {
   }
 
   const { id, prevPosition, nextPosition } = await req.json();
-  const newPosition = between(
-    prevPosition ?? null,
-    nextPosition ?? null
-  );
+
+  if (typeof id !== "string" || !id) {
+    return NextResponse.json({ error: "Missing id" }, { status: 400 });
+  }
+
+  if (!isFiniteOrNull(prevPosition) || !isFiniteOrNull(nextPosition)) {
+    return NextResponse.json({ error: "Invalid position values" }, { status: 400 });
+  }
+
+  const newPosition = between(prevPosition ?? null, nextPosition ?? null);
 
   await updateItem(session.user.id, id, { position: newPosition });
   return NextResponse.json({ position: newPosition });

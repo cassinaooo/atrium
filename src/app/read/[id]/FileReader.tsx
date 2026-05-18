@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import type { Item } from "@/lib/db";
 import { offlineDb } from "@/lib/offline-db";
-import { createBrowserClient } from "@/lib/supabase";
 
 interface Props {
   item: Item;
@@ -20,32 +19,27 @@ export default function FileReader({ item }: Props) {
 
     async function load() {
       try {
+        let blob: Blob | null = null;
+        const mimeType =
+          item.type === "pdf" ? "application/pdf" : "application/epub+zip";
+
         // 1. Try IndexedDB blob first (offline)
         const local = await offlineDb.items.get(item.id);
-        let blob: Blob | null = null;
-
         if (local?.file_blob) {
-          blob = new Blob([local.file_blob], {
-            type: item.type === "pdf" ? "application/pdf" : "application/epub+zip",
-          });
+          blob = new Blob([local.file_blob], { type: mimeType });
         } else if (item.file_path) {
-          // 2. Fetch signed URL from Supabase Storage
-          const supabase = createBrowserClient();
-          const { data, error } = await supabase.storage
-            .from("reader-files")
-            .createSignedUrl(item.file_path, 3600);
+          // 2. Request signed URL from our own API (server verifies ownership)
+          const res = await fetch(`/api/items/${item.id}/file-url`);
+          if (!res.ok) throw new Error("Could not get file URL");
+          const { url } = await res.json();
 
-          if (error || !data) throw new Error("Could not get file URL");
-
-          const res = await fetch(data.signedUrl);
-          const buffer = await res.arrayBuffer();
+          const fileRes = await fetch(url);
+          const buffer = await fileRes.arrayBuffer();
 
           // Store for offline access
           await offlineDb.items.update(item.id, { file_blob: buffer });
 
-          blob = new Blob([buffer], {
-            type: item.type === "pdf" ? "application/pdf" : "application/epub+zip",
-          });
+          blob = new Blob([buffer], { type: mimeType });
         }
 
         if (cancelled || !blob || !containerRef.current) return;
@@ -55,7 +49,7 @@ export default function FileReader({ item }: Props) {
         if (item.type === "pdf") {
           await loadPdf(objectUrl, containerRef.current);
         } else {
-          await loadEpub(objectUrl, containerRef.current);
+          await loadEpub(objectUrl, containerRef.current, () => cancelled);
         }
       } catch (e) {
         if (!cancelled) setError((e as Error).message);
@@ -65,7 +59,9 @@ export default function FileReader({ item }: Props) {
     }
 
     load();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, [item]);
 
   return (
@@ -130,7 +126,11 @@ async function loadPdf(url: string, container: HTMLElement) {
   }
 }
 
-async function loadEpub(url: string, container: HTMLElement) {
+async function loadEpub(
+  url: string,
+  container: HTMLElement,
+  isCancelled: () => boolean
+) {
   const ePub = (await import("epubjs")).default;
   const book = ePub(url);
   container.innerHTML = "";
@@ -144,9 +144,15 @@ async function loadEpub(url: string, container: HTMLElement) {
 
   await rendition.display();
 
-  // Keyboard / swipe navigation
-  document.addEventListener("keydown", (e) => {
+  // Keyboard navigation — listener is attached inside the effect and cleaned up via isCancelled
+  function handler(e: KeyboardEvent) {
+    if (isCancelled()) {
+      document.removeEventListener("keydown", handler);
+      return;
+    }
     if (e.key === "ArrowRight" || e.key === "ArrowDown") rendition.next();
     if (e.key === "ArrowLeft" || e.key === "ArrowUp") rendition.prev();
-  });
+  }
+
+  document.addEventListener("keydown", handler);
 }
