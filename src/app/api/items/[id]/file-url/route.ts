@@ -2,21 +2,19 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getUserId } from "@/lib/db";
 import { createServiceClient } from "@/lib/supabase";
+import { withLogging } from "@/lib/with-logging";
 
 export const runtime = "nodejs";
 
 // Returns a short-lived signed download URL for a file owned by the requesting user.
 // Signed URL generation is always server-side to prevent cross-user file access.
-export async function GET(
-  _req: Request,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export const GET = withLogging(async (req, ctx) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const { id } = await params;
+  const { id } = await ctx!.params!;
   const db = createServiceClient();
   const userId = await getUserId(session.user.id);
   if (!userId) return NextResponse.json({ error: "User not found" }, { status: 404 });
@@ -46,4 +44,4 @@ export async function GET(
   }
 
   return NextResponse.json({ url: data.signedUrl });
-}
+});

@@ -4,10 +4,11 @@ import { createItem, getTopPosition } from "@/lib/db";
 import { extractFromUrl } from "@/lib/extract";
 import { validatePublicUrl } from "@/lib/validate-url";
 import { rateLimit } from "@/lib/rate-limit";
+import { withLogging } from "@/lib/with-logging";
 
 export const runtime = "nodejs";
 
-export async function POST(req: Request) {
+export const POST = withLogging(async (req) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -45,4 +46,4 @@ export async function POST(req: Request) {
   });
 
   return NextResponse.json({ item }, { status: 201 });
-}
+});

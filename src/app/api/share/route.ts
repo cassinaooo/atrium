@@ -4,11 +4,12 @@ import { createItem, getTopPosition } from "@/lib/db";
 import { extractFromUrl } from "@/lib/extract";
 import { validatePublicUrl } from "@/lib/validate-url";
 import { rateLimit } from "@/lib/rate-limit";
+import { withLogging } from "@/lib/with-logging";
 
 export const runtime = "nodejs";
 
 // Web Share Target API handler — receives shared URLs from Android.
-export async function POST(req: Request) {
+export const POST = withLogging(async (req) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.redirect(new URL("/login", req.url));
@@ -67,4 +68,4 @@ export async function POST(req: Request) {
   }
 
   return NextResponse.redirect(new URL("/", req.url));
-}
+});
