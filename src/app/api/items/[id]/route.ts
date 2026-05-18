@@ -14,7 +14,19 @@ export async function PATCH(
   }
 
   const { id } = await params;
-  const patch = await req.json();
+  const body = await req.json();
+
+  // Explicit field whitelist — never forward raw body to the DB
+  const patch: Record<string, unknown> = {};
+  if (typeof body.title === "string") patch.title = body.title.slice(0, 500);
+  if (typeof body.is_read === "boolean") patch.is_read = body.is_read;
+  if (typeof body.position === "number" && isFinite(body.position)) {
+    patch.position = body.position;
+  }
+
+  if (Object.keys(patch).length === 0) {
+    return NextResponse.json({ error: "No valid fields to update" }, { status: 400 });
+  }
 
   await updateItem(session.user.id, id, patch);
   return NextResponse.json({ ok: true });

@@ -17,8 +17,30 @@ const TYPE_LABEL: Record<string, string> = {
   epub: "EPUB",
 };
 
+function safeHttpsUrl(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === "https:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function safeHref(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const parsed = new URL(url);
+    return ["http:", "https:"].includes(parsed.protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
 export default function ItemCard({ item, dragHandleProps }: Props) {
   const { removeItem, toggleRead } = useItems();
+  const coverUrl = safeHttpsUrl(item.cover_url);
+  const itemHref = safeHref(item.url);
 
   return (
     <div
@@ -35,15 +57,14 @@ export default function ItemCard({ item, dragHandleProps }: Props) {
         ⠿
       </div>
 
-      {/* Cover image */}
-      {item.cover_url && (
+      {/* Cover image — proxied through Next.js image optimizer (no unoptimized flag) */}
+      {coverUrl && (
         <div className="flex-shrink-0 w-16 h-16 relative rounded-lg overflow-hidden bg-gray-100">
           <Image
-            src={item.cover_url}
+            src={coverUrl}
             alt=""
             fill
             className="object-cover"
-            unoptimized
           />
         </div>
       )}
@@ -58,7 +79,7 @@ export default function ItemCard({ item, dragHandleProps }: Props) {
             {item.title}
           </Link>
           <span className="flex-shrink-0 text-xs text-gray-400 bg-gray-100 rounded px-1.5 py-0.5">
-            {TYPE_LABEL[item.type]}
+            {TYPE_LABEL[item.type] ?? item.type}
           </span>
         </div>
 
@@ -68,9 +89,9 @@ export default function ItemCard({ item, dragHandleProps }: Props) {
           </p>
         )}
 
-        {item.url && (
+        {itemHref && (
           <p className="mt-1 text-xs text-gray-400 truncate">
-            {new URL(item.url).hostname}
+            {new URL(itemHref).hostname}
           </p>
         )}
       </div>

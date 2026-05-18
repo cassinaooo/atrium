@@ -19,16 +19,16 @@ create table if not exists items (
   type text not null check (type in ('link', 'pdf', 'epub')),
 
   -- Metadata
-  title text not null,
-  url text,             -- original URL for links
-  cover_url text,       -- og:image
-  excerpt text,         -- first ~200 chars of clean text
+  title text not null check (char_length(title) <= 500),
+  url text,
+  cover_url text,
+  excerpt text,
 
-  -- Content (links)
+  -- Content (links — sanitized by DOMPurify at save time)
   content_html text,
 
   -- Content (files)
-  file_path text,       -- path in Supabase Storage bucket
+  file_path text,
 
   -- Ordering: fractional index, lower = higher in stack
   position float not null default 0,
@@ -54,31 +54,76 @@ create trigger items_updated_at
   before update on items
   for each row execute procedure set_updated_at();
 
+-- ============================================================
 -- Storage bucket for PDFs and EPUBs
--- Run this in Supabase dashboard → Storage → New bucket: "reader-files", private
--- Then add these policies in Storage → Policies:
+-- ============================================================
+-- Create in Supabase dashboard → Storage → New bucket:
+--   Name: reader-files
+--   Public: NO (private bucket)
+-- Then run the storage policies below.
 
--- Policy: users can upload their own files
--- create policy "Users upload own files"
---   on storage.objects for insert
---   with check (auth.uid()::text = (storage.foldername(name))[1]);
-
--- Policy: users can read their own files
--- create policy "Users read own files"
---   on storage.objects for select
---   using (auth.uid()::text = (storage.foldername(name))[1]);
-
--- Policy: users can delete their own files
--- create policy "Users delete own files"
---   on storage.objects for delete
---   using (auth.uid()::text = (storage.foldername(name))[1]);
-
+-- ============================================================
 -- Row Level Security
+-- ============================================================
+-- NOTE: The application currently uses the service-role key for all DB
+-- operations, which bypasses RLS entirely. RLS policies below serve as a
+-- defence-in-depth layer and are designed to work correctly if the app is
+-- ever migrated to use Supabase Auth + anon/user-scoped clients.
+-- ============================================================
+
 alter table users enable row level security;
 alter table items enable row level security;
 
--- Items: users can only see/modify their own
-create policy "Users manage own items"
+-- Users: each user can read and update only their own row
+create policy "users_read_own"
+  on users for select
+  using (google_id = current_setting('app.google_id', true));
+
+create policy "users_update_own"
+  on users for update
+  using (google_id = current_setting('app.google_id', true));
+
+-- Items: users can only see and modify their own items
+create policy "items_manage_own"
   on items for all
-  using (user_id = (select id from users where google_id = current_setting('app.google_id', true)))
-  with check (user_id = (select id from users where google_id = current_setting('app.google_id', true)));
+  using (
+    user_id = (
+      select id from users
+      where google_id = current_setting('app.google_id', true)
+    )
+  )
+  with check (
+    user_id = (
+      select id from users
+      where google_id = current_setting('app.google_id', true)
+    )
+  );
+
+-- ============================================================
+-- Storage policies for reader-files bucket
+-- Run these after creating the bucket in the dashboard.
+-- ============================================================
+
+-- Users can upload files only into their own folder ({user_id}/...)
+create policy "storage_upload_own"
+  on storage.objects for insert
+  with check (
+    bucket_id = 'reader-files'
+    and auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+-- Users can read only their own files
+create policy "storage_read_own"
+  on storage.objects for select
+  using (
+    bucket_id = 'reader-files'
+    and auth.uid()::text = (storage.foldername(name))[1]
+  );
+
+-- Users can delete only their own files
+create policy "storage_delete_own"
+  on storage.objects for delete
+  using (
+    bucket_id = 'reader-files'
+    and auth.uid()::text = (storage.foldername(name))[1]
+  );
