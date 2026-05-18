@@ -2,6 +2,7 @@ import { Readability } from "@mozilla/readability";
 import { JSDOM } from "jsdom";
 import createDOMPurify from "dompurify";
 import { validatePublicUrl } from "./validate-url";
+import { logger } from "./logger";
 
 export interface ExtractedContent {
   title: string;
@@ -14,6 +15,10 @@ export async function extractFromUrl(url: string): Promise<ExtractedContent> {
   // SSRF guard — must happen before any network request
   validatePublicUrl(url);
 
+  const host = new URL(url).hostname;
+  const start = Date.now();
+  logger.info("extract.start", { host });
+
   const res = await fetch(url, {
     headers: {
       "User-Agent":
@@ -22,14 +27,20 @@ export async function extractFromUrl(url: string): Promise<ExtractedContent> {
     signal: AbortSignal.timeout(15000),
   });
 
-  if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`);
+  if (!res.ok) {
+    logger.error("extract.fetch_failed", { host, status: res.status, ms: Date.now() - start });
+    throw new Error(`Failed to fetch: ${res.status}`);
+  }
 
   const html = await res.text();
   const dom = new JSDOM(html, { url });
   const reader = new Readability(dom.window.document);
   const article = reader.parse();
 
-  if (!article) throw new Error("Could not extract readable content");
+  if (!article) {
+    logger.warn("extract.parse_failed", { host, ms: Date.now() - start });
+    throw new Error("Could not extract readable content");
+  }
 
   // Sanitize extracted HTML server-side using DOMPurify + jsdom window
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -62,6 +73,8 @@ export async function extractFromUrl(url: string): Promise<ExtractedContent> {
       cover_url = null;
     }
   }
+
+  logger.info("extract.done", { host, ms: Date.now() - start });
 
   return {
     title: article.title || new URL(url).hostname,
