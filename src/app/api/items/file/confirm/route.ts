@@ -1,12 +1,14 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { createItem, getUserId, getTopPosition } from "@/lib/db";
+import { logger } from "@/lib/logger";
+import { withLogging } from "@/lib/with-logging";
 
 export const runtime = "nodejs";
 
 const ALLOWED_TYPES = new Set(["pdf", "epub"]);
 
-export async function POST(req: Request) {
+export const POST = withLogging(async (req) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -48,5 +50,6 @@ export async function POST(req: Request) {
     is_read: false,
   });
 
+  logger.info("item.confirmed", { type });
   return NextResponse.json({ item }, { status: 201 });
-}
+});
