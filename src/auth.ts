@@ -24,7 +24,12 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         { onConflict: "google_id" }
       );
 
-      return !error;
+      if (error) {
+        console.error("[auth] Supabase upsert failed:", JSON.stringify(error));
+        return false;
+      }
+
+      return true;
     },
 
     async session({ session, token }) {
