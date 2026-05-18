@@ -1,0 +1,48 @@
+import { NextResponse } from "next/server";
+import { auth } from "@/auth";
+import { createItem, getTopPosition } from "@/lib/db";
+import { extractFromUrl } from "@/lib/extract";
+import { validatePublicUrl } from "@/lib/validate-url";
+import { rateLimit } from "@/lib/rate-limit";
+
+export const runtime = "nodejs";
+
+export async function POST(req: Request) {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // 10 saves per minute per user
+  if (!rateLimit(`link:${session.user.id}`, 10, 60_000)) {
+    return NextResponse.json({ error: "Too many requests" }, { status: 429 });
+  }
+
+  const { url } = await req.json();
+  if (!url || typeof url !== "string") {
+    return NextResponse.json({ error: "Missing url" }, { status: 400 });
+  }
+
+  // SSRF guard
+  try {
+    validatePublicUrl(url);
+  } catch (e) {
+    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+  }
+
+  const [extracted, position] = await Promise.all([
+    extractFromUrl(url),
+    getTopPosition(session.user.id),
+  ]);
+
+  const item = await createItem(session.user.id, {
+    type: "link",
+    url,
+    position,
+    is_read: false,
+    ...extracted,
+    file_path: null,
+  });
+
+  return NextResponse.json({ item }, { status: 201 });
+}

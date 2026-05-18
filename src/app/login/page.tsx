@@ -1,0 +1,38 @@
+import { signIn } from "@/auth";
+import { auth } from "@/auth";
+import { redirect } from "next/navigation";
+
+export default async function LoginPage() {
+  const session = await auth();
+  if (session?.user) redirect("/");
+
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-10 w-full max-w-sm text-center">
+        <h1 className="text-2xl font-bold text-gray-900 mb-2">Reader</h1>
+        <p className="text-gray-500 text-sm mb-8">
+          Your personal reading list. Save links, PDFs, and EPUBs.
+        </p>
+        <form
+          action={async () => {
+            "use server";
+            await signIn("google", { redirectTo: "/" });
+          }}
+        >
+          <button
+            type="submit"
+            className="w-full flex items-center justify-center gap-3 rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors shadow-sm"
+          >
+            <svg viewBox="0 0 48 48" className="w-5 h-5">
+              <path fill="#EA4335" d="M24 9.5c3.5 0 6.6 1.2 9 3.2l6.7-6.7C35.7 2.5 30.2 0 24 0 14.7 0 6.7 5.4 2.8 13.3l7.8 6C12.4 13.2 17.7 9.5 24 9.5z"/>
+              <path fill="#4285F4" d="M46.5 24.5c0-1.6-.1-3.2-.4-4.7H24v8.9h12.7c-.6 3-2.3 5.5-4.8 7.2l7.5 5.8c4.4-4 7.1-10 7.1-17.2z"/>
+              <path fill="#FBBC05" d="M10.6 28.7A14.5 14.5 0 0 1 9.5 24c0-1.6.3-3.2.8-4.7l-7.8-6A23.9 23.9 0 0 0 0 24c0 3.8.9 7.5 2.5 10.7l8.1-6z"/>
+              <path fill="#34A853" d="M24 48c6.2 0 11.5-2 15.3-5.5l-7.5-5.8c-2.1 1.4-4.7 2.3-7.8 2.3-6.3 0-11.6-4.2-13.5-9.9l-8.1 6C6.7 42.6 14.7 48 24 48z"/>
+            </svg>
+            Continue with Google
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+}
