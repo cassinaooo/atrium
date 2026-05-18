@@ -6,18 +6,18 @@ function requireEnv(key: string): string {
   return value;
 }
 
-// Server-side client (service role, bypasses RLS — use only in API routes/server components)
+// Server-side client (secret key, bypasses RLS — use only in API routes/server components)
 export function createServiceClient() {
   return createClient(
     requireEnv("NEXT_PUBLIC_SUPABASE_URL"),
-    requireEnv("SUPABASE_SERVICE_ROLE_KEY")
+    requireEnv("SUPABASE_SECRET_KEY")
   );
 }
 
-// Browser client (anon key)
+// Browser client (publishable key)
 export function createBrowserClient() {
   return createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY!
   );
 }
