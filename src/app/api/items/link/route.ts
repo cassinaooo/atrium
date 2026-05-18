@@ -31,10 +31,19 @@ export const POST = withLogging(async (req) => {
     return NextResponse.json({ error: (e as Error).message }, { status: 400 });
   }
 
-  const [extracted, position] = await Promise.all([
-    extractFromUrl(url),
-    getTopPosition(session.user.id),
-  ]);
+  const position = await getTopPosition(session.user.id);
+
+  let extracted;
+  try {
+    extracted = await extractFromUrl(url);
+  } catch {
+    extracted = {
+      title: new URL(url).hostname,
+      content_html: "",
+      excerpt: "",
+      cover_url: null,
+    };
+  }
 
   const item = await createItem(session.user.id, {
     type: "link",
