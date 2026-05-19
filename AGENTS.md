@@ -3,3 +3,38 @@
 
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
+
+## Form factor
+
+Primary target is **Galaxy Z Fold 6 unfolded** inner display, portrait: 884×1104 CSS px, `isMobile`, `hasTouch`. Don't author UI or screenshots against desktop viewports.
+
+## Auth & local testing
+
+`src/auth.ts` exports a wrapped `auth()`. Setting `DISABLE_AUTH=true` short-circuits the session check to a stub test user. Use it for any local UI test that needs an authenticated home screen. **Never** ship `DISABLE_AUTH=true` to a deployed environment.
+
+Tests that exercise the real unauthenticated flow (`tests/integration/ui/login.spec.ts`) call `test.skip` when `DISABLE_AUTH=true` is set.
+
+## Logging
+
+`src/lib/logger.ts` emits structured JSON to stdout (one line per event). API routes wrapped with `withLogging` get `api.request`/`api.response` automatically. To consume logs in a test or debug session, capture stdout to a file (`/run-with-logs` does this).
+
+## Skill ecosystem (in `.claude/skills/`)
+
+| Skill | When |
+|---|---|
+| `/run-with-logs` | Spin up dev server with `DISABLE_AUTH=true`, optional `--inspect`, logs to `/tmp/server.log`. Almost always step 1. |
+| `/screenshot <path>` | One URL → one PNG at Fold 6 viewport, DPR 0.5. |
+| `/adhoc-ui-screenshot` | Multi-step Playwright flows that produce labelled PNGs. Template: `.claude/skills/adhoc-ui-screenshot/scripts/template.mjs`. |
+| `/upload-to-transfer` | Push a file to `gs://vps-transfer-area` and return a 1-hour signed URL. |
+| `/interpret-screenshot-with-gemini` | Send an image to Vertex AI Gemini 2.5 Flash, return the text answer. Avoid Claude vision tokens. |
+| `/attach-debugger` | Connect to the V8 inspector, set a breakpoint, evaluate an expression, optionally verify against a log file. Needs `/run-with-logs INSPECT=1`. |
+
+Each `SKILL.md` lists its typical chain at the bottom — read those before invoking.
+
+## Test layout
+
+- `tests/unit/` — Vitest, no server.
+- `tests/integration/api/` — Vitest, mocked auth/db, tests route handlers in-process.
+- `tests/integration/ui/` — Playwright. Default workflow: `/run-with-logs`, then `BASE_URL=http://localhost:3000 npm run test:ui -- <spec>`. Screenshots are off by default; opt in per-run with `SCREENSHOT_DIR=…`.
+
+Same-origin test fixtures live under `public/__test__/`.

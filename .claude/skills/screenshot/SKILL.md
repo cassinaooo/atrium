@@ -35,5 +35,15 @@ Path given: $ARGUMENTS
 ## Notes
 
 - The script uses `waitUntil: 'networkidle'` so dynamic content settles before capture.
-- Viewport is 1280×800, full-page capture.
+- Viewport emulates **Galaxy Z Fold 6** unfolded (884×1104 CSS px, `isMobile: true`, `hasTouch: true`) — the app's primary form factor.
+- Captured at **deviceScaleFactor 0.5** (output ≈442×552 px) to keep screenshot token cost low. Pass `SCALE=1` (or higher) for a sharper image.
 - If Playwright browsers aren't installed: `npx playwright install chromium`.
+
+## See also
+
+- `/run-with-logs` — start the dev server with `DISABLE_AUTH=true` so the screenshot lands on the authenticated home, not the login page.
+- `/adhoc-ui-screenshot` — when one PNG isn't enough and you need to type/click/navigate through multiple states.
+- `/upload-to-transfer` — turn the PNG into a 1-hour signed link to send to the user.
+- `/interpret-screenshot-with-gemini` — get a text description of the PNG without spending Claude vision tokens.
+
+**Typical chain:** `/run-with-logs` → `/screenshot` → `/upload-to-transfer`

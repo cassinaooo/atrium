@@ -41,3 +41,10 @@ Upload a local file to the `vps-transfer-area` GCS bucket and return a signed UR
 - The service account is `claude-vps@reader-app-496702.iam.gserviceaccount.com`.
 - Files are not deleted automatically — they persist in the bucket.
 - Uploading a file with the same remote name overwrites the previous one silently.
+
+## See also
+
+- `/screenshot`, `/adhoc-ui-screenshot` — the most common producers of files this skill ships.
+- `/interpret-screenshot-with-gemini` — for image sharing where the user only wants a description, route through Gemini instead of uploading + opening.
+
+**Typical chain:** `/screenshot` → `/upload-to-transfer` → user gets a clickable signed link.
