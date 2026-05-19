@@ -1,0 +1,39 @@
+---
+name: screenshot
+description: This skill should be used when the user asks to "take a screenshot", "screenshot the app", "capture the home screen", "screenshot a page", or wants a visual capture of the running Next.js app. Starts the dev server if needed, runs Playwright to capture the page, and reports the output path.
+argument-hint: [url-path]
+allowed-tools: [Bash, Read]
+---
+
+# Screenshot
+
+Capture a screenshot of the running app using Playwright.
+
+## Arguments
+
+Optional URL path to capture. Defaults to `/` (home screen).
+
+Path given: $ARGUMENTS
+
+## Steps
+
+1. **Check the dev server** — curl `http://localhost:3000` silently. If it fails, start it with `npm run dev &` and wait for it to be ready (poll until curl succeeds, max ~15s).
+
+2. **Determine the target URL** — if an argument was given, append it to `http://localhost:3000` (e.g. `/login`). Otherwise use `http://localhost:3000`.
+
+3. **Run the screenshot script**:
+   ```bash
+   OUTPUT=/tmp/screenshot-$(date +%s).png node .claude/skills/screenshot/scripts/screenshot.mjs
+   ```
+   Pass `BASE_URL` if you need a specific URL:
+   ```bash
+   BASE_URL=http://localhost:3000/login OUTPUT=/tmp/screenshot-$(date +%s).png node .claude/skills/screenshot/scripts/screenshot.mjs
+   ```
+
+4. **Report the output path** to the user so they can use it with `/upload-to-transfer` if they want.
+
+## Notes
+
+- The script uses `waitUntil: 'networkidle'` so dynamic content settles before capture.
+- Viewport is 1280×800, full-page capture.
+- If Playwright browsers aren't installed: `npx playwright install chromium`.
