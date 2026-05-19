@@ -35,6 +35,41 @@ Each `SKILL.md` lists its typical chain at the bottom — read those before invo
 
 - `tests/unit/` — Vitest, no server.
 - `tests/integration/api/` — Vitest, mocked auth/db, tests route handlers in-process.
-- `tests/integration/ui/` — Playwright. Default workflow: `/run-with-logs`, then `BASE_URL=http://localhost:3000 npm run test:ui -- <spec>`. Screenshots are off by default; opt in per-run with `SCREENSHOT_DIR=…`.
+- `tests/integration/ui/` — Playwright. Default workflow: `/run-with-logs`, then `export BASE_URL=http://localhost:3000; npm run test:ui -- <spec>`. Screenshots are off by default; opt in per-run with `export SCREENSHOT_DIR=…`.
 
 Same-origin test fixtures live under `public/__test__/`.
+
+## Shell command conventions
+
+The VM's permission system does **prefix matching on the full command string**, so commands that *start with* `VAR=…` (or a `VAR=$(…)` capture) are matched on the variable name, not the binary — and prompt even when the binary itself is pre-allowed.
+
+**Preferred — pass configuration as script flags:**
+
+```bash
+npm run test -- --grep "auth"
+node scripts/seed.js --env staging
+```
+
+**When env vars are unavoidable, `export` them on a separate line:**
+
+```bash
+# Good
+export NODE_ENV=test
+npm run test
+
+# Avoid — matched as NODE_ENV=…, prompts
+NODE_ENV=test npm run test
+```
+
+**Same for leading variable captures in compound commands:**
+
+```bash
+# Good
+TOKEN=$(gcloud auth print-access-token)
+curl -H "Authorization: Bearer $TOKEN" …
+
+# Avoid — matched as TOKEN=…
+TOKEN=$(gcloud auth print-access-token) && curl …
+```
+
+Pipes are fine — permission is determined by the first command (`gcloud … | jq .` matches as `gcloud:*`).
