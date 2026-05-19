@@ -19,6 +19,11 @@ export default defineConfig({
   ],
   // Start the dev server automatically when BASE_URL is not set (local dev).
   // In Docker, BASE_URL points to the app service so this is skipped.
+  //
+  // DISABLE_AUTH=true is forwarded so authenticated-flow tests work out of
+  // the box. login.spec.ts auto-skips in this mode — to exercise the real
+  // auth redirect, run against a server started without DISABLE_AUTH and
+  // pass BASE_URL.
   webServer: process.env.BASE_URL
     ? undefined
     : {
@@ -26,5 +31,6 @@ export default defineConfig({
         url: "http://localhost:3000",
         reuseExistingServer: true,
         timeout: 120_000,
+        env: { DISABLE_AUTH: "true" },
       },
 });
