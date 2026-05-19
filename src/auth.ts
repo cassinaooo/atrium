@@ -8,7 +8,7 @@ const supabase = createClient(
   process.env.SUPABASE_SECRET_KEY!
 );
 
-export const { handlers, signIn, signOut, auth } = NextAuth({
+const nextAuth = NextAuth({
   providers: [Google],
   callbacks: {
     async signIn({ user, account }) {
@@ -52,3 +52,18 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     signIn: "/login",
   },
 });
+
+export const { handlers, signIn, signOut } = nextAuth;
+
+// DISABLE_AUTH=true short-circuits the session check for local testing / Playwright.
+// Never enable in production — see .env.example.
+const TEST_SESSION = {
+  user: { id: "test-user", name: "Test", email: "test@test.com", image: null },
+  expires: "9999-12-31T23:59:59.999Z",
+} as Awaited<ReturnType<typeof nextAuth.auth>>;
+
+export const auth: typeof nextAuth.auth = (
+  process.env.DISABLE_AUTH === "true"
+    ? (async () => TEST_SESSION)
+    : nextAuth.auth
+) as typeof nextAuth.auth;
