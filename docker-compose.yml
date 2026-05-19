@@ -1,0 +1,71 @@
+services:
+  # ── Application ─────────────────────────────────────────────────────────────
+  app:
+    build:
+      context: .
+      target: app
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env.test
+    volumes:
+      - .:/app
+      - /app/node_modules  # preserves the image's linux node_modules
+      - /app/.next         # preserves build cache across restarts
+    healthcheck:
+      test:
+        - "CMD-SHELL"
+        - "node -e \"require('http').get('http://localhost:3000/login',r=>process.exit(r.statusCode<500?0:1))\""
+      interval: 15s
+      timeout: 10s
+      retries: 10
+      start_period: 60s
+
+  # ── Unit tests ──────────────────────────────────────────────────────────────
+  test-unit:
+    build:
+      context: .
+      target: app
+    command: npx vitest run tests/unit --reporter=verbose
+    env_file:
+      - .env.test
+    volumes:
+      - .:/app
+      - /app/node_modules
+    profiles: [test]
+
+  # ── API integration tests ───────────────────────────────────────────────────
+  test-api:
+    build:
+      context: .
+      target: app
+    command: npx vitest run tests/integration/api --reporter=verbose
+    env_file:
+      - .env.test
+    volumes:
+      - .:/app
+      - /app/node_modules
+    profiles: [test]
+
+  # ── UI integration tests (Playwright headless) ──────────────────────────────
+  test-ui:
+    build:
+      context: .
+      target: playwright
+    command: npx playwright test tests/integration/ui
+    environment:
+      BASE_URL: http://app:3000
+      CI: "true"
+    env_file:
+      - .env.test
+    volumes:
+      - .:/app
+      - /app/node_modules
+      - playwright-report:/app/playwright-report
+    depends_on:
+      app:
+        condition: service_healthy
+    profiles: [test]
+
+volumes:
+  playwright-report:
