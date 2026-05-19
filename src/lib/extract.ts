@@ -1,7 +1,8 @@
 import { Readability } from "@mozilla/readability";
 import { JSDOM } from "jsdom";
 import createDOMPurify from "dompurify";
-import { validatePublicUrl } from "./validate-url";
+import { Agent, fetch as undiciFetch } from "undici";
+import { validatePublicUrl, validatePublicUrlWithDns } from "./validate-url";
 import { logger } from "./logger";
 
 export interface ExtractedContent {
@@ -11,21 +12,77 @@ export interface ExtractedContent {
   cover_url: string | null;
 }
 
+const MAX_REDIRECTS = 5;
+const FETCH_TIMEOUT_MS = 15_000;
+const USER_AGENT =
+  "Mozilla/5.0 (compatible; ReadBot/1.0; +https://github.com/cassinaooo/reader-app)";
+
+// Issues a single-hop fetch that is pinned to the pre-resolved IP of `url`.
+// The undici Agent uses a custom `lookup` so the TCP connect target is exactly
+// the IP we validated — this closes the DNS-rebinding TOCTOU window where the
+// hostname could re-resolve to a private IP between validation and connect.
+async function safeSingleFetch(url: URL, signal: AbortSignal) {
+  const { address, family } = await validatePublicUrlWithDns(url.toString());
+  const agent = new Agent({
+    connect: {
+      lookup: (_hostname, _options, cb) => cb(null, address, family),
+    },
+  });
+  try {
+    return await undiciFetch(url.toString(), {
+      headers: { "User-Agent": USER_AGENT },
+      signal,
+      redirect: "manual",
+      dispatcher: agent,
+    });
+  } finally {
+    // Free socket resources promptly; we issue one request per agent.
+    agent.close().catch(() => {});
+  }
+}
+
+// SSRF-safe fetch with manual redirect handling: every hop's URL is
+// re-validated (lexically + via DNS), so an attacker-controlled origin cannot
+// redirect us to a private/internal address.
+async function ssrfSafeFetch(initialUrl: string): Promise<Response> {
+  const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
+  let current = new URL(initialUrl);
+
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    const res = await safeSingleFetch(current, signal);
+
+    if (res.status >= 300 && res.status < 400) {
+      const loc = res.headers.get("location");
+      if (!loc) {
+        throw new Error(`Redirect ${res.status} missing Location header`);
+      }
+      const next = new URL(loc, current);
+      logger.info("extract.redirect", {
+        from: current.hostname,
+        to: next.hostname,
+        status: res.status,
+      });
+      current = next;
+      continue;
+    }
+
+    // Cast undici Response to the global Response shape callers expect.
+    return res as unknown as Response;
+  }
+
+  throw new Error("Too many redirects");
+}
+
 export async function extractFromUrl(url: string): Promise<ExtractedContent> {
-  // SSRF guard — must happen before any network request
+  // SSRF guard — lexical pre-check; ssrfSafeFetch repeats validation per hop
+  // with DNS resolution and IP pinning.
   validatePublicUrl(url);
 
   const host = new URL(url).hostname;
   const start = Date.now();
   logger.info("extract.start", { host });
 
-  const res = await fetch(url, {
-    headers: {
-      "User-Agent":
-        "Mozilla/5.0 (compatible; ReadBot/1.0; +https://github.com/cassinaooo/reader-app)",
-    },
-    signal: AbortSignal.timeout(15000),
-  });
+  const res = await ssrfSafeFetch(url);
 
   if (!res.ok) {
     logger.error("extract.fetch_failed", { host, status: res.status, ms: Date.now() - start });
