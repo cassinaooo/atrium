@@ -1,0 +1,43 @@
+---
+name: upload-to-transfer
+description: This skill should be used when the user asks to "upload a file to the transfer bucket", "share a file via GCS", "get a signed link", "upload to <transfer-bucket>", or wants to share a local file via a temporary signed Google Cloud Storage URL. Uploads the file and returns a 1-hour signed link.
+argument-hint: <local-file-path> [remote-filename]
+allowed-tools: [Bash]
+---
+
+# Upload to Transfer
+
+Upload a local file to the `<transfer-bucket>` GCS bucket and return a signed URL valid for 1 hour.
+
+## Arguments
+
+`$ARGUMENTS` — expected as `<local-file-path> [remote-filename]`
+
+- `local-file-path`: absolute or relative path to the file to upload (required)
+- `remote-filename`: name to use in the bucket (optional, defaults to the basename of the local file)
+
+## Steps
+
+1. **Parse arguments** — extract local path and optional remote filename.
+
+2. **Upload**:
+   ```bash
+   gcloud storage cp <local-file-path> gs://<transfer-bucket>/<remote-filename>
+   ```
+
+3. **Sign**:
+   ```bash
+   gcloud storage sign-url gs://<transfer-bucket>/<remote-filename> \
+     --duration=1h \
+     --impersonate-service-account=claude-vps@<gcp-project>.iam.gserviceaccount.com \
+     --region=us-central1
+   ```
+
+4. **Return the `signed_url`** field from the output as a clickable link to the user.
+
+## Notes
+
+- Signed URLs expire after **1 hour**.
+- The service account is `claude-vps@<gcp-project>.iam.gserviceaccount.com`.
+- Files are not deleted automatically — they persist in the bucket.
+- Uploading a file with the same remote name overwrites the previous one silently.
