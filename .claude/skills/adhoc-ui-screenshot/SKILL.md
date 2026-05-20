@@ -44,7 +44,13 @@ For multi-step UI scenarios that need a custom Playwright script. Output is a di
 ## Notes
 
 - Default viewport is Galaxy Z Fold 6 unfolded portrait (884×1104, DPR 0.5). Override via the `Browser context` block in the template if a different form factor is needed.
-- For UI that needs DB-backed data (reading list, saved items), the `DISABLE_AUTH=true` server still hits Supabase — placeholder envs mean API calls fail, but the UI shells render fine. If the user needs realistic data, point at a populated dev DB via `.env.local`.
+- For UI that needs DB-backed data (reading list, saved items), run `supabase start` first and ensure `.env.local` points at the local stack (see AGENTS.md). Seed a test user for DISABLE_AUTH if needed.
 - The companion integration test `tests/integration/ui/readability.spec.ts` already supports `SCREENSHOT_DIR=…` for the readability flow specifically — prefer that over a fresh ad-hoc script when the scenario is already covered.
+- **Playwright import in /tmp scripts**: The template's bare `import { chromium } from 'playwright'` only works from inside the project root. When running from `/tmp/`, use the full path and default import:
+  ```javascript
+  import pkg from '/home/claude/projects/reader-app/node_modules/playwright/index.js';
+  const { chromium } = pkg;
+  ```
+  First-time setup: `npx playwright install chromium && npx playwright install-deps chromium`
 
 **Typical chain:** `/run-with-logs` → `/adhoc-ui-screenshot` → `/interpret-screenshot-with-gemini` per shot (or `/upload-to-transfer` to share with the user).

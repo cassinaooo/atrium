@@ -31,11 +31,32 @@ Tests that exercise the real unauthenticated flow (`tests/integration/ui/login.s
 
 Each `SKILL.md` lists its typical chain at the bottom — read those before invoking.
 
+## Local development stack
+
+API integration tests (`tests/integration/api/`) mock all external deps and only need `AUTH_SECRET` — they run without a real DB. UI/Playwright tests need a real DB.
+
+**Starting the local Supabase stack (Docker):**
+
+```bash
+supabase start          # starts containers; takes a few minutes first time (pulls images)
+supabase status         # shows local URL + publishable/secret keys
+supabase db reset       # applies migrations in supabase/migrations/
+supabase db query "…" --local   # run SQL against the local DB
+```
+
+The local stack credentials belong in `.env.local` (gitignored). The schema lives in `supabase/migrations/`. Seed a test user for DISABLE_AUTH:
+
+```bash
+supabase db query "INSERT INTO users (google_id, email, name) VALUES ('test-user', 'test@test.com', 'Test') ON CONFLICT (google_id) DO NOTHING" --local
+```
+
+`.env.test` (gitignored) holds the same values — use it as source of truth when updating `.env.local`.
+
 ## Test layout
 
 - `tests/unit/` — Vitest, no server.
 - `tests/integration/api/` — Vitest, mocked auth/db, tests route handlers in-process.
-- `tests/integration/ui/` — Playwright. Default workflow: `/run-with-logs`, then `export BASE_URL=http://localhost:3000; npm run test:ui -- <spec>`. Screenshots are off by default; opt in per-run with `export SCREENSHOT_DIR=…`.
+- `tests/integration/ui/` — Playwright. Default workflow: `supabase start`, then `/run-with-logs`, then `export BASE_URL=http://localhost:3000; npm run test:ui -- <spec>`. Screenshots are off by default; opt in per-run with `export SCREENSHOT_DIR=…`.
 
 Same-origin test fixtures live under `public/__test__/`.
 

@@ -39,6 +39,11 @@ Convenience wrapper for the dev-server-with-logging dance. Without this, every t
 | `LOG` | `/tmp/server.log` | stdout/stderr go here. |
 | `PORT` | `3000` | Next dev port. |
 
+## Prerequisites
+
+- **DB**: The dev server hits the local Supabase stack. Run `supabase start` before this if the containers aren't up (`supabase status` to check). Seed a test user for DISABLE_AUTH if needed — see AGENTS.md "Local development stack".
+- **.env.local**: Must have `NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SECRET_KEY`, and `AUTH_SECRET` set to local values (see `.env.test`).
+
 ## Notes
 
 - The script kills any existing `next dev` process before starting. Safe to invoke repeatedly.
