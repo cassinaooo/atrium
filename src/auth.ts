@@ -60,7 +60,7 @@ export const { handlers, signIn, signOut } = nextAuth;
 const TEST_SESSION = {
   user: { id: "test-user", name: "Test", email: "test@test.com", image: null },
   expires: "9999-12-31T23:59:59.999Z",
-} as Awaited<ReturnType<typeof nextAuth.auth>>;
+} as unknown as Awaited<ReturnType<typeof nextAuth.auth>>;
 
 export const auth: typeof nextAuth.auth = (
   process.env.DISABLE_AUTH === "true"
