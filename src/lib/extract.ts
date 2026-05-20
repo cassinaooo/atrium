@@ -157,20 +157,11 @@ export async function extractFromUrl(url: string): Promise<ExtractedContent> {
   };
 }
 
-// Lightweight fetch of og:title, og:description, og:image — no Readability parsing.
-// Used by the link-save route to reliably populate metadata even when client-side
-// extraction fails due to CORS.
-export async function fetchPageMeta(url: string): Promise<PageMeta> {
-  validatePublicUrl(url);
-
-  const host = new URL(url).hostname;
-  const start = Date.now();
-
-  const res = await ssrfSafeFetch(url);
-  if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`);
-
-  const html = await res.text();
-  const dom = new JSDOM(html, { url });
+// Pure: extract og:title/description/image from already-fetched HTML.
+// Exported for unit testing without network calls.
+export function parsePageMeta(html: string, baseUrl: string): PageMeta {
+  const host = new URL(baseUrl).hostname;
+  const dom = new JSDOM(html, { url: baseUrl });
   const doc = dom.window.document;
 
   const ogTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute("content");
@@ -191,11 +182,29 @@ export async function fetchPageMeta(url: string): Promise<PageMeta> {
     }
   }
 
-  logger.info("extract.meta_done", { host, ms: Date.now() - start });
-
   return {
     title,
     cover_url,
     excerpt: (ogDesc ?? "").slice(0, 200),
   };
+}
+
+// Lightweight fetch of og:title, og:description, og:image — no Readability parsing.
+// Used by the link-save route to reliably populate metadata even when client-side
+// extraction fails due to CORS.
+export async function fetchPageMeta(url: string): Promise<PageMeta> {
+  validatePublicUrl(url);
+
+  const host = new URL(url).hostname;
+  const start = Date.now();
+
+  const res = await ssrfSafeFetch(url);
+  if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`);
+
+  const html = await res.text();
+  const result = parsePageMeta(html, url);
+
+  logger.info("extract.meta_done", { host, ms: Date.now() - start });
+
+  return result;
 }
