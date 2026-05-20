@@ -21,9 +21,14 @@ vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }));
 
+vi.mock("@/lib/extract", () => ({
+  fetchPageMeta: vi.fn(),
+}));
+
 // Imports resolved after mocks are registered
 import { auth } from "@/auth";
 import { createItem, getTopPosition } from "@/lib/db";
+import { fetchPageMeta } from "@/lib/extract";
 import { POST } from "@/app/api/items/link/route";
 
 const MOCK_SESSION = { user: { id: "google-uid-abc", email: "test@example.com" } };
@@ -60,6 +65,11 @@ describe("POST /api/items/link", () => {
     vi.mocked(auth).mockResolvedValue(MOCK_SESSION as ReturnType<typeof auth> extends Promise<infer T> ? T : never);
     vi.mocked(getTopPosition).mockResolvedValue(-1);
     vi.mocked(createItem).mockResolvedValue(MOCK_ITEM);
+    vi.mocked(fetchPageMeta).mockResolvedValue({
+      title: "Server Og Title",
+      cover_url: "https://cdn.example.com/og.jpg",
+      excerpt: "Server og description",
+    });
   });
 
   it("creates a link item and returns 201 with the item", async () => {
@@ -102,14 +112,15 @@ describe("POST /api/items/link", () => {
     expect(res.status).toBe(400);
   });
 
-  it("strips a non-HTTPS cover_url", async () => {
+  it("strips a non-HTTPS cover_url and falls back to server og:image", async () => {
     await POST(
       makeRequest({ url: "https://example.com", cover_url: "http://insecure.example.com/img.jpg" }),
       CTX
     );
 
     const call = vi.mocked(createItem).mock.calls[0];
-    expect(call[1].cover_url).toBeNull();
+    // Client HTTP cover_url is rejected; server og:image is used as fallback
+    expect(call[1].cover_url).toBe("https://cdn.example.com/og.jpg");
   });
 
   it("accepts a valid HTTPS cover_url", async () => {
@@ -120,5 +131,50 @@ describe("POST /api/items/link", () => {
 
     const call = vi.mocked(createItem).mock.calls[0];
     expect(call[1].cover_url).toBe("https://cdn.example.com/img.jpg");
+  });
+
+  // --- server-side metadata enrichment ---
+
+  it("uses server-fetched og:title when client provides no title", async () => {
+    await POST(makeRequest({ url: "https://example.com" }), CTX);
+
+    const call = vi.mocked(createItem).mock.calls[0];
+    expect(call[1].title).toBe("Server Og Title");
+  });
+
+  it("uses server-fetched og:title when client title is the hostname fallback", async () => {
+    await POST(makeRequest({ url: "https://example.com", title: "example.com" }), CTX);
+
+    const call = vi.mocked(createItem).mock.calls[0];
+    expect(call[1].title).toBe("Server Og Title");
+  });
+
+  it("uses server-fetched og:image as cover_url when client provides none", async () => {
+    await POST(makeRequest({ url: "https://example.com" }), CTX);
+
+    const call = vi.mocked(createItem).mock.calls[0];
+    expect(call[1].cover_url).toBe("https://cdn.example.com/og.jpg");
+  });
+
+  it("still creates item when server meta fetch fails (graceful fallback)", async () => {
+    vi.mocked(fetchPageMeta).mockRejectedValueOnce(new Error("fetch failed"));
+
+    const res = await POST(
+      makeRequest({ url: "https://example.com", title: "My Article" }),
+      CTX
+    );
+
+    expect(res.status).toBe(201);
+    const call = vi.mocked(createItem).mock.calls[0];
+    expect(call[1].title).toBe("My Article");
+  });
+
+  it("falls back to hostname when both client and server provide no title", async () => {
+    vi.mocked(fetchPageMeta).mockRejectedValueOnce(new Error("fetch failed"));
+
+    await POST(makeRequest({ url: "https://example.com" }), CTX);
+
+    const call = vi.mocked(createItem).mock.calls[0];
+    expect(call[1].title).toBe("example.com");
   });
 });

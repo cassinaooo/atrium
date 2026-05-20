@@ -3,6 +3,7 @@ import { JSDOM } from "jsdom";
 import createDOMPurify from "dompurify";
 import { auth } from "@/auth";
 import { createItem, getTopPosition } from "@/lib/db";
+import { fetchPageMeta } from "@/lib/extract";
 import { validatePublicUrl } from "@/lib/validate-url";
 import { rateLimit } from "@/lib/rate-limit";
 import { withLogging } from "@/lib/with-logging";
@@ -35,7 +36,7 @@ export const POST = withLogging(async (req) => {
     return NextResponse.json({ error: "Missing url" }, { status: 400 });
   }
 
-  // SSRF guard — still validate the URL even though we no longer fetch it server-side
+  // SSRF guard
   try {
     validatePublicUrl(url);
   } catch (e) {
@@ -50,7 +51,7 @@ export const POST = withLogging(async (req) => {
     { ALLOWED_TAGS, ALLOWED_ATTR, ALLOW_DATA_ATTR: false, FORCE_BODY: true }
   );
 
-  // Validate cover_url is a safe public HTTPS URL
+  // Validate client-supplied cover_url
   let safeCoverUrl: string | null = null;
   if (typeof cover_url === "string" && cover_url) {
     try {
@@ -62,13 +63,31 @@ export const POST = withLogging(async (req) => {
     }
   }
 
+  // Server-side metadata fetch for reliable title + thumbnail regardless of client CORS
+  const clientTitle = typeof title === "string" ? title.slice(0, 500) : null;
+  const hostname = new URL(url).hostname;
+  const metaResult = await fetchPageMeta(url).catch(() => null);
+
+  // Use server og:title unless client already provided a real title (not just hostname fallback)
+  const resolvedTitle = (clientTitle && clientTitle !== hostname)
+    ? clientTitle
+    : (metaResult?.title ?? clientTitle ?? hostname);
+
+  // Server og:image fills in when client didn't get one (e.g. CORS blocked)
+  const resolvedCoverUrl = safeCoverUrl ?? metaResult?.cover_url ?? null;
+
+  // Prefer client Readability excerpt (richer); fall back to server og:description
+  const resolvedExcerpt = typeof excerpt === "string"
+    ? excerpt.slice(0, 200)
+    : (metaResult?.excerpt ?? "");
+
   const position = await getTopPosition(session.user.id);
   const item = await createItem(session.user.id, {
     type: "link",
     url,
-    title: typeof title === "string" ? title.slice(0, 500) : new URL(url).hostname,
-    cover_url: safeCoverUrl,
-    excerpt: typeof excerpt === "string" ? excerpt.slice(0, 200) : "",
+    title: resolvedTitle,
+    cover_url: resolvedCoverUrl,
+    excerpt: resolvedExcerpt,
     content_html: cleanHtml,
     file_path: null,
     position,
