@@ -38,9 +38,9 @@ API integration tests (`tests/integration/api/`) mock all external deps and only
 **Starting the local Supabase stack (Docker):**
 
 ```bash
-supabase start          # starts containers; takes a few minutes first time (pulls images)
+supabase start          # first run pulls ~500 MB of images (postgres, gotrue, kong…) — allow 5–10 min
 supabase status         # shows local URL + publishable/secret keys
-supabase db reset       # applies migrations in supabase/migrations/
+supabase db reset       # applies migrations in supabase/migrations/ (restarts containers)
 supabase db query "…" --local   # run SQL against the local DB
 ```
 
@@ -50,13 +50,31 @@ The local stack credentials belong in `.env.local` (gitignored). The schema live
 supabase db query "INSERT INTO users (google_id, email, name) VALUES ('test-user', 'test@test.com', 'Test') ON CONFLICT (google_id) DO NOTHING" --local
 ```
 
-`.env.test` (gitignored) holds the same values — use it as source of truth when updating `.env.local`.
+`.env.test` (gitignored) is the source of truth — copy the values from `supabase status` there first, then sync to `.env.local`. After `supabase db reset` the dev server may need a restart since containers are recycled.
 
 ## Test layout
 
 - `tests/unit/` — Vitest, no server.
 - `tests/integration/api/` — Vitest, mocked auth/db, tests route handlers in-process.
-- `tests/integration/ui/` — Playwright. Default workflow: `supabase start`, then `/run-with-logs`, then `export BASE_URL=http://localhost:3000; npm run test:ui -- <spec>`. Screenshots are off by default; opt in per-run with `export SCREENSHOT_DIR=…`.
+- `tests/integration/ui/` — Playwright. Two workflows:
+
+  **Simplest (Playwright manages the server):**
+  ```bash
+  supabase start
+  npx playwright test tests/integration/ui/<spec>.spec.ts
+  ```
+  The `webServer` config in `playwright.config.ts` starts `npm run dev` with `DISABLE_AUTH=true` automatically and reuses an existing server if port 3000 is already up.
+
+  **When you also need logs (interactive dev):**
+  ```bash
+  supabase start
+  /run-with-logs          # starts server on 3000 (or 3001 if 3000 is busy)
+  export BASE_URL=http://localhost:3000
+  npm run test:ui -- <spec>
+  ```
+  Note: if another Next.js app is running on the same VM it may hold port 3000; check with `lsof -i :3000` and kill or use the port that `/run-with-logs` reports.
+
+  Screenshots are off by default; opt in per-run with `export SCREENSHOT_DIR=…`.
 
 Same-origin test fixtures live under `public/__test__/`.
 
