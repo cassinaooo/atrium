@@ -11,12 +11,6 @@ interface Props {
   dragHandleProps?: Record<string, any>;
 }
 
-const TYPE_LABEL: Record<string, string> = {
-  link: "Article",
-  pdf: "PDF",
-  epub: "EPUB",
-};
-
 function safeHttpsUrl(url: string | null): string | null {
   if (!url) return null;
   try {
@@ -78,9 +72,6 @@ export default function ItemCard({ item, dragHandleProps }: Props) {
           >
             {item.title}
           </Link>
-          <span className="flex-shrink-0 text-xs text-gray-400 bg-gray-100 rounded px-1.5 py-0.5">
-            {TYPE_LABEL[item.type] ?? item.type}
-          </span>
         </div>
 
         {item.excerpt && (
