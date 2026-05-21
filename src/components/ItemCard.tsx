@@ -7,8 +7,6 @@ import { useItems } from "@/context/ItemsContext";
 
 interface Props {
   item: Item;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  dragHandleProps?: Record<string, any>;
 }
 
 const TYPE_LABEL: Record<string, string> = {
@@ -37,7 +35,7 @@ function safeHref(url: string | null): string | null {
   }
 }
 
-export default function ItemCard({ item, dragHandleProps }: Props) {
+export default function ItemCard({ item }: Props) {
   const { removeItem, toggleRead } = useItems();
   const coverUrl = safeHttpsUrl(item.cover_url);
   const itemHref = safeHref(item.url);
@@ -48,15 +46,6 @@ export default function ItemCard({ item, dragHandleProps }: Props) {
         item.is_read ? "opacity-50" : ""
       }`}
     >
-      {/* Drag handle */}
-      <div
-        {...dragHandleProps}
-        className="flex-shrink-0 cursor-grab text-gray-300 hover:text-gray-500 select-none pt-1"
-        title="Drag to reorder"
-      >
-        ⠿
-      </div>
-
       {/* Cover image — proxied through Next.js image optimizer (no unoptimized flag) */}
       {coverUrl && (
         <div className="flex-shrink-0 w-16 h-16 relative rounded-lg overflow-hidden bg-gray-100">
