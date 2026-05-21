@@ -11,7 +11,7 @@ export default async function Home() {
 
   return (
     <ItemsProvider>
-      <div className="min-h-screen bg-gray-50 flex flex-col">
+      <div className="min-h-screen bg-gray-50 flex flex-col overflow-x-hidden">
         {/* Top nav */}
         <nav className="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
           <h1 className="font-bold text-gray-900 text-lg">Reader</h1>
