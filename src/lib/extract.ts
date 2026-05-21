@@ -12,6 +12,12 @@ export interface ExtractedContent {
   cover_url: string | null;
 }
 
+export interface PageMeta {
+  title: string;
+  cover_url: string | null;
+  excerpt: string;
+}
+
 const MAX_REDIRECTS = 5;
 const FETCH_TIMEOUT_MS = 15_000;
 const USER_AGENT =
@@ -25,7 +31,17 @@ async function safeSingleFetch(url: URL, signal: AbortSignal) {
   const { address, family } = await validatePublicUrlWithDns(url.toString());
   const agent = new Agent({
     connect: {
-      lookup: (_hostname, _options, cb) => cb(null, address, family),
+      // undici may pass `all: true` in options; Node's net module then expects
+      // an array result. Handle both forms so the IP-pinning works correctly.
+      lookup: (_hostname, options, cb) => {
+        if ((options as { all?: boolean }).all) {
+          (cb as unknown as (e: null, addrs: { address: string; family: number }[]) => void)(
+            null, [{ address, family }]
+          );
+        } else {
+          cb(null, address, family);
+        }
+      },
     },
   });
   try {
@@ -139,4 +155,56 @@ export async function extractFromUrl(url: string): Promise<ExtractedContent> {
     excerpt: (article.excerpt ?? "").slice(0, 200),
     cover_url,
   };
+}
+
+// Pure: extract og:title/description/image from already-fetched HTML.
+// Exported for unit testing without network calls.
+export function parsePageMeta(html: string, baseUrl: string): PageMeta {
+  const host = new URL(baseUrl).hostname;
+  const dom = new JSDOM(html, { url: baseUrl });
+  const doc = dom.window.document;
+
+  const ogTitle = doc.querySelector('meta[property="og:title"]')?.getAttribute("content");
+  const ogDesc = doc.querySelector('meta[property="og:description"]')?.getAttribute("content");
+  const ogImage = doc.querySelector('meta[property="og:image"]')?.getAttribute("content");
+  const pageTitle = doc.querySelector("title")?.textContent ?? null;
+
+  const title = (ogTitle || pageTitle || host).trim().slice(0, 500);
+
+  let cover_url: string | null = null;
+  if (ogImage) {
+    try {
+      validatePublicUrl(ogImage);
+      const parsed = new URL(ogImage);
+      if (parsed.protocol === "https:") cover_url = ogImage;
+    } catch {
+      cover_url = null;
+    }
+  }
+
+  return {
+    title,
+    cover_url,
+    excerpt: (ogDesc ?? "").slice(0, 200),
+  };
+}
+
+// Lightweight fetch of og:title, og:description, og:image — no Readability parsing.
+// Used by the link-save route to reliably populate metadata even when client-side
+// extraction fails due to CORS.
+export async function fetchPageMeta(url: string): Promise<PageMeta> {
+  validatePublicUrl(url);
+
+  const host = new URL(url).hostname;
+  const start = Date.now();
+
+  const res = await ssrfSafeFetch(url);
+  if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`);
+
+  const html = await res.text();
+  const result = parsePageMeta(html, url);
+
+  logger.info("extract.meta_done", { host, ms: Date.now() - start });
+
+  return result;
 }
