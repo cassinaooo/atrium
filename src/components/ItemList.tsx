@@ -1,17 +1,10 @@
 "use client";
 
-import { DragDropContext, Droppable, Draggable, DropResult } from "@hello-pangea/dnd";
 import { useItems } from "@/context/ItemsContext";
 import ItemCard from "./ItemCard";
 
 export default function ItemList() {
-  const { items, loading, reorder } = useItems();
-
-  function onDragEnd(result: DropResult) {
-    if (!result.destination) return;
-    if (result.destination.index === result.source.index) return;
-    reorder(result.draggableId, result.destination.index);
-  }
+  const { items, loading } = useItems();
 
   if (loading) {
     return (
@@ -34,34 +27,10 @@ export default function ItemList() {
   }
 
   return (
-    <DragDropContext onDragEnd={onDragEnd}>
-      <Droppable droppableId="items">
-        {(provided) => (
-          <div
-            {...provided.droppableProps}
-            ref={provided.innerRef}
-            className="flex flex-col gap-3 p-4"
-          >
-            {items.map((item, index) => (
-              <Draggable key={item.id} draggableId={item.id} index={index}>
-                {(provided, snapshot) => (
-                  <div
-                    ref={provided.innerRef}
-                    {...provided.draggableProps}
-                    className={snapshot.isDragging ? "rotate-1 scale-105" : ""}
-                  >
-                    <ItemCard
-                      item={item}
-                      dragHandleProps={provided.dragHandleProps ?? undefined as never}
-                    />
-                  </div>
-                )}
-              </Draggable>
-            ))}
-            {provided.placeholder}
-          </div>
-        )}
-      </Droppable>
-    </DragDropContext>
+    <div className="flex flex-col gap-3 p-4">
+      {items.map((item) => (
+        <ItemCard key={item.id} item={item} />
+      ))}
+    </div>
   );
 }
