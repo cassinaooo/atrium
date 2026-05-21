@@ -28,8 +28,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${geist.variable} h-full`}>
-      <body className="h-full font-sans antialiased">{children}</body>
+    <html lang="en" className={`${geist.variable} h-full overflow-x-hidden`}>
+      <body className="h-full font-sans antialiased overflow-x-hidden">{children}</body>
     </html>
   );
 }
