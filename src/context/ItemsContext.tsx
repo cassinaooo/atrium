@@ -9,7 +9,6 @@ import React, {
 } from "react";
 import type { Item } from "@/lib/db";
 import type { ExtractedContent } from "@/lib/extract-client";
-import { between } from "@/lib/positions";
 import {
   getOfflineItems,
   upsertOfflineItem,
@@ -24,7 +23,6 @@ interface ItemsContextValue {
   uploadFile: (file: File) => Promise<void>;
   removeItem: (id: string) => Promise<void>;
   toggleRead: (id: string) => Promise<void>;
-  reorder: (id: string, newIndex: number) => Promise<void>;
 }
 
 const ItemsContext = createContext<ItemsContextValue | null>(null);
@@ -139,34 +137,9 @@ export function ItemsProvider({ children }: { children: React.ReactNode }) {
     });
   }, [items]);
 
-  const reorder = useCallback(async (id: string, newIndex: number) => {
-    const sorted = [...items].sort((a, b) => a.position - b.position);
-    const currentIndex = sorted.findIndex((i) => i.id === id);
-    if (currentIndex === -1 || currentIndex === newIndex) return;
-
-    const without = sorted.filter((i) => i.id !== id);
-    const prevPosition = newIndex > 0 ? without[newIndex - 1].position : null;
-    const nextPosition = newIndex < without.length ? without[newIndex].position : null;
-    const newPosition = between(prevPosition, nextPosition);
-
-    const updated = sorted.map((i) =>
-      i.id === id ? { ...i, position: newPosition } : i
-    );
-    setItems(updated.sort((a, b) => a.position - b.position));
-
-    const item = items.find((i) => i.id === id)!;
-    await upsertOfflineItem({ ...item, position: newPosition });
-
-    await fetch("/api/items/reorder", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ id, prevPosition, nextPosition }),
-    });
-  }, [items]);
-
   return (
     <ItemsContext.Provider
-      value={{ items, loading, addLink, uploadFile, removeItem, toggleRead, reorder }}
+      value={{ items, loading, addLink, uploadFile, removeItem, toggleRead }}
     >
       {children}
     </ItemsContext.Provider>

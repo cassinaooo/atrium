@@ -109,7 +109,8 @@ tests/
     ├── api/
     │   └── items-link.test.ts    # route handler tests (auth + db mocked)
     └── ui/
-        └── login.spec.ts         # Playwright headless browser tests
+        ├── login.spec.ts         # Playwright headless browser tests
+        └── item-card.spec.ts     # ItemCard DOM assertions
 ```
 
 **Unit tests** have no external dependencies — run anywhere, instantly.
@@ -151,7 +152,7 @@ src/
 ├── context/ItemsContext.tsx  # Global state + offline sync
 └── lib/
     ├── db.ts                 # Supabase query functions
-    ├── positions.ts          # Fractional indexing for drag-and-drop order
+    ├── positions.ts          # Fractional indexing for item ordering (used by reorder API)
     ├── validate-url.ts       # SSRF guard for user-supplied URLs
     ├── extract.ts            # Server-side content extraction (Readability)
     ├── extract-client.ts     # Client-side content extraction fallback
