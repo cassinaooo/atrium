@@ -71,7 +71,6 @@ export default function FileReader({ item }: Props) {
           ←
         </Link>
         <h1 className="flex-1 font-medium text-white truncate">{item.title}</h1>
-        <span className="text-xs text-gray-500 uppercase">{item.type}</span>
       </header>
 
       <div className="flex-1 relative overflow-hidden">
