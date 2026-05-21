@@ -1,4 +1,6 @@
--- Run this in Supabase SQL editor to initialize your database
+-- Run this in the Supabase SQL editor to initialise a remote project.
+-- For local development, use `supabase db reset` instead — it applies
+-- supabase/migrations/ automatically.
 
 create extension if not exists "uuid-ossp";
 
