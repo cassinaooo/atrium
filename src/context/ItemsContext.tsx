@@ -8,12 +8,11 @@ import React, {
   useCallback,
 } from "react";
 import type { Item } from "@/lib/db";
-import type { ExtractedContent } from "@/lib/extract-client";
 
 interface ItemsContextValue {
   items: Item[];
   loading: boolean;
-  addLink: (url: string, extracted: ExtractedContent | null) => Promise<void>;
+  addLink: (url: string) => Promise<void>;
   removeItem: (id: string) => Promise<void>;
   archiveItem: (id: string) => Promise<void>;
   toggleRead: (id: string) => Promise<void>;
@@ -44,17 +43,11 @@ export function ItemsProvider({ children }: { children: React.ReactNode }) {
     return () => { cancelled = true; };
   }, []);
 
-  const addLink = useCallback(async (url: string, extracted: ExtractedContent | null) => {
+  const addLink = useCallback(async (url: string) => {
     const res = await fetch("/api/items/link", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        url,
-        title: extracted?.title ?? new URL(url).hostname,
-        content_html: extracted?.content_html ?? "",
-        excerpt: extracted?.excerpt ?? "",
-        cover_url: extracted?.cover_url ?? null,
-      }),
+      body: JSON.stringify({ url }),
     });
     if (!res.ok) throw new Error("Failed to save link");
     const { item } = await res.json();
