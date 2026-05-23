@@ -29,7 +29,17 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className={`${geist.variable} h-full overflow-x-hidden`}>
-      <body className="h-full font-sans antialiased overflow-x-hidden">{children}</body>
+      <body className="h-full font-sans antialiased overflow-x-hidden">
+        {children}
+        {/* Unregister any previously installed service worker from the old PWA setup */}
+        <script dangerouslySetInnerHTML={{ __html: `
+          if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.getRegistrations().then(function(regs) {
+              regs.forEach(function(r) { r.unregister(); });
+            });
+          }
+        `}} />
+      </body>
     </html>
   );
 }

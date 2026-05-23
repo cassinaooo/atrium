@@ -9,18 +9,11 @@ import React, {
 } from "react";
 import type { Item } from "@/lib/db";
 import type { ExtractedContent } from "@/lib/extract-client";
-import {
-  getOfflineItems,
-  upsertOfflineItem,
-  deleteOfflineItem,
-} from "@/lib/offline-db";
-import { syncFromServer } from "@/lib/sync";
 
 interface ItemsContextValue {
   items: Item[];
   loading: boolean;
   addLink: (url: string, extracted: ExtractedContent | null) => Promise<void>;
-  uploadFile: (file: File) => Promise<void>;
   removeItem: (id: string) => Promise<void>;
   toggleRead: (id: string) => Promise<void>;
 }
@@ -31,23 +24,16 @@ export function ItemsProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
 
-  // Load from IndexedDB first, then sync from server
   useEffect(() => {
     let cancelled = false;
 
     async function load() {
-      const local = await getOfflineItems();
-      if (!cancelled) setItems(local);
-
       try {
-        const fresh = await syncFromServer();
-        if (!cancelled && fresh.length > 0) {
-          // Re-fetch full sorted list from IndexedDB after sync
-          const updated = await getOfflineItems();
-          if (!cancelled) setItems(updated);
+        const res = await fetch("/api/items");
+        if (res.ok) {
+          const { items: fetched } = await res.json();
+          if (!cancelled) setItems(fetched);
         }
-      } catch {
-        // Offline — local data is what we have
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -71,54 +57,11 @@ export function ItemsProvider({ children }: { children: React.ReactNode }) {
     });
     if (!res.ok) throw new Error("Failed to save link");
     const { item } = await res.json();
-    await upsertOfflineItem(item);
-    setItems((prev) => [item, ...prev].sort((a, b) => a.position - b.position));
-  }, []);
-
-  const uploadFile = useCallback(async (file: File) => {
-    const contentType = file.type || "application/octet-stream";
-
-    // 1. Get signed upload URL
-    const res = await fetch("/api/items/file", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fileName: file.name, contentType }),
-    });
-    if (!res.ok) throw new Error("Failed to initiate upload");
-    const { signedUrl, filePath, type } = await res.json();
-
-    // 2. Upload directly to Supabase Storage
-    const uploadRes = await fetch(signedUrl, {
-      method: "PUT",
-      headers: { "Content-Type": contentType },
-      body: file,
-    });
-    if (!uploadRes.ok) throw new Error("Upload failed");
-
-    // 3. Store file blob locally for offline access
-    const arrayBuffer = await file.arrayBuffer();
-
-    // 4. Confirm item creation in DB
-    const confirmRes = await fetch("/api/items/file/confirm", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        filePath,
-        type,
-        title: file.name.replace(/\.[^.]+$/, ""),
-      }),
-    });
-    if (!confirmRes.ok) throw new Error("Failed to confirm upload");
-    const { item } = await confirmRes.json();
-
-    // Store with blob for offline reading
-    await upsertOfflineItem({ ...item, file_blob: arrayBuffer });
     setItems((prev) => [item, ...prev].sort((a, b) => a.position - b.position));
   }, []);
 
   const removeItem = useCallback(async (id: string) => {
     setItems((prev) => prev.filter((i) => i.id !== id));
-    await deleteOfflineItem(id);
     await fetch(`/api/items/${id}`, { method: "DELETE" });
   }, []);
 
@@ -129,7 +72,6 @@ export function ItemsProvider({ children }: { children: React.ReactNode }) {
     const item = items.find((i) => i.id === id);
     if (!item) return;
     const newVal = !item.is_read;
-    await upsertOfflineItem({ ...item, is_read: newVal });
     await fetch(`/api/items/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
@@ -139,7 +81,7 @@ export function ItemsProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <ItemsContext.Provider
-      value={{ items, loading, addLink, uploadFile, removeItem, toggleRead }}
+      value={{ items, loading, addLink, removeItem, toggleRead }}
     >
       {children}
     </ItemsContext.Provider>
