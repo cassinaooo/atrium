@@ -94,6 +94,7 @@ export const POST = withLogging(async (req) => {
     content_html: cleanHtml,
     position,
     is_read: false,
+    archival_status: "active",
   });
 
   return NextResponse.json({ item }, { status: 201 });
