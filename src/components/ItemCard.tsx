@@ -1,7 +1,6 @@
 "use client";
 
 import Image from "next/image";
-import Link from "next/link";
 import type { Item } from "@/lib/db";
 import { useItems } from "@/context/ItemsContext";
 
@@ -55,12 +54,20 @@ export default function ItemCard({ item }: Props) {
       {/* Content */}
       <div className="flex-1 min-w-0">
         <div className="flex items-start justify-between gap-2">
-          <Link
-            href={`/read/${item.id}`}
-            className="font-medium text-gray-900 hover:text-blue-600 line-clamp-2 leading-snug"
-          >
-            {item.title}
-          </Link>
+          {itemHref ? (
+            <a
+              href={itemHref}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium text-gray-900 hover:text-blue-600 line-clamp-2 leading-snug"
+            >
+              {item.title}
+            </a>
+          ) : (
+            <span className="font-medium text-gray-900 line-clamp-2 leading-snug">
+              {item.title}
+            </span>
+          )}
         </div>
 
         {item.excerpt && (
