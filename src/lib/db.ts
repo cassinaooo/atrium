@@ -48,28 +48,6 @@ export async function getItems(googleId: string): Promise<Item[]> {
   return items;
 }
 
-export async function getItemsSince(
-  googleId: string,
-  since: string
-): Promise<Item[]> {
-  const db = createServiceClient();
-  const start = Date.now();
-  const userId = await getUserId(googleId);
-  if (!userId) return [];
-
-  const { data } = await db
-    .from("items")
-    .select("*")
-    .eq("user_id", userId)
-    .gt("updated_at", since)
-    .order("position", { ascending: true });
-  // Returns all statuses so archival changes propagate to other devices
-
-  const items = (data as Item[]) ?? [];
-  logger.info("db.get_items_since", { count: items.length, ms: Date.now() - start });
-  return items;
-}
-
 export async function createItem(
   googleId: string,
   item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at">
