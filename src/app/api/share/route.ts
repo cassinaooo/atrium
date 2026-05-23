@@ -48,6 +48,7 @@ export const POST = withLogging(async (req) => {
       url: rawUrl,
       position,
       is_read: false,
+      archival_status: "active",
       ...extracted,
     });
   } catch {
@@ -62,6 +63,7 @@ export const POST = withLogging(async (req) => {
       content_html: null,
       position,
       is_read: false,
+      archival_status: "active",
     });
   }
 

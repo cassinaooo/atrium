@@ -1,6 +1,8 @@
 import { createServiceClient } from "./supabase";
 import { logger } from "./logger";
 
+export type ArchivalStatus = "active" | "archived" | "deleted";
+
 export interface Item {
   id: string;
   user_id: string;
@@ -12,6 +14,7 @@ export interface Item {
   content_html: string | null;
   position: number;
   is_read: boolean;
+  archival_status: ArchivalStatus;
   created_at: string;
   updated_at: string;
 }
@@ -37,6 +40,7 @@ export async function getItems(googleId: string): Promise<Item[]> {
     .from("items")
     .select("*")
     .eq("user_id", userId)
+    .eq("archival_status", "active")
     .order("position", { ascending: true });
 
   const items = (data as Item[]) ?? [];
@@ -59,6 +63,7 @@ export async function getItemsSince(
     .eq("user_id", userId)
     .gt("updated_at", since)
     .order("position", { ascending: true });
+  // Returns all statuses so archival changes propagate to other devices
 
   const items = (data as Item[]) ?? [];
   logger.info("db.get_items_since", { count: items.length, ms: Date.now() - start });
@@ -92,7 +97,7 @@ export async function createItem(
 export async function updateItem(
   googleId: string,
   id: string,
-  patch: Partial<Pick<Item, "title" | "is_read" | "position">>
+  patch: Partial<Pick<Item, "title" | "is_read" | "position" | "archival_status">>
 ): Promise<void> {
   const db = createServiceClient();
   const start = Date.now();
@@ -117,23 +122,14 @@ export async function deleteItem(
   googleId: string,
   id: string
 ): Promise<void> {
-  const db = createServiceClient();
-  const start = Date.now();
-  const userId = await getUserId(googleId);
-  if (!userId) throw new Error("User not found");
+  await updateItem(googleId, id, { archival_status: "deleted" });
+}
 
-  const { error } = await db
-    .from("items")
-    .delete()
-    .eq("id", id)
-    .eq("user_id", userId);
-
-  if (error) {
-    logger.error("db.delete_item_failed", { error: error.message, ms: Date.now() - start });
-    throw error;
-  }
-
-  logger.info("db.delete_item", { ms: Date.now() - start });
+export async function archiveItem(
+  googleId: string,
+  id: string
+): Promise<void> {
+  await updateItem(googleId, id, { archival_status: "archived" });
 }
 
 // Returns the smallest position value among all user's items

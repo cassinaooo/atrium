@@ -15,6 +15,7 @@ interface ItemsContextValue {
   loading: boolean;
   addLink: (url: string, extracted: ExtractedContent | null) => Promise<void>;
   removeItem: (id: string) => Promise<void>;
+  archiveItem: (id: string) => Promise<void>;
   toggleRead: (id: string) => Promise<void>;
 }
 
@@ -65,6 +66,15 @@ export function ItemsProvider({ children }: { children: React.ReactNode }) {
     await fetch(`/api/items/${id}`, { method: "DELETE" });
   }, []);
 
+  const archiveItem = useCallback(async (id: string) => {
+    setItems((prev) => prev.filter((i) => i.id !== id));
+    await fetch(`/api/items/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archival_status: "archived" }),
+    });
+  }, [items]);
+
   const toggleRead = useCallback(async (id: string) => {
     setItems((prev) =>
       prev.map((i) => (i.id === id ? { ...i, is_read: !i.is_read } : i))
@@ -81,7 +91,7 @@ export function ItemsProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <ItemsContext.Provider
-      value={{ items, loading, addLink, removeItem, toggleRead }}
+      value={{ items, loading, addLink, removeItem, archiveItem, toggleRead }}
     >
       {children}
     </ItemsContext.Provider>

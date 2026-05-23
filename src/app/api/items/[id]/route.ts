@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { updateItem, deleteItem } from "@/lib/db";
+import { updateItem, deleteItem, type ArchivalStatus } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
 
@@ -22,6 +22,10 @@ export const PATCH = withLogging(async (req, ctx) => {
   if (typeof body.position === "number" && isFinite(body.position)) {
     patch.position = body.position;
   }
+  const validStatuses: ArchivalStatus[] = ["active", "archived", "deleted"];
+  if (validStatuses.includes(body.archival_status)) {
+    patch.archival_status = body.archival_status as ArchivalStatus;
+  }
 
   if (Object.keys(patch).length === 0) {
     return NextResponse.json({ error: "No valid fields to update" }, { status: 400 });
@@ -42,3 +46,4 @@ export const DELETE = withLogging(async (req, ctx) => {
   await deleteItem(session.user.id, id);
   return NextResponse.json({ ok: true });
 });
+
