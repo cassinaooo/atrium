@@ -21,7 +21,7 @@ export default function ItemList() {
       <div className="flex flex-col items-center justify-center py-24 text-gray-400">
         <p className="text-4xl mb-4">📚</p>
         <p className="text-lg font-medium">Nothing saved yet</p>
-        <p className="text-sm mt-1">Paste a URL above or upload a PDF/EPUB</p>
+        <p className="text-sm mt-1">Paste a URL above to get started</p>
       </div>
     );
   }
