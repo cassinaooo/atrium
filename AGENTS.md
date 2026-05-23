@@ -31,6 +31,27 @@ Tests that exercise the real unauthenticated flow (`tests/integration/ui/login.s
 
 Each `SKILL.md` lists its typical chain at the bottom — read those before invoking.
 
+## First-run checklist (fresh VM / new clone)
+
+Run these once before anything else:
+
+```bash
+npm install                          # installs next and all deps — required before dev server
+npx playwright install chromium      # screenshot/UI-test skills fail without this
+git config user.email "you@example.com"
+git config user.name "Your Name"
+```
+
+Then create `.env.local` and `.env.test` (both gitignored, both required):
+
+```bash
+supabase start
+# copy Project URL, Publishable key, Secret key from `supabase status` output into both files
+# see .env.example and .env.test.example for the exact key names
+```
+
+> **Note:** The `/start-supabase` skill script (`start-supabase.sh`) is currently broken — its Python heredoc has an empty path literal instead of `$CONFIG`. Use `supabase start` directly instead of invoking the skill.
+
 ## Local development stack
 
 API integration tests (`tests/integration/api/`) mock all external deps and only need `AUTH_SECRET` — they run without a real DB. UI/Playwright tests need a real DB.
