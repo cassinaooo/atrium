@@ -100,9 +100,22 @@ If you add server-side HTML sanitization to the link route, use `sanitize-html`
 To verify the link route bundle stays jsdom-free after changes, grep the compiled
 output or check Vercel runtime logs for `ERR_REQUIRE_ESM`.
 
-## Shell command conventions
+## Prefer CLI tools over MCP servers
 
-The VM's permission system does **prefix matching on the full command string**, so commands that *start with* `VAR=…` (or a `VAR=$(…)` capture) are matched on the variable name, not the binary — and prompt even when the binary itself is pre-allowed.
+When both a CLI and an MCP server are available, **use the CLI first**. CLIs return complete output, are pre-approved in the allow list, and have no billing implications. Fall back to the MCP only for operations the CLI cannot do.
+
+| Service | Prefer | MCP fallback only for |
+|---|---|---|
+| Vercel | `vercel logs <url> --json`, `vercel inspect <id>` | cross-project queries |
+| Supabase | `supabase db query`, `supabase status`, `supabase logs` | org-level operations |
+| Google Cloud | `gcloud`, `gsutil` | complex resource graph queries |
+| GitHub | `gh pr list`, `gh pr view`, `gh issue list` | — |
+
+Deployment and traffic-mutating commands (`vercel deploy`, `vercel --prod`, etc.) are denied and require human approval regardless of whether you use CLI or MCP.
+
+## Running shell commands
+
+The VM permission system does **prefix matching on the full command string**.
 
 **Preferred — pass configuration as script flags:**
 
@@ -111,40 +124,30 @@ npm run test -- --grep "auth"
 node scripts/seed.js --env staging
 ```
 
-**When env vars are unavoidable, `export` them on a separate line:**
+**When env vars are unavoidable**, export on a separate line:
 
 ```bash
 # Good
 export NODE_ENV=test
 npm run test
 
-# Avoid — matched as NODE_ENV=…, prompts
+# Avoid — matched as NODE_ENV=…, not npm, will prompt
 NODE_ENV=test npm run test
 ```
 
-**Same for leading variable captures in compound commands:**
+**Leading variable captures** have the same issue:
 
 ```bash
 # Good
-TOKEN=$(gcloud auth print-access-token)
-curl -H "Authorization: Bearer $TOKEN" …
+TOKEN=<redacted-oauth-token>
+curl -H "Authorization: Bearer " …
 
-# Avoid — matched as TOKEN=…
-TOKEN=$(gcloud auth print-access-token) && curl …
+# Avoid — matched as TOKEN=…, will prompt
+TOKEN=<redacted-oauth-token> && curl …
 ```
 
-Pipes are fine — permission is determined by the first command (`gcloud … | jq .` matches as `gcloud:*`).
-
-## Tool preference: Vercel CLI over MCP
-
-For Vercel operations, **prefer the CLI**:
+**Piped commands** are fine — permission is determined by the first command:
 
 ```bash
-vercel logs <deployment-url> --json   # full stack traces
-vercel inspect <deployment-id>        # build output, function sizes, aliases
+gcloud auth print-access-token | jq .   # matched as gcloud:* ✓
 ```
-
-Fall back to the MCP only for things the CLI cannot do (cross-project queries).
-The MCP truncates table rows and can hit billing limits; the CLI returns complete
-structured JSON. Both `vercel logs` and `vercel inspect` are pre-approved in
-the allow list — no permission prompt.
