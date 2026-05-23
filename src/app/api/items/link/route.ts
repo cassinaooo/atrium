@@ -92,7 +92,6 @@ export const POST = withLogging(async (req) => {
     cover_url: resolvedCoverUrl,
     excerpt: resolvedExcerpt,
     content_html: cleanHtml,
-    file_path: null,
     position,
     is_read: false,
   });

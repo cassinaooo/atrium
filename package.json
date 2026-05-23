@@ -18,21 +18,16 @@
     "test:debug": "vitest --inspect-brk --single-thread"
   },
   "dependencies": {
-    "@ducanh2912/next-pwa": "^10.2.9",
     "@mozilla/readability": "^0.6.0",
     "@supabase/supabase-js": "^2.105.4",
     "@types/dompurify": "^3.0.5",
     "@types/jsdom": "^28.0.3",
-    "dexie": "^4.4.2",
     "dompurify": "^3.4.4",
-    "epubjs": "^0.3.93",
     "jsdom": "^29.1.1",
     "next": "16.2.6",
     "next-auth": "^5.0.0-beta.31",
-    "pdfjs-dist": "^5.7.284",
     "react": "19.2.4",
     "react-dom": "19.2.4",
-    "react-dropzone": "^15.0.0",
     "sanitize-html": "^2.17.4",
     "undici": "^7.25.0"
   },

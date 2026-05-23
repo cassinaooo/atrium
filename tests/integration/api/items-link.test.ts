@@ -42,7 +42,6 @@ const MOCK_ITEM: Item = {
   cover_url: null,
   excerpt: "",
   content_html: "",
-  file_path: null,
   position: -1,
   is_read: false,
   created_at: new Date().toISOString(),
