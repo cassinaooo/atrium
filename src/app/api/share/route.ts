@@ -49,7 +49,6 @@ export const POST = withLogging(async (req) => {
       position,
       is_read: false,
       ...extracted,
-      file_path: null,
     });
   } catch {
     // Best-effort: save with minimal metadata if extraction fails
@@ -61,7 +60,6 @@ export const POST = withLogging(async (req) => {
       cover_url: null,
       excerpt: null,
       content_html: null,
-      file_path: null,
       position,
       is_read: false,
     });
