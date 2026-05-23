@@ -1,14 +1,13 @@
 # Reader
 
-A personal reading list app. Save links, PDFs, and EPUBs. Read them offline.
+A personal reading list app. Save links and open them in your browser.
 
 ## Stack
 
 - **Next.js 16** (App Router, Node.js runtime)
-- **Supabase** — Postgres database + file storage
+- **Supabase** — Postgres database
 - **NextAuth v5** — Google OAuth
 - **Tailwind CSS v4**
-- **PWA** — offline reading via service worker + IndexedDB
 
 ## Setup
 
@@ -115,7 +114,7 @@ tests/
 
 **Unit tests** have no external dependencies — run anywhere, instantly.
 
-**API integration tests** import route handlers directly and mock `@/auth`, `@/lib/db`, and the rate limiter via `vi.mock`. They test the full request-handling logic (validation, sanitization, SSRF guards) without a running server or real database.
+**API integration tests** import route handlers directly and mock `@/auth`, `@/lib/db`, and the rate limiter via `vi.mock`. They test the full request-handling logic (validation, SSRF guards, og: metadata fetch) without a running server or real database.
 
 **UI integration tests** drive a real Chromium browser against the running Next.js dev server.
 
@@ -137,27 +136,23 @@ tests/
 src/
 ├── app/
 │   ├── api/
-│   │   ├── items/            # CRUD: GET, POST, PATCH, DELETE
-│   │   ├── items/link/       # POST — save a link with extracted content
-│   │   ├── items/file/       # POST — initiate file upload
-│   │   ├── items/file/confirm/  # POST — confirm upload, create item
+│   │   ├── items/            # GET — fetch all items
+│   │   ├── items/link/       # POST — save a link (server-side og: metadata)
 │   │   ├── items/reorder/    # POST — reorder items (fractional indexing)
-│   │   ├── items/[id]/file-url/ # GET — signed download URL
-│   │   ├── share/            # POST — Web Share API target
+│   │   ├── items/[id]/       # PATCH, DELETE — update or remove an item
+│   │   ├── share/            # POST — Web Share API target (Android)
 │   │   └── auth/[...nextauth]/ # NextAuth handler
 │   ├── login/                # Login page (Google OAuth)
-│   ├── read/[id]/            # Reader view (articles, PDFs, EPUBs)
 │   └── page.tsx              # Home — reading list dashboard
-├── components/               # AddItemBar, ItemCard, ItemList, LinkPreview
-├── context/ItemsContext.tsx  # Global state + offline sync
+├── components/               # AddItemBar, ItemCard, ItemList
+├── context/ItemsContext.tsx  # Global state (items, add, remove, toggleRead)
 └── lib/
     ├── db.ts                 # Supabase query functions
-    ├── positions.ts          # Fractional indexing for item ordering (used by reorder API)
+    ├── fetch-meta.ts         # Server-side og: tag fetch (no DOM, regex-only)
+    ├── extract.ts            # Server-side full extraction (Readability, share route only)
+    ├── ssrf-fetch.ts         # SSRF-safe fetch with DNS pinning
     ├── validate-url.ts       # SSRF guard for user-supplied URLs
-    ├── extract.ts            # Server-side content extraction (Readability)
-    ├── extract-client.ts     # Client-side content extraction fallback
-    ├── offline-db.ts         # IndexedDB via Dexie
-    ├── sync.ts               # Client ↔ server sync
+    ├── positions.ts          # Fractional indexing for item ordering
     ├── rate-limit.ts         # In-process sliding-window rate limiter
     └── logger.ts             # Structured JSON logger
 ```

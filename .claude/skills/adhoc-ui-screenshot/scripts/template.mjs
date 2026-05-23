@@ -43,16 +43,12 @@ async function snap(label) {
 await page.goto(BASE_URL, { waitUntil: 'networkidle' });
 await snap('home');
 
-// EXAMPLE: open the link-preview modal and screenshot each tab.
+// EXAMPLE: paste a URL, click Save, screenshot the new item in the list.
 // await page.click('input[type="url"]');
-// await page.keyboard.type(`${BASE_URL}/__test__/article.html`);
-// await page.getByRole('button', { name: 'Preview' }).click();
-// await page.getByRole('button', { name: 'Close preview' }).waitFor();
-// for (const tab of ['Readability', 'Full page', 'No JS']) {
-//   await page.getByRole('button', { name: tab }).click();
-//   await page.waitForTimeout(tab === 'Readability' ? 3000 : 1500);
-//   await snap(tab.toLowerCase().replace(/\s+/g, '-'));
-// }
+// await page.keyboard.type('https://example.com');
+// await page.getByRole('button', { name: 'Save' }).click();
+// await page.waitForLoadState('networkidle');
+// await snap('after-save');
 // ----------------------- END FLOW --------------------
 
 await browser.close();
