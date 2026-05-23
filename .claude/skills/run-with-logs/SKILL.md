@@ -11,7 +11,7 @@ Convenience wrapper for the dev-server-with-logging dance. Without this, every t
 
 ## When to use
 
-- Before running Playwright integration tests that need an authenticated home screen (`tests/integration/ui/readability.spec.ts` etc.).
+- Before running Playwright integration tests that need an authenticated home screen.
 - Before invoking `/attach-debugger` (which requires `--inspect`).
 - Whenever the user wants to look at server logs and the auto-started Playwright webServer hides them.
 
