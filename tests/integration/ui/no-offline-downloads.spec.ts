@@ -13,11 +13,12 @@ test.describe("No offline download feature", () => {
     await expect(page.locator('input[type="file"]')).not.toBeAttached();
   });
 
-  test("POST /api/items/file returns 404", async ({ request }) => {
+  test("POST /api/items/file returns 404 or 405 (route removed)", async ({ request }) => {
     const res = await request.post("/api/items/file", {
       data: { fileName: "test.pdf", contentType: "application/pdf" },
     });
-    expect(res.status()).toBe(404);
+    // 404 = no route; 405 = Next.js matched /api/items/[id] which has no POST handler
+    expect([404, 405]).toContain(res.status());
   });
 
   test("POST /api/items/file/confirm returns 404", async ({ request }) => {
