@@ -16,14 +16,6 @@ export default async function Home() {
         <nav className="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
           <h1 className="font-bold text-gray-900 text-lg">Reader</h1>
           <div className="flex items-center gap-3">
-            {session.user.image && (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={session.user.image}
-                alt={session.user.name ?? ""}
-                className="w-7 h-7 rounded-full"
-              />
-            )}
             <form
               action={async () => {
                 "use server";
