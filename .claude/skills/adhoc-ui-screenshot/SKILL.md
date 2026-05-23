@@ -1,6 +1,6 @@
 ---
 name: adhoc-ui-screenshot
-description: This skill should be used when the user asks for "screenshots of the app doing X", "walk through the UI and capture each step", "click through the preview modal and screenshot each tab", or any scripted multi-step Playwright flow that produces labelled screenshots. Use when the single-page /screenshot skill isn't enough because the scenario requires typing, clicking, navigating, or capturing multiple intermediate states.
+description: This skill should be used when the user asks for "screenshots of the app doing X", "walk through the UI and capture each step", "save a link and screenshot the result", or any scripted multi-step Playwright flow that produces labelled screenshots. Use when the single-page /screenshot skill isn't enough because the scenario requires typing, clicking, navigating, or capturing multiple intermediate states.
 argument-hint: <scenario description>
 allowed-tools: [Bash, Read, Write, Edit]
 ---
@@ -12,7 +12,7 @@ For multi-step UI scenarios that need a custom Playwright script. Output is a di
 ## When to use vs related skills
 
 - **`/screenshot <path>`** — one URL, one PNG. Use for "show me the home screen".
-- **`/adhoc-ui-screenshot`** (this) — scripted interaction, N labelled PNGs. Use for "open the preview modal and screenshot each tab".
+- **`/adhoc-ui-screenshot`** (this) — scripted interaction, N labelled PNGs. Use for "save a URL and screenshot each step".
 - **`/interpret-screenshot-with-gemini`** — interpret a PNG without loading it into context. Pipe outputs of either screenshot skill through this when you need to read the visual but don't need a thumbnail.
 - **`/run-with-logs`** — almost always invoke this *before* this skill so the auth-disabled dev server is running with logs captured.
 - **`/upload-to-transfer`** — for each PNG produced, get a signed share link.
@@ -45,7 +45,6 @@ For multi-step UI scenarios that need a custom Playwright script. Output is a di
 
 - Default viewport is Galaxy Z Fold 6 unfolded portrait (884×1104, DPR 0.5). Override via the `Browser context` block in the template if a different form factor is needed.
 - For UI that needs DB-backed data (reading list, saved items), run `supabase start` first and ensure `.env.local` points at the local stack (see AGENTS.md). Seed a test user for DISABLE_AUTH if needed.
-- The companion integration test `tests/integration/ui/readability.spec.ts` already supports `SCREENSHOT_DIR=…` for the readability flow specifically — prefer that over a fresh ad-hoc script when the scenario is already covered.
 - **Playwright import in /tmp scripts**: The template's bare `import { chromium } from 'playwright'` only works from inside the project root. When running from `/tmp/`, use the full path and default import:
   ```javascript
   import pkg from '/home/claude/projects/reader-app/node_modules/playwright/index.js';
