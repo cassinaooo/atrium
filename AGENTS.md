@@ -134,3 +134,17 @@ TOKEN=$(gcloud auth print-access-token) && curl …
 ```
 
 Pipes are fine — permission is determined by the first command (`gcloud … | jq .` matches as `gcloud:*`).
+
+## Tool preference: Vercel CLI over MCP
+
+For Vercel operations, **prefer the CLI**:
+
+```bash
+vercel logs <deployment-url> --json   # full stack traces
+vercel inspect <deployment-id>        # build output, function sizes, aliases
+```
+
+Fall back to the MCP only for things the CLI cannot do (cross-project queries).
+The MCP truncates table rows and can hit billing limits; the CLI returns complete
+structured JSON. Both `vercel logs` and `vercel inspect` are pre-approved in
+the allow list — no permission prompt.
