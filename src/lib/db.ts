@@ -1,18 +1,15 @@
 import { createServiceClient } from "./supabase";
 import { logger } from "./logger";
 
-export type ItemType = "link" | "pdf" | "epub";
-
 export interface Item {
   id: string;
   user_id: string;
-  type: ItemType;
+  type: "link";
   title: string;
   url: string | null;
   cover_url: string | null;
   excerpt: string | null;
   content_html: string | null;
-  file_path: string | null;
   position: number;
   is_read: boolean;
   created_at: string;
