@@ -21,14 +21,14 @@ vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }));
 
-vi.mock("@/lib/extract", () => ({
+vi.mock("@/lib/fetch-meta", () => ({
   fetchPageMeta: vi.fn(),
 }));
 
 // Imports resolved after mocks are registered
 import { auth } from "@/auth";
 import { createItem, getTopPosition } from "@/lib/db";
-import { fetchPageMeta } from "@/lib/extract";
+import { fetchPageMeta } from "@/lib/fetch-meta";
 import { POST } from "@/app/api/items/link/route";
 
 const MOCK_SESSION = { user: { id: "google-uid-abc", email: "test@example.com" } };

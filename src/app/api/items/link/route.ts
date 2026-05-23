@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
-import { JSDOM } from "jsdom";
-import createDOMPurify from "dompurify";
+import sanitizeHtml from "sanitize-html";
 import { auth } from "@/auth";
 import { createItem, getTopPosition } from "@/lib/db";
-import { fetchPageMeta } from "@/lib/extract";
+import { fetchPageMeta } from "@/lib/fetch-meta";
 import { validatePublicUrl } from "@/lib/validate-url";
 import { rateLimit } from "@/lib/rate-limit";
 import { withLogging } from "@/lib/with-logging";
@@ -16,7 +15,6 @@ const ALLOWED_TAGS = [
   "img", "figure", "figcaption", "table", "thead", "tbody", "tr",
   "th", "td", "div", "span", "hr",
 ];
-const ALLOWED_ATTR = ["href", "src", "alt", "title", "target", "rel"];
 
 export const POST = withLogging(async (req) => {
   const session = await auth();
@@ -43,12 +41,16 @@ export const POST = withLogging(async (req) => {
     return NextResponse.json({ error: (e as Error).message }, { status: 400 });
   }
 
-  // Sanitize client-supplied HTML server-side before storage
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const DOMPurify = createDOMPurify(new JSDOM("").window as any);
-  const cleanHtml = DOMPurify.sanitize(
+  // Sanitize client-supplied HTML server-side before storage.
+  // Uses sanitize-html (no DOM dependency) so this route never loads jsdom.
+  const cleanHtml = sanitizeHtml(
     typeof content_html === "string" ? content_html : "",
-    { ALLOWED_TAGS, ALLOWED_ATTR, ALLOW_DATA_ATTR: false, FORCE_BODY: true }
+    {
+      allowedTags: ALLOWED_TAGS,
+      allowedAttributes: { "*": ["href", "src", "alt", "title", "target", "rel"] },
+      allowedSchemes: ["https", "http", "mailto"],
+      disallowedTagsMode: "discard",
+    }
   );
 
   // Validate client-supplied cover_url
@@ -63,10 +65,11 @@ export const POST = withLogging(async (req) => {
     }
   }
 
-  // Server-side metadata fetch for reliable title + thumbnail regardless of client CORS
+  // Server-side metadata fetch for reliable title + thumbnail regardless of client CORS.
+  // 5 s cap keeps total route time safely under Vercel's 10 s function limit.
   const clientTitle = typeof title === "string" ? title.slice(0, 500) : null;
   const hostname = new URL(url).hostname;
-  const metaResult = await fetchPageMeta(url).catch(() => null);
+  const metaResult = await fetchPageMeta(url, 5_000).catch(() => null);
 
   // Use server og:title unless client already provided a real title (not just hostname fallback)
   const resolvedTitle = (clientTitle && clientTitle !== hostname)
