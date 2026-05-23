@@ -78,6 +78,28 @@ supabase db query "INSERT INTO users (google_id, email, name) VALUES ('test-user
 
 Same-origin test fixtures live under `public/__test__/`.
 
+## Server-side module boundaries
+
+`jsdom` v29 has a hard runtime incompatibility with Vercel's Node.js runtime: it
+synchronously `require()`s `@exodus/bytes` (ESM-only), which throws `ERR_REQUIRE_ESM`
+instantly. **Never import `jsdom` or `dompurify` in `src/app/api/items/link/route.ts`
+or any module it imports.**
+
+The lib split that enforces this boundary:
+
+| File | Imports jsdom? | Used by |
+|---|---|---|
+| `src/lib/ssrf-fetch.ts` | No | fetch-meta, extract |
+| `src/lib/fetch-meta.ts` | **No** | link route |
+| `src/lib/extract.ts` | Yes (Readability) | share route only |
+
+If you add server-side HTML sanitization to the link route, use `sanitize-html`
+(already a dependency). If you need to parse HTML metadata without a DOM, extend
+`fetch-meta.ts` with regex.
+
+To verify the link route bundle stays jsdom-free after changes, grep the compiled
+output or check Vercel runtime logs for `ERR_REQUIRE_ESM`.
+
 ## Shell command conventions
 
 The VM's permission system does **prefix matching on the full command string**, so commands that *start with* `VAR=…` (or a `VAR=$(…)` capture) are matched on the variable name, not the binary — and prompt even when the binary itself is pre-allowed.

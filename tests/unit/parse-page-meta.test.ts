@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parsePageMeta } from "@/lib/extract";
+import { parsePageMeta } from "@/lib/fetch-meta";
 
 const BASE = "https://example.com/article";
 
