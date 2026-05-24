@@ -23,12 +23,25 @@ resource "vercel_project" "reader_app" {
   team_id   = var.vercel_team_id
   framework = "nextjs"
 
-  # Omitting ignore_command = "Automatic" in the Vercel UI.
-  # Set to a shell expression here if you ever need to skip builds conditionally.
+  # ignore_command omitted = "Automatic" in the Vercel UI.
 
   git_repository = {
     type              = "github"
     repo              = "cassinaooo/reader-app"
     production_branch = "main"
+  }
+
+  vercel_authentication = {
+    deployment_type = "standard_protection"
+  }
+
+  oidc_token_config = {
+    enabled     = true
+    issuer_mode = "team"
+  }
+
+  lifecycle {
+    # Vercel auto-generates this secret; managing it via Terraform would rotate it.
+    ignore_changes = [protection_bypass_for_automation_secret]
   }
 }
