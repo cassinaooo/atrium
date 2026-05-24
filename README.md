@@ -2,6 +2,16 @@
 
 A personal reading list app. Save links and open them in your browser.
 
+## Installing as a PWA
+
+Reader is installable as a Progressive Web App on Android and desktop Chrome.
+
+**Android:** open the app in Chrome → tap the three-dot menu → **Add to Home screen**.
+
+**Desktop Chrome:** visit the app → click the **⊕ install** icon in the address bar (or three-dot menu → **Cast, save, and share → Install page as app**).
+
+Once installed, Reader opens in its own standalone window without browser chrome.
+
 ## Stack
 
 - **Next.js 16** (App Router, Node.js runtime)
