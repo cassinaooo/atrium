@@ -1,0 +1,93 @@
+locals {
+  project_id     = vercel_project.reader_app.id
+  team_id        = var.vercel_team_id
+  prod_preview   = toset(["production", "preview"])
+  proxy_url      = "https://<legacy-deploy>.vercel.app/api/auth"
+}
+
+# ── Shared secrets (production + preview) ────────────────────────────────────
+
+# Import: terraform import vercel_project_environment_variable.auth_secret <vercel-team-id>/<vercel-project-id>/a6C6bzp7EuYB8UDm
+resource "vercel_project_environment_variable" "auth_secret" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "AUTH_SECRET"
+  value      = var.auth_secret
+  target     = local.prod_preview
+}
+
+# Import: terraform import vercel_project_environment_variable.auth_google_id <vercel-team-id>/<vercel-project-id>/filG9034S5Yvm31w
+resource "vercel_project_environment_variable" "auth_google_id" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "AUTH_GOOGLE_ID"
+  value      = var.auth_google_id
+  target     = local.prod_preview
+}
+
+# Import: terraform import vercel_project_environment_variable.auth_google_secret <vercel-team-id>/<vercel-project-id>/tQAcF3ZrxtHbJiQA
+resource "vercel_project_environment_variable" "auth_google_secret" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "AUTH_GOOGLE_SECRET"
+  value      = var.auth_google_secret
+  target     = local.prod_preview
+}
+
+# Import: terraform import vercel_project_environment_variable.supabase_url <vercel-team-id>/<vercel-project-id>/MBNy3sm9wzcivnGJ
+resource "vercel_project_environment_variable" "supabase_url" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "NEXT_PUBLIC_SUPABASE_URL"
+  value      = var.supabase_url
+  target     = local.prod_preview
+}
+
+# Import: terraform import vercel_project_environment_variable.supabase_publishable_key <vercel-team-id>/<vercel-project-id>/vJ7WUP3ZYL3hgTIT
+resource "vercel_project_environment_variable" "supabase_publishable_key" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
+  value      = var.supabase_publishable_key
+  target     = local.prod_preview
+}
+
+# Import: terraform import vercel_project_environment_variable.supabase_secret_key <vercel-team-id>/<vercel-project-id>/vTfmsQB4FD7VAgug
+resource "vercel_project_environment_variable" "supabase_secret_key" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "SUPABASE_SECRET_KEY"
+  value      = var.supabase_secret_key
+  target     = local.prod_preview
+}
+
+# ── Auth redirect proxy (production + preview, separate Vercel records) ───────
+
+# Import: terraform import vercel_project_environment_variable.auth_redirect_proxy_url_prod <vercel-team-id>/<vercel-project-id>/n3cAA06TWIM9p7wO
+resource "vercel_project_environment_variable" "auth_redirect_proxy_url_prod" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "AUTH_REDIRECT_PROXY_URL"
+  value      = local.proxy_url
+  target     = toset(["production"])
+}
+
+# Import: terraform import vercel_project_environment_variable.auth_redirect_proxy_url_preview <vercel-team-id>/<vercel-project-id>/dYV5lkqxxaUrsTnO
+resource "vercel_project_environment_variable" "auth_redirect_proxy_url_preview" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "AUTH_REDIRECT_PROXY_URL"
+  value      = local.proxy_url
+  target     = toset(["preview"])
+}
+
+# ── Preview-only ──────────────────────────────────────────────────────────────
+
+# Import: terraform import vercel_project_environment_variable.disable_auth <vercel-team-id>/<vercel-project-id>/O6XU0OWtnMuUwC0M
+resource "vercel_project_environment_variable" "disable_auth" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "DISABLE_AUTH"
+  value      = "true"
+  target     = toset(["preview"])
+}
