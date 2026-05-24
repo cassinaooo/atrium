@@ -14,6 +14,7 @@ resource "vercel_project_environment_variable" "auth_secret" {
   key        = "AUTH_SECRET"
   value      = var.auth_secret
   target     = local.prod_preview
+  sensitive  = true
 }
 
 # Import: terraform import vercel_project_environment_variable.auth_google_id team_ZUV9snRPvaIUeUq4CEKD90LD/prj_7ktBJl0clYpOFG712ctxuuqor4Ek/filG9034S5Yvm31w
@@ -23,6 +24,7 @@ resource "vercel_project_environment_variable" "auth_google_id" {
   key        = "AUTH_GOOGLE_ID"
   value      = var.auth_google_id
   target     = local.prod_preview
+  sensitive  = true
 }
 
 # Import: terraform import vercel_project_environment_variable.auth_google_secret team_ZUV9snRPvaIUeUq4CEKD90LD/prj_7ktBJl0clYpOFG712ctxuuqor4Ek/tQAcF3ZrxtHbJiQA
@@ -32,6 +34,7 @@ resource "vercel_project_environment_variable" "auth_google_secret" {
   key        = "AUTH_GOOGLE_SECRET"
   value      = var.auth_google_secret
   target     = local.prod_preview
+  sensitive  = true
 }
 
 # Import: terraform import vercel_project_environment_variable.supabase_url team_ZUV9snRPvaIUeUq4CEKD90LD/prj_7ktBJl0clYpOFG712ctxuuqor4Ek/MBNy3sm9wzcivnGJ
@@ -41,6 +44,7 @@ resource "vercel_project_environment_variable" "supabase_url" {
   key        = "NEXT_PUBLIC_SUPABASE_URL"
   value      = var.supabase_url
   target     = local.prod_preview
+  sensitive  = true
 }
 
 # Import: terraform import vercel_project_environment_variable.supabase_publishable_key team_ZUV9snRPvaIUeUq4CEKD90LD/prj_7ktBJl0clYpOFG712ctxuuqor4Ek/vJ7WUP3ZYL3hgTIT
@@ -50,6 +54,7 @@ resource "vercel_project_environment_variable" "supabase_publishable_key" {
   key        = "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY"
   value      = var.supabase_publishable_key
   target     = local.prod_preview
+  sensitive  = true
 }
 
 # Import: terraform import vercel_project_environment_variable.supabase_secret_key team_ZUV9snRPvaIUeUq4CEKD90LD/prj_7ktBJl0clYpOFG712ctxuuqor4Ek/vTfmsQB4FD7VAgug
@@ -59,6 +64,7 @@ resource "vercel_project_environment_variable" "supabase_secret_key" {
   key        = "SUPABASE_SECRET_KEY"
   value      = var.supabase_secret_key
   target     = local.prod_preview
+  sensitive  = true
 }
 
 # ── Auth redirect proxy (production + preview, separate Vercel records) ───────
