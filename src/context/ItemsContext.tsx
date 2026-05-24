@@ -9,12 +9,17 @@ import React, {
 } from "react";
 import type { Item } from "@/lib/db";
 
+export type ItemsView = "active" | "archived";
+
 interface ItemsContextValue {
   items: Item[];
   loading: boolean;
+  view: ItemsView;
+  setView: (v: ItemsView) => void;
   addLink: (url: string) => Promise<void>;
   removeItem: (id: string) => Promise<void>;
   archiveItem: (id: string) => Promise<void>;
+  unarchiveItem: (id: string) => Promise<void>;
   toggleRead: (id: string) => Promise<void>;
 }
 
@@ -23,13 +28,30 @@ const ItemsContext = createContext<ItemsContextValue | null>(null);
 export function ItemsProvider({ children }: { children: React.ReactNode }) {
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
+  const [view, setViewState] = useState<ItemsView>("active");
+
+  const load = useCallback(async (v: ItemsView) => {
+    setLoading(true);
+    try {
+      const url = v === "archived" ? "/api/items?status=archived" : "/api/items";
+      const res = await fetch(url);
+      if (res.ok) {
+        const { items: fetched } = await res.json();
+        setItems(fetched);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
 
-    async function load() {
+    async function loadOnce() {
+      setLoading(true);
       try {
-        const res = await fetch("/api/items");
+        const url = view === "archived" ? "/api/items?status=archived" : "/api/items";
+        const res = await fetch(url);
         if (res.ok) {
           const { items: fetched } = await res.json();
           if (!cancelled) setItems(fetched);
@@ -39,8 +61,12 @@ export function ItemsProvider({ children }: { children: React.ReactNode }) {
       }
     }
 
-    load();
+    loadOnce();
     return () => { cancelled = true; };
+  }, [view]);
+
+  const setView = useCallback((v: ItemsView) => {
+    setViewState(v);
   }, []);
 
   const addLink = useCallback(async (url: string) => {
@@ -66,7 +92,16 @@ export function ItemsProvider({ children }: { children: React.ReactNode }) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ archival_status: "archived" }),
     });
-  }, [items]);
+  }, []);
+
+  const unarchiveItem = useCallback(async (id: string) => {
+    setItems((prev) => prev.filter((i) => i.id !== id));
+    await fetch(`/api/items/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ archival_status: "active" }),
+    });
+  }, []);
 
   const toggleRead = useCallback(async (id: string) => {
     setItems((prev) =>
@@ -84,7 +119,7 @@ export function ItemsProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <ItemsContext.Provider
-      value={{ items, loading, addLink, removeItem, archiveItem, toggleRead }}
+      value={{ items, loading, view, setView, addLink, removeItem, archiveItem, unarchiveItem, toggleRead }}
     >
       {children}
     </ItemsContext.Provider>

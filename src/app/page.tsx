@@ -4,6 +4,7 @@ import { signOut } from "@/auth";
 import { ItemsProvider } from "@/context/ItemsContext";
 import AddItemBar from "@/components/AddItemBar";
 import ItemList from "@/components/ItemList";
+import ViewTabs from "@/components/ViewTabs";
 
 export default async function Home() {
   const session = await auth();
@@ -32,10 +33,13 @@ export default async function Home() {
           </div>
         </nav>
 
-        {/* URL + file input */}
+        {/* Tab toggle */}
+        <ViewTabs />
+
+        {/* URL input — only shown in active view */}
         <AddItemBar />
 
-        {/* Reading stack */}
+        {/* List */}
         <div className="flex-1 max-w-2xl w-full mx-auto">
           <ItemList />
         </div>
