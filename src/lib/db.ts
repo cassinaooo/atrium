@@ -110,6 +110,31 @@ export async function archiveItem(
   await updateItem(googleId, id, { archival_status: "archived" });
 }
 
+export async function unarchiveItem(
+  googleId: string,
+  id: string
+): Promise<void> {
+  await updateItem(googleId, id, { archival_status: "active" });
+}
+
+export async function getArchivedItems(googleId: string): Promise<Item[]> {
+  const db = createServiceClient();
+  const start = Date.now();
+  const userId = await getUserId(googleId);
+  if (!userId) return [];
+
+  const { data } = await db
+    .from("items")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("archival_status", "archived")
+    .order("updated_at", { ascending: false });
+
+  const items = (data as Item[]) ?? [];
+  logger.info("db.get_archived_items", { count: items.length, ms: Date.now() - start });
+  return items;
+}
+
 // Returns the smallest position value among all user's items
 export async function getTopPosition(googleId: string): Promise<number> {
   const db = createServiceClient();

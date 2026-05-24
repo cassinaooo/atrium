@@ -34,7 +34,7 @@ function safeHref(url: string | null): string | null {
 const THRESHOLD = 80;
 
 export default function ItemCard({ item }: Props) {
-  const { removeItem, archiveItem } = useItems();
+  const { removeItem, archiveItem, unarchiveItem, view } = useItems();
   const [offsetX, setOffsetX] = useState(0);
   const [dragging, setDragging] = useState(false);
 
@@ -50,7 +50,7 @@ export default function ItemCard({ item }: Props) {
           setTimeout(() => removeItem(item.id), 220);
         } else if (triggered && mx > 0) {
           setOffsetX(600);
-          setTimeout(() => archiveItem(item.id), 220);
+          setTimeout(() => view === "archived" ? unarchiveItem(item.id) : archiveItem(item.id), 220);
         } else {
           setOffsetX(0);
         }
@@ -77,7 +77,7 @@ export default function ItemCard({ item }: Props) {
         }`}
       >
         <span className="text-white text-2xl select-none" aria-hidden>
-          {offsetX <= 0 ? "🗑" : "📦"}
+          {offsetX <= 0 ? "🗑" : view === "archived" ? "↩️" : "📦"}
         </span>
       </div>
 
