@@ -64,6 +64,14 @@ describe("parsePageMeta", () => {
     expect(result.cover_url).toBe("https://cdn.example.com/img.jpg");
   });
 
+  it("resolves a root-relative og:image against the base URL", () => {
+    const result = parsePageMeta(
+      html(`<meta property="og:image" content="/static/og.png" />`),
+      BASE
+    );
+    expect(result.cover_url).toBe("https://example.com/static/og.png");
+  });
+
   it("rejects HTTP og:image (non-HTTPS)", () => {
     const result = parsePageMeta(
       html(`<meta property="og:image" content="http://cdn.example.com/img.jpg" />`),

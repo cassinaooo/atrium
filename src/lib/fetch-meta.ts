@@ -48,9 +48,12 @@ export function parsePageMeta(html: string, baseUrl: string): PageMeta {
   let cover_url: string | null = null;
   if (rawOgImage) {
     try {
-      validatePublicUrl(rawOgImage);
-      const parsed = new URL(rawOgImage);
-      if (parsed.protocol === "https:") cover_url = rawOgImage;
+      // Accept absolute URLs (https?://) and root-/protocol-relative paths (//)
+      // but reject free-form strings like "not a url at all"
+      if (!/^https?:\/\/|^\//.test(rawOgImage)) throw new Error("not URL-shaped");
+      const resolved = new URL(rawOgImage, baseUrl).href;
+      validatePublicUrl(resolved);
+      if (new URL(resolved).protocol === "https:") cover_url = resolved;
     } catch {
       cover_url = null;
     }
