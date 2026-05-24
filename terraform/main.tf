@@ -5,6 +5,11 @@ terraform {
       version = "~> 2.0"
     }
   }
+
+  backend "gcs" {
+    bucket = "reader-app-496702-app-tfstate"
+    prefix = "terraform/state"
+  }
 }
 
 provider "vercel" {
