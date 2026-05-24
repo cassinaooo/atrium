@@ -7,7 +7,9 @@ export default function AddItemBar() {
   const [url, setUrl] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const { addLink } = useItems();
+  const { addLink, view } = useItems();
+
+  if (view === "archived") return null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
