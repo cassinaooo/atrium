@@ -1,0 +1,10 @@
+# Copy to terraform.tfvars (gitignored) and fill in real values.
+# Get vercel_api_token from: https://vercel.com/account/tokens
+
+vercel_api_token         = ""
+auth_secret              = ""   # openssl rand -base64 32
+auth_google_id           = ""
+auth_google_secret       = ""
+supabase_url             = ""   # https://your-project.supabase.co
+supabase_publishable_key = ""   # sb_publishable_...
+supabase_secret_key      = ""   # sb_secret_...
