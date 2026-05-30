@@ -180,9 +180,11 @@ test.describe("Drag to reorder", () => {
     expect(styles.transform).toBe("none");
     expect(styles.opacity).toBe("1");
 
-    // Pixel-level snapshot comparison
+    // Pixel-level snapshot comparison. Mask the lower-right date — it reflects
+    // the seed row's created_at (≈ today), which would otherwise change daily.
     await expect(card).toHaveScreenshot("item-card-idle.png", {
       maxDiffPixelRatio: 0.01,
+      mask: [card.locator('[data-testid="card-date"]')],
     });
   });
 });

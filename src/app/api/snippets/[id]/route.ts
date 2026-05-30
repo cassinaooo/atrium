@@ -32,7 +32,8 @@ export const PATCH = withLogging(async (req, ctx) => {
   }
 
   const { id } = await ctx!.params!;
-  const body = await req.json();
+  // Tolerate an empty / malformed body instead of throwing a 500.
+  const body = await req.json().catch(() => ({}));
 
   // Explicit field whitelist — never forward the raw body to the DB.
   const patch: Record<string, unknown> = {};

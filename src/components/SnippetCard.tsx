@@ -6,6 +6,7 @@ import { useDrag } from "@use-gesture/react";
 import type { Snippet } from "@/lib/snippets-db";
 import { useSnippets } from "@/context/SnippetsContext";
 import { bodyPreview, countWords, listenMinutes } from "@/lib/snippet-stats";
+import { formatCardDate } from "@/lib/format-date";
 
 interface Props {
   snippet: Snippet;
@@ -98,9 +99,16 @@ export default function SnippetCard({ snippet }: Props) {
           <p className="mt-1 text-sm text-gray-500 line-clamp-3">{preview}</p>
         )}
 
-        <p className="mt-2 text-xs text-gray-400">
-          {words} {words === 1 ? "word" : "words"} · ~{minutes} min listen
-        </p>
+        {/* Footer: stats (left) and timestamp (lower-right). Active view shows
+            date added; archive shows date archived (updated_at). */}
+        <div className="mt-2 flex items-end justify-between gap-2">
+          <p className="min-w-0 truncate text-xs text-gray-400">
+            {words} {words === 1 ? "word" : "words"} · ~{minutes} min listen
+          </p>
+          <span data-testid="card-date" className="flex-shrink-0 text-xs text-gray-400">
+            {formatCardDate(view === "archived" ? snippet.updated_at : snippet.created_at)}
+          </span>
+        </div>
       </div>
     </div>
   );
