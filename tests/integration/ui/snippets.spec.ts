@@ -195,6 +195,23 @@ test.describe("Snippets", () => {
     expect(remaining).toHaveLength(0);
   });
 
+  test("share-target POST replies 303 (POST->GET) so the PWA doesn't crash on launch", async ({ page }) => {
+    // The installed-PWA crash was a 307 redirect re-POSTing to a GET-only page.
+    // Verify the real server now answers with 303 See Other + a GET destination.
+    const textShare = await page.request.post("/api/share", {
+      form: { text: "A shared thought to keep." },
+      maxRedirects: 0,
+    });
+    expect(textShare.status()).toBe(303);
+    expect(textShare.headers()["location"]).toContain("/snippets/new");
+
+    const emptyShare = await page.request.post("/api/share", {
+      form: {},
+      maxRedirects: 0,
+    });
+    expect(emptyShare.status()).toBe(303);
+  });
+
   test("archiving a snippet moves it to the Archive tab with a type badge", async ({ page }) => {
     const [snip] = (await supaInsert("snippets", [
       { user_id: uid, title: "Archive me", body_markdown: "body to archive", position: 1 },
@@ -211,7 +228,32 @@ test.describe("Snippets", () => {
     // Present in the Archive tab, badged as a Snippet.
     await page.goto("/archive");
     const card = page.getByTestId("snippet-card").filter({ hasText: "Archive me" });
-    await expect(card).toBeVisible();
+    await expect(card).toBeVisible({ timeout: 20_000 }); // first /archive hit cold-compiles
     await expect(card).toContainText("Snippet");
+  });
+
+  test("tapping an archived snippet opens its reading view", async ({ page }) => {
+    const [snip] = (await supaInsert("snippets", [
+      {
+        user_id: uid,
+        title: "Archived readable",
+        body_markdown: "# Archived readable\n\nStill **viewable** from archive.",
+        archival_status: "archived",
+        position: 1,
+      },
+    ])) as { id: string }[];
+
+    await page.goto("/archive");
+    await page
+      .getByTestId("snippet-card")
+      .filter({ hasText: "Archived readable" })
+      .getByTestId("snippet-card-link")
+      .click();
+
+    // Must reach the reading view (the prod bug was this navigation crashing).
+    await expect(page.getByTestId("snippet-rendered")).toContainText("Still", {
+      timeout: 20_000,
+    });
+    await expect(page).toHaveURL(new RegExp(`/snippets/${snip.id}$`));
   });
 });

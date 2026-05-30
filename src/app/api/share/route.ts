@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { createItem, getTopPosition } from "@/lib/db";
 import { createDraft } from "@/lib/snippets-db";
-import { extractFromUrl } from "@/lib/extract";
+import { fetchPageMeta } from "@/lib/fetch-meta";
 import { classifyShare } from "@/lib/classify-share";
 import { validatePublicUrl } from "@/lib/validate-url";
 import { rateLimit } from "@/lib/rate-limit";
@@ -10,19 +10,27 @@ import { withLogging } from "@/lib/with-logging";
 
 export const runtime = "nodejs";
 
+// The share target is a POST. Redirect with 303 See Other (NOT the default 307,
+// which preserves the method) so the browser/Android intent handler follows the
+// Location with a GET. A 307 here re-POSTs to GET-only pages like "/" or
+// "/login", which 405s and makes the installed PWA appear to crash on launch.
+function seeOther(path: string, req: Request): NextResponse {
+  return NextResponse.redirect(new URL(path, req.url), 303);
+}
+
 // Web Share Target API handler. Routes shared content intelligently:
-//   - A bare URL (one URL, nothing else) -> Reading List (extract + save).
+//   - A bare URL (one URL, nothing else) -> Reading List (fetch metadata + save).
 //   - Anything else (text, or text with a URL mixed in) -> new-snippet draft;
 //     redirect to the editor pre-filled via a single-use draft id.
 export const POST = withLogging(async (req) => {
   const session = await auth();
   if (!session?.user?.id) {
-    return NextResponse.redirect(new URL("/login", req.url));
+    return seeOther("/login", req);
   }
 
   // 10 shares per minute per user
   if (!rateLimit(`share:${session.user.id}`, 10, 60_000)) {
-    return NextResponse.redirect(new URL("/?error=rate_limited", req.url));
+    return seeOther("/?error=rate_limited", req);
   }
 
   const formData = await req.formData();
@@ -33,7 +41,7 @@ export const POST = withLogging(async (req) => {
   });
 
   if (shared.kind === "empty") {
-    return NextResponse.redirect(new URL("/", req.url));
+    return seeOther("/", req);
   }
 
   // --- Snippet branch: stash a draft and hand off to the editor ---
@@ -44,50 +52,36 @@ export const POST = withLogging(async (req) => {
       raw_html: null, // share-target text has no HTML flavour
       source_url: shared.snippet.sourceUrl,
     });
-    return NextResponse.redirect(
-      new URL(`/snippets/new?draft=${draftId}`, req.url)
-    );
+    return seeOther(`/snippets/new?draft=${draftId}`, req);
   }
 
-  // --- URL branch: existing Reading List add-link flow ---
+  // --- URL branch: Reading List add-link flow. Uses fetchPageMeta (regex, no
+  // DOM) — the same jsdom-free path as the link route. (extractFromUrl pulled
+  // in jsdom, which crashes the whole route on Vercel's Node runtime.) ---
   const rawUrl = shared.url;
 
   // SSRF guard — validate before any network activity
   try {
     validatePublicUrl(rawUrl);
   } catch {
-    return NextResponse.redirect(new URL("/?error=invalid_url", req.url));
+    return seeOther("/?error=invalid_url", req);
   }
 
-  try {
-    const [extracted, position] = await Promise.all([
-      extractFromUrl(rawUrl),
-      getTopPosition(session.user.id),
-    ]);
+  const hostname = new URL(rawUrl).hostname;
+  const meta = await fetchPageMeta(rawUrl, 5_000).catch(() => null);
+  const position = await getTopPosition(session.user.id);
 
-    await createItem(session.user.id, {
-      type: "link",
-      url: rawUrl,
-      position,
-      is_read: false,
-      archival_status: "active",
-      ...extracted,
-    });
-  } catch {
-    // Best-effort: save with minimal metadata if extraction fails
-    const position = await getTopPosition(session.user.id);
-    await createItem(session.user.id, {
-      type: "link",
-      url: rawUrl,
-      title: new URL(rawUrl).hostname,
-      cover_url: null,
-      excerpt: null,
-      content_html: null,
-      position,
-      is_read: false,
-      archival_status: "active",
-    });
-  }
+  await createItem(session.user.id, {
+    type: "link",
+    url: rawUrl,
+    title: meta?.title ?? hostname,
+    cover_url: meta?.cover_url ?? null,
+    excerpt: meta?.excerpt ?? "",
+    content_html: null,
+    position,
+    is_read: false,
+    archival_status: "active",
+  });
 
-  return NextResponse.redirect(new URL("/", req.url));
+  return seeOther("/", req);
 });
