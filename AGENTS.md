@@ -103,25 +103,29 @@ Same-origin test fixtures live under `public/__test__/`.
 
 `jsdom` v29 has a hard runtime incompatibility with Vercel's Node.js runtime: it
 synchronously `require()`s `@exodus/bytes` (ESM-only), which throws `ERR_REQUIRE_ESM`
-instantly. **Never import `jsdom` or `dompurify` in `src/app/api/items/link/route.ts`
-or any module it imports.**
+instantly. This crashes **any** deployed route that imports it — not just the link
+route. (It bit the snippet view page and the share route once `render-markdown.ts` /
+`extract.ts` pulled in jsdom: fine in local dev, instant 500 on Vercel.) **Do not
+import `jsdom` (or `dompurify`, which needs a jsdom window on the server) in any
+module reachable from a route.** `src/` is now entirely jsdom-free; a regression
+guard (`tests/unit/no-jsdom-in-src.test.ts`) fails the build if that changes.
 
-The lib split that enforces this boundary:
+The jsdom-free building blocks:
 
-| File | Imports jsdom? | Used by |
-|---|---|---|
-| `src/lib/ssrf-fetch.ts` | No | fetch-meta, extract |
-| `src/lib/fetch-meta.ts` | **No** | link route |
-| `src/lib/extract.ts` | Yes (Readability) | share route only |
-| `src/lib/render-markdown.ts` | Yes (DOMPurify) | snippet **view pages** only — never the link route |
-| `src/lib/html-to-markdown.ts` | **No** (turndown bundles domino) | snippet editor (client) + snippets API |
+| File | Imports jsdom? | Used by | For |
+|---|---|---|---|
+| `src/lib/ssrf-fetch.ts` | No | fetch-meta | SSRF-safe fetch |
+| `src/lib/fetch-meta.ts` | **No** (regex) | link route, share route | page title/og metadata |
+| `src/lib/render-markdown.ts` | **No** (marked + `sanitize-html`) | snippet view page | Markdown → safe HTML (server) |
+| `src/lib/render-markdown-client.ts` | **No** (marked + browser DOMPurify) | snippet editor preview (client) | Markdown → safe HTML (client) |
+| `src/lib/html-to-markdown.ts` | **No** (turndown bundles domino) | snippet editor (client) + snippets API | HTML → Markdown |
 
-If you add server-side HTML sanitization to the link route, use `sanitize-html`
-(already a dependency). If you need to parse HTML metadata without a DOM, extend
-`fetch-meta.ts` with regex.
+For server-side HTML sanitization use **`sanitize-html`** (pure JS, no DOM). To parse
+HTML metadata without a DOM, extend `fetch-meta.ts` with regex. Browser-only code
+may use `dompurify` (it has a real `window` there).
 
-To verify the link route bundle stays jsdom-free after changes, grep the compiled
-output or check Vercel runtime logs for `ERR_REQUIRE_ESM`.
+To verify after changes: `npx vitest run tests/unit/no-jsdom-in-src.test.ts`, or check
+Vercel runtime logs for `ERR_REQUIRE_ESM`.
 
 ## Prefer CLI tools over MCP servers
 
