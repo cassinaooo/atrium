@@ -26,10 +26,16 @@ interface ItemsContextValue {
 
 const ItemsContext = createContext<ItemsContextValue | null>(null);
 
-export function ItemsProvider({ children }: { children: React.ReactNode }) {
+export function ItemsProvider({
+  children,
+  initialView = "active",
+}: {
+  children: React.ReactNode;
+  initialView?: ItemsView;
+}) {
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
-  const [view, setViewState] = useState<ItemsView>("active");
+  const [view, setViewState] = useState<ItemsView>(initialView);
 
   const load = useCallback(async (v: ItemsView) => {
     setLoading(true);
