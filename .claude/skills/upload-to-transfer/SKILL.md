@@ -34,6 +34,13 @@ Upload a local file to the `<transfer-bucket>` GCS bucket and return a signed UR
    ```
 
 4. **Return the `signed_url`** field from the output as a clickable link to the user.
+   **Paste it verbatim, inside a fenced code block — never retype, reflow, or
+   hand-edit it.** The URL is long and a single dropped/added character in the
+   `x-goog-signature` value makes it fail to open with *"The request signature we
+   calculated does not match the signature you provided."* If you're sharing an
+   image, also display it inline with the Read tool so the user can see it even if
+   their copy of the URL gets mangled (re-`cp` the file back from the bucket first
+   if the local copy is already gone).
 
 ## Notes
 
