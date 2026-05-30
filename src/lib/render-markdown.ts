@@ -1,6 +1,7 @@
 import { marked } from "marked";
 import createDOMPurify from "dompurify";
 import { JSDOM } from "jsdom";
+import { MARKDOWN_SANITIZE_CONFIG } from "./markdown-sanitize";
 
 // Server-side Markdown -> SAFE HTML for the snippet viewer.
 //
@@ -20,14 +21,5 @@ const purify = createDOMPurify(new JSDOM("").window as any);
 
 export function renderMarkdownToSafeHtml(markdown: string): string {
   const dirty = marked.parse(markdown ?? "", { async: false }) as string;
-  return purify.sanitize(dirty, {
-    ALLOWED_TAGS: [
-      "p", "br", "b", "i", "em", "strong", "a", "ul", "ol", "li",
-      "h1", "h2", "h3", "h4", "h5", "h6", "blockquote", "pre", "code",
-      "img", "figure", "figcaption", "table", "thead", "tbody", "tr",
-      "th", "td", "div", "span", "hr", "del",
-    ],
-    ALLOWED_ATTR: ["href", "src", "alt", "title", "target", "rel"],
-    ALLOW_DATA_ATTR: false,
-  });
+  return purify.sanitize(dirty, MARKDOWN_SANITIZE_CONFIG);
 }

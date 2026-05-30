@@ -15,7 +15,8 @@ meant to be read or, later, listened to via TTS.
   HTML is preserved as an immutable archive.
 - **Three screens:** a card **list**, a read-only **viewer** (`/snippets/:id`) with a
   Rendered / Markdown / Raw-HTML toggle, and an **editor** (`/snippets/new`,
-  `/snippets/:id/edit`) that edits the canonical Markdown with a raw-HTML escape hatch.
+  `/snippets/:id/edit`) that edits the canonical Markdown with **syntax highlighting**,
+  a **live Preview** tab, and a raw-HTML escape hatch.
 - **Storage:** Markdown is canonical and the only thing ever rendered (sanitized
   server-side). The pasted `raw_html` is archived to allow re-deriving the Markdown
   later, but is **never rendered** — see the column comment in the snippets migration.
@@ -193,6 +194,8 @@ src/
     ├── classify-share.ts     # Share-target URL-vs-text dispatch (pure)
     ├── html-to-markdown.ts   # Paste/share HTML → Markdown (turndown, no jsdom)
     ├── render-markdown.ts    # Markdown → sanitized HTML for the viewer (server only)
+    ├── render-markdown-client.ts # Markdown → sanitized HTML for the editor live preview (browser)
+    ├── markdown-sanitize.ts  # Shared DOMPurify allow-list for both renderers
     ├── snippet-stats.ts      # Word count, listen estimate, title suggestion, preview
     ├── fetch-meta.ts         # Server-side og: tag fetch (no DOM, regex-only)
     ├── extract.ts            # Server-side full extraction (Readability, share route only)
