@@ -55,9 +55,8 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
   }, [draftId]);
 
   // Auto-suggest the title from the first line until the user edits it.
-  useEffect(() => {
-    if (!titleDirty) setTitle(suggestTitleFromBody(body));
-  }, [body, titleDirty]);
+  // Derived (not stored) so we never setState during render/effects.
+  const displayTitle = titleDirty ? title : suggestTitleFromBody(body);
 
   // Capture pasted rich content: convert HTML -> Markdown for the editor and
   // stash the original HTML as the immutable archive.
@@ -99,7 +98,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       }
 
       const finalTitle =
-        title.trim() || suggestTitleFromBody(bodyMarkdown) || "Untitled snippet";
+        displayTitle.trim() || suggestTitleFromBody(bodyMarkdown) || "Untitled snippet";
 
       if (isEdit) {
         const payload: Record<string, unknown> = {
@@ -145,7 +144,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     <div className="flex-1 max-w-2xl w-full mx-auto p-4">
       <input
         type="text"
-        value={title}
+        value={displayTitle}
         onChange={(e) => {
           setTitle(e.target.value);
           setTitleDirty(true);
