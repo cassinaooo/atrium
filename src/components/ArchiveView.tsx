@@ -32,16 +32,23 @@ export default function ArchiveView() {
     );
   }
 
-  // Links stack on top, snippets below — each newest-archived-first (the db
-  // queries order by updated_at desc, i.e. most recently archived on top).
+  // One combined stack: links and snippets interleaved, most-recently-archived
+  // first (updated_at desc — the last thing archived sits on top), regardless of
+  // type. updated_at is an ISO string, so string compare == chronological.
+  const merged = [
+    ...items.map((i) => ({ kind: "item" as const, ts: i.updated_at, data: i })),
+    ...snippets.map((s) => ({ kind: "snippet" as const, ts: s.updated_at, data: s })),
+  ].sort((a, b) => b.ts.localeCompare(a.ts));
+
   return (
     <div className="flex flex-col gap-3 p-4">
-      {items.map((item) => (
-        <ItemCard key={item.id} item={item} />
-      ))}
-      {snippets.map((s) => (
-        <SnippetCard key={s.id} snippet={s} />
-      ))}
+      {merged.map((m) =>
+        m.kind === "item" ? (
+          <ItemCard key={`item-${m.data.id}`} item={m.data} />
+        ) : (
+          <SnippetCard key={`snippet-${m.data.id}`} snippet={m.data} />
+        )
+      )}
     </div>
   );
 }
