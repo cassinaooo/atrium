@@ -1,0 +1,187 @@
+import { test, expect, type Page } from "@playwright/test";
+import * as fs from "fs";
+import * as path from "path";
+
+// Load .env.test so the test process can reach the local Supabase REST API.
+const envPath = path.resolve(process.cwd(), ".env.test");
+if (fs.existsSync(envPath)) {
+  for (const line of fs.readFileSync(envPath, "utf8").split("\n")) {
+    const m = line.match(/^([^#=]+)=(.*)$/);
+    if (m) process.env[m[1].trim()] = m[2].trim();
+  }
+}
+
+const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
+const SUPA_KEY = process.env.SUPABASE_SECRET_KEY ?? "";
+
+function supaHeaders() {
+  return { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, "Content-Type": "application/json" };
+}
+async function supaGet(table: string, qs: string) {
+  const r = await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, { headers: supaHeaders() });
+  return r.json();
+}
+async function supaDelete(table: string, qs: string) {
+  await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, { method: "DELETE", headers: supaHeaders() });
+}
+async function supaInsert(table: string, rows: object[]): Promise<unknown[]> {
+  const r = await fetch(`${SUPA_URL}/rest/v1/${table}`, {
+    method: "POST",
+    headers: { ...supaHeaders(), Prefer: "return=representation" },
+    body: JSON.stringify(rows),
+  });
+  return r.json();
+}
+
+async function userId(): Promise<string> {
+  const users = await supaGet("users", "google_id=eq.test-user&select=id");
+  if (!users?.[0]?.id) {
+    throw new Error(
+      "test-user not found — run: supabase db query \"INSERT INTO users (google_id, email, name) VALUES ('test-user','test@test.com','Test') ON CONFLICT (google_id) DO NOTHING\" --local"
+    );
+  }
+  return users[0].id;
+}
+
+async function clearSnippets(uid: string) {
+  await supaDelete("snippets", `user_id=eq.${uid}`);
+  await supaDelete("snippet_drafts", `user_id=eq.${uid}`);
+}
+
+test.describe.configure({ mode: "serial" });
+
+test.describe("Snippets", () => {
+  let uid: string;
+
+  test.beforeAll(async () => {
+    uid = await userId();
+  });
+
+  test.beforeEach(async () => {
+    // First hit to each App Router route triggers an on-demand dev compile
+    // (3-5s each); a single flow can touch several routes, so widen the budget.
+    test.setTimeout(90_000);
+    await clearSnippets(uid);
+  });
+
+  // Shared-DB hygiene: don't leave archived snippets behind for sibling specs.
+  test.afterAll(async () => {
+    await clearSnippets(uid);
+  });
+
+  test("create a snippet via the editor, then see it in the list and viewer", async ({ page }) => {
+    await page.goto("/snippets");
+    await page.getByTestId("new-snippet-fab").click();
+    // Dev server lazy-compiles /snippets/new on first hit — wait on the editor.
+    await expect(page.getByTestId("snippet-body-input")).toBeVisible({ timeout: 20_000 });
+
+    await page.getByTestId("snippet-body-input").fill("My first snippet\n\nWith a second paragraph.");
+    // Title auto-suggests from the first line.
+    await expect(page.getByTestId("snippet-title-input")).toHaveValue("My first snippet");
+
+    await page.getByTestId("snippet-save").click();
+
+    // Lands on the viewer.
+    await expect(page.getByTestId("snippet-rendered")).toContainText("With a second paragraph.", {
+      timeout: 20_000,
+    });
+    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/);
+
+    // And appears as a card in the list.
+    await page.goto("/snippets");
+    const card = page.getByTestId("snippet-card").first();
+    await expect(card).toContainText("My first snippet");
+    await expect(card).toContainText("min listen");
+  });
+
+  test("viewer segmented control switches between rendered, markdown and raw HTML", async ({ page }) => {
+    const [snip] = (await supaInsert("snippets", [
+      {
+        user_id: uid,
+        title: "Toggle me",
+        body_markdown: "# Heading\n\n**bold** text",
+        raw_html: "<h1>Heading</h1><p><strong>bold</strong> text</p>",
+        position: 1,
+      },
+    ])) as { id: string }[];
+
+    await page.goto(`/snippets/${snip.id}`);
+
+    // Rendered: real HTML element.
+    await expect(page.locator('[data-testid="snippet-rendered"] strong')).toHaveText("bold", {
+      timeout: 20_000,
+    });
+
+    // Markdown source.
+    await page.getByTestId("view-markdown").click();
+    await expect(page.getByTestId("snippet-markdown")).toContainText("**bold**");
+
+    // Raw HTML — shown as escaped text, NOT rendered (no real <strong> element).
+    await page.getByTestId("view-html").click();
+    await expect(page.getByTestId("snippet-html")).toContainText("<strong>bold</strong>");
+    await expect(page.locator('[data-testid="snippet-html"] strong')).toHaveCount(0);
+  });
+
+  test("pasting rich HTML is converted to markdown and keeps the raw HTML archive", async ({ page }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await body.click();
+
+    await page.evaluate(() => {
+      const ta = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;
+      ta.focus();
+      const dt = new DataTransfer();
+      dt.setData("text/html", "<p><strong>Bold</strong> and <em>italic</em> and <a href=\"https://e.com\">link</a></p>");
+      dt.setData("text/plain", "Bold and italic and link");
+      ta.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true, cancelable: true }));
+    });
+
+    await expect(body).toHaveValue(/\*\*Bold\*\* and \*italic\* and \[link\]\(https:\/\/e\.com\)/);
+
+    await page.getByTestId("snippet-save").click();
+    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/);
+
+    // The raw HTML archive survived the round-trip.
+    await page.getByTestId("view-html").click();
+    await expect(page.getByTestId("snippet-html")).toContainText("<strong>Bold</strong>");
+  });
+
+  test("share-target draft pre-fills the new-snippet editor", async ({ page }) => {
+    const [draft] = (await supaInsert("snippet_drafts", [
+      {
+        user_id: uid,
+        body_markdown: "Shared highlighted passage.",
+        source_url: "https://example.com/article",
+      },
+    ])) as { id: string }[];
+
+    await page.goto(`/snippets/new?draft=${draft.id}`);
+
+    await expect(page.getByTestId("snippet-body-input")).toHaveValue("Shared highlighted passage.");
+    await expect(page.getByText("https://example.com/article")).toBeVisible();
+
+    // Draft is single-use: consumed on load, so a reload no longer prefills.
+    const remaining = await supaGet("snippet_drafts", `id=eq.${draft.id}&select=id`);
+    expect(remaining).toHaveLength(0);
+  });
+
+  test("archiving a snippet moves it to the Archive tab with a type badge", async ({ page }) => {
+    const [snip] = (await supaInsert("snippets", [
+      { user_id: uid, title: "Archive me", body_markdown: "body to archive", position: 1 },
+    ])) as { id: string }[];
+
+    await page.goto(`/snippets/${snip.id}`);
+    await expect(page.getByTestId("snippet-archive")).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId("snippet-archive").click();
+    await expect(page).toHaveURL(/\/snippets$/, { timeout: 20_000 });
+
+    // No longer in the active list.
+    await expect(page.getByText("Archive me")).toHaveCount(0);
+
+    // Present in the Archive tab, badged as a Snippet.
+    await page.goto("/archive");
+    const card = page.getByTestId("snippet-card").filter({ hasText: "Archive me" });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("Snippet");
+  });
+});

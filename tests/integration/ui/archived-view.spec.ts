@@ -37,6 +37,9 @@ async function reseedItems() {
   const userId = users[0].id;
 
   await supaDelete("items", `user_id=eq.${userId}`);
+  // The Archive tab is now a unified view of archived items AND archived
+  // snippets, so clear snippets too for a deterministic empty state.
+  await supaDelete("snippets", `user_id=eq.${userId}`);
   await supaInsert("items", [
     {
       user_id: userId,
@@ -101,13 +104,13 @@ test.describe("Archived view", () => {
   test("archive tab shows only archived items", async ({ page }) => {
     await page.locator('[data-testid="tab-archive"]').click();
 
-    await expect(page.getByText("Archived Archive Test Item")).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByText("Archived Archive Test Item")).toBeVisible({ timeout: 20_000 }); // first hit to the /archive route lazy-compiles
     await expect(page.getByText("Active Archive Test Item")).not.toBeVisible();
   });
 
   test("archive tab shows empty state when no archived items exist (after unarchiving)", async ({ page }) => {
     await page.locator('[data-testid="tab-archive"]').click();
-    await expect(page.getByText("Archived Archive Test Item")).toBeVisible({ timeout: 5_000 });
+    await expect(page.getByText("Archived Archive Test Item")).toBeVisible({ timeout: 20_000 }); // first hit to the /archive route lazy-compiles
 
     const card = page.locator('[data-testid="item-card"]').first();
     await swipeCard(page, card, "right");
