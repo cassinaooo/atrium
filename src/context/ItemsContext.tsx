@@ -37,20 +37,6 @@ export function ItemsProvider({
   const [loading, setLoading] = useState(true);
   const [view, setViewState] = useState<ItemsView>(initialView);
 
-  const load = useCallback(async (v: ItemsView) => {
-    setLoading(true);
-    try {
-      const url = v === "archived" ? "/api/items?status=archived" : "/api/items";
-      const res = await fetch(url);
-      if (res.ok) {
-        const { items: fetched } = await res.json();
-        setItems(fetched);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
     let cancelled = false;
 
