@@ -187,7 +187,12 @@ test.describe("Snippets", () => {
 
     await page.goto(`/snippets/new?draft=${draft.id}`);
 
-    await expect(page.getByTestId("snippet-body-input")).toHaveValue("Shared highlighted passage.");
+    // Cold-compile of /snippets/new + the draft API under full-suite load can
+    // exceed the default 5s before the prefill effect resolves.
+    await expect(page.getByTestId("snippet-body-input")).toHaveValue(
+      "Shared highlighted passage.",
+      { timeout: 20_000 }
+    );
     await expect(page.getByText("https://example.com/article")).toBeVisible();
 
     // Draft is single-use: consumed on load, so a reload no longer prefills.
@@ -230,6 +235,41 @@ test.describe("Snippets", () => {
     const card = page.getByTestId("snippet-card").filter({ hasText: "Archive me" });
     await expect(card).toBeVisible({ timeout: 20_000 }); // first /archive hit cold-compiles
     await expect(card).toContainText("Snippet");
+  });
+
+  test("archive is one combined stack — most-recently-archived first, types interleaved", async ({ page }) => {
+    // This test also seeds items, which beforeEach doesn't clear — manage them
+    // here and clean up after so sibling item specs aren't polluted.
+    await supaDelete("items", `user_id=eq.${uid}`);
+    // updated_at is respected on INSERT (the set_updated_at trigger only fires
+    // on UPDATE), so we can pin archive recency with distinct timestamps that
+    // interleave the two types: link, snippet, link, snippet (newest -> oldest).
+    await supaInsert("items", [
+      { user_id: uid, type: "link", title: "Link 1st", url: "https://e.com/1", position: 1, is_read: false, archival_status: "archived", updated_at: "2026-04-01T00:00:00Z" },
+      { user_id: uid, type: "link", title: "Link 3rd", url: "https://e.com/3", position: 2, is_read: false, archival_status: "archived", updated_at: "2026-02-01T00:00:00Z" },
+    ]);
+    await supaInsert("snippets", [
+      { user_id: uid, title: "Snippet 2nd", body_markdown: "a", position: 1, archival_status: "archived", updated_at: "2026-03-01T00:00:00Z" },
+      { user_id: uid, title: "Snippet 4th", body_markdown: "b", position: 2, archival_status: "archived", updated_at: "2026-01-01T00:00:00Z" },
+    ]);
+
+    try {
+      await page.goto("/archive");
+      const cards = page.locator('[data-testid="item-card"], [data-testid="snippet-card"]');
+      await expect(cards.first()).toBeVisible({ timeout: 20_000 });
+      await expect(cards).toHaveCount(4);
+
+      const order = (await cards.allTextContents()).map((t) =>
+        t.includes("Link 1st") ? "L1"
+        : t.includes("Snippet 2nd") ? "S2"
+        : t.includes("Link 3rd") ? "L3"
+        : t.includes("Snippet 4th") ? "S4" : "?"
+      );
+      // Interleaved purely by archive recency (NOT grouped by type).
+      expect(order).toEqual(["L1", "S2", "L3", "S4"]);
+    } finally {
+      await supaDelete("items", `user_id=eq.${uid}`);
+    }
   });
 
   test("tapping an archived snippet opens its reading view", async ({ page }) => {
