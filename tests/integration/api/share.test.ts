@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/db", () => ({ createItem: vi.fn(), getTopPosition: vi.fn() }));
-vi.mock("@/lib/extract", () => ({ extractFromUrl: vi.fn() }));
+vi.mock("@/lib/fetch-meta", () => ({ fetchPageMeta: vi.fn() }));
 vi.mock("@/lib/snippets-db", () => ({ createDraft: vi.fn() }));
 vi.mock("@/lib/rate-limit", () => ({ rateLimit: vi.fn().mockReturnValue(true) }));
 vi.mock("@/lib/logger", () => ({
@@ -11,7 +11,7 @@ vi.mock("@/lib/logger", () => ({
 
 import { auth } from "@/auth";
 import { createItem, getTopPosition } from "@/lib/db";
-import { extractFromUrl } from "@/lib/extract";
+import { fetchPageMeta } from "@/lib/fetch-meta";
 import { createDraft } from "@/lib/snippets-db";
 import { rateLimit } from "@/lib/rate-limit";
 import { POST } from "@/app/api/share/route";
@@ -33,9 +33,8 @@ beforeEach(() => {
   vi.mocked(auth).mockResolvedValue(MOCK_SESSION as never);
   vi.mocked(getTopPosition).mockResolvedValue(-1);
   vi.mocked(createItem).mockResolvedValue({} as never);
-  vi.mocked(extractFromUrl).mockResolvedValue({
+  vi.mocked(fetchPageMeta).mockResolvedValue({
     title: "T",
-    content_html: "<p>x</p>",
     excerpt: "e",
     cover_url: null,
   });
@@ -47,8 +46,24 @@ describe("POST /api/share — dispatch", () => {
   it("redirects to /login when unauthenticated", async () => {
     vi.mocked(auth).mockResolvedValueOnce(null as never);
     const res = await POST(shareReq({ url: "https://example.com" }), CTX);
-    expect(res.status).toBe(307);
+    expect(res.status).toBe(303);
     expect(res.headers.get("location")).toContain("/login");
+  });
+
+  // The share target is a POST; redirects MUST be 303 See Other so the
+  // browser/Android intent follows them with a GET. A 307 re-POSTs to GET-only
+  // pages and 405s — that was the installed-PWA share crash.
+  it("uses 303 (POST->GET) for every redirect outcome", async () => {
+    const cases: Array<() => Promise<Response>> = [
+      () => POST(shareReq({ url: "https://example.com/article" }), CTX), // reading list
+      () => POST(shareReq({ text: "free text snippet" }), CTX), // snippet draft
+      () => POST(shareReq({}), CTX), // empty
+      () => POST(shareReq({ url: "http://localhost/x" }), CTX), // invalid (SSRF)
+    ];
+    for (const run of cases) {
+      const res = await run();
+      expect(res.status).toBe(303);
+    }
   });
 
   it("a bare URL goes to the Reading List (creates a link item)", async () => {
@@ -92,7 +107,7 @@ describe("POST /api/share — dispatch", () => {
     const res = await POST(shareReq({}), CTX);
     expect(createItem).not.toHaveBeenCalled();
     expect(createDraft).not.toHaveBeenCalled();
-    expect(res.status).toBe(307);
+    expect(res.status).toBe(303);
   });
 
   it("rate-limits shares", async () => {
