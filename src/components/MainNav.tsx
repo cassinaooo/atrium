@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 
-// Three-tab primary navigation. Reading List and Archive live on their own
-// routes alongside Snippets. Tabs are real links (full URL routing) — the
-// data-testids are preserved from the previous in-page view toggle so existing
-// flows keep working.
+// Three-tab primary navigation. Links (the reading list) and Archive live on
+// their own routes alongside Snippets. Tabs are real links (full URL routing) —
+// the data-testids are preserved from the previous in-page view toggle so
+// existing flows keep working.
 const TABS = [
-  { href: "/", label: "Reading List", testid: "tab-active" },
+  { href: "/", label: "Links", testid: "tab-active" },
   { href: "/snippets", label: "Snippets", testid: "tab-snippets" },
   { href: "/archive", label: "Archive", testid: "tab-archive" },
 ] as const;

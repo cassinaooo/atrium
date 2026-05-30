@@ -1,10 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Image from "next/image";
 import { useDrag } from "@use-gesture/react";
 import type { Item } from "@/lib/db";
 import { useItems } from "@/context/ItemsContext";
+import { formatCardDate } from "@/lib/format-date";
+
+export function LinkTypeBadge() {
+  return (
+    <span className="inline-flex flex-shrink-0 items-center rounded-full bg-sky-100 px-2 py-0.5 text-[11px] font-medium text-sky-700">
+      Link
+    </span>
+  );
+}
 
 interface Props {
   item: Item;
@@ -37,12 +46,25 @@ export default function ItemCard({ item }: Props) {
   const { removeItem, archiveItem, unarchiveItem, view } = useItems();
   const [offsetX, setOffsetX] = useState(0);
   const [dragging, setDragging] = useState(false);
+  // True once a gesture has moved enough to be a swipe (not a tap) — suppresses
+  // the trailing click so a swipe never also opens the link.
+  const movedRef = useRef(false);
 
   const coverUrl = safeHttpsUrl(item.cover_url);
   const itemHref = safeHref(item.url);
 
+  // Tap anywhere on the card opens the link in a new tab.
+  function handleClick() {
+    if (movedRef.current) {
+      movedRef.current = false;
+      return;
+    }
+    if (itemHref) window.open(itemHref, "_blank", "noopener,noreferrer");
+  }
+
   const bind = useDrag(
-    ({ movement: [mx], last, velocity: [vx] }) => {
+    ({ first, movement: [mx], last, velocity: [vx] }) => {
+      if (first) movedRef.current = false;
       if (last) {
         const triggered = Math.abs(mx) > THRESHOLD || Math.abs(vx) > 0.5;
         if (triggered && mx < 0) {
@@ -56,6 +78,7 @@ export default function ItemCard({ item }: Props) {
         }
         setDragging(false);
       } else {
+        if (Math.abs(mx) > 4) movedRef.current = true;
         setOffsetX(mx);
         setDragging(true);
       }
@@ -84,6 +107,16 @@ export default function ItemCard({ item }: Props) {
       {/* Card — slides over the background hints */}
       <div
         {...bind()}
+        role="link"
+        tabIndex={0}
+        aria-label={`Open link: ${item.title}`}
+        onClick={handleClick}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            handleClick();
+          }
+        }}
         style={{
           transform: `translateX(${offsetX}px)`,
           transition: dragging ? "none" : "transform 0.28s cubic-bezier(0.25,0.46,0.45,0.94)",
@@ -92,8 +125,10 @@ export default function ItemCard({ item }: Props) {
           willChange: "transform",
         }}
         className={`flex gap-3 rounded-xl border bg-white p-4 shadow-sm ${
-          item.is_read ? "opacity-50" : ""
-        } ${showDelete ? "shadow-red-100" : showArchive ? "shadow-amber-100" : ""}`}
+          itemHref ? "cursor-pointer" : ""
+        } ${item.is_read ? "opacity-50" : ""} ${
+          showDelete ? "shadow-red-100" : showArchive ? "shadow-amber-100" : ""
+        }`}
       >
         {/* Cover image — proxied through Next.js image optimizer */}
         {coverUrl && (
@@ -105,21 +140,10 @@ export default function ItemCard({ item }: Props) {
         {/* Content */}
         <div className="flex-1 min-w-0">
           <div className="flex items-start justify-between gap-2">
-            {itemHref ? (
-              <a
-                href={itemHref}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-medium text-gray-900 hover:text-blue-600 line-clamp-2 leading-snug"
-                draggable={false}
-              >
-                {item.title}
-              </a>
-            ) : (
-              <span className="font-medium text-gray-900 line-clamp-2 leading-snug">
-                {item.title}
-              </span>
-            )}
+            <span className="font-medium text-gray-900 line-clamp-2 leading-snug">
+              {item.title}
+            </span>
+            <LinkTypeBadge />
           </div>
 
           {item.excerpt && (
@@ -128,11 +152,16 @@ export default function ItemCard({ item }: Props) {
             </p>
           )}
 
-          {itemHref && (
-            <p className="mt-1 text-xs text-gray-400 truncate">
-              {new URL(itemHref).hostname}
+          {/* Footer: hostname (left) and timestamp (lower-right). Active view
+              shows date added; archive shows date archived (updated_at). */}
+          <div className="mt-1 flex items-end justify-between gap-2">
+            <p className="min-w-0 truncate text-xs text-gray-400">
+              {itemHref ? new URL(itemHref).hostname : ""}
             </p>
-          )}
+            <span data-testid="card-date" className="flex-shrink-0 text-xs text-gray-400">
+              {formatCardDate(view === "archived" ? item.updated_at : item.created_at)}
+            </span>
+          </div>
         </div>
       </div>
     </div>
