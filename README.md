@@ -23,10 +23,11 @@ meant to be read or, later, listened to via TTS.
 - **Share Target:** sharing from another Android app routes by content — a bare URL
   goes to the Reading List, while text (or text mixed with a URL) opens a pre-filled
   new-snippet draft.
-- **Archive:** snippets can be archived; they appear in the Archive tab below the
-  archived links (each group newest-archived first), marked with a **Snippet** badge
-  (links carry a **Link** badge). Cards show a date in the lower-right — date added
-  in the Links/Snippets tabs, date archived in the Archive tab.
+- **Archive:** snippets can be archived; they appear in the Archive tab in one
+  combined stack with archived links — **most-recently-archived first**, the two
+  types interleaved by recency. Snippets carry a **Snippet** badge, links a **Link**
+  badge. Cards show a date in the lower-right — date added in the Links/Snippets
+  tabs, date archived in the Archive tab.
 
 ## Installing as a PWA
 
