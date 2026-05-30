@@ -139,11 +139,41 @@ test.describe("Snippets", () => {
     await expect(body).toHaveValue(/\*\*Bold\*\* and \*italic\* and \[link\]\(https:\/\/e\.com\)/);
 
     await page.getByTestId("snippet-save").click();
+    // Wait on the viewer loading (cold dev compile of the POST + view route).
+    await expect(page.getByTestId("view-html")).toBeVisible({ timeout: 20_000 });
     await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/);
 
     // The raw HTML archive survived the round-trip.
     await page.getByTestId("view-html").click();
     await expect(page.getByTestId("snippet-html")).toContainText("<strong>Bold</strong>");
+  });
+
+  test("the markdown editor shows live syntax highlighting", async ({ page }) => {
+    await page.goto("/snippets/new");
+    await page.getByTestId("snippet-body-input").fill("# Heading\n\n**bold** and a [link](https://e.com)");
+
+    // Prism tokenises the markdown into coloured spans in the overlay.
+    const highlight = page.getByTestId("snippet-md-highlight");
+    await expect(highlight.locator(".token.title")).toBeVisible();
+    await expect(highlight.locator(".token.bold").first()).toBeVisible();
+    await expect(highlight.locator(".token.url").first()).toBeVisible();
+  });
+
+  test("the Preview tab renders the markdown being edited", async ({ page }) => {
+    await page.goto("/snippets/new");
+    await page.getByTestId("snippet-body-input").fill("# Live Heading\n\n**bolded** preview");
+
+    await page.getByTestId("format-preview").click();
+
+    const preview = page.getByTestId("snippet-preview");
+    await expect(preview.locator("h1")).toHaveText("Live Heading");
+    await expect(preview.locator("strong")).toHaveText("bolded");
+
+    // Editing again updates the preview after switching back and forth.
+    await page.getByTestId("format-markdown").click();
+    await page.getByTestId("snippet-body-input").fill("## Changed");
+    await page.getByTestId("format-preview").click();
+    await expect(preview.locator("h2")).toHaveText("Changed");
   });
 
   test("share-target draft pre-fills the new-snippet editor", async ({ page }) => {
