@@ -113,6 +113,8 @@ The lib split that enforces this boundary:
 | `src/lib/ssrf-fetch.ts` | No | fetch-meta, extract |
 | `src/lib/fetch-meta.ts` | **No** | link route |
 | `src/lib/extract.ts` | Yes (Readability) | share route only |
+| `src/lib/render-markdown.ts` | Yes (DOMPurify) | snippet **view pages** only — never the link route |
+| `src/lib/html-to-markdown.ts` | **No** (turndown bundles domino) | snippet editor (client) + snippets API |
 
 If you add server-side HTML sanitization to the link route, use `sanitize-html`
 (already a dependency). If you need to parse HTML metadata without a DOM, extend

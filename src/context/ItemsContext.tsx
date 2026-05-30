@@ -26,24 +26,16 @@ interface ItemsContextValue {
 
 const ItemsContext = createContext<ItemsContextValue | null>(null);
 
-export function ItemsProvider({ children }: { children: React.ReactNode }) {
+export function ItemsProvider({
+  children,
+  initialView = "active",
+}: {
+  children: React.ReactNode;
+  initialView?: ItemsView;
+}) {
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
-  const [view, setViewState] = useState<ItemsView>("active");
-
-  const load = useCallback(async (v: ItemsView) => {
-    setLoading(true);
-    try {
-      const url = v === "archived" ? "/api/items?status=archived" : "/api/items";
-      const res = await fetch(url);
-      if (res.ok) {
-        const { items: fetched } = await res.json();
-        setItems(fetched);
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const [view, setViewState] = useState<ItemsView>(initialView);
 
   useEffect(() => {
     let cancelled = false;
