@@ -26,6 +26,11 @@ describe("renderMarkdownToSafeHtml", () => {
     expect(html).not.toContain("onerror");
   });
 
+  it("strips javascript: link schemes (XSS guard)", () => {
+    const html = renderMarkdownToSafeHtml("[click](javascript:alert(1))");
+    expect(html).not.toContain("javascript:");
+  });
+
   it("returns empty string for empty input", () => {
     expect(renderMarkdownToSafeHtml("")).toBe("");
   });

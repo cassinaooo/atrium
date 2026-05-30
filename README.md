@@ -193,12 +193,11 @@ src/
     ├── snippets-db.ts        # Supabase query functions (snippets + drafts)
     ├── classify-share.ts     # Share-target URL-vs-text dispatch (pure)
     ├── html-to-markdown.ts   # Paste/share HTML → Markdown (turndown, no jsdom)
-    ├── render-markdown.ts    # Markdown → sanitized HTML for the viewer (server only)
-    ├── render-markdown-client.ts # Markdown → sanitized HTML for the editor live preview (browser)
-    ├── markdown-sanitize.ts  # Shared DOMPurify allow-list for both renderers
+    ├── render-markdown.ts    # Markdown → sanitized HTML for the viewer (server, sanitize-html — no jsdom)
+    ├── render-markdown-client.ts # Markdown → sanitized HTML for the editor live preview (browser DOMPurify)
+    ├── markdown-sanitize.ts  # Shared tag/attr allow-list for both renderers
     ├── snippet-stats.ts      # Word count, listen estimate, title suggestion, preview
-    ├── fetch-meta.ts         # Server-side og: tag fetch (no DOM, regex-only)
-    ├── extract.ts            # Server-side full extraction (Readability, share route only)
+    ├── fetch-meta.ts         # Server-side og: tag fetch (no DOM, regex-only) — used by link + share routes
     ├── ssrf-fetch.ts         # SSRF-safe fetch with DNS pinning
     ├── validate-url.ts       # SSRF guard for user-supplied URLs
     ├── positions.ts          # Fractional indexing for item ordering
