@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useDrag } from "@use-gesture/react";
 import type { Snippet } from "@/lib/snippets-db";
 import { useSnippets } from "@/context/SnippetsContext";
@@ -25,15 +25,29 @@ export function SnippetTypeBadge() {
 
 export default function SnippetCard({ snippet }: Props) {
   const { removeSnippet, archiveSnippet, unarchiveSnippet, view } = useSnippets();
+  const router = useRouter();
   const [offsetX, setOffsetX] = useState(0);
   const [dragging, setDragging] = useState(false);
+  // True once a gesture has moved enough to be a swipe (not a tap) — used to
+  // suppress the trailing click so a swipe never also opens the card.
+  const movedRef = useRef(false);
 
   const words = countWords(snippet.body_markdown);
   const minutes = listenMinutes(words);
   const preview = bodyPreview(snippet.body_markdown, 140);
 
+  // Tap anywhere on the card opens the snippet view.
+  function handleClick() {
+    if (movedRef.current) {
+      movedRef.current = false;
+      return;
+    }
+    router.push(`/snippets/${snippet.id}`);
+  }
+
   const bind = useDrag(
-    ({ movement: [mx], last, velocity: [vx] }) => {
+    ({ first, movement: [mx], last, velocity: [vx] }) => {
+      if (first) movedRef.current = false;
       if (last) {
         const triggered = Math.abs(mx) > THRESHOLD || Math.abs(vx) > 0.5;
         if (triggered && mx < 0) {
@@ -50,6 +64,7 @@ export default function SnippetCard({ snippet }: Props) {
         }
         setDragging(false);
       } else {
+        if (Math.abs(mx) > 4) movedRef.current = true;
         setOffsetX(mx);
         setDragging(true);
       }
@@ -74,6 +89,17 @@ export default function SnippetCard({ snippet }: Props) {
 
       <div
         {...bind()}
+        role="link"
+        tabIndex={0}
+        aria-label={`Open snippet: ${snippet.title || "Untitled snippet"}`}
+        data-testid="snippet-card-link"
+        onClick={handleClick}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            router.push(`/snippets/${snippet.id}`);
+          }
+        }}
         style={{
           transform: `translateX(${offsetX}px)`,
           transition: dragging ? "none" : "transform 0.28s cubic-bezier(0.25,0.46,0.45,0.94)",
@@ -81,17 +107,12 @@ export default function SnippetCard({ snippet }: Props) {
           userSelect: "none",
           willChange: "transform",
         }}
-        className="rounded-xl border bg-white p-4 shadow-sm"
+        className="cursor-pointer rounded-xl border bg-white p-4 shadow-sm"
       >
         <div className="flex items-start justify-between gap-2">
-          <Link
-            href={`/snippets/${snippet.id}`}
-            data-testid="snippet-card-link"
-            className="font-medium text-gray-900 hover:text-blue-600 line-clamp-2 leading-snug"
-            draggable={false}
-          >
+          <span className="font-medium text-gray-900 line-clamp-2 leading-snug">
             {snippet.title || "Untitled snippet"}
-          </Link>
+          </span>
           <SnippetTypeBadge />
         </div>
 

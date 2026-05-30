@@ -87,6 +87,17 @@ test.describe("Swipe actions", () => {
     });
   });
 
+  test("tapping a link card opens its URL in a new tab", async ({ page }) => {
+    const card = page.locator('[data-testid="item-card"]').first();
+    await expect(card).toBeVisible({ timeout: 8_000 });
+    const [popup] = await Promise.all([
+      page.waitForEvent("popup"),
+      card.click(), // tap anywhere on the card (not just the title)
+    ]);
+    expect(popup.url()).toContain("example.com");
+    await popup.close();
+  });
+
   test("swipe left removes the item (delete)", async ({ page }) => {
     const cards = page.locator('[data-testid="item-card"]');
     const initialCount = await cards.count();
