@@ -32,6 +32,8 @@ export default function ArchiveView() {
     );
   }
 
+  // Links stack on top, snippets below — each newest-archived-first (the db
+  // queries order by updated_at desc, i.e. most recently archived on top).
   return (
     <div className="flex flex-col gap-3 p-4">
       {items.map((item) => (
