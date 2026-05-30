@@ -1,14 +1,19 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { createItem, getTopPosition } from "@/lib/db";
+import { createDraft } from "@/lib/snippets-db";
 import { extractFromUrl } from "@/lib/extract";
+import { classifyShare } from "@/lib/classify-share";
 import { validatePublicUrl } from "@/lib/validate-url";
 import { rateLimit } from "@/lib/rate-limit";
 import { withLogging } from "@/lib/with-logging";
 
 export const runtime = "nodejs";
 
-// Web Share Target API handler — receives shared URLs from Android.
+// Web Share Target API handler. Routes shared content intelligently:
+//   - A bare URL (one URL, nothing else) -> Reading List (extract + save).
+//   - Anything else (text, or text with a URL mixed in) -> new-snippet draft;
+//     redirect to the editor pre-filled via a single-use draft id.
 export const POST = withLogging(async (req) => {
   const session = await auth();
   if (!session?.user?.id) {
@@ -21,14 +26,31 @@ export const POST = withLogging(async (req) => {
   }
 
   const formData = await req.formData();
-  const rawUrl =
-    (formData.get("url") as string) ||
-    (formData.get("text") as string) ||
-    "";
+  const shared = classifyShare({
+    title: formData.get("title") as string | null,
+    text: formData.get("text") as string | null,
+    url: formData.get("url") as string | null,
+  });
 
-  if (!rawUrl) {
+  if (shared.kind === "empty") {
     return NextResponse.redirect(new URL("/", req.url));
   }
+
+  // --- Snippet branch: stash a draft and hand off to the editor ---
+  if (shared.kind === "snippet") {
+    const draftId = await createDraft(session.user.id, {
+      title: null,
+      body_markdown: shared.snippet.text,
+      raw_html: null, // share-target text has no HTML flavour
+      source_url: shared.snippet.sourceUrl,
+    });
+    return NextResponse.redirect(
+      new URL(`/snippets/new?draft=${draftId}`, req.url)
+    );
+  }
+
+  // --- URL branch: existing Reading List add-link flow ---
+  const rawUrl = shared.url;
 
   // SSRF guard — validate before any network activity
   try {

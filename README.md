@@ -1,6 +1,30 @@
 # Reader
 
-A personal reading list app. Save links and open them in your browser.
+A personal reading list app. Save links to read later, and keep text **snippets**
+(pasted or shared rich text) to revisit. Three tabs: **Reading List**, **Snippets**,
+and **Archive**.
+
+## Snippets
+
+Snippets are text clippings — distinct from the reading list (articles to open) —
+meant to be read or, later, listened to via TTS.
+
+- **Add:** open the **Snippets** tab and tap the **+** button, then paste or type.
+  Pasting rich content (bold, italic, headings, lists, blockquotes, links) keeps
+  its formatting — the HTML is converted to Markdown for editing, and the original
+  HTML is preserved as an immutable archive.
+- **Three screens:** a card **list**, a read-only **viewer** (`/snippets/:id`) with a
+  Rendered / Markdown / Raw-HTML toggle, and an **editor** (`/snippets/new`,
+  `/snippets/:id/edit`) that edits the canonical Markdown with **syntax highlighting**,
+  a **live Preview** tab, and a raw-HTML escape hatch.
+- **Storage:** Markdown is canonical and the only thing ever rendered (sanitized
+  server-side). The pasted `raw_html` is archived to allow re-deriving the Markdown
+  later, but is **never rendered** — see the column comment in the snippets migration.
+- **Share Target:** sharing from another Android app routes by content — a bare URL
+  goes to the Reading List, while text (or text mixed with a URL) opens a pre-filled
+  new-snippet draft.
+- **Archive:** snippets can be archived; they appear in the Archive tab alongside
+  links, marked with a **Snippet** badge.
 
 ## Installing as a PWA
 
@@ -150,14 +174,29 @@ src/
 │   │   ├── items/link/       # POST — save a link (server-side og: metadata)
 │   │   ├── items/reorder/    # POST — reorder items (fractional indexing)
 │   │   ├── items/[id]/       # PATCH, DELETE — update or remove an item
-│   │   ├── share/            # POST — Web Share API target (Android)
+│   │   ├── snippets/         # GET, POST — list / create snippets
+│   │   ├── snippets/[id]/    # GET, PATCH, DELETE — view / update / remove a snippet
+│   │   ├── snippets/drafts/[id]/ # GET — single-use share-target draft hand-off
+│   │   ├── share/            # POST — Web Share target; routes URL→list, text→snippet
 │   │   └── auth/[...nextauth]/ # NextAuth handler
 │   ├── login/                # Login page (Google OAuth)
+│   ├── snippets/             # Snippets list, /new, /[id] viewer, /[id]/edit editor
+│   ├── archive/              # Archive tab — archived items + snippets (unified)
 │   └── page.tsx              # Home — reading list dashboard
-├── components/               # AddItemBar, ItemCard, ItemList
-├── context/ItemsContext.tsx  # Global state (items, add, remove, toggleRead)
+├── components/               # AddItemBar, ItemCard, ItemList, MainNav, AppHeader,
+│                             #   Snippet{Card,List,Editor,View}, ArchiveView
+├── context/
+│   ├── ItemsContext.tsx      # Reading-list state (items, add, remove, toggleRead)
+│   └── SnippetsContext.tsx   # Snippets list state (load, archive, unarchive, remove)
 └── lib/
-    ├── db.ts                 # Supabase query functions
+    ├── db.ts                 # Supabase query functions (items)
+    ├── snippets-db.ts        # Supabase query functions (snippets + drafts)
+    ├── classify-share.ts     # Share-target URL-vs-text dispatch (pure)
+    ├── html-to-markdown.ts   # Paste/share HTML → Markdown (turndown, no jsdom)
+    ├── render-markdown.ts    # Markdown → sanitized HTML for the viewer (server only)
+    ├── render-markdown-client.ts # Markdown → sanitized HTML for the editor live preview (browser)
+    ├── markdown-sanitize.ts  # Shared DOMPurify allow-list for both renderers
+    ├── snippet-stats.ts      # Word count, listen estimate, title suggestion, preview
     ├── fetch-meta.ts         # Server-side og: tag fetch (no DOM, regex-only)
     ├── extract.ts            # Server-side full extraction (Readability, share route only)
     ├── ssrf-fetch.ts         # SSRF-safe fetch with DNS pinning

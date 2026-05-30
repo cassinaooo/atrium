@@ -72,3 +72,24 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
+/* Markdown syntax highlighting for the snippet editor (Prism tokens).
+   Scoped to the highlight overlay so token rules never leak globally. */
+.snippet-md-highlight .token.title,
+.snippet-md-highlight .token.title .token.punctuation {
+  color: #1d4ed8;
+  font-weight: 600;
+}
+.snippet-md-highlight .token.bold { font-weight: 700; color: #111827; }
+.snippet-md-highlight .token.italic { font-style: italic; color: #374151; }
+.snippet-md-highlight .token.strike { text-decoration: line-through; color: #6b7280; }
+.snippet-md-highlight .token.code,
+.snippet-md-highlight .token.code-snippet { color: #be185d; }
+.snippet-md-highlight .token.url,
+.snippet-md-highlight .token.url .token.content { color: #2563eb; }
+.snippet-md-highlight .token.url .token.url,
+.snippet-md-highlight .token.url-reference { color: #059669; }
+.snippet-md-highlight .token.list.punctuation { color: #9333ea; font-weight: 700; }
+.snippet-md-highlight .token.blockquote.punctuation { color: #9ca3af; }
+.snippet-md-highlight .token.hr.punctuation { color: #9ca3af; }
+.snippet-md-highlight .token.punctuation { color: #9ca3af; }
