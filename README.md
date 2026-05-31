@@ -22,8 +22,9 @@ meant to be read or listened to via TTS.
   player. The Markdown is flattened to plain spoken text first (no asterisks/hashes
   read aloud). The editor's **Speech** tab shows that spoken text and lets you tune
   it — edits are saved as an override (`speech_text`), and *Regenerate from Markdown*
-  refills it from the body. Needs `GOOGLE_SERVICE_ACCOUNT_KEY` set when deployed (see
-  `.env.example`); local dev uses gcloud Application Default Credentials.
+  refills it from the body. Needs `GOOGLE_APPLICATION_CREDENTIALS_JSON` set when
+  deployed — terraform wires it in from Secret Manager (see `terraform/`); local
+  dev uses gcloud Application Default Credentials.
 - **Storage:** Markdown is canonical and the only thing ever rendered (sanitized
   server-side). The pasted `raw_html` is archived to allow re-deriving the Markdown
   later, but is **never rendered** — see the column comment in the snippets migration.
