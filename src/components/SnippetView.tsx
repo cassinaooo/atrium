@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
@@ -20,6 +20,37 @@ export default function SnippetView({
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("rendered");
   const [busy, setBusy] = useState(false);
+
+  // Text-to-speech: generate on demand, play via a native <audio> element.
+  // POC scope — no caching, basic native controls.
+  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  const [loadingAudio, setLoadingAudio] = useState(false);
+  const [audioError, setAudioError] = useState<string | null>(null);
+  const audioUrlRef = useRef<string | null>(null);
+
+  // Revoke the previous object URL whenever it changes / on unmount so blobs
+  // don't leak across repeated Plays.
+  useEffect(() => {
+    audioUrlRef.current = audioUrl;
+    return () => {
+      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
+    };
+  }, [audioUrl]);
+
+  async function play() {
+    setLoadingAudio(true);
+    setAudioError(null);
+    try {
+      const res = await fetch(`/api/snippets/${snippet.id}/tts`);
+      if (!res.ok) throw new Error("tts failed");
+      const blob = await res.blob();
+      setAudioUrl(URL.createObjectURL(blob));
+    } catch {
+      setAudioError("Couldn't generate audio. Try again.");
+    } finally {
+      setLoadingAudio(false);
+    }
+  }
 
   async function archive() {
     setBusy(true);
@@ -69,6 +100,35 @@ export default function SnippetView({
         >
           ✏️ Edit
         </Link>
+      </div>
+
+      {/* Listen — generate + play spoken audio for this snippet */}
+      <div className="mt-4">
+        <button
+          type="button"
+          onClick={play}
+          disabled={loadingAudio}
+          data-testid="snippet-play"
+          aria-label="Play snippet audio"
+          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+        >
+          {loadingAudio ? "⏳ Generating…" : "🔊 Play"}
+        </button>
+        {audioUrl && (
+          <audio
+            key={audioUrl}
+            data-testid="snippet-audio"
+            controls
+            autoPlay
+            src={audioUrl}
+            className="mt-3 w-full"
+          />
+        )}
+        {audioError && (
+          <p data-testid="snippet-audio-error" className="mt-2 text-sm text-red-600">
+            {audioError}
+          </p>
+        )}
       </div>
 
       {/* Rendered / Markdown / Raw HTML toggle */}
