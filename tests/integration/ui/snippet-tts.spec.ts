@@ -98,6 +98,9 @@ test.describe("Snippet text-to-speech", () => {
     const src = await audio.getAttribute("src");
     expect(src).toContain(`/api/snippets/${snip.id}/tts`);
     expect(src).not.toMatch(/^blob:/);
+    // Content-addressed (?v=<hash>) so the browser can cache it immutably —
+    // not a per-click cache-buster.
+    expect(src).toMatch(/[?&]v=[0-9a-f]{64}/);
 
     // It must actually load and expose a finite, non-zero duration — this is
     // the regression guard for the "0:00 / 0:00 won't play" bug.
