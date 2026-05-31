@@ -43,7 +43,8 @@ export const GET = withLogging(async (req, ctx) => {
       status: 200,
       headers: {
         "Content-Type": "audio/mpeg",
-        "Content-Length": String(mp3.length),
+        // Let the runtime set Content-Length; a hand-set value can mismatch the
+        // delivered bytes if the platform transfer-encodes the response.
         "Cache-Control": "no-store",
       },
     });
