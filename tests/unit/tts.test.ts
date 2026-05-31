@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // markdownToSpeakableText lives in its own isomorphic module (no server-only
 // deps) so the snippet editor can derive the spoken text client-side too.
 import { markdownToSpeakableText } from "@/lib/speakable-text";
-import { pcmToMp3, synthesizeSpeech, DEFAULT_VOICE, resetTtsAuthCache, type SynthMarks } from "@/lib/tts";
+import { pcmToMp3, synthesizeSpeech, streamSpeechMp3, DEFAULT_VOICE, resetTtsAuthCache, type SynthMarks, type StreamMarks } from "@/lib/tts";
 import { GoogleAuth } from "google-auth-library";
 
 // google-auth-library is mocked so no real Google credentials are ever needed.
@@ -215,6 +215,88 @@ describe("synthesizeSpeech", () => {
     expect(typeof marks.vertexMs).toBe("number");
     expect(typeof marks.encodeMs).toBe("number");
     expect(marks.encodeMs).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe("streamSpeechMp3", () => {
+  const realFetch = global.fetch;
+
+  beforeEach(() => {
+    resetTtsAuthCache();
+    vi.mocked(GoogleAuth).mockImplementation(function () {
+      return {
+        getClient: vi.fn().mockResolvedValue({
+          getAccessToken: vi.fn().mockResolvedValue({ token: "fake-token" }),
+        }),
+        getProjectId: vi.fn().mockResolvedValue("reader-app-496702"),
+      } as unknown as GoogleAuth;
+    });
+    vi.stubEnv(
+      "GOOGLE_APPLICATION_CREDENTIALS_JSON",
+      JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "reader-app-496702" })
+    );
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+    vi.unstubAllEnvs();
+    vi.clearAllMocks();
+  });
+
+  // A streamGenerateContent SSE Response carrying the given PCM chunks.
+  function sseResponse(pcmChunks: Buffer[]) {
+    const sse = pcmChunks
+      .map(
+        (c) =>
+          `data: ${JSON.stringify({ candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/l16;rate=24000", data: c.toString("base64") } }] } }] })}\n\n`
+      )
+      .join("");
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode(sse));
+        controller.close();
+      },
+    });
+    return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
+  }
+
+  it("streams MP3 frames and hands the full buffer to onComplete", async () => {
+    global.fetch = vi
+      .fn()
+      .mockResolvedValue(sseResponse([Buffer.alloc(1920), Buffer.alloc(1920)])) as unknown as typeof fetch;
+
+    let full: Buffer | undefined;
+    const marks: StreamMarks = {};
+    const stream = await streamSpeechMp3("hello", { marks, onComplete: (mp3) => { full = mp3; } });
+
+    const reader = stream.getReader();
+    const out: Buffer[] = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      out.push(Buffer.from(value));
+    }
+    const streamed = Buffer.concat(out);
+
+    expect(streamed.length).toBeGreaterThan(0);
+    expect(streamed[0]).toBe(0xff); // MP3 frame sync
+    expect(streamed[1] & 0xe0).toBe(0xe0);
+    expect(full?.equals(streamed)).toBe(true); // onComplete saw exactly the streamed bytes
+    expect(typeof marks.ttfaMs).toBe("number");
+    expect(typeof marks.totalMs).toBe("number");
+  });
+
+  it("rejects up front (no stream) when the token can't be minted", async () => {
+    resetTtsAuthCache();
+    vi.mocked(GoogleAuth).mockImplementation(function () {
+      return {
+        getClient: vi.fn().mockResolvedValue({
+          getAccessToken: vi.fn().mockResolvedValue({ token: null }),
+        }),
+        getProjectId: vi.fn().mockResolvedValue("p"),
+      } as unknown as GoogleAuth;
+    });
+    await expect(streamSpeechMp3("hi")).rejects.toThrow();
   });
 });
 
