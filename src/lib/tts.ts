@@ -10,7 +10,8 @@ export { markdownToSpeakableText };
 // --- Configuration -------------------------------------------------------
 
 // Gemini 3.1 Flash TTS (preview) — generateContent with an AUDIO modality.
-const TTS_MODEL = "gemini-3.1-flash-tts-preview";
+// Exported so the audio cache key can include it (model change => new key).
+export const TTS_MODEL = "gemini-3.1-flash-tts-preview";
 const LOCATION = process.env.VERTEX_LOCATION ?? "us-central1";
 const FALLBACK_PROJECT = "reader-app-496702";
 
