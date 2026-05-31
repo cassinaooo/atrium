@@ -6,9 +6,14 @@ import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
 import { SnippetTypeBadge } from "./SnippetCard";
 import { usePlayer } from "@/context/PlayerProvider";
-import { snippetAudioUrl } from "@/lib/snippet-audio";
+import { snippetAudioUrl, segmentTracks } from "@/lib/snippet-audio";
 
 type Mode = "rendered" | "markdown" | "html";
+
+interface Segment {
+  html: string; // server-rendered + sanitized HTML for this paragraph
+  audioVersion: string; // content hash of this paragraph's spoken text
+}
 
 // `renderedHtml` is produced and sanitized on the server (renderMarkdownToSafeHtml).
 // raw_html is shown ONLY as escaped text, never injected into the DOM.
@@ -16,30 +21,50 @@ export default function SnippetView({
   snippet,
   renderedHtml,
   audioVersion,
+  segments,
 }: {
   snippet: Snippet;
   renderedHtml: string;
   // Content hash of the spoken text — used as the audio URL's cache-busting
   // token so the browser caches the clip until the snippet's content changes.
   audioVersion: string;
+  // Per-paragraph blocks (rendered HTML + audio version), aligned 1:1 with the
+  // audio tracks. Empty for a snippet with no spoken content.
+  segments: Segment[];
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("rendered");
   const [busy, setBusy] = useState(false);
 
-  // Playback is owned by the global PlayerProvider (a single shared <audio> + the
-  // persistent MiniPlayer that survives tab navigation). Play just enqueues this
-  // snippet as a one-item queue. The audio URL is content-addressed (?v=<spoken-
-  // text hash>) so the browser caches the clip (instant replay) and edits bust it;
-  // server-side it's a Supabase cache hit or a Gemini stream on first generation.
-  const { playSnippet } = usePlayer();
+  // Playback is owned by the global PlayerProvider (one shared <audio> + the
+  // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue so
+  // you can listen piece-by-piece, with the current paragraph highlighted below
+  // (current track index === highlighted paragraph). URLs are content-addressed
+  // (?v=<hash>&seg=N) so the browser caches each paragraph and edits bust it.
+  const { state, playQueue, playSnippet, goTo } = usePlayer();
+
+  const tracks = segmentTracks(snippet.id, segments);
+
+  // Which paragraph is playing right now (only if the active queue is THIS
+  // snippet's paragraphs) — drives the highlight.
+  const currentTrack = state.tracks[state.currentIndex];
+  const activeSegment =
+    currentTrack?.groupId === snippet.id ? currentTrack.segmentIndex ?? null : null;
 
   function play() {
-    playSnippet({
-      id: snippet.id,
-      title: snippet.title || "Untitled snippet",
-      url: snippetAudioUrl(snippet.id, audioVersion),
-    });
+    if (tracks.length) playQueue(tracks, 0);
+    else
+      playSnippet({
+        id: snippet.id,
+        title: snippet.title || "Untitled snippet",
+        url: snippetAudioUrl(snippet.id, audioVersion),
+      });
+  }
+
+  // Tap a paragraph: jump within this snippet's queue, or start it there.
+  function jumpToSegment(i: number) {
+    if (currentTrack?.groupId === snippet.id) goTo(i);
+    else if (tracks.length) playQueue(tracks, i);
   }
 
   async function archive() {
@@ -123,13 +148,33 @@ export default function SnippetView({
       </div>
 
       <div className="mt-4">
-        {mode === "rendered" && (
-          <div
-            data-testid="snippet-rendered"
-            className="prose prose-sm max-w-none text-gray-800 [&_a]:text-blue-600 [&_blockquote]:border-l-4 [&_blockquote]:border-gray-200 [&_blockquote]:pl-3 [&_blockquote]:text-gray-500 [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-semibold [&_li]:ml-5 [&_li]:list-disc [&_p]:my-2"
-            dangerouslySetInnerHTML={{ __html: renderedHtml }}
-          />
-        )}
+        {mode === "rendered" &&
+          (segments.length ? (
+            <div
+              data-testid="snippet-rendered"
+              className="prose prose-sm max-w-none text-gray-800 [&_a]:text-blue-600 [&_blockquote]:border-l-4 [&_blockquote]:border-gray-200 [&_blockquote]:pl-3 [&_blockquote]:text-gray-500 [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-semibold [&_li]:ml-5 [&_li]:list-disc [&_p]:my-2"
+            >
+              {segments.map((seg, i) => (
+                <div
+                  key={i}
+                  data-testid={`seg-${i}`}
+                  data-active={activeSegment === i ? "true" : undefined}
+                  onClick={() => jumpToSegment(i)}
+                  title="Tap to play from here"
+                  className={`-mx-2 cursor-pointer rounded-md px-2 transition-colors ${
+                    activeSegment === i ? "bg-amber-100" : "hover:bg-gray-50"
+                  }`}
+                  dangerouslySetInnerHTML={{ __html: seg.html }}
+                />
+              ))}
+            </div>
+          ) : (
+            <div
+              data-testid="snippet-rendered"
+              className="prose prose-sm max-w-none text-gray-800 [&_a]:text-blue-600 [&_blockquote]:border-l-4 [&_blockquote]:border-gray-200 [&_blockquote]:pl-3 [&_blockquote]:text-gray-500 [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-semibold [&_li]:ml-5 [&_li]:list-disc [&_p]:my-2"
+              dangerouslySetInnerHTML={{ __html: renderedHtml }}
+            />
+          ))}
         {mode === "markdown" && (
           <pre
             data-testid="snippet-markdown"
