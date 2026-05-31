@@ -9,6 +9,9 @@ export interface Snippet {
   user_id: string;
   title: string;
   body_markdown: string;
+  // Optional plain-text override of what TTS reads aloud. NULL = derive from
+  // body_markdown at play time. Edited on the snippet's Edit screen.
+  speech_text: string | null;
   // Immutable archive of the originally-pasted HTML. UNTRUSTED — never render.
   raw_html: string | null;
   source_url: string | null;
@@ -32,6 +35,7 @@ export interface SnippetDraft {
 export type NewSnippet = {
   title: string;
   body_markdown: string;
+  speech_text?: string | null;
   raw_html?: string | null;
   source_url?: string | null;
 };
@@ -121,6 +125,7 @@ export async function createSnippet(
       user_id: userId,
       title: snippet.title,
       body_markdown: snippet.body_markdown,
+      speech_text: snippet.speech_text ?? null,
       raw_html: snippet.raw_html ?? null,
       source_url: snippet.source_url ?? null,
       position,
@@ -141,7 +146,7 @@ export async function createSnippet(
 export async function updateSnippet(
   googleId: string,
   id: string,
-  patch: Partial<Pick<Snippet, "title" | "body_markdown" | "raw_html" | "archival_status">>
+  patch: Partial<Pick<Snippet, "title" | "body_markdown" | "speech_text" | "raw_html" | "archival_status">>
 ): Promise<void> {
   const db = createServiceClient();
   const start = Date.now();
