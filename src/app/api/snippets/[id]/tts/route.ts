@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { getSnippet } from "@/lib/snippets-db";
 import { streamSpeechMp3, DEFAULT_VOICE, TTS_MODEL, type StreamMarks } from "@/lib/tts";
 import { audioCacheKey, getCachedMp3, putCachedMp3, spokenTextForSnippet } from "@/lib/audio-cache";
+import { segmentMarkdown } from "@/lib/markdown-segments";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
 
@@ -37,10 +38,21 @@ export const GET = withLogging(async (req, ctx) => {
   }
   const tDb = performance.now();
 
-  // Prefer the hand-tuned speech_text override; otherwise derive plain spoken
-  // text from the canonical markdown so asterisks / hashes aren't read aloud.
-  // (Shared with the view page so its ?v= cache token matches the cache key.)
-  const text = spokenTextForSnippet(snippet);
+  // ?seg=N → speak only paragraph N (for paragraph-by-paragraph playback). The
+  // segmenter is shared with the view page so its ?v= cache token matches this
+  // key. Otherwise speak the whole snippet (override-aware).
+  const segParam = new URL(req.url).searchParams.get("seg");
+  let text: string;
+  if (segParam !== null) {
+    const i = Number(segParam);
+    const segments = segmentMarkdown(snippet.body_markdown);
+    if (!Number.isInteger(i) || i < 0 || i >= segments.length) {
+      return NextResponse.json({ error: "No such segment" }, { status: 400 });
+    }
+    text = segments[i].spoken;
+  } else {
+    text = spokenTextForSnippet(snippet);
+  }
 
   if (!text.trim()) {
     return NextResponse.json({ error: "Nothing to read" }, { status: 400 });

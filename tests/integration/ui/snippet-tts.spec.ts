@@ -90,12 +90,13 @@ test.describe("Snippet text-to-speech", () => {
     await expect(play).toBeVisible({ timeout: 20_000 });
     await play.click();
 
-    // The global MiniPlayer appears with this snippet's title.
+    // The global MiniPlayer appears, playing this snippet's first paragraph.
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId("mini-title")).toHaveText("Listen to me");
+    await expect(page.getByTestId("mini-title")).toHaveText("Paragraph 1");
 
-    // The audio was fetched from the content-addressed (?v=<hash>) URL.
+    // The audio was fetched from the content-addressed (?v=<hash>) per-segment URL.
     await expect.poll(() => requestedUrl, { timeout: 20_000 }).toMatch(/[?&]v=[0-9a-f]{64}/);
+    expect(requestedUrl).toContain("seg=0");
 
     // The shared <audio> loads and exposes a finite, non-zero duration — the
     // regression guard for the "0:00 / 0:00 won't play" bug.
