@@ -26,6 +26,7 @@ vi.mock("@/lib/audio-cache", async () => {
 });
 
 import { auth } from "@/auth";
+import { logger } from "@/lib/logger";
 import { getSnippet } from "@/lib/snippets-db";
 import { synthesizeSpeech } from "@/lib/tts";
 import { getCachedMp3, putCachedMp3 } from "@/lib/audio-cache";
@@ -95,6 +96,16 @@ describe("GET /api/snippets/[id]/tts", () => {
     expect(putCachedMp3).not.toHaveBeenCalled();
     const buf = Buffer.from(await res.arrayBuffer());
     expect(buf.equals(cached)).toBe(true);
+  });
+
+  it("logs a per-stage timing breakdown on the snippet.tts line", async () => {
+    await GET(ttsReq(), CTX);
+    const call = vi.mocked(logger.info).mock.calls.find((c) => c[0] === "snippet.tts");
+    expect(call).toBeTruthy();
+    const fields = call![1] as Record<string, unknown>;
+    for (const k of ["ms_total", "ms_db", "ms_cache_get", "ms_vertex", "ms_encode", "ms_cache_put"]) {
+      expect(typeof fields[k]).toBe("number");
+    }
   });
 
   it("derives plain speakable text from markdown when no override is set", async () => {
