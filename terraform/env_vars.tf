@@ -67,6 +67,17 @@ resource "vercel_project_environment_variable" "supabase_secret_key" {
   sensitive  = true
 }
 
+# Snippet TTS service-account key, sourced from Secret Manager (NOT a tfvar —
+# Secret Manager is the source of truth). Consumed by src/lib/tts.ts.
+resource "vercel_project_environment_variable" "google_app_credentials_json" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "GOOGLE_APPLICATION_CREDENTIALS_JSON"
+  value      = data.google_secret_manager_secret_version.google_app_credentials_json.secret_data
+  target     = local.prod_preview
+  sensitive  = true
+}
+
 # ── Auth redirect proxy (production + preview, separate Vercel records) ───────
 
 # Import: terraform import vercel_project_environment_variable.auth_redirect_proxy_url_prod <vercel-team-id>/<vercel-project-id>/n3cAA06TWIM9p7wO

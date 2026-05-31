@@ -10,6 +10,12 @@ variable "vercel_team_id" {
   default     = "<vercel-team-id>"
 }
 
+variable "gcp_project_id" {
+  description = "GCP project that holds the Secret Manager secrets (TTS SA key)"
+  type        = string
+  default     = "<gcp-project>"
+}
+
 variable "auth_secret" {
   description = "NextAuth AUTH_SECRET — run: openssl rand -base64 32"
   type        = string
