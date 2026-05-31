@@ -6,12 +6,13 @@ vi.mock("@/lib/snippets-db", () => ({ getSnippet: vi.fn() }));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }));
-// The external Vertex call is mocked — CI never spends TTS tokens.
+// The external Vertex call is mocked — CI never spends TTS tokens. The route's
+// cache-miss path streams via streamSpeechMp3.
 vi.mock("@/lib/tts", async () => {
   const actual = await vi.importActual<typeof import("@/lib/tts")>("@/lib/tts");
   return {
     ...actual,
-    synthesizeSpeech: vi.fn(),
+    streamSpeechMp3: vi.fn(),
   };
 });
 // Storage-backed cache mocked — no real Supabase in API tests. audioCacheKey
@@ -28,9 +29,23 @@ vi.mock("@/lib/audio-cache", async () => {
 import { auth } from "@/auth";
 import { logger } from "@/lib/logger";
 import { getSnippet } from "@/lib/snippets-db";
-import { synthesizeSpeech } from "@/lib/tts";
+import { streamSpeechMp3 } from "@/lib/tts";
 import { getCachedMp3, putCachedMp3 } from "@/lib/audio-cache";
 import { GET } from "@/app/api/snippets/[id]/tts/route";
+
+type OnComplete = (mp3: Buffer) => void | Promise<void>;
+
+// Stand-in for the real streamSpeechMp3: a stream that emits `buf` and fires
+// the route's onComplete(buf) (which writes the cache + logs), then closes.
+function streamingMock(buf: Buffer) {
+  return async (_text: string, opts?: { onComplete?: OnComplete }) =>
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array(buf));
+        Promise.resolve(opts?.onComplete?.(buf)).finally(() => controller.close());
+      },
+    });
+}
 
 const MOCK_SESSION = { user: { id: "google-uid-abc" } };
 const ID = "550e8400-e29b-41d4-a716-446655440000";
@@ -59,7 +74,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(auth).mockResolvedValue(MOCK_SESSION as never);
   vi.mocked(getSnippet).mockResolvedValue(MOCK_SNIPPET);
-  vi.mocked(synthesizeSpeech).mockResolvedValue(FAKE_MP3);
+  vi.mocked(streamSpeechMp3).mockImplementation(streamingMock(FAKE_MP3) as never);
   vi.mocked(getCachedMp3).mockResolvedValue(null); // default: cache miss
   vi.mocked(putCachedMp3).mockResolvedValue();
 });
@@ -74,44 +89,48 @@ describe("GET /api/snippets/[id]/tts", () => {
     expect(buf.equals(FAKE_MP3)).toBe(true);
   });
 
-  it("on a cache miss: synthesizes once and stores the result", async () => {
+  it("on a cache miss: streams from Gemini and tees the result into the cache", async () => {
     const res = await GET(ttsReq(), CTX);
     expect(res.status).toBe(200);
-    expect(synthesizeSpeech).toHaveBeenCalledTimes(1);
+    await res.arrayBuffer(); // drain so onComplete (cache write) runs
+    expect(streamSpeechMp3).toHaveBeenCalledTimes(1);
     expect(getCachedMp3).toHaveBeenCalledTimes(1);
-    // Stored under the same key it looked up, with the freshly-synthesized bytes.
+    // Stored under the same key it looked up, with the streamed bytes.
     expect(putCachedMp3).toHaveBeenCalledTimes(1);
     const [putKey, putBuf] = vi.mocked(putCachedMp3).mock.calls[0];
     expect(putKey).toBe(vi.mocked(getCachedMp3).mock.calls[0][0]);
     expect(putBuf.equals(FAKE_MP3)).toBe(true);
   });
 
-  it("on a cache hit: serves cached audio WITHOUT calling Gemini", async () => {
+  it("on a cache hit: serves cached audio buffered, WITHOUT streaming or Gemini", async () => {
     const cached = Buffer.from([0xff, 0xfb, 0x11, 0x22, 0x33]);
     vi.mocked(getCachedMp3).mockResolvedValueOnce(cached);
 
     const res = await GET(ttsReq(), CTX);
     expect(res.status).toBe(200);
-    expect(synthesizeSpeech).not.toHaveBeenCalled();
+    expect(streamSpeechMp3).not.toHaveBeenCalled();
     expect(putCachedMp3).not.toHaveBeenCalled();
     const buf = Buffer.from(await res.arrayBuffer());
     expect(buf.equals(cached)).toBe(true);
   });
 
-  it("logs a per-stage timing breakdown on the snippet.tts line", async () => {
-    await GET(ttsReq(), CTX);
+  it("logs a streaming timing breakdown on the snippet.tts line (miss)", async () => {
+    const res = await GET(ttsReq(), CTX);
+    await res.arrayBuffer(); // log is emitted from onComplete
     const call = vi.mocked(logger.info).mock.calls.find((c) => c[0] === "snippet.tts");
     expect(call).toBeTruthy();
     const fields = call![1] as Record<string, unknown>;
-    for (const k of ["ms_total", "ms_db", "ms_cache_get", "ms_vertex", "ms_encode", "ms_cache_put"]) {
+    expect(fields.streamed).toBe(true);
+    expect(fields.cached).toBe(false);
+    for (const k of ["ms_total", "ms_db", "ms_cache_get", "ms_token", "ms_ttfa", "ms_gen"]) {
       expect(typeof fields[k]).toBe("number");
     }
   });
 
   it("derives plain speakable text from markdown when no override is set", async () => {
     await GET(ttsReq(), CTX);
-    expect(synthesizeSpeech).toHaveBeenCalledTimes(1);
-    const spokenText = vi.mocked(synthesizeSpeech).mock.calls[0][0];
+    expect(streamSpeechMp3).toHaveBeenCalledTimes(1);
+    const spokenText = vi.mocked(streamSpeechMp3).mock.calls[0][0];
     expect(spokenText).toContain("Heading");
     expect(spokenText).toContain("bold");
     expect(spokenText).not.toContain("#");
@@ -124,7 +143,7 @@ describe("GET /api/snippets/[id]/tts", () => {
       speech_text: "A hand-tuned spoken script.",
     } as never);
     await GET(ttsReq(), CTX);
-    expect(synthesizeSpeech).toHaveBeenCalledWith(
+    expect(streamSpeechMp3).toHaveBeenCalledWith(
       "A hand-tuned spoken script.",
       expect.anything()
     );
@@ -134,18 +153,18 @@ describe("GET /api/snippets/[id]/tts", () => {
     vi.mocked(getSnippet).mockResolvedValueOnce(null as never);
     const res = await GET(ttsReq(), CTX);
     expect(res.status).toBe(404);
-    expect(synthesizeSpeech).not.toHaveBeenCalled();
+    expect(streamSpeechMp3).not.toHaveBeenCalled();
   });
 
   it("401 when unauthenticated", async () => {
     vi.mocked(auth).mockResolvedValueOnce(null as never);
     const res = await GET(ttsReq(), CTX);
     expect(res.status).toBe(401);
-    expect(synthesizeSpeech).not.toHaveBeenCalled();
+    expect(streamSpeechMp3).not.toHaveBeenCalled();
   });
 
-  it("500 when synthesis fails", async () => {
-    vi.mocked(synthesizeSpeech).mockRejectedValueOnce(new Error("vertex down"));
+  it("500 when auth/token resolution fails before streaming", async () => {
+    vi.mocked(streamSpeechMp3).mockRejectedValueOnce(new Error("Could not load the default credentials"));
     const res = await GET(ttsReq(), CTX);
     expect(res.status).toBe(500);
   });

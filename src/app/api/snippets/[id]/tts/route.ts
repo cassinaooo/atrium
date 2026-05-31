@@ -1,20 +1,24 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getSnippet } from "@/lib/snippets-db";
-import { synthesizeSpeech, markdownToSpeakableText, DEFAULT_VOICE, TTS_MODEL, type SynthMarks } from "@/lib/tts";
+import { streamSpeechMp3, markdownToSpeakableText, DEFAULT_VOICE, TTS_MODEL, type StreamMarks } from "@/lib/tts";
 import { audioCacheKey, getCachedMp3, putCachedMp3 } from "@/lib/audio-cache";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
 
 export const runtime = "nodejs";
-// Long snippets (~1500 words) take ~10-15s to synthesize + encode; the default
-// function timeout is too short, so extend it.
-export const maxDuration = 60;
+// Streamed cache-miss generation runs at ~3.5x real time; allow long snippets
+// to finish. 300s needs a Pro plan — on Hobby it's capped at 60s and a very
+// long stream would truncate (the client still plays what arrived).
+export const maxDuration = 300;
 
-// Audio is synthesized to MP3 (fits Vercel's 4.5 MB response cap, where WAV
-// would not) and content-addressed-cached in Supabase Storage, so we only call
-// Gemini once per unique (text + voice + model). Edits change the text -> new
-// cache key -> regenerate. Returned as audio/mpeg for the <audio> element.
+// Audio is MP3 (fits Vercel's 4.5 MB buffered-response cap, where WAV wouldn't)
+// and content-addressed-cached in Supabase Storage, so Gemini is called once
+// per unique (text + voice + model); edits change the text -> new key.
+// Cache HIT  -> serve the stored MP3 buffered (fast).
+// Cache MISS -> STREAM straight from Gemini's streamGenerateContent so playback
+//               starts in ~1s instead of waiting ~13s, teeing the full result
+//               into the cache as the stream finishes.
 export const GET = withLogging(async (req, ctx) => {
   // Per-stage timing folded into the snippet.tts log line (read via
   // `vercel logs --json | jq`). withLogging already emits total api.response ms;
@@ -45,49 +49,61 @@ export const GET = withLogging(async (req, ctx) => {
   }
   const tText = performance.now();
 
+  const audioHeaders = {
+    "Content-Type": "audio/mpeg",
+    // Let the runtime set Content-Length (it can't for a stream anyway); a
+    // hand-set value can mismatch delivered bytes under transfer-encoding.
+    "Cache-Control": "no-store",
+  };
+
   try {
     const key = audioCacheKey(text, DEFAULT_VOICE, TTS_MODEL);
-    let mp3 = await getCachedMp3(key);
-    const cached = mp3 !== null;
-    const tCacheGet = performance.now();
 
-    const marks: SynthMarks = {};
-    let tSynth = tCacheGet;
-    let tCachePut = tCacheGet;
-    if (!mp3) {
-      mp3 = await synthesizeSpeech(text, { voice: DEFAULT_VOICE, marks });
-      tSynth = performance.now();
-      // Awaited on purpose: on serverless the function can freeze the instant
-      // the response is sent, so a fire-and-forget upload may never complete.
-      // This costs latency only on a cache miss — quantified as ms_cache_put.
-      await putCachedMp3(key, mp3);
-      tCachePut = performance.now();
+    // Cache hit: serve the stored MP3 buffered (no Gemini, no streaming needed).
+    const cachedMp3 = await getCachedMp3(key);
+    const tCacheGet = performance.now();
+    if (cachedMp3) {
+      logger.info("snippet.tts", {
+        id,
+        chars: text.length,
+        bytes: cachedMp3.length,
+        voice: DEFAULT_VOICE,
+        cached: true,
+        streamed: false,
+        ms_db: Math.round(tDb - tAuth),
+        ms_cache_get: Math.round(tCacheGet - tText),
+        ms_total: Math.round(performance.now() - t0),
+      });
+      return new NextResponse(new Uint8Array(cachedMp3), { status: 200, headers: audioHeaders });
     }
-    logger.info("snippet.tts", {
-      id,
-      chars: text.length,
-      bytes: mp3.length,
+
+    // Cache miss: stream from Gemini. resolveProjectAndToken runs inside
+    // streamSpeechMp3 BEFORE the stream is returned, so a credential failure
+    // rejects here -> 500 (the prod failure mode we care about). Errors mid-
+    // stream surface to the client as an <audio> error instead.
+    const marks: StreamMarks = {};
+    const stream = await streamSpeechMp3(text, {
       voice: DEFAULT_VOICE,
-      cached,
-      ms_auth: Math.round(tAuth - t0),
-      ms_db: Math.round(tDb - tAuth),
-      ms_text: Math.round(tText - tDb),
-      ms_cache_get: Math.round(tCacheGet - tText),
-      ms_token: Math.round(marks.tokenMs ?? 0), // 0 on a warm-token call / cache hit
-      ms_vertex: Math.round(marks.vertexMs ?? 0),
-      ms_encode: Math.round(marks.encodeMs ?? 0),
-      ms_cache_put: Math.round(tCachePut - tSynth),
-      ms_total: Math.round(performance.now() - t0),
-    });
-    return new NextResponse(new Uint8Array(mp3), {
-      status: 200,
-      headers: {
-        "Content-Type": "audio/mpeg",
-        // Let the runtime set Content-Length; a hand-set value can mismatch the
-        // delivered bytes if the platform transfer-encodes the response.
-        "Cache-Control": "no-store",
+      marks,
+      onComplete: async (mp3) => {
+        await putCachedMp3(key, mp3); // within the stream lifecycle -> lands before freeze
+        logger.info("snippet.tts", {
+          id,
+          chars: text.length,
+          bytes: mp3.length,
+          voice: DEFAULT_VOICE,
+          cached: false,
+          streamed: true,
+          ms_db: Math.round(tDb - tAuth),
+          ms_cache_get: Math.round(tCacheGet - tText),
+          ms_token: Math.round(marks.tokenMs ?? 0),
+          ms_ttfa: Math.round(marks.ttfaMs ?? 0), // time-to-first-audio
+          ms_gen: Math.round(marks.totalMs ?? 0), // full generation + encode
+          ms_total: Math.round(performance.now() - t0),
+        });
       },
     });
+    return new NextResponse(stream, { status: 200, headers: audioHeaders });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     logger.error("snippet.tts_failed", { id, error: message, ms: Math.round(performance.now() - t0) });
