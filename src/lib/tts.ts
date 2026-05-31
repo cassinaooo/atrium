@@ -97,7 +97,47 @@ async function getAccessToken(auth: GoogleAuth): Promise<string> {
   return token;
 }
 
-// --- Synthesis -----------------------------------------------------------
+// --- Shared Vertex call building -----------------------------------------
+
+async function resolveProjectAndToken(): Promise<{ project: string; token: string }> {
+  const { auth, projectFromKey } = resolveAuth();
+  const project =
+    process.env.VERTEX_PROJECT_ID ||
+    projectFromKey ||
+    (await auth.getProjectId().catch(() => undefined)) ||
+    FALLBACK_PROJECT;
+  const token = await getAccessToken(auth);
+  return { project, token };
+}
+
+function vertexEndpoint(project: string, op: string): string {
+  return (
+    `https://${LOCATION}-aiplatform.googleapis.com/v1/projects/${project}` +
+    `/locations/${LOCATION}/publishers/google/models/${TTS_MODEL}:${op}`
+  );
+}
+
+function ttsRequestBody(text: string, voice: string) {
+  return {
+    contents: [{ role: "user", parts: [{ text }] }],
+    generationConfig: {
+      responseModalities: ["AUDIO"],
+      speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } } },
+    },
+  };
+}
+
+// Decode a base64 PCM chunk into a 2-byte-aligned Int16Array (LE, mono). See
+// pcmToMp3 for why the copy is required. Returns samples + any trailing odd
+// byte to carry into the next chunk (streaming boundaries don't always align).
+function pcmChunkToSamples(pcm: Buffer): { samples: Int16Array; leftover: Buffer } {
+  const usable = pcm.length - (pcm.length % 2);
+  const aligned = new Uint8Array(usable);
+  aligned.set(pcm.subarray(0, usable));
+  return { samples: new Int16Array(aligned.buffer), leftover: Buffer.from(pcm.subarray(usable)) };
+}
+
+// --- Synthesis (buffered) ------------------------------------------------
 
 // Optional timing sink — synthesizeSpeech fills these (ms) so the route can log
 // a per-stage breakdown: token = auth/token mint, vertex = generateContent
@@ -113,45 +153,21 @@ export interface SynthesizeOptions {
   marks?: SynthMarks;
 }
 
-// Returns a ready-to-play MP3 Buffer for the given text. Throws on auth or
-// API failure (the route turns that into a 500). Network call to Vertex —
-// always mocked in tests, never exercised in CI.
+// Returns a ready-to-play MP3 Buffer for the given text (one buffered Vertex
+// call — used for non-streaming callers, e.g. a future prefetch-on-view warmer).
+// The Play route uses streamSpeechMp3 instead. Throws on auth or API failure.
 export async function synthesizeSpeech(
   text: string,
   { voice = DEFAULT_VOICE, marks }: SynthesizeOptions = {}
 ): Promise<Buffer> {
   const tStart = performance.now();
-  const { auth, projectFromKey } = resolveAuth();
-  const project =
-    process.env.VERTEX_PROJECT_ID ||
-    projectFromKey ||
-    (await auth.getProjectId().catch(() => undefined)) ||
-    FALLBACK_PROJECT;
-
-  const token = await getAccessToken(auth);
+  const { project, token } = await resolveProjectAndToken();
   const tToken = performance.now();
 
-  const endpoint =
-    `https://${LOCATION}-aiplatform.googleapis.com/v1/projects/${project}` +
-    `/locations/${LOCATION}/publishers/google/models/${TTS_MODEL}:generateContent`;
-
-  const requestBody = {
-    contents: [{ role: "user", parts: [{ text }] }],
-    generationConfig: {
-      responseModalities: ["AUDIO"],
-      speechConfig: {
-        voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
-      },
-    },
-  };
-
-  const res = await fetch(endpoint, {
+  const res = await fetch(vertexEndpoint(project, "generateContent"), {
     method: "POST",
-    headers: {
-      Authorization: `Bearer ${token}`,
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(requestBody),
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(ttsRequestBody(text, voice)),
   });
 
   if (!res.ok) {
@@ -175,4 +191,113 @@ export async function synthesizeSpeech(
     marks.encodeMs = performance.now() - tVertex;
   }
   return mp3;
+}
+
+// --- Synthesis (streaming) -----------------------------------------------
+
+export interface StreamMarks {
+  tokenMs?: number; // auth/token mint (measured before the stream starts)
+  ttfaMs?: number; // time-to-first-audio: call start -> first audio chunk
+  totalMs?: number; // call start -> last MP3 frame
+}
+
+export interface StreamOptions {
+  voice?: string;
+  marks?: StreamMarks;
+  // Awaited after the final MP3 frame, BEFORE the stream closes — the route uses
+  // it to write the full audio to the cache within the streaming lifecycle, so
+  // the serverless function doesn't freeze before the cache write lands.
+  onComplete?: (mp3: Buffer) => Promise<void> | void;
+}
+
+// Streams MP3 audio as Gemini generates it (streamGenerateContent SSE), so the
+// browser can start playing in ~1s instead of waiting for the whole clip. The
+// model produces audio ~3.5x faster than real time, so progressive playback
+// never underruns. A single stateful lamejs encoder turns the incremental PCM
+// chunks into one continuous, valid MP3 stream.
+//
+// `await`s auth/token up front so a credential failure rejects here (the route
+// turns that into a 500). Failures DURING the stream (Vertex error mid-flight)
+// can't change the already-sent status — they surface to the client as an
+// <audio> error event instead. Returns the response-body ReadableStream.
+export async function streamSpeechMp3(
+  text: string,
+  { voice = DEFAULT_VOICE, marks, onComplete }: StreamOptions = {}
+): Promise<ReadableStream<Uint8Array>> {
+  const tStart = performance.now();
+  const { project, token } = await resolveProjectAndToken();
+  if (marks) marks.tokenMs = performance.now() - tStart;
+
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      try {
+        const res = await fetch(vertexEndpoint(project, "streamGenerateContent?alt=sse"), {
+          method: "POST",
+          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+          body: JSON.stringify(ttsRequestBody(text, voice)),
+        });
+        if (!res.ok || !res.body) {
+          const detail = res.ok ? "" : await res.text().catch(() => "");
+          throw new Error(`Vertex TTS stream failed: ${res.status} ${res.statusText} ${detail}`.trim());
+        }
+
+        const encoder = new Mp3Encoder(1, SAMPLE_RATE, MP3_BITRATE_KBPS);
+        const collected: Buffer[] = [];
+        const push = (bytes: Uint8Array) => {
+          if (bytes.length) {
+            const b = Buffer.from(bytes);
+            collected.push(b);
+            controller.enqueue(b);
+          }
+        };
+
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let sse = "";
+        let leftover: Buffer = Buffer.alloc(0); // carry odd trailing byte across chunks
+        let gotAudio = false;
+
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          sse += decoder.decode(value, { stream: true });
+          let nl: number;
+          while ((nl = sse.indexOf("\n")) >= 0) {
+            const line = sse.slice(0, nl);
+            sse = sse.slice(nl + 1);
+            if (!line.startsWith("data:")) continue;
+            let evt: { candidates?: { content?: { parts?: { inlineData?: { data?: string } }[] } }[] };
+            try {
+              evt = JSON.parse(line.slice(5).trim());
+            } catch {
+              continue;
+            }
+            const data = evt.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+            if (!data) continue;
+            if (!gotAudio) {
+              gotAudio = true;
+              if (marks) marks.ttfaMs = performance.now() - tStart;
+            }
+            const { samples, leftover: next } = pcmChunkToSamples(Buffer.concat([leftover, Buffer.from(data, "base64")]));
+            leftover = next;
+            push(encoder.encodeBuffer(samples));
+          }
+        }
+        push(encoder.flush());
+
+        const full = Buffer.concat(collected);
+        if (marks) marks.totalMs = performance.now() - tStart;
+        // Cache write is best-effort: a failure must never error the stream the
+        // client has already fully received.
+        try {
+          if (onComplete) await onComplete(full);
+        } catch {
+          /* swallowed — onComplete (putCachedMp3) already logs its own failures */
+        }
+        controller.close();
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+  });
 }
