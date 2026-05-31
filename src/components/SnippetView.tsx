@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
@@ -21,35 +21,20 @@ export default function SnippetView({
   const [mode, setMode] = useState<Mode>("rendered");
   const [busy, setBusy] = useState(false);
 
-  // Text-to-speech: generate on demand, play via a native <audio> element.
-  // POC scope — no caching, basic native controls.
-  const [audioUrl, setAudioUrl] = useState<string | null>(null);
+  // Text-to-speech: play via a native <audio> element pointed STRAIGHT at the
+  // TTS route. We deliberately don't fetch into a blob: object URL — blob URLs
+  // can't be range-requested, so some mobile browsers can't read the MP3's
+  // duration and show an unplayable "0:00 / 0:00". A direct URL lets the
+  // browser's native media loader handle range/duration/seek. POC: no caching,
+  // so each Play re-requests (cache-busted) and the route regenerates.
+  const [audioSrc, setAudioSrc] = useState<string | null>(null);
   const [loadingAudio, setLoadingAudio] = useState(false);
-  const [audioError, setAudioError] = useState<string | null>(null);
-  const audioUrlRef = useRef<string | null>(null);
+  const [audioError, setAudioError] = useState(false);
 
-  // Revoke the previous object URL whenever it changes / on unmount so blobs
-  // don't leak across repeated Plays.
-  useEffect(() => {
-    audioUrlRef.current = audioUrl;
-    return () => {
-      if (audioUrlRef.current) URL.revokeObjectURL(audioUrlRef.current);
-    };
-  }, [audioUrl]);
-
-  async function play() {
+  function play() {
+    setAudioError(false);
     setLoadingAudio(true);
-    setAudioError(null);
-    try {
-      const res = await fetch(`/api/snippets/${snippet.id}/tts`);
-      if (!res.ok) throw new Error("tts failed");
-      const blob = await res.blob();
-      setAudioUrl(URL.createObjectURL(blob));
-    } catch {
-      setAudioError("Couldn't generate audio. Try again.");
-    } finally {
-      setLoadingAudio(false);
-    }
+    setAudioSrc(`/api/snippets/${snippet.id}/tts?t=${Date.now()}`);
   }
 
   async function archive() {
@@ -114,19 +99,24 @@ export default function SnippetView({
         >
           {loadingAudio ? "⏳ Generating…" : "🔊 Play"}
         </button>
-        {audioUrl && (
+        {audioSrc && (
           <audio
-            key={audioUrl}
+            key={audioSrc}
             data-testid="snippet-audio"
             controls
             autoPlay
-            src={audioUrl}
+            src={audioSrc}
+            onCanPlay={() => setLoadingAudio(false)}
+            onError={() => {
+              setLoadingAudio(false);
+              setAudioError(true);
+            }}
             className="mt-3 w-full"
           />
         )}
         {audioError && (
           <p data-testid="snippet-audio-error" className="mt-2 text-sm text-red-600">
-            {audioError}
+            Couldn&apos;t generate audio. Try again.
           </p>
         )}
       </div>
