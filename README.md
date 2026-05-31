@@ -17,12 +17,20 @@ meant to be read or listened to via TTS.
   Rendered / Markdown / Raw-HTML toggle, and an **editor** (`/snippets/new`,
   `/snippets/:id/edit`) that edits the canonical Markdown with **syntax highlighting**,
   a **live Preview** tab, and a raw-HTML escape hatch.
-- **Listen (text-to-speech):** the viewer has a **🔊 Play** button that synthesizes
-  the snippet with Gemini 3.1 Flash TTS (Vertex AI) and plays it in a native audio
-  player. The Markdown is flattened to plain spoken text first (no asterisks/hashes
-  read aloud). The editor's **Speech** tab shows that spoken text and lets you tune
-  it — edits are saved as an override (`speech_text`), and *Regenerate from Markdown*
-  refills it from the body.
+- **Listen (text-to-speech):** the viewer's **🔊 Play** button reads the snippet
+  aloud (Gemini 3.1 Flash TTS via Vertex AI). The Markdown is flattened to plain
+  spoken text first (no asterisks/hashes read aloud). The editor's **Speech** tab
+  shows that spoken text and lets you tune it — edits are saved as an override
+  (`speech_text`), and *Regenerate from Markdown* refills it from the body.
+  - **Player:** a persistent bottom **mini-player** (play/pause, prev/next, seek)
+    that keeps playing across tab navigation, with lock-screen / background
+    controls (mediaSession). Built on a single shared `<audio>` + an MSE engine
+    (native `<audio>` fallback) owned by a root-layout `PlayerProvider`.
+  - **Paragraph playback + highlighting:** Play reads the snippet **paragraph by
+    paragraph** — each paragraph is its own track, so the currently-playing
+    paragraph is **highlighted** in the rendered text (tap a paragraph to jump
+    there, next/prev to move, scrub within one). Exact sync, no timing guesswork.
+  - **Listen to all:** on the Snippets list, play through every snippet as a queue.
   - **Caching:** generated audio is stored in a private Supabase Storage bucket
     (`snippet-audio`), keyed by a hash of the spoken text + voice, so Gemini is
     called only once per unique content; editing the snippet changes the hash and
