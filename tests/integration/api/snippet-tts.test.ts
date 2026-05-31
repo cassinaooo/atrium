@@ -80,10 +80,13 @@ beforeEach(() => {
 });
 
 describe("GET /api/snippets/[id]/tts", () => {
-  it("returns audio/mpeg bytes", async () => {
+  it("returns audio/mpeg bytes, cacheable in the browser (content-addressed URL)", async () => {
     const res = await GET(ttsReq(), CTX);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("audio/mpeg");
+    const cacheControl = res.headers.get("cache-control") ?? "";
+    expect(cacheControl).toContain("immutable");
+    expect(cacheControl).toContain("private");
     const buf = Buffer.from(await res.arrayBuffer());
     expect(buf[0]).toBe(0xff); // MP3 frame sync
     expect(buf.equals(FAKE_MP3)).toBe(true);

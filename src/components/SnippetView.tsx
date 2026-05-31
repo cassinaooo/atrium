@@ -13,9 +13,13 @@ type Mode = "rendered" | "markdown" | "html";
 export default function SnippetView({
   snippet,
   renderedHtml,
+  audioVersion,
 }: {
   snippet: Snippet;
   renderedHtml: string;
+  // Content hash of the spoken text — used as the audio URL's cache-busting
+  // token so the browser caches the clip until the snippet's content changes.
+  audioVersion: string;
 }) {
   const router = useRouter();
   const [mode, setMode] = useState<Mode>("rendered");
@@ -25,16 +29,23 @@ export default function SnippetView({
   // TTS route. We deliberately don't fetch into a blob: object URL — blob URLs
   // can't be range-requested, so some mobile browsers can't read the MP3's
   // duration and show an unplayable "0:00 / 0:00". A direct URL lets the
-  // browser's native media loader handle range/duration/seek. POC: no caching,
-  // so each Play re-requests (cache-busted) and the route regenerates.
+  // browser's native media loader handle range/duration/seek. The URL is
+  // content-addressed (?v=<spoken-text hash>) so the browser caches the audio
+  // and a replay is instant with zero network; editing the snippet changes the
+  // hash => new URL => fresh fetch. Server-side it's a cache hit (Supabase) or a
+  // stream from Gemini on first generation.
   const [audioSrc, setAudioSrc] = useState<string | null>(null);
   const [loadingAudio, setLoadingAudio] = useState(false);
   const [audioError, setAudioError] = useState(false);
+  // Bumped on each Play so the <audio> remounts (restart playback / retry after
+  // an error) even though the src URL is stable and content-addressed.
+  const [playNonce, setPlayNonce] = useState(0);
 
   function play() {
     setAudioError(false);
     setLoadingAudio(true);
-    setAudioSrc(`/api/snippets/${snippet.id}/tts?t=${Date.now()}`);
+    setAudioSrc(`/api/snippets/${snippet.id}/tts?v=${audioVersion}`);
+    setPlayNonce((n) => n + 1);
   }
 
   async function archive() {
@@ -101,7 +112,7 @@ export default function SnippetView({
         </button>
         {audioSrc && (
           <audio
-            key={audioSrc}
+            key={`${audioSrc}#${playNonce}`}
             data-testid="snippet-audio"
             controls
             autoPlay

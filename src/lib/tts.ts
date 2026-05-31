@@ -1,24 +1,19 @@
 import { GoogleAuth } from "google-auth-library";
 import { Mp3Encoder } from "@breezystack/lamejs";
 import { markdownToSpeakableText } from "./speakable-text";
+import { TTS_MODEL, DEFAULT_VOICE } from "./tts-config";
 
 // Re-export so server callers (the TTS route) have one import surface. The
 // browser editor imports markdownToSpeakableText from "./speakable-text"
 // directly to avoid pulling google-auth-library into the client bundle.
 export { markdownToSpeakableText };
+// Re-export the config constants so existing importers (route) need no change.
+export { TTS_MODEL, DEFAULT_VOICE };
 
 // --- Configuration -------------------------------------------------------
 
-// Gemini 3.1 Flash TTS (preview) — generateContent with an AUDIO modality.
-// Exported so the audio cache key can include it (model change => new key).
-export const TTS_MODEL = "gemini-3.1-flash-tts-preview";
 const LOCATION = process.env.VERTEX_LOCATION ?? "us-central1";
 const FALLBACK_PROJECT = "reader-app-496702";
-
-// The user asked for "Glow", falling back to "Orion" if Glow is unavailable.
-// Glow returns a reproducible 500 on the Vertex us-central1 endpoint, so the
-// confirmed-working "Orion" is the default. Swap freely — it's one constant.
-export const DEFAULT_VOICE = "Orion";
 
 const SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 
