@@ -38,7 +38,10 @@ Run these once before anything else:
 ```bash
 npm install                          # installs next and all deps — required before dev server
 npx playwright install chromium      # screenshot/UI-test skills fail without this
-git config user.email "you@example.com"
+# Use a real email that maps to a GitHub account — NOT a placeholder. Vercel's
+# deploy check fails with "No GitHub account was found matching the commit
+# author email address" otherwise, turning every PR red on a non-code issue.
+git config user.email "you@your-real-github-email.com"
 git config user.name "Your Name"
 ```
 
