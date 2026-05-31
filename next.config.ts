@@ -7,6 +7,8 @@ const CSP = [
   "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' https: data: blob:",
+  // Audio: same-origin TTS responses + the blob: URLs MediaSource (MSE) uses.
+  "media-src 'self' blob:",
   "connect-src 'self' https://*.supabase.co",
   "font-src 'self'",
   "frame-ancestors 'none'",

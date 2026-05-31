@@ -2,16 +2,21 @@
 
 import Link from "next/link";
 import { useSnippets } from "@/context/SnippetsContext";
+import { usePlayer } from "@/context/PlayerProvider";
+import { snippetToTrack } from "@/lib/snippet-audio";
 import SnippetCard from "./SnippetCard";
 
-// Floating action button — opens the blank new-snippet editor.
-function NewSnippetFab() {
+// Floating action button — opens the blank new-snippet editor. Lifts above the
+// MiniPlayer when a queue is active so the two don't overlap.
+function NewSnippetFab({ raised }: { raised: boolean }) {
   return (
     <Link
       href="/snippets/new"
       data-testid="new-snippet-fab"
       aria-label="New snippet"
-      className="fixed bottom-6 right-6 z-20 flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 text-3xl leading-none text-white shadow-lg active:bg-blue-700"
+      className={`fixed right-6 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-blue-600 text-3xl leading-none text-white shadow-lg active:bg-blue-700 ${
+        raised ? "bottom-28" : "bottom-6"
+      }`}
     >
       <span className="-mt-1">+</span>
     </Link>
@@ -20,6 +25,8 @@ function NewSnippetFab() {
 
 export default function SnippetList() {
   const { snippets, loading } = useSnippets();
+  const { playQueue, state } = usePlayer();
+  const playerActive = state.tracks.length > 0;
 
   return (
     <>
@@ -38,13 +45,21 @@ export default function SnippetList() {
           </div>
         ) : (
           <div className="flex flex-col gap-3 p-4">
+            <button
+              type="button"
+              data-testid="listen-to-all"
+              onClick={() => playQueue(snippets.map(snippetToTrack), 0)}
+              className="self-start rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            >
+              ▶ Listen to all
+            </button>
             {snippets.map((s) => (
               <SnippetCard key={s.id} snippet={s} />
             ))}
           </div>
         )}
       </div>
-      <NewSnippetFab />
+      <NewSnippetFab raised={playerActive} />
     </>
   );
 }

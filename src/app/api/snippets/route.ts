@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getSnippets, getArchivedSnippets, createSnippet } from "@/lib/snippets-db";
+import { audioVersionForSnippet } from "@/lib/audio-cache";
 import { htmlToMarkdown } from "@/lib/html-to-markdown";
 import { suggestTitleFromBody } from "@/lib/snippet-stats";
 import { rateLimit } from "@/lib/rate-limit";
@@ -20,7 +21,11 @@ export const GET = withLogging(async (req) => {
       ? await getArchivedSnippets(session.user.id)
       : await getSnippets(session.user.id);
 
-  return NextResponse.json({ snippets });
+  // Attach the content-addressed audio version so the client can build TTS URLs
+  // (and a play queue) without importing the server-only audio-cache/crypto.
+  const withAudio = snippets.map((s) => ({ ...s, audioVersion: audioVersionForSnippet(s) }));
+
+  return NextResponse.json({ snippets: withAudio });
 });
 
 export const POST = withLogging(async (req) => {

@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
 import { SnippetTypeBadge } from "./SnippetCard";
+import { usePlayer } from "@/context/PlayerProvider";
+import { snippetAudioUrl } from "@/lib/snippet-audio";
 
 type Mode = "rendered" | "markdown" | "html";
 
@@ -25,27 +27,19 @@ export default function SnippetView({
   const [mode, setMode] = useState<Mode>("rendered");
   const [busy, setBusy] = useState(false);
 
-  // Text-to-speech: play via a native <audio> element pointed STRAIGHT at the
-  // TTS route. We deliberately don't fetch into a blob: object URL — blob URLs
-  // can't be range-requested, so some mobile browsers can't read the MP3's
-  // duration and show an unplayable "0:00 / 0:00". A direct URL lets the
-  // browser's native media loader handle range/duration/seek. The URL is
-  // content-addressed (?v=<spoken-text hash>) so the browser caches the audio
-  // and a replay is instant with zero network; editing the snippet changes the
-  // hash => new URL => fresh fetch. Server-side it's a cache hit (Supabase) or a
-  // stream from Gemini on first generation.
-  const [audioSrc, setAudioSrc] = useState<string | null>(null);
-  const [loadingAudio, setLoadingAudio] = useState(false);
-  const [audioError, setAudioError] = useState(false);
-  // Bumped on each Play so the <audio> remounts (restart playback / retry after
-  // an error) even though the src URL is stable and content-addressed.
-  const [playNonce, setPlayNonce] = useState(0);
+  // Playback is owned by the global PlayerProvider (a single shared <audio> + the
+  // persistent MiniPlayer that survives tab navigation). Play just enqueues this
+  // snippet as a one-item queue. The audio URL is content-addressed (?v=<spoken-
+  // text hash>) so the browser caches the clip (instant replay) and edits bust it;
+  // server-side it's a Supabase cache hit or a Gemini stream on first generation.
+  const { playSnippet } = usePlayer();
 
   function play() {
-    setAudioError(false);
-    setLoadingAudio(true);
-    setAudioSrc(`/api/snippets/${snippet.id}/tts?v=${audioVersion}`);
-    setPlayNonce((n) => n + 1);
+    playSnippet({
+      id: snippet.id,
+      title: snippet.title || "Untitled snippet",
+      url: snippetAudioUrl(snippet.id, audioVersion),
+    });
   }
 
   async function archive() {
@@ -98,38 +92,17 @@ export default function SnippetView({
         </Link>
       </div>
 
-      {/* Listen — generate + play spoken audio for this snippet */}
+      {/* Listen — hand off to the global player (controls live in the MiniPlayer) */}
       <div className="mt-4">
         <button
           type="button"
           onClick={play}
-          disabled={loadingAudio}
           data-testid="snippet-play"
           aria-label="Play snippet audio"
-          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+          className="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
         >
-          {loadingAudio ? "⏳ Generating…" : "🔊 Play"}
+          🔊 Play
         </button>
-        {audioSrc && (
-          <audio
-            key={`${audioSrc}#${playNonce}`}
-            data-testid="snippet-audio"
-            controls
-            autoPlay
-            src={audioSrc}
-            onCanPlay={() => setLoadingAudio(false)}
-            onError={() => {
-              setLoadingAudio(false);
-              setAudioError(true);
-            }}
-            className="mt-3 w-full"
-          />
-        )}
-        {audioError && (
-          <p data-testid="snippet-audio-error" className="mt-2 text-sm text-red-600">
-            Couldn&apos;t generate audio. Try again.
-          </p>
-        )}
       </div>
 
       {/* Rendered / Markdown / Raw HTML toggle */}

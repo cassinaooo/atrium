@@ -71,39 +71,35 @@ test.describe("Snippet text-to-speech", () => {
     await supaDelete("snippets", `user_id=eq.${uid}`);
   });
 
-  test("Play button generates and plays audio on the view screen", async ({ page }) => {
+  test("Play hands off to the global player, which loads and plays the audio", async ({ page }) => {
     const [snip] = (await supaInsert("snippets", [
       { user_id: uid, title: "Listen to me", body_markdown: "# Listen\n\nThis is **spoken** text.", position: 1 },
     ])) as { id: string }[];
 
-    // Stub the TTS endpoint so we never hit Vertex — return MP3 audio.
-    // Regex (not glob) so it also matches the cache-busting ?t=… query.
+    // Stub the TTS endpoint so we never hit Vertex — return MP3 audio. Regex so
+    // it matches the content-addressed ?v=<hash> query.
     const mp3 = fakeMp3();
+    let requestedUrl = "";
     await page.route(new RegExp(`/api/snippets/${snip.id}/tts`), async (route) => {
+      requestedUrl = route.request().url();
       await route.fulfill({ status: 200, contentType: "audio/mpeg", body: mp3 });
     });
 
     await page.goto(`/snippets/${snip.id}`);
-
     const play = page.getByTestId("snippet-play");
     await expect(play).toBeVisible({ timeout: 20_000 });
     await play.click();
 
-    // The native <audio> element points straight at the TTS route (NOT a blob:
-    // URL — blob audio can't be range-requested, which breaks duration on
-    // mobile).
-    const audio = page.getByTestId("snippet-audio");
-    await expect(audio).toBeVisible({ timeout: 20_000 });
-    await expect(audio).toHaveJSProperty("controls", true);
-    const src = await audio.getAttribute("src");
-    expect(src).toContain(`/api/snippets/${snip.id}/tts`);
-    expect(src).not.toMatch(/^blob:/);
-    // Content-addressed (?v=<hash>) so the browser can cache it immutably —
-    // not a per-click cache-buster.
-    expect(src).toMatch(/[?&]v=[0-9a-f]{64}/);
+    // The global MiniPlayer appears with this snippet's title.
+    await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("mini-title")).toHaveText("Listen to me");
 
-    // It must actually load and expose a finite, non-zero duration — this is
-    // the regression guard for the "0:00 / 0:00 won't play" bug.
+    // The audio was fetched from the content-addressed (?v=<hash>) URL.
+    await expect.poll(() => requestedUrl, { timeout: 20_000 }).toMatch(/[?&]v=[0-9a-f]{64}/);
+
+    // The shared <audio> loads and exposes a finite, non-zero duration — the
+    // regression guard for the "0:00 / 0:00 won't play" bug.
+    const audio = page.getByTestId("player-audio");
     await expect
       .poll(async () => audio.evaluate((el: HTMLAudioElement) => el.duration), { timeout: 20_000 })
       .toBeGreaterThan(0);
@@ -163,7 +159,7 @@ test.describe("Snippet text-to-speech", () => {
     await expect(play).toBeVisible({ timeout: 20_000 });
     await play.click();
 
-    // The <audio> request gets a 500 → the element's error event fires.
-    await expect(page.getByTestId("snippet-audio-error")).toBeVisible({ timeout: 20_000 });
+    // The engine's fetch gets a 500 → the player surfaces the error in the bar.
+    await expect(page.getByTestId("mini-error")).toBeVisible({ timeout: 20_000 });
   });
 });
