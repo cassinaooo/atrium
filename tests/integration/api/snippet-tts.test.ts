@@ -37,8 +37,8 @@ const MOCK_SNIPPET: Snippet = {
   updated_at: new Date().toISOString(),
 };
 
-// A tiny but valid WAV buffer the mocked synthesizer returns.
-const FAKE_WAV = Buffer.concat([Buffer.from("RIFF"), Buffer.alloc(40), Buffer.from("data")]);
+// A tiny MP3-shaped buffer the mocked synthesizer returns (frame-sync header).
+const FAKE_MP3 = Buffer.from([0xff, 0xfb, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00]);
 
 const CTX = { params: Promise.resolve({ id: ID }) };
 const ttsReq = () => new Request(`http://localhost:3000/api/snippets/${ID}/tts`);
@@ -47,16 +47,17 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(auth).mockResolvedValue(MOCK_SESSION as never);
   vi.mocked(getSnippet).mockResolvedValue(MOCK_SNIPPET);
-  vi.mocked(synthesizeSpeech).mockResolvedValue(FAKE_WAV);
+  vi.mocked(synthesizeSpeech).mockResolvedValue(FAKE_MP3);
 });
 
 describe("GET /api/snippets/[id]/tts", () => {
-  it("returns audio/wav bytes", async () => {
+  it("returns audio/mpeg bytes", async () => {
     const res = await GET(ttsReq(), CTX);
     expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("audio/wav");
+    expect(res.headers.get("content-type")).toContain("audio/mpeg");
     const buf = Buffer.from(await res.arrayBuffer());
-    expect(buf.toString("ascii", 0, 4)).toBe("RIFF");
+    expect(buf[0]).toBe(0xff); // MP3 frame sync
+    expect(buf.equals(FAKE_MP3)).toBe(true);
   });
 
   it("derives plain speakable text from markdown when no override is set", async () => {

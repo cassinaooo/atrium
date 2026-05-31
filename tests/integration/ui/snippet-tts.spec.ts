@@ -43,25 +43,12 @@ async function userId(): Promise<string> {
   return users[0].id;
 }
 
-// Build a minimal but valid WAV so the browser <audio> element can actually
-// load it — keeps the test fully offline (never calls Vertex).
-function fakeWav(): Buffer {
-  const pcm = Buffer.alloc(2400, 0); // 0.05s of silence @ 24kHz mono 16-bit
-  const h = Buffer.alloc(44);
-  h.write("RIFF", 0);
-  h.writeUInt32LE(36 + pcm.length, 4);
-  h.write("WAVE", 8);
-  h.write("fmt ", 12);
-  h.writeUInt32LE(16, 16);
-  h.writeUInt16LE(1, 20);
-  h.writeUInt16LE(1, 22);
-  h.writeUInt32LE(24000, 24);
-  h.writeUInt32LE(24000 * 2, 28);
-  h.writeUInt16LE(2, 32);
-  h.writeUInt16LE(16, 34);
-  h.write("data", 36);
-  h.writeUInt32LE(pcm.length, 40);
-  return Buffer.concat([h, pcm]);
+// A minimal MP3-shaped buffer (frame-sync header) so the stubbed TTS response
+// matches the real audio/mpeg content type — keeps the test fully offline
+// (never calls Vertex). The View test only asserts the <audio> element gets a
+// blob URL, so the bytes don't need to decode.
+function fakeMp3(): Buffer {
+  return Buffer.from([0xff, 0xfb, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00]);
 }
 
 test.describe.configure({ mode: "serial" });
@@ -87,10 +74,10 @@ test.describe("Snippet text-to-speech", () => {
       { user_id: uid, title: "Listen to me", body_markdown: "# Listen\n\nThis is **spoken** text.", position: 1 },
     ])) as { id: string }[];
 
-    // Stub the TTS endpoint so we never hit Vertex — return a valid WAV.
-    const wav = fakeWav();
+    // Stub the TTS endpoint so we never hit Vertex — return MP3 audio.
+    const mp3 = fakeMp3();
     await page.route(`**/api/snippets/${snip.id}/tts`, async (route) => {
-      await route.fulfill({ status: 200, contentType: "audio/wav", body: wav });
+      await route.fulfill({ status: 200, contentType: "audio/mpeg", body: mp3 });
     });
 
     await page.goto(`/snippets/${snip.id}`);

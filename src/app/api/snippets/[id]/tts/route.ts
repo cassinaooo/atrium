@@ -6,9 +6,13 @@ import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
 
 export const runtime = "nodejs";
+// Long snippets (~1500 words) take ~10-15s to synthesize + encode; the default
+// function timeout is too short, so extend it.
+export const maxDuration = 60;
 
 // POC scope: no caching — every Play regenerates. Cost on a single snippet is
-// cents. Audio is returned as a WAV blob the client plays via <audio>.
+// cents. Audio is synthesized to MP3 (fits Vercel's 4.5 MB response cap, where
+// WAV would not) and returned as a blob the client plays via <audio>.
 export const GET = withLogging(async (req, ctx) => {
   const session = await auth();
   if (!session?.user?.id) {
@@ -33,13 +37,13 @@ export const GET = withLogging(async (req, ctx) => {
   }
 
   try {
-    const wav = await synthesizeSpeech(text, { voice: DEFAULT_VOICE });
-    logger.info("snippet.tts", { id, chars: text.length, bytes: wav.length, voice: DEFAULT_VOICE });
-    return new NextResponse(new Uint8Array(wav), {
+    const mp3 = await synthesizeSpeech(text, { voice: DEFAULT_VOICE });
+    logger.info("snippet.tts", { id, chars: text.length, bytes: mp3.length, voice: DEFAULT_VOICE });
+    return new NextResponse(new Uint8Array(mp3), {
       status: 200,
       headers: {
-        "Content-Type": "audio/wav",
-        "Content-Length": String(wav.length),
+        "Content-Type": "audio/mpeg",
+        "Content-Length": String(mp3.length),
         "Cache-Control": "no-store",
       },
     });

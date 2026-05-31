@@ -1,4 +1,5 @@
 import { GoogleAuth } from "google-auth-library";
+import { Mp3Encoder } from "@breezystack/lamejs";
 import { markdownToSpeakableText } from "./speakable-text";
 
 // Re-export so server callers (the TTS route) have one import surface. The
@@ -20,33 +21,38 @@ export const DEFAULT_VOICE = "Orion";
 
 const SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 
-// --- WAV wrapping --------------------------------------------------------
+// Audio output. The model returns raw PCM; we encode to MP3 so the response
+// fits Vercel's 4.5 MB function-response cap (uncompressed WAV blows past it
+// after ~90s of audio). 48 kbps mono ≈ 6 KB/s → ~12 min fits the cap, which
+// covers the long-snippet (~1500-word) case. Tune SAMPLE_RATE to the model's
+// output; MP3_BITRATE_KBPS trades size for fidelity.
+const SAMPLE_RATE = 24000;
+const MP3_BITRATE_KBPS = 48;
+const MP3_FRAME_SAMPLES = 1152; // samples per MPEG layer III frame
 
-// The model returns RAW PCM (signed 16-bit LE, mono). Browsers can't play raw
-// PCM, so we prepend a 44-byte canonical WAV header. No ffmpeg / native deps.
-export function pcmToWav(
-  pcm: Buffer,
-  { sampleRate = 24000, channels = 1, bitsPerSample = 16 } = {}
-): Buffer {
-  const blockAlign = (channels * bitsPerSample) / 8;
-  const byteRate = sampleRate * blockAlign;
-  const header = Buffer.alloc(44);
+// --- MP3 encoding --------------------------------------------------------
 
-  header.write("RIFF", 0, "ascii");
-  header.writeUInt32LE(36 + pcm.length, 4);
-  header.write("WAVE", 8, "ascii");
-  header.write("fmt ", 12, "ascii");
-  header.writeUInt32LE(16, 16); // PCM fmt chunk size
-  header.writeUInt16LE(1, 20); // audio format = PCM
-  header.writeUInt16LE(channels, 22);
-  header.writeUInt32LE(sampleRate, 24);
-  header.writeUInt32LE(byteRate, 28);
-  header.writeUInt16LE(blockAlign, 32);
-  header.writeUInt16LE(bitsPerSample, 34);
-  header.write("data", 36, "ascii");
-  header.writeUInt32LE(pcm.length, 40);
+// Encode raw PCM (signed 16-bit LE, mono — what the model returns) to MP3.
+// Pure JS (lamejs), no native binaries / ffmpeg.
+export function pcmToMp3(pcm: Buffer, { sampleRate = SAMPLE_RATE, bitrateKbps = MP3_BITRATE_KBPS } = {}): Buffer {
+  // Copy into a fresh, 2-byte-aligned ArrayBuffer before viewing as Int16:
+  // Buffer.from(base64) can return a pooled buffer at an odd byteOffset, which
+  // would make `new Int16Array(buf.buffer, buf.byteOffset, …)` throw. All Node
+  // / Vercel runtimes are little-endian, matching the PCM's LE byte order.
+  const evenLength = pcm.length - (pcm.length % 2);
+  const aligned = new Uint8Array(evenLength);
+  aligned.set(pcm.subarray(0, evenLength));
+  const samples = new Int16Array(aligned.buffer);
 
-  return Buffer.concat([header, pcm]);
+  const encoder = new Mp3Encoder(1, sampleRate, bitrateKbps);
+  const chunks: Buffer[] = [];
+  for (let i = 0; i < samples.length; i += MP3_FRAME_SAMPLES) {
+    const frame = encoder.encodeBuffer(samples.subarray(i, i + MP3_FRAME_SAMPLES));
+    if (frame.length) chunks.push(Buffer.from(frame));
+  }
+  const tail = encoder.flush();
+  if (tail.length) chunks.push(Buffer.from(tail));
+  return Buffer.concat(chunks);
 }
 
 // --- Auth ----------------------------------------------------------------
@@ -80,7 +86,7 @@ export interface SynthesizeOptions {
   voice?: string;
 }
 
-// Returns a ready-to-play WAV Buffer for the given text. Throws on auth or
+// Returns a ready-to-play MP3 Buffer for the given text. Throws on auth or
 // API failure (the route turns that into a 500). Network call to Vertex —
 // always mocked in tests, never exercised in CI.
 export async function synthesizeSpeech(
@@ -132,5 +138,5 @@ export async function synthesizeSpeech(
     throw new Error("Vertex TTS returned no audio data");
   }
 
-  return pcmToWav(Buffer.from(b64, "base64"));
+  return pcmToMp3(Buffer.from(b64, "base64"));
 }

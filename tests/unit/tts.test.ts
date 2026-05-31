@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // markdownToSpeakableText lives in its own isomorphic module (no server-only
 // deps) so the snippet editor can derive the spoken text client-side too.
 import { markdownToSpeakableText } from "@/lib/speakable-text";
-import { pcmToWav, synthesizeSpeech, DEFAULT_VOICE } from "@/lib/tts";
+import { pcmToMp3, synthesizeSpeech, DEFAULT_VOICE } from "@/lib/tts";
 import { GoogleAuth } from "google-auth-library";
 
 // google-auth-library is mocked so no real Google credentials are ever needed.
@@ -70,39 +70,28 @@ describe("markdownToSpeakableText", () => {
   });
 });
 
-describe("pcmToWav", () => {
-  const pcm = Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]); // 8 bytes of fake PCM
+describe("pcmToMp3", () => {
+  // 1 second of silence: 24000 samples × 2 bytes (s16le mono).
+  const oneSecPcm = Buffer.alloc(24000 * 2);
 
-  it("prepends a 44-byte WAV header", () => {
-    const wav = pcmToWav(pcm);
-    expect(wav.length).toBe(pcm.length + 44);
+  function isMp3FrameSync(buf: Buffer): boolean {
+    // MPEG audio frame sync: 11 set bits — 0xFF followed by 0xE0-mask bits.
+    return buf.length > 1 && buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
+  }
+
+  it("encodes PCM to a non-empty MP3 with a valid frame-sync header", () => {
+    const mp3 = pcmToMp3(oneSecPcm);
+    expect(mp3.length).toBeGreaterThan(0);
+    expect(isMp3FrameSync(mp3)).toBe(true);
   });
 
-  it("writes the RIFF/WAVE/fmt/data chunk markers", () => {
-    const wav = pcmToWav(pcm);
-    expect(wav.toString("ascii", 0, 4)).toBe("RIFF");
-    expect(wav.toString("ascii", 8, 12)).toBe("WAVE");
-    expect(wav.toString("ascii", 12, 16)).toBe("fmt ");
-    expect(wav.toString("ascii", 36, 40)).toBe("data");
+  it("compresses — the MP3 is far smaller than the source PCM", () => {
+    const mp3 = pcmToMp3(oneSecPcm);
+    expect(mp3.length).toBeLessThan(oneSecPcm.length);
   });
 
-  it("encodes 24kHz / mono / 16-bit PCM by default", () => {
-    const wav = pcmToWav(pcm);
-    expect(wav.readUInt16LE(20)).toBe(1); // PCM format
-    expect(wav.readUInt16LE(22)).toBe(1); // channels
-    expect(wav.readUInt32LE(24)).toBe(24000); // sample rate
-    expect(wav.readUInt16LE(34)).toBe(16); // bits per sample
-  });
-
-  it("records the correct RIFF and data chunk sizes", () => {
-    const wav = pcmToWav(pcm);
-    expect(wav.readUInt32LE(4)).toBe(36 + pcm.length); // RIFF size
-    expect(wav.readUInt32LE(40)).toBe(pcm.length); // data size
-  });
-
-  it("preserves the PCM payload after the header", () => {
-    const wav = pcmToWav(pcm);
-    expect(wav.subarray(44).equals(pcm)).toBe(true);
+  it("handles odd-length input without throwing (alignment guard)", () => {
+    expect(() => pcmToMp3(Buffer.alloc(2401))).not.toThrow();
   });
 });
 
@@ -128,13 +117,14 @@ describe("synthesizeSpeech", () => {
     vi.clearAllMocks();
   });
 
-  it("POSTs to the Vertex TTS endpoint and wraps the returned PCM as WAV", async () => {
+  it("POSTs to the Vertex TTS endpoint and returns the audio as MP3", async () => {
     vi.stubEnv(
       "GOOGLE_APPLICATION_CREDENTIALS_JSON",
       JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "reader-app-496702" })
     );
 
-    const fakePcm = Buffer.from([10, 20, 30, 40]);
+    // 0.2s of silent PCM — enough to produce at least one MP3 frame.
+    const fakePcm = Buffer.alloc(4800 * 2);
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
         JSON.stringify({
@@ -147,7 +137,7 @@ describe("synthesizeSpeech", () => {
     );
     global.fetch = fetchMock as unknown as typeof fetch;
 
-    const wav = await synthesizeSpeech("Hello there", { voice: "Charon" });
+    const mp3 = await synthesizeSpeech("Hello there", { voice: "Charon" });
 
     // It hit the Vertex generateContent endpoint for the TTS model.
     const [url, init] = fetchMock.mock.calls[0];
@@ -165,9 +155,10 @@ describe("synthesizeSpeech", () => {
       Authorization: "Bearer fake-token",
     });
 
-    // Output is a valid WAV wrapping the returned PCM.
-    expect(wav.toString("ascii", 0, 4)).toBe("RIFF");
-    expect(wav.subarray(44).equals(fakePcm)).toBe(true);
+    // Output is MP3 (frame-sync header), the encoded form of the returned PCM.
+    expect(mp3.length).toBeGreaterThan(0);
+    expect(mp3[0]).toBe(0xff);
+    expect(mp3[1] & 0xe0).toBe(0xe0);
   });
 
   it("throws when Vertex returns a non-OK status", async () => {
