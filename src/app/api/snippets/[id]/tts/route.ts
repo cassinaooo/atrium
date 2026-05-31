@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getSnippet } from "@/lib/snippets-db";
-import { synthesizeSpeech, markdownToSpeakableText, DEFAULT_VOICE } from "@/lib/tts";
+import { synthesizeSpeech, markdownToSpeakableText, DEFAULT_VOICE, TTS_MODEL } from "@/lib/tts";
+import { audioCacheKey, getCachedMp3, putCachedMp3 } from "@/lib/audio-cache";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
 
@@ -10,9 +11,10 @@ export const runtime = "nodejs";
 // function timeout is too short, so extend it.
 export const maxDuration = 60;
 
-// POC scope: no caching — every Play regenerates. Cost on a single snippet is
-// cents. Audio is synthesized to MP3 (fits Vercel's 4.5 MB response cap, where
-// WAV would not) and returned as a blob the client plays via <audio>.
+// Audio is synthesized to MP3 (fits Vercel's 4.5 MB response cap, where WAV
+// would not) and content-addressed-cached in Supabase Storage, so we only call
+// Gemini once per unique (text + voice + model). Edits change the text -> new
+// cache key -> regenerate. Returned as audio/mpeg for the <audio> element.
 export const GET = withLogging(async (req, ctx) => {
   const session = await auth();
   if (!session?.user?.id) {
@@ -37,8 +39,14 @@ export const GET = withLogging(async (req, ctx) => {
   }
 
   try {
-    const mp3 = await synthesizeSpeech(text, { voice: DEFAULT_VOICE });
-    logger.info("snippet.tts", { id, chars: text.length, bytes: mp3.length, voice: DEFAULT_VOICE });
+    const key = audioCacheKey(text, DEFAULT_VOICE, TTS_MODEL);
+    let mp3 = await getCachedMp3(key);
+    const cached = mp3 !== null;
+    if (!mp3) {
+      mp3 = await synthesizeSpeech(text, { voice: DEFAULT_VOICE });
+      await putCachedMp3(key, mp3); // best-effort; never blocks the response
+    }
+    logger.info("snippet.tts", { id, chars: text.length, bytes: mp3.length, voice: DEFAULT_VOICE, cached });
     return new NextResponse(new Uint8Array(mp3), {
       status: 200,
       headers: {
