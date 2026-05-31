@@ -1,8 +1,8 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getSnippet } from "@/lib/snippets-db";
-import { streamSpeechMp3, markdownToSpeakableText, DEFAULT_VOICE, TTS_MODEL, type StreamMarks } from "@/lib/tts";
-import { audioCacheKey, getCachedMp3, putCachedMp3 } from "@/lib/audio-cache";
+import { streamSpeechMp3, DEFAULT_VOICE, TTS_MODEL, type StreamMarks } from "@/lib/tts";
+import { audioCacheKey, getCachedMp3, putCachedMp3, spokenTextForSnippet } from "@/lib/audio-cache";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
 
@@ -39,10 +39,8 @@ export const GET = withLogging(async (req, ctx) => {
 
   // Prefer the hand-tuned speech_text override; otherwise derive plain spoken
   // text from the canonical markdown so asterisks / hashes aren't read aloud.
-  const text =
-    snippet.speech_text && snippet.speech_text.trim()
-      ? snippet.speech_text
-      : markdownToSpeakableText(snippet.body_markdown);
+  // (Shared with the view page so its ?v= cache token matches the cache key.)
+  const text = spokenTextForSnippet(snippet);
 
   if (!text.trim()) {
     return NextResponse.json({ error: "Nothing to read" }, { status: 400 });
@@ -53,7 +51,14 @@ export const GET = withLogging(async (req, ctx) => {
     "Content-Type": "audio/mpeg",
     // Let the runtime set Content-Length (it can't for a stream anyway); a
     // hand-set value can mismatch delivered bytes under transfer-encoding.
-    "Cache-Control": "no-store",
+    //
+    // The client requests a CONTENT-ADDRESSED URL (?v=<hash of spoken text +
+    // voice + model>), so a given URL's audio never changes — cache it hard in
+    // the user's browser. `private` keeps it out of shared/CDN caches (it's
+    // per-user audio behind auth). Editing the snippet changes the hash => new
+    // URL => the browser fetches fresh. A replay of unchanged audio is served
+    // from the browser with zero network.
+    "Cache-Control": "private, max-age=31536000, immutable",
   };
 
   try {
