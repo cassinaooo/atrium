@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // markdownToSpeakableText lives in its own isomorphic module (no server-only
 // deps) so the snippet editor can derive the spoken text client-side too.
 import { markdownToSpeakableText } from "@/lib/speakable-text";
-import { pcmToMp3, synthesizeSpeech, DEFAULT_VOICE } from "@/lib/tts";
+import { pcmToMp3, synthesizeSpeech, DEFAULT_VOICE, resetTtsAuthCache, type SynthMarks } from "@/lib/tts";
 import { GoogleAuth } from "google-auth-library";
 
 // google-auth-library is mocked so no real Google credentials are ever needed.
@@ -99,6 +99,7 @@ describe("synthesizeSpeech", () => {
   const realFetch = global.fetch;
 
   beforeEach(() => {
+    resetTtsAuthCache(); // the module memoizes GoogleAuth — start each case clean
     // GoogleAuth -> client.getAccessToken() => a fake bearer token.
     // Regular function (not an arrow) so tts.ts can `new GoogleAuth()`.
     vi.mocked(GoogleAuth).mockImplementation(function () {
@@ -110,6 +111,20 @@ describe("synthesizeSpeech", () => {
       } as unknown as GoogleAuth;
     });
   });
+
+  // Helper: a fetch mock that returns valid TTS audio (silent PCM). A FRESH
+  // Response per call — a single Response's body can only be read once.
+  function audioFetchMock() {
+    const fakePcm = Buffer.alloc(4800 * 2);
+    const body = JSON.stringify({
+      candidates: [
+        { content: { parts: [{ inlineData: { mimeType: "audio/l16;rate=24000", data: fakePcm.toString("base64") } }] } },
+      ],
+    });
+    return vi.fn().mockImplementation(async () =>
+      new Response(body, { status: 200, headers: { "Content-Type": "application/json" } })
+    );
+  }
 
   afterEach(() => {
     global.fetch = realFetch;
@@ -171,6 +186,35 @@ describe("synthesizeSpeech", () => {
     ) as unknown as typeof fetch;
 
     await expect(synthesizeSpeech("hi")).rejects.toThrow();
+  });
+
+  it("reuses one memoized GoogleAuth across calls (hot token)", async () => {
+    vi.stubEnv(
+      "GOOGLE_APPLICATION_CREDENTIALS_JSON",
+      JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "reader-app-496702" })
+    );
+    global.fetch = audioFetchMock() as unknown as typeof fetch;
+
+    await synthesizeSpeech("first");
+    await synthesizeSpeech("second");
+
+    // Constructed once, not per call — so the cached client's token is reused.
+    expect(vi.mocked(GoogleAuth)).toHaveBeenCalledTimes(1);
+  });
+
+  it("fills the timing marks (token / vertex / encode)", async () => {
+    vi.stubEnv(
+      "GOOGLE_APPLICATION_CREDENTIALS_JSON",
+      JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "reader-app-496702" })
+    );
+    global.fetch = audioFetchMock() as unknown as typeof fetch;
+
+    const marks: SynthMarks = {};
+    await synthesizeSpeech("hello", { marks });
+    expect(typeof marks.tokenMs).toBe("number");
+    expect(typeof marks.vertexMs).toBe("number");
+    expect(typeof marks.encodeMs).toBe("number");
+    expect(marks.encodeMs).toBeGreaterThanOrEqual(0);
   });
 });
 
