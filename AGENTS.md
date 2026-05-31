@@ -125,6 +125,15 @@ The jsdom-free building blocks:
 | `src/lib/speakable-text.ts` | **No** (marked + regex) | snippet editor (client) + TTS route (server) | Markdown → plain spoken text |
 | `src/lib/tts.ts` | **No** (Vertex REST + lamejs) | snippet TTS route (server **only** — pulls `google-auth-library`) | text → spoken MP3 (buffered `synthesizeSpeech` + streaming `streamSpeechMp3` via `streamGenerateContent`) |
 | `src/lib/audio-cache.ts` | **No** (crypto + supabase-js) | snippet TTS route (server **only**) | content-addressed MP3 cache in Supabase Storage |
+| `src/lib/markdown-segments.ts` | **No** (marked + regex) | TTS route (`?seg=N`) + view page (server) + paragraph queue | split markdown into paragraph blocks (`segmentMarkdown`) for paragraph playback/highlight |
+
+**Audio player (client):** a global `PlayerProvider` in the root layout
+(`src/app/layout.tsx`) owns one shared `<audio>` + an imperative MSE/native
+`AudioEngine` (`src/lib/audio-engine.ts`) + a pure reducer (`src/lib/player-queue.ts`);
+`MiniPlayer` is the persistent bar. **MSE needs `media-src 'self' blob:` in the
+`next.config.ts` CSP** (blob: media URLs) — otherwise playback silently fails.
+Paragraph playback = one track per paragraph (`segmentMarkdown` → `?seg=N`), so the
+playing track index drives the highlight.
 
 For server-side HTML sanitization use **`sanitize-html`** (pure JS, no DOM). To parse
 HTML metadata without a DOM, extend `fetch-meta.ts` with regex. Browser-only code
