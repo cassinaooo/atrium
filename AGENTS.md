@@ -121,6 +121,7 @@ The jsdom-free building blocks:
 | `src/lib/html-to-markdown.ts` | **No** (turndown bundles domino) | snippet editor (client) + snippets API | HTML → Markdown |
 | `src/lib/speakable-text.ts` | **No** (marked + regex) | snippet editor (client) + TTS route (server) | Markdown → plain spoken text |
 | `src/lib/tts.ts` | **No** (Vertex REST + lamejs) | snippet TTS route (server **only** — pulls `google-auth-library`) | text → spoken MP3 |
+| `src/lib/audio-cache.ts` | **No** (crypto + supabase-js) | snippet TTS route (server **only**) | content-addressed MP3 cache in Supabase Storage |
 
 For server-side HTML sanitization use **`sanitize-html`** (pure JS, no DOM). To parse
 HTML metadata without a DOM, extend `fetch-meta.ts` with regex. Browser-only code

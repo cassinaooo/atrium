@@ -24,7 +24,10 @@ meant to be read or listened to via TTS.
   it — edits are saved as an override (`speech_text`), and *Regenerate from Markdown*
   refills it from the body. Needs `GOOGLE_APPLICATION_CREDENTIALS_JSON` set when
   deployed — terraform wires it in from Secret Manager (see `terraform/`); local
-  dev uses gcloud Application Default Credentials.
+  dev uses gcloud Application Default Credentials. Generated audio is cached in a
+  private Supabase Storage bucket (`snippet-audio`), keyed by a hash of the spoken
+  text + voice, so Gemini is only called once per unique content; editing the
+  snippet changes the hash and regenerates.
 - **Storage:** Markdown is canonical and the only thing ever rendered (sanitized
   server-side). The pasted `raw_html` is archived to allow re-deriving the Markdown
   later, but is **never rendered** — see the column comment in the snippets migration.
