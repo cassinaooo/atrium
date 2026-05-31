@@ -43,12 +43,14 @@ async function userId(): Promise<string> {
   return users[0].id;
 }
 
-// A minimal MP3-shaped buffer (frame-sync header) so the stubbed TTS response
-// matches the real audio/mpeg content type — keeps the test fully offline
-// (never calls Vertex). The View test only asserts the <audio> element gets a
-// blob URL, so the bytes don't need to decode.
+// A short but DECODABLE MP3 (0.5s of silence, encoded the same way the route
+// does — see fixtures/silence.mp3, generated with @breezystack/lamejs) so the
+// stubbed TTS response actually loads in the <audio> element and reports a
+// duration. That's what guards the "0:00 / 0:00 won't play" bug. Read from a
+// fixture rather than encoded in-test (the encoder's module interop doesn't
+// survive Playwright's transpiler). Fully offline — never calls Vertex.
 function fakeMp3(): Buffer {
-  return Buffer.from([0xff, 0xfb, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00]);
+  return fs.readFileSync(path.resolve(__dirname, "fixtures/silence.mp3"));
 }
 
 test.describe.configure({ mode: "serial" });
@@ -75,8 +77,9 @@ test.describe("Snippet text-to-speech", () => {
     ])) as { id: string }[];
 
     // Stub the TTS endpoint so we never hit Vertex — return MP3 audio.
+    // Regex (not glob) so it also matches the cache-busting ?t=… query.
     const mp3 = fakeMp3();
-    await page.route(`**/api/snippets/${snip.id}/tts`, async (route) => {
+    await page.route(new RegExp(`/api/snippets/${snip.id}/tts`), async (route) => {
       await route.fulfill({ status: 200, contentType: "audio/mpeg", body: mp3 });
     });
 
@@ -86,12 +89,23 @@ test.describe("Snippet text-to-speech", () => {
     await expect(play).toBeVisible({ timeout: 20_000 });
     await play.click();
 
-    // The native <audio> element appears with a blob: object URL once generated.
+    // The native <audio> element points straight at the TTS route (NOT a blob:
+    // URL — blob audio can't be range-requested, which breaks duration on
+    // mobile).
     const audio = page.getByTestId("snippet-audio");
     await expect(audio).toBeVisible({ timeout: 20_000 });
     await expect(audio).toHaveJSProperty("controls", true);
     const src = await audio.getAttribute("src");
-    expect(src).toMatch(/^blob:/);
+    expect(src).toContain(`/api/snippets/${snip.id}/tts`);
+    expect(src).not.toMatch(/^blob:/);
+
+    // It must actually load and expose a finite, non-zero duration — this is
+    // the regression guard for the "0:00 / 0:00 won't play" bug.
+    await expect
+      .poll(async () => audio.evaluate((el: HTMLAudioElement) => el.duration), { timeout: 20_000 })
+      .toBeGreaterThan(0);
+    const dur = await audio.evaluate((el: HTMLAudioElement) => el.duration);
+    expect(Number.isFinite(dur)).toBe(true);
   });
 
   test("Edit screen shows the speakable text, lets you edit and regenerate it", async ({ page }) => {
@@ -135,13 +149,18 @@ test.describe("Snippet text-to-speech", () => {
       { user_id: uid, title: "Broken audio", body_markdown: "body", position: 1 },
     ])) as { id: string }[];
 
-    await page.route(`**/api/snippets/${snip.id}/tts`, async (route) => {
+    await page.route(new RegExp(`/api/snippets/${snip.id}/tts`), async (route) => {
       await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "boom" }) });
     });
 
     await page.goto(`/snippets/${snip.id}`);
-    await page.getByTestId("snippet-play").click();
+    // Wait for the button (and React hydration) before clicking, else the
+    // onClick no-ops on a cold page.
+    const play = page.getByTestId("snippet-play");
+    await expect(play).toBeVisible({ timeout: 20_000 });
+    await play.click();
 
+    // The <audio> request gets a 500 → the element's error event fires.
     await expect(page.getByTestId("snippet-audio-error")).toBeVisible({ timeout: 20_000 });
   });
 });
