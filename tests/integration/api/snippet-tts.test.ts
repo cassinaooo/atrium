@@ -69,6 +69,7 @@ const FAKE_MP3 = Buffer.from([0xff, 0xfb, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00]);
 
 const CTX = { params: Promise.resolve({ id: ID }) };
 const ttsReq = () => new Request(`http://localhost:3000/api/snippets/${ID}/tts`);
+const segReq = (n: number | string) => new Request(`http://localhost:3000/api/snippets/${ID}/tts?seg=${n}`);
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -150,6 +151,19 @@ describe("GET /api/snippets/[id]/tts", () => {
       "A hand-tuned spoken script.",
       expect.anything()
     );
+  });
+
+  it("?seg=N speaks only that paragraph; out-of-range → 400", async () => {
+    // MOCK_SNIPPET body has 2 segments: "Heading" and "Some bold body text."
+    await GET(segReq(0), CTX);
+    expect(vi.mocked(streamSpeechMp3).mock.calls[0][0]).toBe("Heading");
+
+    vi.mocked(streamSpeechMp3).mockClear();
+    await GET(segReq(1), CTX);
+    expect(vi.mocked(streamSpeechMp3).mock.calls[0][0]).toContain("bold");
+
+    const res = await GET(segReq(99), CTX);
+    expect(res.status).toBe(400);
   });
 
   it("404 when the snippet is not found", async () => {
