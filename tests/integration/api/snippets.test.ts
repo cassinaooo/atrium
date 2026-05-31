@@ -58,6 +58,8 @@ describe("GET /api/snippets", () => {
     const json = await res.json();
     expect(json.snippets).toHaveLength(1);
     expect(getSnippets).toHaveBeenCalledWith("google-uid-abc");
+    // Each snippet carries the content-addressed audio version for the client.
+    expect(json.snippets[0].audioVersion).toMatch(/^[0-9a-f]{64}$/);
   });
 
   it("returns archived snippets when status=archived", async () => {

@@ -19,6 +19,9 @@ export interface Snippet {
   archival_status: ArchivalStatus;
   created_at: string;
   updated_at: string;
+  // Attached by GET /api/snippets (not a DB column): content hash of the spoken
+  // text, used client-side to build the TTS audio URL (?v=…). See audio-cache.
+  audioVersion?: string;
 }
 
 export interface SnippetDraft {
