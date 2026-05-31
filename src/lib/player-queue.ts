@@ -1,0 +1,82 @@
+import type { QueueTrack } from "./snippet-audio";
+
+// Serializable player state + transitions, kept separate from the DOM/MSE engine
+// so the queue/bounds logic is unit-testable without a real <audio> or MediaSource.
+
+export interface PlayerState {
+  tracks: QueueTrack[];
+  currentIndex: number;
+  isPlaying: boolean;
+  currentTime: number;
+  duration: number; // may be 0/NaN until known (streamed audio has no length up front)
+  buffered: number; // furthest buffered second
+  status: "idle" | "loading" | "ready" | "error";
+}
+
+export const initialPlayerState: PlayerState = {
+  tracks: [],
+  currentIndex: 0,
+  isPlaying: false,
+  currentTime: 0,
+  duration: 0,
+  buffered: 0,
+  status: "idle",
+};
+
+export type PlayerAction =
+  | { type: "SET_QUEUE"; tracks: QueueTrack[]; startIndex: number }
+  | { type: "PLAY" }
+  | { type: "PAUSE" }
+  | { type: "NEXT" }
+  | { type: "PREV" }
+  | { type: "GO_TO"; index: number }
+  | { type: "TIME"; currentTime: number; duration: number }
+  | { type: "BUFFERED"; buffered: number }
+  | { type: "TRACK_CHANGED"; index: number }
+  | { type: "ENDED" }
+  | { type: "ERROR" }
+  | { type: "CLEAR" };
+
+export const canNext = (s: PlayerState): boolean => s.currentIndex < s.tracks.length - 1;
+export const canPrev = (s: PlayerState): boolean => s.currentIndex > 0;
+
+// Reset the per-track playback fields (kept DRY across track transitions).
+function startTrack(s: PlayerState, index: number): PlayerState {
+  return { ...s, currentIndex: index, currentTime: 0, duration: 0, buffered: 0, status: "loading", isPlaying: true };
+}
+
+export function playerReducer(s: PlayerState, a: PlayerAction): PlayerState {
+  switch (a.type) {
+    case "SET_QUEUE": {
+      if (a.tracks.length === 0) return initialPlayerState;
+      const startIndex = Math.max(0, Math.min(a.startIndex, a.tracks.length - 1));
+      return { ...initialPlayerState, tracks: a.tracks, currentIndex: startIndex, status: "loading", isPlaying: true };
+    }
+    case "PLAY":
+      return s.tracks.length ? { ...s, isPlaying: true } : s;
+    case "PAUSE":
+      return { ...s, isPlaying: false };
+    case "NEXT":
+      return canNext(s) ? startTrack(s, s.currentIndex + 1) : s;
+    case "PREV":
+      return canPrev(s) ? startTrack(s, s.currentIndex - 1) : s;
+    case "GO_TO":
+      return a.index >= 0 && a.index < s.tracks.length ? startTrack(s, a.index) : s;
+    case "TIME":
+      return { ...s, currentTime: a.currentTime, duration: a.duration, status: s.status === "loading" ? "ready" : s.status };
+    case "BUFFERED":
+      return { ...s, buffered: a.buffered };
+    case "TRACK_CHANGED":
+      // Engine advanced on its own (e.g. prefetched swap) — sync the index.
+      return a.index >= 0 && a.index < s.tracks.length ? startTrack(s, a.index) : s;
+    case "ENDED":
+      // Auto-advance, or stop at the end of the queue.
+      return canNext(s) ? startTrack(s, s.currentIndex + 1) : { ...s, isPlaying: false, status: "ready" };
+    case "ERROR":
+      return { ...s, status: "error", isPlaying: false };
+    case "CLEAR":
+      return initialPlayerState;
+    default:
+      return s;
+  }
+}
