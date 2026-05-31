@@ -62,16 +62,32 @@ export function pcmToMp3(pcm: Buffer, { sampleRate = SAMPLE_RATE, bitrateKbps = 
 //  - Deployed (Vercel): GOOGLE_APPLICATION_CREDENTIALS_JSON = the raw
 //    service-account JSON key (wired in from Secret Manager via terraform).
 //  - Local dev: Application Default Credentials (the VM's `gcloud` identity).
+//
+// Memoized at module scope: google-auth-library caches the minted access token
+// ON the auth/client instance (auto-refreshing ~5 min before expiry), so reusing
+// one GoogleAuth across warm invocations skips a ~100-300ms token mint per call.
+// Lazy (not warmed at import) so it never does network I/O at module load. Resets
+// on cold start, as you'd expect on serverless.
+let cachedAuth: { auth: GoogleAuth; projectFromKey?: string } | undefined;
+
 function resolveAuth(): { auth: GoogleAuth; projectFromKey?: string } {
+  if (cachedAuth) return cachedAuth;
   const raw = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
   if (raw && raw.trim()) {
     const credentials = JSON.parse(raw);
-    return {
+    cachedAuth = {
       auth: new GoogleAuth({ credentials, scopes: SCOPE }),
       projectFromKey: credentials.project_id,
     };
+  } else {
+    cachedAuth = { auth: new GoogleAuth({ scopes: SCOPE }) };
   }
-  return { auth: new GoogleAuth({ scopes: SCOPE }) };
+  return cachedAuth;
+}
+
+// Test-only: drop the memoized auth so each case starts clean.
+export function resetTtsAuthCache(): void {
+  cachedAuth = undefined;
 }
 
 async function getAccessToken(auth: GoogleAuth): Promise<string> {
@@ -83,8 +99,18 @@ async function getAccessToken(auth: GoogleAuth): Promise<string> {
 
 // --- Synthesis -----------------------------------------------------------
 
+// Optional timing sink — synthesizeSpeech fills these (ms) so the route can log
+// a per-stage breakdown: token = auth/token mint, vertex = generateContent
+// network round-trip + parse, encode = synchronous pcmToMp3 (blocks the loop).
+export interface SynthMarks {
+  tokenMs?: number;
+  vertexMs?: number;
+  encodeMs?: number;
+}
+
 export interface SynthesizeOptions {
   voice?: string;
+  marks?: SynthMarks;
 }
 
 // Returns a ready-to-play MP3 Buffer for the given text. Throws on auth or
@@ -92,8 +118,9 @@ export interface SynthesizeOptions {
 // always mocked in tests, never exercised in CI.
 export async function synthesizeSpeech(
   text: string,
-  { voice = DEFAULT_VOICE }: SynthesizeOptions = {}
+  { voice = DEFAULT_VOICE, marks }: SynthesizeOptions = {}
 ): Promise<Buffer> {
+  const tStart = performance.now();
   const { auth, projectFromKey } = resolveAuth();
   const project =
     process.env.VERTEX_PROJECT_ID ||
@@ -102,6 +129,7 @@ export async function synthesizeSpeech(
     FALLBACK_PROJECT;
 
   const token = await getAccessToken(auth);
+  const tToken = performance.now();
 
   const endpoint =
     `https://${LOCATION}-aiplatform.googleapis.com/v1/projects/${project}` +
@@ -138,6 +166,13 @@ export async function synthesizeSpeech(
   if (!b64) {
     throw new Error("Vertex TTS returned no audio data");
   }
+  const tVertex = performance.now();
 
-  return pcmToMp3(Buffer.from(b64, "base64"));
+  const mp3 = pcmToMp3(Buffer.from(b64, "base64"));
+  if (marks) {
+    marks.tokenMs = tToken - tStart;
+    marks.vertexMs = tVertex - tToken;
+    marks.encodeMs = performance.now() - tVertex;
+  }
+  return mp3;
 }
