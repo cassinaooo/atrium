@@ -68,9 +68,16 @@ export const POST = withLogging(async (req) => {
       ? body.source_url.trim().slice(0, 2048)
       : null;
 
+  // Optional hand-tuned spoken-text override (see snippets.speech_text).
+  const speechText =
+    typeof body.speech_text === "string" && body.speech_text.trim()
+      ? body.speech_text
+      : null;
+
   const snippet = await createSnippet(session.user.id, {
     title,
     body_markdown: bodyMarkdown,
+    speech_text: speechText,
     raw_html: rawHtml,
     source_url: sourceUrl,
   });

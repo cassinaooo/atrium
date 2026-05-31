@@ -39,6 +39,12 @@ export const PATCH = withLogging(async (req, ctx) => {
   const patch: Record<string, unknown> = {};
   if (typeof body.title === "string") patch.title = body.title.slice(0, 500);
   if (typeof body.body_markdown === "string") patch.body_markdown = body.body_markdown;
+  // speech_text: a string sets/updates the spoken-text override; explicit null
+  // clears it so TTS reverts to deriving from body_markdown at play time.
+  if ("speech_text" in body) {
+    if (body.speech_text === null) patch.speech_text = null;
+    else if (typeof body.speech_text === "string") patch.speech_text = body.speech_text;
+  }
   // raw_html may be re-edited via the editor's raw-HTML escape hatch. It stays
   // the immutable-archive column; it is still never rendered.
   if (typeof body.raw_html === "string") patch.raw_html = body.raw_html;

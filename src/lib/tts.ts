@@ -1,0 +1,142 @@
+import { GoogleAuth } from "google-auth-library";
+import { Mp3Encoder } from "@breezystack/lamejs";
+import { markdownToSpeakableText } from "./speakable-text";
+
+// Re-export so server callers (the TTS route) have one import surface. The
+// browser editor imports markdownToSpeakableText from "./speakable-text"
+// directly to avoid pulling google-auth-library into the client bundle.
+export { markdownToSpeakableText };
+
+// --- Configuration -------------------------------------------------------
+
+// Gemini 3.1 Flash TTS (preview) — generateContent with an AUDIO modality.
+const TTS_MODEL = "gemini-3.1-flash-tts-preview";
+const LOCATION = process.env.VERTEX_LOCATION ?? "us-central1";
+const FALLBACK_PROJECT = "reader-app-496702";
+
+// The user asked for "Glow", falling back to "Orion" if Glow is unavailable.
+// Glow returns a reproducible 500 on the Vertex us-central1 endpoint, so the
+// confirmed-working "Orion" is the default. Swap freely — it's one constant.
+export const DEFAULT_VOICE = "Orion";
+
+const SCOPE = "https://www.googleapis.com/auth/cloud-platform";
+
+// Audio output. The model returns raw PCM; we encode to MP3 so the response
+// fits Vercel's 4.5 MB function-response cap (uncompressed WAV blows past it
+// after ~90s of audio). 48 kbps mono ≈ 6 KB/s → ~12 min fits the cap, which
+// covers the long-snippet (~1500-word) case. Tune SAMPLE_RATE to the model's
+// output; MP3_BITRATE_KBPS trades size for fidelity.
+const SAMPLE_RATE = 24000;
+const MP3_BITRATE_KBPS = 48;
+const MP3_FRAME_SAMPLES = 1152; // samples per MPEG layer III frame
+
+// --- MP3 encoding --------------------------------------------------------
+
+// Encode raw PCM (signed 16-bit LE, mono — what the model returns) to MP3.
+// Pure JS (lamejs), no native binaries / ffmpeg.
+export function pcmToMp3(pcm: Buffer, { sampleRate = SAMPLE_RATE, bitrateKbps = MP3_BITRATE_KBPS } = {}): Buffer {
+  // Copy into a fresh, 2-byte-aligned ArrayBuffer before viewing as Int16:
+  // Buffer.from(base64) can return a pooled buffer at an odd byteOffset, which
+  // would make `new Int16Array(buf.buffer, buf.byteOffset, …)` throw. All Node
+  // / Vercel runtimes are little-endian, matching the PCM's LE byte order.
+  const evenLength = pcm.length - (pcm.length % 2);
+  const aligned = new Uint8Array(evenLength);
+  aligned.set(pcm.subarray(0, evenLength));
+  const samples = new Int16Array(aligned.buffer);
+
+  const encoder = new Mp3Encoder(1, sampleRate, bitrateKbps);
+  const chunks: Buffer[] = [];
+  for (let i = 0; i < samples.length; i += MP3_FRAME_SAMPLES) {
+    const frame = encoder.encodeBuffer(samples.subarray(i, i + MP3_FRAME_SAMPLES));
+    if (frame.length) chunks.push(Buffer.from(frame));
+  }
+  const tail = encoder.flush();
+  if (tail.length) chunks.push(Buffer.from(tail));
+  return Buffer.concat(chunks);
+}
+
+// --- Auth ----------------------------------------------------------------
+
+// Two credential paths:
+//  - Deployed (Vercel): GOOGLE_APPLICATION_CREDENTIALS_JSON = the raw
+//    service-account JSON key (wired in from Secret Manager via terraform).
+//  - Local dev: Application Default Credentials (the VM's `gcloud` identity).
+function resolveAuth(): { auth: GoogleAuth; projectFromKey?: string } {
+  const raw = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
+  if (raw && raw.trim()) {
+    const credentials = JSON.parse(raw);
+    return {
+      auth: new GoogleAuth({ credentials, scopes: SCOPE }),
+      projectFromKey: credentials.project_id,
+    };
+  }
+  return { auth: new GoogleAuth({ scopes: SCOPE }) };
+}
+
+async function getAccessToken(auth: GoogleAuth): Promise<string> {
+  const client = await auth.getClient();
+  const { token } = await client.getAccessToken();
+  if (!token) throw new Error("Failed to obtain a Google access token for TTS");
+  return token;
+}
+
+// --- Synthesis -----------------------------------------------------------
+
+export interface SynthesizeOptions {
+  voice?: string;
+}
+
+// Returns a ready-to-play MP3 Buffer for the given text. Throws on auth or
+// API failure (the route turns that into a 500). Network call to Vertex —
+// always mocked in tests, never exercised in CI.
+export async function synthesizeSpeech(
+  text: string,
+  { voice = DEFAULT_VOICE }: SynthesizeOptions = {}
+): Promise<Buffer> {
+  const { auth, projectFromKey } = resolveAuth();
+  const project =
+    process.env.VERTEX_PROJECT_ID ||
+    projectFromKey ||
+    (await auth.getProjectId().catch(() => undefined)) ||
+    FALLBACK_PROJECT;
+
+  const token = await getAccessToken(auth);
+
+  const endpoint =
+    `https://${LOCATION}-aiplatform.googleapis.com/v1/projects/${project}` +
+    `/locations/${LOCATION}/publishers/google/models/${TTS_MODEL}:generateContent`;
+
+  const requestBody = {
+    contents: [{ role: "user", parts: [{ text }] }],
+    generationConfig: {
+      responseModalities: ["AUDIO"],
+      speechConfig: {
+        voiceConfig: { prebuiltVoiceConfig: { voiceName: voice } },
+      },
+    },
+  };
+
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(requestBody),
+  });
+
+  if (!res.ok) {
+    const detail = await res.text().catch(() => "");
+    throw new Error(`Vertex TTS failed: ${res.status} ${res.statusText} ${detail}`.trim());
+  }
+
+  const json = (await res.json()) as {
+    candidates?: { content?: { parts?: { inlineData?: { data?: string } }[] } }[];
+  };
+  const b64 = json.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+  if (!b64) {
+    throw new Error("Vertex TTS returned no audio data");
+  }
+
+  return pcmToMp3(Buffer.from(b64, "base64"));
+}
