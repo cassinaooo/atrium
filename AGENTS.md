@@ -119,6 +119,8 @@ The jsdom-free building blocks:
 | `src/lib/render-markdown.ts` | **No** (marked + `sanitize-html`) | snippet view page | Markdown → safe HTML (server) |
 | `src/lib/render-markdown-client.ts` | **No** (marked + browser DOMPurify) | snippet editor preview (client) | Markdown → safe HTML (client) |
 | `src/lib/html-to-markdown.ts` | **No** (turndown bundles domino) | snippet editor (client) + snippets API | HTML → Markdown |
+| `src/lib/speakable-text.ts` | **No** (marked + regex) | snippet editor (client) + TTS route (server) | Markdown → plain spoken text |
+| `src/lib/tts.ts` | **No** (Vertex REST + WAV) | snippet TTS route (server **only** — pulls `google-auth-library`) | text → spoken WAV |
 
 For server-side HTML sanitization use **`sanitize-html`** (pure JS, no DOM). To parse
 HTML metadata without a DOM, extend `fetch-meta.ts` with regex. Browser-only code
