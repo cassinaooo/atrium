@@ -7,17 +7,20 @@ import "prismjs/components/prism-markup";
 import "prismjs/components/prism-markdown";
 import { htmlToMarkdown } from "@/lib/html-to-markdown";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
+import { markdownToSpeakableText } from "@/lib/speakable-text";
 import { suggestTitleFromBody } from "@/lib/snippet-stats";
 
 export interface EditorInitial {
   id: string;
   title: string;
   body_markdown: string;
+  speech_text: string | null;
   raw_html: string | null;
 }
 
-// markdown = edit (syntax-highlighted) · preview = live render · html = escape hatch
-type Mode = "markdown" | "preview" | "html";
+// markdown = edit (syntax-highlighted) · preview = live render
+// speech = what TTS reads aloud (editable override) · html = escape hatch
+type Mode = "markdown" | "preview" | "speech" | "html";
 
 const BODY_PLACEHOLDER = "Paste or type your snippet… formatting from a paste is kept.";
 
@@ -37,6 +40,11 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
   const [title, setTitle] = useState(initial?.title ?? "");
   const [titleDirty, setTitleDirty] = useState(!!initial?.title);
   const [body, setBody] = useState(initial?.body_markdown ?? "");
+  // Spoken-text override. Until the user edits it (or hits Regenerate), the
+  // Speech panel shows text derived live from the markdown; once "dirty" it's
+  // an explicit override that gets persisted (mirrors the title pattern).
+  const [speechText, setSpeechText] = useState(initial?.speech_text ?? "");
+  const [speechDirty, setSpeechDirty] = useState(!!initial?.speech_text);
   const [rawHtml, setRawHtml] = useState<string | null>(initial?.raw_html ?? null);
   const [rawEdited, setRawEdited] = useState(false);
   const [mode, setMode] = useState<Mode>("markdown");
@@ -83,6 +91,10 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
   // Derived (not stored) so we never setState during render/effects.
   const displayTitle = titleDirty ? title : suggestTitleFromBody(body);
 
+  // What the Speech panel shows: the explicit override once edited, otherwise
+  // text derived live from the current markdown.
+  const displaySpeech = speechDirty ? speechText : markdownToSpeakableText(body);
+
   // Capture pasted rich content: convert HTML -> Markdown for the editor and
   // stash the original HTML as the immutable archive.
   function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
@@ -126,10 +138,15 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       const finalTitle =
         displayTitle.trim() || suggestTitleFromBody(bodyMarkdown) || "Untitled snippet";
 
+      // Persist the override if the user tuned it; otherwise clear it (null)
+      // so TTS keeps deriving from the markdown as the body changes.
+      const speechPayload = speechDirty ? displaySpeech : null;
+
       if (isEdit) {
         const payload: Record<string, unknown> = {
           title: finalTitle,
           body_markdown: bodyMarkdown,
+          speech_text: speechPayload,
         };
         if (rawEdited && rawHtml != null) payload.raw_html = rawHtml;
         const res = await fetch(`/api/snippets/${initial!.id}`, {
@@ -146,6 +163,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
           body: JSON.stringify({
             title: finalTitle,
             body_markdown: bodyMarkdown,
+            speech_text: speechPayload,
             raw_html: rawHtml,
             source_url: sourceUrl,
           }),
@@ -169,6 +187,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
   const MODES: { key: Mode; label: string }[] = [
     { key: "markdown", label: "Markdown" },
     { key: "preview", label: "Preview" },
+    { key: "speech", label: "Speech" },
     { key: "html", label: "HTML source" },
   ];
 
@@ -237,6 +256,36 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
           className="prose prose-sm mt-2 min-h-72 max-w-none rounded-lg border border-gray-200 bg-white p-3 text-gray-800 [&_a]:text-blue-600 [&_blockquote]:border-l-4 [&_blockquote]:border-gray-200 [&_blockquote]:pl-3 [&_blockquote]:text-gray-500 [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-semibold [&_li]:ml-5 [&_li]:list-disc [&_p]:my-2"
           dangerouslySetInnerHTML={{ __html: renderMarkdownClient(body) }}
         />
+      )}
+
+      {mode === "speech" && (
+        <div className="mt-2">
+          <p className="mb-2 text-xs text-gray-500">
+            This is exactly what the Play button reads aloud. Edit it to tune the
+            spoken version, or regenerate it from the markdown.
+          </p>
+          <textarea
+            value={displaySpeech}
+            onChange={(e) => {
+              setSpeechText(e.target.value);
+              setSpeechDirty(true);
+            }}
+            placeholder="Spoken text…"
+            data-testid="snippet-speech-input"
+            className="h-72 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm leading-6 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setSpeechText(markdownToSpeakableText(body));
+              setSpeechDirty(true);
+            }}
+            data-testid="snippet-speech-regenerate"
+            className="mt-2 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+          >
+            ↻ Regenerate from Markdown
+          </button>
+        </div>
       )}
 
       {mode === "html" && (

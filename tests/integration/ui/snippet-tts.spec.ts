@@ -1,0 +1,160 @@
+import { test, expect } from "@playwright/test";
+import * as fs from "fs";
+import * as path from "path";
+
+// Load .env.test so the test process can reach the local Supabase REST API.
+const envPath = path.resolve(process.cwd(), ".env.test");
+if (fs.existsSync(envPath)) {
+  for (const line of fs.readFileSync(envPath, "utf8").split("\n")) {
+    const m = line.match(/^([^#=]+)=(.*)$/);
+    if (m) process.env[m[1].trim()] = m[2].trim();
+  }
+}
+
+const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
+const SUPA_KEY = process.env.SUPABASE_SECRET_KEY ?? "";
+
+function supaHeaders() {
+  return { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, "Content-Type": "application/json" };
+}
+async function supaGet(table: string, qs: string) {
+  const r = await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, { headers: supaHeaders() });
+  return r.json();
+}
+async function supaDelete(table: string, qs: string) {
+  await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, { method: "DELETE", headers: supaHeaders() });
+}
+async function supaInsert(table: string, rows: object[]): Promise<unknown[]> {
+  const r = await fetch(`${SUPA_URL}/rest/v1/${table}`, {
+    method: "POST",
+    headers: { ...supaHeaders(), Prefer: "return=representation" },
+    body: JSON.stringify(rows),
+  });
+  return r.json();
+}
+
+async function userId(): Promise<string> {
+  const users = await supaGet("users", "google_id=eq.test-user&select=id");
+  if (!users?.[0]?.id) {
+    throw new Error(
+      "test-user not found — run: supabase db query \"INSERT INTO users (google_id, email, name) VALUES ('test-user','test@test.com','Test') ON CONFLICT (google_id) DO NOTHING\" --local"
+    );
+  }
+  return users[0].id;
+}
+
+// Build a minimal but valid WAV so the browser <audio> element can actually
+// load it — keeps the test fully offline (never calls Vertex).
+function fakeWav(): Buffer {
+  const pcm = Buffer.alloc(2400, 0); // 0.05s of silence @ 24kHz mono 16-bit
+  const h = Buffer.alloc(44);
+  h.write("RIFF", 0);
+  h.writeUInt32LE(36 + pcm.length, 4);
+  h.write("WAVE", 8);
+  h.write("fmt ", 12);
+  h.writeUInt32LE(16, 16);
+  h.writeUInt16LE(1, 20);
+  h.writeUInt16LE(1, 22);
+  h.writeUInt32LE(24000, 24);
+  h.writeUInt32LE(24000 * 2, 28);
+  h.writeUInt16LE(2, 32);
+  h.writeUInt16LE(16, 34);
+  h.write("data", 36);
+  h.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([h, pcm]);
+}
+
+test.describe.configure({ mode: "serial" });
+
+test.describe("Snippet text-to-speech", () => {
+  let uid: string;
+
+  test.beforeAll(async () => {
+    uid = await userId();
+  });
+
+  test.beforeEach(async () => {
+    test.setTimeout(90_000);
+    await supaDelete("snippets", `user_id=eq.${uid}`);
+  });
+
+  test.afterAll(async () => {
+    await supaDelete("snippets", `user_id=eq.${uid}`);
+  });
+
+  test("Play button generates and plays audio on the view screen", async ({ page }) => {
+    const [snip] = (await supaInsert("snippets", [
+      { user_id: uid, title: "Listen to me", body_markdown: "# Listen\n\nThis is **spoken** text.", position: 1 },
+    ])) as { id: string }[];
+
+    // Stub the TTS endpoint so we never hit Vertex — return a valid WAV.
+    const wav = fakeWav();
+    await page.route(`**/api/snippets/${snip.id}/tts`, async (route) => {
+      await route.fulfill({ status: 200, contentType: "audio/wav", body: wav });
+    });
+
+    await page.goto(`/snippets/${snip.id}`);
+
+    const play = page.getByTestId("snippet-play");
+    await expect(play).toBeVisible({ timeout: 20_000 });
+    await play.click();
+
+    // The native <audio> element appears with a blob: object URL once generated.
+    const audio = page.getByTestId("snippet-audio");
+    await expect(audio).toBeVisible({ timeout: 20_000 });
+    await expect(audio).toHaveJSProperty("controls", true);
+    const src = await audio.getAttribute("src");
+    expect(src).toMatch(/^blob:/);
+  });
+
+  test("Edit screen shows the speakable text, lets you edit and regenerate it", async ({ page }) => {
+    const [snip] = (await supaInsert("snippets", [
+      { user_id: uid, title: "Tune me", body_markdown: "# Title\n\nThe **body** text.", position: 1 },
+    ])) as { id: string }[];
+
+    await page.goto(`/snippets/${snip.id}/edit`);
+    await page.getByTestId("format-speech").click();
+
+    // Derived plain text — no markdown markers read aloud.
+    const speech = page.getByTestId("snippet-speech-input");
+    await expect(speech).toBeVisible({ timeout: 20_000 });
+    await expect(speech).toHaveValue(/Title/);
+    await expect(speech).toHaveValue(/body/);
+    expect(await speech.inputValue()).not.toContain("#");
+    expect(await speech.inputValue()).not.toContain("*");
+
+    // Edit the override and save.
+    await speech.fill("A hand tuned spoken version.");
+    await page.getByTestId("snippet-save").click();
+    await expect(page).toHaveURL(new RegExp(`/snippets/${snip.id}$`), { timeout: 20_000 });
+
+    // The override persisted.
+    const rows = await supaGet("snippets", `id=eq.${snip.id}&select=speech_text`);
+    expect(rows[0].speech_text).toBe("A hand tuned spoken version.");
+
+    // Regenerate pulls fresh text back from the markdown.
+    await page.goto(`/snippets/${snip.id}/edit`);
+    await page.getByTestId("format-speech").click();
+    await expect(page.getByTestId("snippet-speech-input")).toHaveValue(
+      "A hand tuned spoken version.",
+      { timeout: 20_000 }
+    );
+    await page.getByTestId("snippet-speech-regenerate").click();
+    await expect(page.getByTestId("snippet-speech-input")).toHaveValue(/body/);
+  });
+
+  test("Play button surfaces an error when synthesis fails", async ({ page }) => {
+    const [snip] = (await supaInsert("snippets", [
+      { user_id: uid, title: "Broken audio", body_markdown: "body", position: 1 },
+    ])) as { id: string }[];
+
+    await page.route(`**/api/snippets/${snip.id}/tts`, async (route) => {
+      await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "boom" }) });
+    });
+
+    await page.goto(`/snippets/${snip.id}`);
+    await page.getByTestId("snippet-play").click();
+
+    await expect(page.getByTestId("snippet-audio-error")).toBeVisible({ timeout: 20_000 });
+  });
+});
