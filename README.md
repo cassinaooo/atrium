@@ -22,12 +22,19 @@ meant to be read or listened to via TTS.
   player. The Markdown is flattened to plain spoken text first (no asterisks/hashes
   read aloud). The editor's **Speech** tab shows that spoken text and lets you tune
   it — edits are saved as an override (`speech_text`), and *Regenerate from Markdown*
-  refills it from the body. Needs `GOOGLE_APPLICATION_CREDENTIALS_JSON` set when
-  deployed — terraform wires it in from Secret Manager (see `terraform/`); local
-  dev uses gcloud Application Default Credentials. Generated audio is cached in a
-  private Supabase Storage bucket (`snippet-audio`), keyed by a hash of the spoken
-  text + voice, so Gemini is only called once per unique content; editing the
-  snippet changes the hash and regenerates.
+  refills it from the body.
+  - **Caching:** generated audio is stored in a private Supabase Storage bucket
+    (`snippet-audio`), keyed by a hash of the spoken text + voice, so Gemini is
+    called only once per unique content; editing the snippet changes the hash and
+    regenerates. A cache hit is served buffered and is near-instant.
+  - **Streaming:** a cache *miss* streams the MP3 straight from Gemini's
+    `streamGenerateContent` as it's generated, so playback starts in ~1s instead
+    of waiting for the whole clip; the full result is teed into the cache as the
+    stream finishes.
+  - **Auth:** needs `GOOGLE_APPLICATION_CREDENTIALS_JSON` set when deployed —
+    terraform wires it in from Secret Manager (see `terraform/`); local dev uses
+    gcloud Application Default Credentials. The route logs a per-request timing
+    breakdown on the `snippet.tts` line (`vercel logs --json | jq`).
 - **Storage:** Markdown is canonical and the only thing ever rendered (sanitized
   server-side). The pasted `raw_html` is archived to allow re-deriving the Markdown
   later, but is **never rendered** — see the column comment in the snippets migration.
