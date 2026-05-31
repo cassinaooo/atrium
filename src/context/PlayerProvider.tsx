@@ -21,6 +21,7 @@ interface PlayerContextValue {
   toggle: () => void;
   next: () => void;
   prev: () => void;
+  goTo: (index: number) => void;
   seek: (seconds: number) => void;
 }
 
@@ -148,6 +149,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     toggle: () => dispatch(state.isPlaying ? { type: "PAUSE" } : { type: "PLAY" }),
     next: () => dispatch({ type: "NEXT" }),
     prev: () => dispatch({ type: "PREV" }),
+    goTo: (index) => dispatch({ type: "GO_TO", index }),
     seek: (seconds) => engineRef.current?.seek(seconds),
   };
 
