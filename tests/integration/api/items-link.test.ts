@@ -82,7 +82,7 @@ describe("POST /api/items/link", () => {
   });
 
   it("returns 401 when the user is not authenticated", async () => {
-    vi.mocked(auth).mockResolvedValueOnce(null);
+    vi.mocked(auth).mockResolvedValueOnce(null as never);
 
     const res = await POST(makeRequest({ url: "https://example.com" }), CTX);
 
