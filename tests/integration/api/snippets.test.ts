@@ -24,6 +24,7 @@ const MOCK_SNIPPET: Snippet = {
   user_id: "user-uuid-123",
   title: "Hello world",
   body_markdown: "Hello world\n\nbody",
+  speech_text: null,
   raw_html: null,
   source_url: null,
   position: -1,
