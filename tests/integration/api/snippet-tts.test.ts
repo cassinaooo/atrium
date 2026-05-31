@@ -14,10 +14,21 @@ vi.mock("@/lib/tts", async () => {
     synthesizeSpeech: vi.fn(),
   };
 });
+// Storage-backed cache mocked — no real Supabase in API tests. audioCacheKey
+// stays real so cache-key behavior is exercised.
+vi.mock("@/lib/audio-cache", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/audio-cache")>("@/lib/audio-cache");
+  return {
+    ...actual,
+    getCachedMp3: vi.fn(),
+    putCachedMp3: vi.fn(),
+  };
+});
 
 import { auth } from "@/auth";
 import { getSnippet } from "@/lib/snippets-db";
 import { synthesizeSpeech } from "@/lib/tts";
+import { getCachedMp3, putCachedMp3 } from "@/lib/audio-cache";
 import { GET } from "@/app/api/snippets/[id]/tts/route";
 
 const MOCK_SESSION = { user: { id: "google-uid-abc" } };
@@ -48,6 +59,8 @@ beforeEach(() => {
   vi.mocked(auth).mockResolvedValue(MOCK_SESSION as never);
   vi.mocked(getSnippet).mockResolvedValue(MOCK_SNIPPET);
   vi.mocked(synthesizeSpeech).mockResolvedValue(FAKE_MP3);
+  vi.mocked(getCachedMp3).mockResolvedValue(null); // default: cache miss
+  vi.mocked(putCachedMp3).mockResolvedValue();
 });
 
 describe("GET /api/snippets/[id]/tts", () => {
@@ -58,6 +71,30 @@ describe("GET /api/snippets/[id]/tts", () => {
     const buf = Buffer.from(await res.arrayBuffer());
     expect(buf[0]).toBe(0xff); // MP3 frame sync
     expect(buf.equals(FAKE_MP3)).toBe(true);
+  });
+
+  it("on a cache miss: synthesizes once and stores the result", async () => {
+    const res = await GET(ttsReq(), CTX);
+    expect(res.status).toBe(200);
+    expect(synthesizeSpeech).toHaveBeenCalledTimes(1);
+    expect(getCachedMp3).toHaveBeenCalledTimes(1);
+    // Stored under the same key it looked up, with the freshly-synthesized bytes.
+    expect(putCachedMp3).toHaveBeenCalledTimes(1);
+    const [putKey, putBuf] = vi.mocked(putCachedMp3).mock.calls[0];
+    expect(putKey).toBe(vi.mocked(getCachedMp3).mock.calls[0][0]);
+    expect(putBuf.equals(FAKE_MP3)).toBe(true);
+  });
+
+  it("on a cache hit: serves cached audio WITHOUT calling Gemini", async () => {
+    const cached = Buffer.from([0xff, 0xfb, 0x11, 0x22, 0x33]);
+    vi.mocked(getCachedMp3).mockResolvedValueOnce(cached);
+
+    const res = await GET(ttsReq(), CTX);
+    expect(res.status).toBe(200);
+    expect(synthesizeSpeech).not.toHaveBeenCalled();
+    expect(putCachedMp3).not.toHaveBeenCalled();
+    const buf = Buffer.from(await res.arrayBuffer());
+    expect(buf.equals(cached)).toBe(true);
   });
 
   it("derives plain speakable text from markdown when no override is set", async () => {
