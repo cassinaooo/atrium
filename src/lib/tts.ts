@@ -52,12 +52,13 @@ export function pcmToWav(
 // --- Auth ----------------------------------------------------------------
 
 // Two credential paths:
-//  - Deployed (Vercel): GOOGLE_SERVICE_ACCOUNT_KEY = base64-encoded SA JSON.
+//  - Deployed (Vercel): GOOGLE_APPLICATION_CREDENTIALS_JSON = the raw
+//    service-account JSON key (wired in from Secret Manager via terraform).
 //  - Local dev: Application Default Credentials (the VM's `gcloud` identity).
 function resolveAuth(): { auth: GoogleAuth; projectFromKey?: string } {
-  const b64 = process.env.GOOGLE_SERVICE_ACCOUNT_KEY;
-  if (b64 && b64.trim()) {
-    const credentials = JSON.parse(Buffer.from(b64, "base64").toString("utf8"));
+  const raw = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
+  if (raw && raw.trim()) {
+    const credentials = JSON.parse(raw);
     return {
       auth: new GoogleAuth({ credentials, scopes: SCOPE }),
       projectFromKey: credentials.project_id,

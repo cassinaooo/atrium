@@ -129,9 +129,10 @@ describe("synthesizeSpeech", () => {
   });
 
   it("POSTs to the Vertex TTS endpoint and wraps the returned PCM as WAV", async () => {
-    vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_KEY", Buffer.from(
+    vi.stubEnv(
+      "GOOGLE_APPLICATION_CREDENTIALS_JSON",
       JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "reader-app-496702" })
-    ).toString("base64"));
+    );
 
     const fakePcm = Buffer.from([10, 20, 30, 40]);
     const fetchMock = vi.fn().mockResolvedValue(
@@ -170,9 +171,10 @@ describe("synthesizeSpeech", () => {
   });
 
   it("throws when Vertex returns a non-OK status", async () => {
-    vi.stubEnv("GOOGLE_SERVICE_ACCOUNT_KEY", Buffer.from(
+    vi.stubEnv(
+      "GOOGLE_APPLICATION_CREDENTIALS_JSON",
       JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "p" })
-    ).toString("base64"));
+    );
     global.fetch = vi.fn().mockResolvedValue(
       new Response("nope", { status: 429, statusText: "Too Many Requests" })
     ) as unknown as typeof fetch;
