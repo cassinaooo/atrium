@@ -1,0 +1,65 @@
+// Pure, jsdom-free helpers for user-to-user sharing. Snapshots an owned item
+// or snippet into the immutable copy stored on a `shares` row, plus email
+// normalization/validation. No DB or DOM access — safe to unit test and to
+// import from anywhere.
+
+import type { Item } from "./db";
+import type { Snippet } from "./snippets-db";
+
+export type ShareItemType = "link" | "snippet";
+export type ShareStatus = "pending" | "received" | "accepted" | "rejected";
+
+// Snapshot copied onto a share at share time (no live reference to the
+// original row). Shape mirrors what materializing a recipient copy needs.
+export interface LinkPayload {
+  title: string;
+  url: string | null;
+  cover_url: string | null;
+  excerpt: string | null;
+  content_html: string | null;
+}
+
+export interface SnippetPayload {
+  title: string;
+  body_markdown: string;
+  // Copied verbatim so the content-addressed TTS cache (sha256 of
+  // model+voice+spoken-text) hits the sender's already-generated audio.
+  speech_text: string | null;
+  raw_html: string | null;
+  source_url: string | null;
+}
+
+export type SharePayload = LinkPayload | SnippetPayload;
+
+export function normalizeEmail(email: string): string {
+  return email.trim().toLowerCase();
+}
+
+// Deliberately permissive single-@ check — we only need to weed out obvious
+// junk; deliverability isn't our concern (a typo'd address simply never gets
+// claimed). Requires a dotted domain and no internal whitespace.
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function isValidEmail(email: string): boolean {
+  return EMAIL_RE.test(normalizeEmail(email));
+}
+
+export function buildLinkPayload(item: Item): LinkPayload {
+  return {
+    title: item.title,
+    url: item.url,
+    cover_url: item.cover_url,
+    excerpt: item.excerpt,
+    content_html: item.content_html,
+  };
+}
+
+export function buildSnippetPayload(snippet: Snippet): SnippetPayload {
+  return {
+    title: snippet.title,
+    body_markdown: snippet.body_markdown,
+    speech_text: snippet.speech_text,
+    raw_html: snippet.raw_html,
+    source_url: snippet.source_url,
+  };
+}
