@@ -19,6 +19,40 @@ export interface Item {
   updated_at: string;
 }
 
+export interface UserProfile {
+  id: string;
+  google_id: string;
+  email: string;
+  name: string | null;
+  avatar_url: string | null;
+}
+
+// The signed-in user's editable profile (Settings → Profile).
+export async function getUserProfile(googleId: string): Promise<UserProfile | null> {
+  const db = createServiceClient();
+  const { data } = await db
+    .from("users")
+    .select("id, google_id, email, name, avatar_url")
+    .eq("google_id", googleId)
+    .maybeSingle();
+  return (data as UserProfile) ?? null;
+}
+
+// Update the user's chosen display name. This name drives the avatar initial
+// and the "Shared by …" attribution snapshot on future shares.
+export async function updateUserName(googleId: string, name: string): Promise<void> {
+  const db = createServiceClient();
+  const { error } = await db
+    .from("users")
+    .update({ name })
+    .eq("google_id", googleId);
+  if (error) {
+    logger.error("db.update_user_name_failed", { error: error.message });
+    throw error;
+  }
+  logger.info("db.update_user_name", {});
+}
+
 // Resolve db user id from google_id
 export async function getUserId(googleId: string): Promise<string | null> {
   const db = createServiceClient();
