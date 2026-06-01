@@ -1,9 +1,28 @@
 "use client";
 
+import {
+  DndContext,
+  DragOverlay,
+  PointerSensor,
+  TouchSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { useState } from "react";
 import Link from "next/link";
 import { useSnippets } from "@/context/SnippetsContext";
 import { usePlayer } from "@/context/PlayerProvider";
 import { snippetToTrack } from "@/lib/snippet-audio";
+import type { Snippet } from "@/lib/snippets-db";
 import SnippetCard from "./SnippetCard";
 
 // Floating action button — opens the blank new-snippet editor. Lifts above the
@@ -23,10 +42,64 @@ function NewSnippetFab({ raised }: { raised: boolean }) {
   );
 }
 
+// Transparent dnd-kit wrapper — applies only transform/transition, no visual
+// change in idle (same constraint as ItemList's SortableItem).
+function SortableSnippet({ snippet }: { snippet: Snippet }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+    useSortable({ id: snippet.id });
+
+  return (
+    <div
+      ref={setNodeRef}
+      {...attributes}
+      {...listeners}
+      style={{
+        transform: CSS.Transform.toString(transform),
+        transition,
+        opacity: isDragging ? 0.4 : 1,
+        touchAction: "manipulation",
+      }}
+    >
+      <SnippetCard snippet={snippet} />
+    </div>
+  );
+}
+
 export default function SnippetList() {
-  const { snippets, loading } = useSnippets();
+  const { snippets, loading, reorderSnippet } = useSnippets();
   const { playQueue, state } = usePlayer();
   const playerActive = state.tracks.length > 0;
+  const [activeSnippet, setActiveSnippet] = useState<Snippet | null>(null);
+
+  // Desktop: activate after 10px. Mobile: 500ms hold with <5px movement so a
+  // horizontal swipe never starts a reorder (matches ItemList).
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 10 } }),
+    useSensor(TouchSensor, { activationConstraint: { delay: 500, tolerance: 5 } })
+  );
+
+  function handleDragStart({ active }: DragStartEvent) {
+    setActiveSnippet(snippets.find((s) => s.id === active.id) ?? null);
+  }
+
+  function handleDragEnd({ active, over }: DragEndEvent) {
+    setActiveSnippet(null);
+    if (!over || active.id === over.id) return;
+
+    const overIdx = snippets.findIndex((s) => s.id === over.id);
+    const draggedIdx = snippets.findIndex((s) => s.id === active.id);
+    if (overIdx === -1 || draggedIdx === -1) return;
+
+    const movingDown = draggedIdx < overIdx;
+    const prevItem = movingDown ? snippets[overIdx] : snippets[overIdx - 1];
+    const nextItem = movingDown ? snippets[overIdx + 1] : snippets[overIdx];
+
+    reorderSnippet(
+      active.id as string,
+      prevItem?.position ?? null,
+      nextItem?.position ?? null
+    );
+  }
 
   return (
     <>
@@ -53,9 +126,26 @@ export default function SnippetList() {
             >
               ▶ Listen to all
             </button>
-            {snippets.map((s) => (
-              <SnippetCard key={s.id} snippet={s} />
-            ))}
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragStart={handleDragStart}
+              onDragEnd={handleDragEnd}
+            >
+              <SortableContext
+                items={snippets.map((s) => s.id)}
+                strategy={verticalListSortingStrategy}
+              >
+                <div className="flex flex-col gap-3">
+                  {snippets.map((s) => (
+                    <SortableSnippet key={s.id} snippet={s} />
+                  ))}
+                </div>
+              </SortableContext>
+              <DragOverlay>
+                {activeSnippet ? <SnippetCard snippet={activeSnippet} /> : null}
+              </DragOverlay>
+            </DndContext>
           </div>
         )}
       </div>
