@@ -1,8 +1,8 @@
 # Reader
 
 A personal reading list app. Save links to read later, and keep text **snippets**
-(pasted or shared rich text) to revisit. Three tabs: **Links**, **Snippets**,
-and **Archive**.
+(pasted or shared rich text) to revisit, and **share** either with other people by
+email. Four tabs: **Links**, **Snippets**, **Archive**, and **Shared with me**.
 
 ## Snippets
 
@@ -54,6 +54,36 @@ meant to be read or listened to via TTS.
   types interleaved by recency. Snippets carry a **Snippet** badge, links a **Link**
   badge. Cards show a date in the lower-right — date added in the Links/Snippets
   tabs, date archived in the Archive tab.
+
+## Sharing
+
+Share any link or snippet with another person by email.
+
+- **Send:** **long-press** (hold) a card on any list, then enter a recipient email
+  and confirm. If the email maps to an account you'll see *"Share with [Name]?"*;
+  if not, *"[email] hasn't joined yet — we'll add this to their stack when they sign
+  in."* Either way it just succeeds.
+- **Copy, not a link:** the recipient gets their own **copy** — there's no ongoing
+  sync, so your later edits or deletes don't propagate.
+- **Pending shares:** sharing with an email that has no account yet **queues** the
+  share; it appears in that person's **Shared with me** tab the first time they sign in.
+- **Shared with me** (the 4th tab): received cards show the title, a preview, and
+  *"Shared by [Name]"*. **Swipe left** to keep it (moves into your own Snippets/Links
+  tab); **swipe right** to delete it (the sender's original is untouched).
+- **Listen before keeping:** shared snippets have a **▶ Play** button right in the
+  tab. Because the copy is identical content, playback is served from the existing
+  audio cache — no regeneration.
+
+## Settings & profile
+
+- The top-right **avatar** opens a menu → **Settings** / **Sign off**.
+- **Settings → Profile** lets you change your **display name**, which drives the
+  avatar and the *"Shared by …"* attribution others see.
+
+## Reordering
+
+Both the **Links** and **Snippets** lists support **drag to reorder** — long-press a
+card and drag (fractional-index positions, persisted server-side).
 
 ## Installing as a PWA
 
@@ -205,21 +235,38 @@ src/
 │   │   ├── items/[id]/       # PATCH, DELETE — update or remove an item
 │   │   ├── snippets/         # GET, POST — list / create snippets
 │   │   ├── snippets/[id]/    # GET, PATCH, DELETE — view / update / remove a snippet
+│   │   ├── snippets/[id]/tts/ # GET — snippet text-to-speech (cached / streamed)
+│   │   ├── snippets/reorder/ # POST — reorder snippets (fractional indexing)
 │   │   ├── snippets/drafts/[id]/ # GET — single-use share-target draft hand-off
 │   │   ├── share/            # POST — Web Share target; routes URL→list, text→snippet
+│   │   ├── shares/           # GET, POST — received feed / send a share by email
+│   │   ├── shares/[id]/      # PATCH — accept / reject a received share
+│   │   ├── shares/[id]/tts/  # GET — in-tab TTS for a shared snippet
+│   │   ├── shares/recipient/ # GET — does an email map to an account? (+ name)
+│   │   ├── profile/          # GET, PATCH — read / update the user's display name
 │   │   └── auth/[...nextauth]/ # NextAuth handler
 │   ├── login/                # Login page (Google OAuth)
 │   ├── snippets/             # Snippets list, /new, /[id] viewer, /[id]/edit editor
 │   ├── archive/              # Archive tab — archived items + snippets (unified)
+│   ├── shared/               # "Shared with me" tab — received shares
+│   ├── settings/             # Settings page (Profile: display name)
 │   └── page.tsx              # Home — reading list dashboard
 ├── components/               # AddItemBar, ItemCard, ItemList, MainNav, AppHeader,
-│                             #   Snippet{Card,List,Editor,View}, ArchiveView
+│                             #   Snippet{Card,List,Editor,View}, ArchiveView,
+│                             #   UserMenu, ProfileSettings, ShareSheet, Shared{Card,List}
 ├── context/
-│   ├── ItemsContext.tsx      # Reading-list state (items, add, remove, toggleRead)
-│   └── SnippetsContext.tsx   # Snippets list state (load, archive, unarchive, remove)
+│   ├── ItemsContext.tsx      # Reading-list state (items, add, remove, toggleRead, reorder)
+│   ├── SnippetsContext.tsx   # Snippets list state (load, archive, unarchive, remove, reorder)
+│   ├── ShareProvider.tsx     # Owns the Share sheet (openShare); in the root layout
+│   └── SharedContext.tsx     # "Shared with me" state (load, accept, reject)
 └── lib/
-    ├── db.ts                 # Supabase query functions (items)
+    ├── db.ts                 # Supabase query functions (items + user profile)
     ├── snippets-db.ts        # Supabase query functions (snippets + drafts)
+    ├── shares-db.ts          # Supabase query functions (create/claim/accept/reject shares)
+    ├── share-payload.ts      # Snapshot an item/snippet into a share copy; email helpers (pure)
+    ├── provision-user.ts     # Sign-in upsert + claim pending shares for the email
+    ├── display-name.ts       # First-name attribution + avatar initial (pure)
+    ├── use-long-press.ts     # Hold-to-share gesture (coexists with swipe + dnd-kit reorder)
     ├── classify-share.ts     # Share-target URL-vs-text dispatch (pure)
     ├── html-to-markdown.ts   # Paste/share HTML → Markdown (turndown, no jsdom)
     ├── render-markdown.ts    # Markdown → sanitized HTML for the viewer (server, sanitize-html — no jsdom)

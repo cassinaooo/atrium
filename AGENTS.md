@@ -137,7 +137,10 @@ sign-in (`provisionUser` → `claimPendingShares`, wired in `src/auth.ts`).
 Recipients see `received` shares in the **"Shared with me"** tab (`/shared`):
 swipe **left** = accept (materialize into their own Links/Snippets — for snippets
 the verbatim `body_markdown`/`speech_text` means the content-addressed TTS cache
-hits the sender's audio), swipe **right** = reject. A global `ShareProvider` in
+hits the sender's audio), swipe **right** = reject. Snippet shares can be
+**played in-tab before accepting** via `/api/shares/[id]/tts` (recipient-scoped,
+whole-snippet; same cache as the snippet route → a hit), enqueued to the global
+MiniPlayer. A global `ShareProvider` in
 the root layout owns the `ShareSheet`; cards open it via a **long-press**
 (`useLongPress`, hold-still → decided on pointer-up so a hold-then-drag still
 goes to dnd-kit reorder). Snippets now have drag-reorder too
