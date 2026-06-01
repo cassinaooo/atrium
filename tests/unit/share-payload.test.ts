@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   normalizeEmail,
   isValidEmail,
+  escapeLikePattern,
   buildLinkPayload,
   buildSnippetPayload,
 } from "@/lib/share-payload";
@@ -55,6 +56,15 @@ describe("isValidEmail", () => {
     expect(isValidEmail("not-an-email")).toBe(false);
     expect(isValidEmail("a@b")).toBe(false);
     expect(isValidEmail("a b@example.com")).toBe(false);
+  });
+});
+
+describe("escapeLikePattern", () => {
+  it("escapes LIKE wildcards so they match literally", () => {
+    expect(escapeLikePattern("john_doe@x.com")).toBe("john\\_doe@x.com");
+    expect(escapeLikePattern("a%b@x.com")).toBe("a\\%b@x.com");
+    expect(escapeLikePattern("plain@x.com")).toBe("plain@x.com");
+    expect(escapeLikePattern("a\\b@x.com")).toBe("a\\\\b@x.com");
   });
 });
 
