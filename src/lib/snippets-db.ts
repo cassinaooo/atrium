@@ -149,7 +149,7 @@ export async function createSnippet(
 export async function updateSnippet(
   googleId: string,
   id: string,
-  patch: Partial<Pick<Snippet, "title" | "body_markdown" | "speech_text" | "raw_html" | "archival_status">>
+  patch: Partial<Pick<Snippet, "title" | "body_markdown" | "speech_text" | "raw_html" | "archival_status" | "position">>
 ): Promise<void> {
   const db = createServiceClient();
   const start = Date.now();
