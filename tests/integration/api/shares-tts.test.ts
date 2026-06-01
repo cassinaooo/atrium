@@ -8,7 +8,7 @@ vi.mock("@/lib/logger", () => ({
 }));
 vi.mock("@/lib/tts", async () => {
   const actual = await vi.importActual<typeof import("@/lib/tts")>("@/lib/tts");
-  return { ...actual, streamSpeechMp3: vi.fn() };
+  return { ...actual, streamSpeechMp3: vi.fn(), synthesizeSpeech: vi.fn() };
 });
 vi.mock("@/lib/audio-cache", async () => {
   const actual = await vi.importActual<typeof import("@/lib/audio-cache")>("@/lib/audio-cache");
@@ -17,7 +17,7 @@ vi.mock("@/lib/audio-cache", async () => {
 
 import { auth } from "@/auth";
 import { getShareForRecipient } from "@/lib/shares-db";
-import { streamSpeechMp3 } from "@/lib/tts";
+import { streamSpeechMp3, synthesizeSpeech } from "@/lib/tts";
 import { getCachedMp3, putCachedMp3 } from "@/lib/audio-cache";
 import { GET } from "@/app/api/shares/[id]/tts/route";
 
@@ -57,6 +57,7 @@ beforeEach(() => {
   vi.mocked(auth).mockResolvedValue(SESSION as never);
   vi.mocked(getShareForRecipient).mockResolvedValue(SNIPPET_SHARE);
   vi.mocked(streamSpeechMp3).mockImplementation(streamingMock(FAKE_MP3) as never);
+  vi.mocked(synthesizeSpeech).mockResolvedValue(FAKE_MP3);
   vi.mocked(getCachedMp3).mockResolvedValue(null);
   vi.mocked(putCachedMp3).mockResolvedValue();
 });
@@ -81,6 +82,27 @@ describe("GET /api/shares/[id]/tts", () => {
     expect(spoken).toContain("Hello");
     expect(spoken).not.toContain("*");
     expect(putCachedMp3).toHaveBeenCalledTimes(1);
+  });
+
+  it("native client (?buffered=1) miss: synthesizes buffered audio, iOS-playable", async () => {
+    const res = await GET(new Request(`http://localhost:3000/api/shares/${ID}/tts?buffered=1`), CTX);
+    expect(res.status).toBe(200);
+    expect(streamSpeechMp3).not.toHaveBeenCalled();
+    expect(synthesizeSpeech).toHaveBeenCalledTimes(1);
+    expect(res.headers.get("content-length")).toBe(String(FAKE_MP3.length));
+    expect(res.headers.get("accept-ranges")).toBe("bytes");
+    expect(putCachedMp3).toHaveBeenCalledTimes(1);
+  });
+
+  it("a Range request on a cache hit returns 206", async () => {
+    const cached = Buffer.from([0xff, 0xfb, 0x11, 0x22, 0x33, 0x44]);
+    vi.mocked(getCachedMp3).mockResolvedValueOnce(cached);
+    const res = await GET(
+      new Request(`http://localhost:3000/api/shares/${ID}/tts`, { headers: { range: "bytes=2-3" } }),
+      CTX
+    );
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-range")).toBe("bytes 2-3/6");
   });
 
   it("404 when the share isn't addressed to this user", async () => {

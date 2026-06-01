@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getSnippet } from "@/lib/snippets-db";
-import { streamSpeechMp3, DEFAULT_VOICE, TTS_MODEL, type StreamMarks } from "@/lib/tts";
+import { streamSpeechMp3, synthesizeSpeech, DEFAULT_VOICE, TTS_MODEL, type StreamMarks } from "@/lib/tts";
 import { audioCacheKey, getCachedMp3, putCachedMp3, spokenTextForSnippet } from "@/lib/audio-cache";
+import { bufferedAudioResponse, wantsBufferedAudio } from "@/lib/tts-http";
 import { segmentMarkdown } from "@/lib/markdown-segments";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
@@ -91,7 +92,29 @@ export const GET = withLogging(async (req, ctx) => {
         ms_cache_get: Math.round(tCacheGet - tText),
         ms_total: Math.round(performance.now() - t0),
       });
-      return new NextResponse(new Uint8Array(cachedMp3), { status: 200, headers: audioHeaders });
+      // Range-aware buffered response — iOS native <audio> needs Content-Length.
+      return bufferedAudioResponse(cachedMp3, req);
+    }
+
+    // Cache miss for a native/iOS client (Range header or ?buffered=1): iOS
+    // can't play a chunked stream, so synthesize the WHOLE clip, cache it, and
+    // serve it buffered (with Content-Length + Range). Slower first play, but it
+    // actually plays and the immutable response caches for instant replays.
+    if (wantsBufferedAudio(req)) {
+      const mp3 = await synthesizeSpeech(text, { voice: DEFAULT_VOICE });
+      await putCachedMp3(key, mp3);
+      logger.info("snippet.tts", {
+        id,
+        chars: text.length,
+        bytes: mp3.length,
+        voice: DEFAULT_VOICE,
+        cached: false,
+        streamed: false,
+        buffered: true,
+        ms_db: Math.round(tDb - tAuth),
+        ms_total: Math.round(performance.now() - t0),
+      });
+      return bufferedAudioResponse(mp3, req);
     }
 
     // Cache miss: stream from Gemini. resolveProjectAndToken runs inside

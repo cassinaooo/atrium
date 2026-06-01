@@ -80,12 +80,19 @@ class Engine implements AudioEngine {
   private onPaused = () => this.cb?.onPaused();
   private onErr = () => this.el?.error && this.cb?.onError(this.el.error);
 
+  // Native (iOS/Safari) can't play the chunked TTS stream, so ask the server
+  // for a buffered, Content-Length'd, Range-able response. MSE keeps streaming.
+  private resolveUrl(url: string): string {
+    if (this.useMse) return url;
+    return url + (url.includes("?") ? "&" : "?") + "buffered=1";
+  }
+
   load(track: QueueTrack): void {
     if (!this.el) return;
     this.teardownSource();
     if (this.useMse) this.loadMse(track.url);
     else {
-      this.el.src = track.url;
+      this.el.src = this.resolveUrl(track.url);
       this.el.load();
     }
   }
@@ -202,7 +209,8 @@ class Engine implements AudioEngine {
     const ac = new AbortController();
     this.prefetchAbort = ac;
     // Warm the immutable ?v= URL in the browser HTTP cache for a fast swap.
-    fetch(url, { signal: ac.signal })
+    // Use the same (buffered) variant the native path will actually request.
+    fetch(this.resolveUrl(url), { signal: ac.signal })
       .then((r) => r.arrayBuffer())
       .catch(() => {
         /* best-effort */

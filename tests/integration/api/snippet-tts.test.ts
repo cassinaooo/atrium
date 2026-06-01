@@ -13,6 +13,7 @@ vi.mock("@/lib/tts", async () => {
   return {
     ...actual,
     streamSpeechMp3: vi.fn(),
+    synthesizeSpeech: vi.fn(),
   };
 });
 // Storage-backed cache mocked — no real Supabase in API tests. audioCacheKey
@@ -29,7 +30,7 @@ vi.mock("@/lib/audio-cache", async () => {
 import { auth } from "@/auth";
 import { logger } from "@/lib/logger";
 import { getSnippet } from "@/lib/snippets-db";
-import { streamSpeechMp3 } from "@/lib/tts";
+import { streamSpeechMp3, synthesizeSpeech } from "@/lib/tts";
 import { getCachedMp3, putCachedMp3 } from "@/lib/audio-cache";
 import { GET } from "@/app/api/snippets/[id]/tts/route";
 
@@ -76,6 +77,7 @@ beforeEach(() => {
   vi.mocked(auth).mockResolvedValue(MOCK_SESSION as never);
   vi.mocked(getSnippet).mockResolvedValue(MOCK_SNIPPET);
   vi.mocked(streamSpeechMp3).mockImplementation(streamingMock(FAKE_MP3) as never);
+  vi.mocked(synthesizeSpeech).mockResolvedValue(FAKE_MP3);
   vi.mocked(getCachedMp3).mockResolvedValue(null); // default: cache miss
   vi.mocked(putCachedMp3).mockResolvedValue();
 });
@@ -164,6 +166,28 @@ describe("GET /api/snippets/[id]/tts", () => {
 
     const res = await GET(segReq(99), CTX);
     expect(res.status).toBe(400);
+  });
+
+  it("native client (?buffered=1) miss: synthesizes a buffered clip, no stream", async () => {
+    const res = await GET(new Request(`http://localhost:3000/api/snippets/${ID}/tts?buffered=1`), CTX);
+    expect(res.status).toBe(200);
+    expect(streamSpeechMp3).not.toHaveBeenCalled();
+    expect(synthesizeSpeech).toHaveBeenCalledTimes(1);
+    expect(res.headers.get("content-length")).toBe(String(FAKE_MP3.length));
+    expect(res.headers.get("accept-ranges")).toBe("bytes");
+    expect(putCachedMp3).toHaveBeenCalledTimes(1); // cached for next time
+  });
+
+  it("a Range request on a cache hit returns a 206 slice", async () => {
+    const cached = Buffer.from([0xff, 0xfb, 0x11, 0x22, 0x33, 0x44]);
+    vi.mocked(getCachedMp3).mockResolvedValueOnce(cached);
+    const res = await GET(
+      new Request(`http://localhost:3000/api/snippets/${ID}/tts`, { headers: { range: "bytes=0-1" } }),
+      CTX
+    );
+    expect(res.status).toBe(206);
+    expect(res.headers.get("content-range")).toBe("bytes 0-1/6");
+    expect(streamSpeechMp3).not.toHaveBeenCalled();
   });
 
   it("404 when the snippet is not found", async () => {
