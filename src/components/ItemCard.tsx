@@ -5,6 +5,8 @@ import Image from "next/image";
 import { useDrag } from "@use-gesture/react";
 import type { Item } from "@/lib/db";
 import { useItems } from "@/context/ItemsContext";
+import { useShare } from "@/context/ShareProvider";
+import { useLongPress } from "@/lib/use-long-press";
 import { formatCardDate } from "@/lib/format-date";
 
 export function LinkTypeBadge() {
@@ -44,17 +46,28 @@ const THRESHOLD = 80;
 
 export default function ItemCard({ item }: Props) {
   const { removeItem, archiveItem, unarchiveItem, view } = useItems();
+  const { openShare } = useShare();
   const [offsetX, setOffsetX] = useState(0);
   const [dragging, setDragging] = useState(false);
   // True once a gesture has moved enough to be a swipe (not a tap) — suppresses
   // the trailing click so a swipe never also opens the link.
   const movedRef = useRef(false);
 
+  // Long-press (hold still) opens the Share sheet. consumedRef suppresses the
+  // trailing click so a share-press never also opens the link.
+  const { longPressHandlers, consumedRef } = useLongPress(() =>
+    openShare({ type: "link", id: item.id, title: item.title })
+  );
+
   const coverUrl = safeHttpsUrl(item.cover_url);
   const itemHref = safeHref(item.url);
 
   // Tap anywhere on the card opens the link in a new tab.
   function handleClick() {
+    if (consumedRef.current) {
+      consumedRef.current = false;
+      return;
+    }
     if (movedRef.current) {
       movedRef.current = false;
       return;
@@ -90,7 +103,11 @@ export default function ItemCard({ item }: Props) {
   const showArchive = offsetX > 12;
 
   return (
-    <div className="relative overflow-hidden rounded-xl" data-testid="item-card">
+    <div
+      className="relative overflow-hidden rounded-xl"
+      data-testid="item-card"
+      {...longPressHandlers}
+    >
       {/* Action hint — color and icon adapt to swipe direction */}
       <div
         className={`absolute inset-0 flex items-center ${

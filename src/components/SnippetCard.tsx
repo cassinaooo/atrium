@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import { useDrag } from "@use-gesture/react";
 import type { Snippet } from "@/lib/snippets-db";
 import { useSnippets } from "@/context/SnippetsContext";
+import { useShare } from "@/context/ShareProvider";
+import { useLongPress } from "@/lib/use-long-press";
 import { bodyPreview, countWords, listenMinutes } from "@/lib/snippet-stats";
 import { formatCardDate } from "@/lib/format-date";
 
@@ -25,6 +27,7 @@ export function SnippetTypeBadge() {
 
 export default function SnippetCard({ snippet }: Props) {
   const { removeSnippet, archiveSnippet, unarchiveSnippet, view } = useSnippets();
+  const { openShare } = useShare();
   const router = useRouter();
   const [offsetX, setOffsetX] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -32,12 +35,22 @@ export default function SnippetCard({ snippet }: Props) {
   // suppress the trailing click so a swipe never also opens the card.
   const movedRef = useRef(false);
 
+  // Long-press (hold still) opens the Share sheet. consumedRef suppresses the
+  // trailing click so a share-press never also opens the snippet.
+  const { longPressHandlers, consumedRef } = useLongPress(() =>
+    openShare({ type: "snippet", id: snippet.id, title: snippet.title || "Untitled snippet" })
+  );
+
   const words = countWords(snippet.body_markdown);
   const minutes = listenMinutes(words);
   const preview = bodyPreview(snippet.body_markdown, 140);
 
   // Tap anywhere on the card opens the snippet view.
   function handleClick() {
+    if (consumedRef.current) {
+      consumedRef.current = false;
+      return;
+    }
     if (movedRef.current) {
       movedRef.current = false;
       return;
@@ -73,7 +86,11 @@ export default function SnippetCard({ snippet }: Props) {
   );
 
   return (
-    <div className="relative overflow-hidden rounded-xl" data-testid="snippet-card">
+    <div
+      className="relative overflow-hidden rounded-xl"
+      data-testid="snippet-card"
+      {...longPressHandlers}
+    >
       {/* Swipe action hint */}
       <div
         className={`absolute inset-0 flex items-center ${

@@ -18,6 +18,11 @@ interface SnippetsContextValue {
   removeSnippet: (id: string) => Promise<void>;
   archiveSnippet: (id: string) => Promise<void>;
   unarchiveSnippet: (id: string) => Promise<void>;
+  reorderSnippet: (
+    id: string,
+    prevPosition: number | null,
+    nextPosition: number | null
+  ) => Promise<void>;
 }
 
 const SnippetsContext = createContext<SnippetsContextValue | null>(null);
@@ -81,9 +86,46 @@ export function SnippetsProvider({
     [patchStatus]
   );
 
+  const reorderSnippet = useCallback(
+    async (id: string, prevPosition: number | null, nextPosition: number | null) => {
+      const snapshot = snippets.slice();
+
+      // Optimistic position — same midpoint formula the server uses.
+      let newPosition: number;
+      if (prevPosition === null && nextPosition === null) newPosition = 0;
+      else if (prevPosition === null) newPosition = nextPosition! - 1;
+      else if (nextPosition === null) newPosition = prevPosition + 1;
+      else newPosition = (prevPosition + nextPosition) / 2;
+
+      setSnippets((prev) =>
+        prev
+          .map((s) => (s.id === id ? { ...s, position: newPosition } : s))
+          .sort((a, b) => a.position - b.position)
+      );
+
+      try {
+        const res = await fetch("/api/snippets/reorder", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, prevPosition, nextPosition }),
+        });
+        if (!res.ok) throw new Error("reorder failed");
+        const { position } = await res.json();
+        setSnippets((prev) =>
+          prev
+            .map((s) => (s.id === id ? { ...s, position } : s))
+            .sort((a, b) => a.position - b.position)
+        );
+      } catch {
+        setSnippets(snapshot);
+      }
+    },
+    [snippets]
+  );
+
   return (
     <SnippetsContext.Provider
-      value={{ snippets, loading, view, removeSnippet, archiveSnippet, unarchiveSnippet }}
+      value={{ snippets, loading, view, removeSnippet, archiveSnippet, unarchiveSnippet, reorderSnippet }}
     >
       {children}
     </SnippetsContext.Provider>
