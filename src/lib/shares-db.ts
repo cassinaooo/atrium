@@ -6,6 +6,7 @@ import {
   buildLinkPayload,
   buildSnippetPayload,
   normalizeEmail,
+  escapeLikePattern,
   type ShareItemType,
   type ShareStatus,
   type LinkPayload,
@@ -45,7 +46,9 @@ async function findUserByEmail(
   const { data } = await db
     .from("users")
     .select("id, name")
-    .ilike("email", normalizeEmail(email))
+    // Case-insensitive but LITERAL match — escape `_`/`%` so they aren't
+    // treated as wildcards (which could resolve to the wrong account).
+    .ilike("email", escapeLikePattern(normalizeEmail(email)))
     .limit(1)
     .maybeSingle();
   return (data as { id: string; name: string | null } | null) ?? null;

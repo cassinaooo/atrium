@@ -44,6 +44,14 @@ export function isValidEmail(email: string): boolean {
   return EMAIL_RE.test(normalizeEmail(email));
 }
 
+// Escape LIKE/ILIKE metacharacters so a value is matched LITERALLY. Without
+// this, an email containing `_` or `%` (e.g. "john_doe@x.com") would act as a
+// wildcard in a PostgREST `ilike` filter and could match a DIFFERENT account.
+// Backslash is the default LIKE escape char in Postgres.
+export function escapeLikePattern(value: string): string {
+  return value.replace(/([\\%_])/g, "\\$1");
+}
+
 export function buildLinkPayload(item: Item): LinkPayload {
   return {
     title: item.title,
