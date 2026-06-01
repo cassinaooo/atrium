@@ -11,6 +11,7 @@ const TABS = [
   { href: "/", label: "Links", testid: "tab-active" },
   { href: "/snippets", label: "Snippets", testid: "tab-snippets" },
   { href: "/archive", label: "Archive", testid: "tab-archive" },
+  { href: "/shared", label: "Shared", testid: "tab-shared" },
 ] as const;
 
 function isActive(pathname: string, href: string): boolean {

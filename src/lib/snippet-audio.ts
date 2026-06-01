@@ -20,6 +20,13 @@ export function snippetAudioUrl(id: string, audioVersion: string, opts?: { seg?:
   return opts?.seg != null ? `${base}&seg=${opts.seg}` : base;
 }
 
+// In-tab audio URL for a SHARED snippet (played from the "Shared with me" tab
+// before accepting). Mirrors snippetAudioUrl but targets the share-scoped TTS
+// route; the version token still makes it browser-cacheable + content-matched.
+export function sharedSnippetAudioUrl(shareId: string, audioVersion: string): string {
+  return `/api/shares/${shareId}/tts?v=${audioVersion}`;
+}
+
 export function snippetToTrack(
   s: Pick<Snippet, "id" | "title"> & { audioVersion?: string }
 ): QueueTrack {

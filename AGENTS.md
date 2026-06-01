@@ -126,6 +126,25 @@ The jsdom-free building blocks:
 | `src/lib/tts.ts` | **No** (Vertex REST + lamejs) | snippet TTS route (server **only** — pulls `google-auth-library`) | text → spoken MP3 (buffered `synthesizeSpeech` + streaming `streamSpeechMp3` via `streamGenerateContent`) |
 | `src/lib/audio-cache.ts` | **No** (crypto + supabase-js) | snippet TTS route (server **only**) | content-addressed MP3 cache in Supabase Storage |
 | `src/lib/markdown-segments.ts` | **No** (marked + regex) | TTS route (`?seg=N`) + view page (server) + paragraph queue | split markdown into paragraph blocks (`segmentMarkdown`) for paragraph playback/highlight |
+| `src/lib/share-payload.ts` | **No** (pure) | shares-db + shares API + ShareSheet | snapshot an item/snippet into a share copy; email normalize/validate |
+| `src/lib/shares-db.ts` | **No** (supabase-js) | shares API (server **only**) | create/claim/accept/reject user-to-user shares |
+| `src/lib/display-name.ts` | **No** (pure) | UserMenu + SharedCard | avatar initial + first-name attribution |
+
+**Sharing (user-to-user).** A `shares` table holds a one-time COPY (`payload`
+snapshot, no live sync) sent from a sender to a recipient *email*. If the email
+has no account yet the share is `pending` and gets claimed on that email's next
+sign-in (`provisionUser` → `claimPendingShares`, wired in `src/auth.ts`).
+Recipients see `received` shares in the **"Shared with me"** tab (`/shared`):
+swipe **left** = accept (materialize into their own Links/Snippets — for snippets
+the verbatim `body_markdown`/`speech_text` means the content-addressed TTS cache
+hits the sender's audio), swipe **right** = reject. Snippet shares can be
+**played in-tab before accepting** via `/api/shares/[id]/tts` (recipient-scoped,
+whole-snippet; same cache as the snippet route → a hit), enqueued to the global
+MiniPlayer. A global `ShareProvider` in
+the root layout owns the `ShareSheet`; cards open it via a **long-press**
+(`useLongPress`, hold-still → decided on pointer-up so a hold-then-drag still
+goes to dnd-kit reorder). Snippets now have drag-reorder too
+(`/api/snippets/reorder`, mirroring items).
 
 **Audio player (client):** a global `PlayerProvider` in the root layout
 (`src/app/layout.tsx`) owns one shared `<audio>` + an imperative MSE/native

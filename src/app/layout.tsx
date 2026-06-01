@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
 import "./globals.css";
 import { PlayerProvider } from "@/context/PlayerProvider";
+import { ShareProvider } from "@/context/ShareProvider";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
 
@@ -31,7 +32,9 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${geist.variable} h-full overflow-x-hidden`}>
       <body className="h-full font-sans antialiased overflow-x-hidden">
-        <PlayerProvider>{children}</PlayerProvider>
+        <PlayerProvider>
+          <ShareProvider>{children}</ShareProvider>
+        </PlayerProvider>
         <script dangerouslySetInnerHTML={{ __html: `
           if ('serviceWorker' in navigator) {
             navigator.serviceWorker.register('/sw.js');
