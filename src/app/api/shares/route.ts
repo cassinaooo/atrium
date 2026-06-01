@@ -1,20 +1,28 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { createShare, getReceivedShares } from "@/lib/shares-db";
-import { isValidEmail, type ShareItemType } from "@/lib/share-payload";
+import { audioVersionForSnippet } from "@/lib/audio-cache";
+import { isValidEmail, type ShareItemType, type SnippetPayload } from "@/lib/share-payload";
 import { rateLimit } from "@/lib/rate-limit";
 import { withLogging } from "@/lib/with-logging";
 
 export const runtime = "nodejs";
 
-// The recipient's "Shared with me" feed.
+// The recipient's "Shared with me" feed. Snippet shares get a content-addressed
+// audioVersion so the client can build an in-tab TTS URL (play before accept);
+// it matches the sender's cache key, so playback is a cache hit.
 export const GET = withLogging(async () => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const shares = await getReceivedShares(session.user.id);
-  return NextResponse.json({ shares });
+  const withAudio = shares.map((s) =>
+    s.item_type === "snippet"
+      ? { ...s, audioVersion: audioVersionForSnippet(s.payload as SnippetPayload) }
+      : s
+  );
+  return NextResponse.json({ shares: withAudio });
 });
 
 // Share an owned item/snippet with an email address. Always succeeds for a

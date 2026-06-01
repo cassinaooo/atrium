@@ -5,6 +5,8 @@ import { useDrag } from "@use-gesture/react";
 import type { Share } from "@/lib/shares-db";
 import type { LinkPayload, SnippetPayload } from "@/lib/share-payload";
 import { useSharedItems } from "@/context/SharedContext";
+import { usePlayer } from "@/context/PlayerProvider";
+import { sharedSnippetAudioUrl } from "@/lib/snippet-audio";
 import { bodyPreview } from "@/lib/snippet-stats";
 import { firstName } from "@/lib/display-name";
 import { LinkTypeBadge } from "./ItemCard";
@@ -25,6 +27,7 @@ interface Props {
 //                  original is untouched)
 export default function SharedCard({ share }: Props) {
   const { acceptShare, rejectShare } = useSharedItems();
+  const { state, playSnippet, toggle } = usePlayer();
   const [offsetX, setOffsetX] = useState(0);
   const [dragging, setDragging] = useState(false);
 
@@ -36,6 +39,24 @@ export default function SharedCard({ share }: Props) {
     ? bodyPreview((share.payload as SnippetPayload).body_markdown, 140)
     : (share.payload as LinkPayload).excerpt;
   const destination = isSnippet ? "Snippets" : "Links";
+
+  // In-tab playback for snippet shares (before accepting). The track id is the
+  // share id; its TTS URL hits the sender's already-generated audio via the
+  // content-addressed cache.
+  const isCurrent = state.tracks[state.currentIndex]?.id === share.id;
+  const isPlaying = isCurrent && state.isPlaying;
+  function handlePlay(e: React.MouseEvent) {
+    e.stopPropagation();
+    if (isCurrent) {
+      toggle();
+    } else {
+      playSnippet({
+        id: share.id,
+        title,
+        url: sharedSnippetAudioUrl(share.id, share.audioVersion ?? ""),
+      });
+    }
+  }
 
   const bind = useDrag(
     ({ movement: [mx], last, velocity: [vx] }) => {
@@ -107,6 +128,18 @@ export default function SharedCard({ share }: Props) {
           >
             Shared by {firstName(share.sender_name)}
           </span>
+
+          {isSnippet && (
+            <button
+              type="button"
+              data-testid="shared-play"
+              aria-label={isPlaying ? "Pause" : "Play"}
+              onClick={handlePlay}
+              className="flex-shrink-0 rounded-full bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700"
+            >
+              {isPlaying ? "❚❚ Pause" : "▶ Play"}
+            </button>
+          )}
         </div>
       </div>
     </div>
