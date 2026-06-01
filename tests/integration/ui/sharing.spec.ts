@@ -103,7 +103,7 @@ test.describe("Sharing — long-press send flow", () => {
     await page.click('[data-testid="share-continue"]');
 
     await expect(page.locator('[data-testid="share-confirm-name"]')).toContainText("Alice Smith", {
-      timeout: 4_000,
+      timeout: 20_000, // first hit compiles /api/shares/recipient
     });
 
     const created = page.waitForResponse(
@@ -136,7 +136,7 @@ test.describe("Sharing — long-press send flow", () => {
 
     await expect(page.locator('[data-testid="share-pending-msg"]')).toContainText(
       "hasn't joined yet",
-      { timeout: 4_000 }
+      { timeout: 20_000 } // first hit compiles /api/shares/recipient
     );
   });
 });
@@ -181,6 +181,20 @@ test.describe("Shared with me — tab + swipe routing", () => {
     await expect(cards).toHaveCount(2);
     // Attribution shows only the first token of the name.
     await expect(page.locator('[data-testid="shared-by"]').first()).toHaveText("Shared by Alice");
+  });
+
+  test("a snippet share can be played in-tab (enqueues to the mini-player)", async ({ page }) => {
+    await page.goto("/shared");
+    const snippetCard = page.locator('[data-testid="shared-card"]', { hasText: "Gift Snippet" });
+    await expect(snippetCard).toBeVisible({ timeout: 10_000 });
+
+    // Link shares have no play button; snippet shares do.
+    const linkCard = page.locator('[data-testid="shared-card"]', { hasText: "Gift Link" });
+    await expect(linkCard.locator('[data-testid="shared-play"]')).toHaveCount(0);
+
+    await snippetCard.locator('[data-testid="shared-play"]').click();
+    await expect(page.locator('[data-testid="mini-player"]')).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator('[data-testid="mini-title"]')).toHaveText("Gift Snippet");
   });
 
   test("swipe right rejects (removes from my account)", async ({ page }) => {

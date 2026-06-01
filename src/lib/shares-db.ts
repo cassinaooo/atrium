@@ -25,6 +25,9 @@ export interface Share {
   status: ShareStatus;
   created_at: string;
   updated_at: string;
+  // Attached by GET /api/shares for snippet shares (not a DB column): the
+  // content-addressed audio hash, so the client can build the in-tab TTS URL.
+  audioVersion?: string;
 }
 
 export interface CreateShareInput {
@@ -146,6 +149,26 @@ export async function getReceivedShares(googleId: string): Promise<Share[]> {
     .order("created_at", { ascending: false });
 
   return (data as Share[]) ?? [];
+}
+
+// Load a single share addressed to this recipient (any status). Used by the
+// in-tab audio route so a recipient can play a shared snippet BEFORE accepting
+// it. Scoped to the recipient so you can only play shares sent to you.
+export async function getShareForRecipient(
+  googleId: string,
+  shareId: string
+): Promise<Share | null> {
+  const db = createServiceClient();
+  const userId = await getUserId(googleId);
+  if (!userId) return null;
+
+  const { data } = await db
+    .from("shares")
+    .select("*")
+    .eq("id", shareId)
+    .eq("recipient_user_id", userId)
+    .maybeSingle();
+  return (data as Share) ?? null;
 }
 
 // Swipe-left: materialize a received share into the recipient's own library
