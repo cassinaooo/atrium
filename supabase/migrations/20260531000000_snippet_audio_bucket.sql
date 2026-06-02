@@ -1,7 +1,7 @@
 -- ============================================================
 -- Snippet TTS audio cache (Supabase Storage).
 -- ============================================================
--- Generated MP3s are cached so we don't re-call Gemini for audio
+-- Generated TTS audio (AAC in fragmented MP4) is cached so we don't re-call Gemini
 -- we've already rendered. Content-addressed: the object path is a
 -- hash of (model + voice + spoken text), so editing a snippet
 -- changes the text -> new hash -> regenerates, with no stale audio

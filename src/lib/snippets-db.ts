@@ -97,7 +97,9 @@ export async function getSnippet(
     .maybeSingle();
 
   if (!data) return null;
-  const { owner: _owner, ...snippet } = data as Snippet & { owner: unknown };
+  // Strip the joined `owner` (used only for the WHERE filter) from the result.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { owner, ...snippet } = data as Snippet & { owner: unknown };
   return snippet as Snippet;
 }
 

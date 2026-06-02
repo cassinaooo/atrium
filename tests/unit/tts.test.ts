@@ -3,15 +3,15 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // deps) so the snippet editor can derive the spoken text client-side too.
 import { markdownToSpeakableText } from "@/lib/speakable-text";
 import { synthesizeSpeech, streamSpeechFmp4, DEFAULT_VOICE, resetTtsAuthCache, type SynthMarks, type StreamMarks } from "@/lib/tts";
+import { GoogleAuth } from "google-auth-library";
+
+// google-auth-library is mocked so no real Google credentials are ever needed.
+vi.mock("google-auth-library", () => ({ GoogleAuth: vi.fn() }));
 
 // Output audio is fragmented MP4 (AAC) — every file starts with an `ftyp` box.
 function isFragmentedMp4(buf: Buffer): boolean {
   return buf.length > 12 && buf.toString("latin1", 0, 16).includes("ftyp");
 }
-import { GoogleAuth } from "google-auth-library";
-
-// google-auth-library is mocked so no real Google credentials are ever needed.
-vi.mock("google-auth-library", () => ({ GoogleAuth: vi.fn() }));
 
 describe("markdownToSpeakableText", () => {
   it("passes plain text through unchanged", () => {
@@ -118,7 +118,7 @@ describe("synthesizeSpeech", () => {
       JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "<gcp-project>" })
     );
 
-    // 0.2s of silent PCM — enough to produce at least one MP3 frame.
+    // 0.2s of silent PCM — enough to produce at least one AAC frame.
     const fakePcm = Buffer.alloc(4800 * 2);
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(

@@ -1,5 +1,4 @@
 import { NextResponse } from "next/server";
-import { FMP4_MIME } from "./fmp4";
 
 // HTTP plumbing for serving TTS audio so iOS Safari's native <audio> can play it.
 // iOS can't play a chunked, Content-Length-less *stream* and won't honor the
@@ -9,8 +8,6 @@ import { FMP4_MIME } from "./fmp4";
 
 const AUDIO_CONTENT_TYPE = "audio/mp4";
 const AUDIO_CACHE_CONTROL = "private, max-age=31536000, immutable";
-
-export { FMP4_MIME };
 
 // Should this request get a buffered (non-streamed) response? True when the
 // native engine asked for it (?buffered=1) or the media element sent a Range

@@ -61,7 +61,10 @@ export async function createFmp4Streamer(
 
   const enc: AacEncoder = await createAacEncoder({ sampleRate, bitRate, channels });
   const muxer = new Muxer({
-    target: new StreamTarget({ onData: (data, _position) => onChunk(data) }),
+    // mp4-muxer requires onData to accept (data, position); fragmented mode
+    // writes strictly forward, so we can ignore position and just append.
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    target: new StreamTarget({ onData: (data, position) => onChunk(data) }),
     fastStart: "fragmented",
     audio: { codec: "aac", numberOfChannels: channels, sampleRate },
   });

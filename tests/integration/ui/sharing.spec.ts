@@ -74,11 +74,10 @@ test.describe.configure({ mode: "serial" });
 
 test.describe("Sharing — long-press send flow", () => {
   let uid: string;
-  let sid: string;
 
   test.beforeAll(async () => {
     uid = await testUserId();
-    sid = await senderId();
+    await senderId(); // ensures the recipient account (alice@example.com) exists
   });
 
   test.beforeEach(async () => {

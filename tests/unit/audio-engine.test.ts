@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { createAudioEngine, mseSupported } from "@/lib/audio-engine";
 
 // jsdom has no MediaSource, so createAudioEngine() selects the Native strategy.
