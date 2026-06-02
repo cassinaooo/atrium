@@ -68,7 +68,7 @@ vi.mock("@/lib/supabase", () => ({
 }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
-describe("getCachedMp3 / putCachedMp3", () => {
+describe("getCachedAudio / putCachedAudio", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -76,25 +76,25 @@ describe("getCachedMp3 / putCachedMp3", () => {
   it("returns the bytes on a hit", async () => {
     const bytes = Buffer.from([1, 2, 3, 4]);
     download.mockResolvedValue({ data: { arrayBuffer: async () => bytes }, error: null });
-    const { getCachedMp3 } = await import("@/lib/audio-cache");
-    const out = await getCachedMp3("abc");
+    const { getCachedAudio } = await import("@/lib/audio-cache");
+    const out = await getCachedAudio("abc");
     expect(out?.equals(bytes)).toBe(true);
   });
 
   it("returns null on a miss (storage error)", async () => {
     download.mockResolvedValue({ data: null, error: { message: "not found" } });
-    const { getCachedMp3 } = await import("@/lib/audio-cache");
-    expect(await getCachedMp3("abc")).toBeNull();
+    const { getCachedAudio } = await import("@/lib/audio-cache");
+    expect(await getCachedAudio("abc")).toBeNull();
   });
 
-  it("uploads as audio/mpeg with upsert and never throws on error", async () => {
+  it("uploads as audio/mp4 with upsert and never throws on error", async () => {
     upload.mockResolvedValue({ error: { message: "boom" } });
-    const { putCachedMp3 } = await import("@/lib/audio-cache");
-    await expect(putCachedMp3("abc", Buffer.from([1]))).resolves.toBeUndefined();
+    const { putCachedAudio } = await import("@/lib/audio-cache");
+    await expect(putCachedAudio("abc", Buffer.from([1]))).resolves.toBeUndefined();
     expect(upload).toHaveBeenCalledWith(
-      "abc.mp3",
+      "abc.m4a",
       expect.anything(),
-      expect.objectContaining({ contentType: "audio/mpeg", upsert: true })
+      expect.objectContaining({ contentType: "audio/mp4", upsert: true })
     );
   });
 });

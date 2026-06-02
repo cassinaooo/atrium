@@ -44,12 +44,12 @@ describe("audio-engine (native strategy in jsdom)", () => {
     expect(mseSupported()).toBe(false);
   });
 
-  it("load() points the element straight at the track URL (not a blob:)", () => {
+  it("load() points the element at the buffered track URL (native, not a blob:)", () => {
     const el = fakeAudio();
     const engine = createAudioEngine();
     engine.attach(el as unknown as HTMLAudioElement, callbacks());
     engine.load({ id: "a", title: "A", url: "/api/snippets/a/tts?v=1" });
-    expect(el.src).toBe("/api/snippets/a/tts?v=1");
+    expect(el.src).toBe("/api/snippets/a/tts?v=1&buffered=1");
     expect(el.load).toHaveBeenCalled();
   });
 
@@ -89,7 +89,7 @@ describe("audio-engine (native strategy in jsdom)", () => {
     const engine = createAudioEngine();
     engine.attach(fakeAudio() as unknown as HTMLAudioElement, callbacks());
     engine.prefetch("/api/snippets/b/tts?v=2");
-    expect(fetchMock).toHaveBeenCalledWith("/api/snippets/b/tts?v=2", expect.anything());
+    expect(fetchMock).toHaveBeenCalledWith("/api/snippets/b/tts?v=2&buffered=1", expect.anything());
     fetchMock.mockClear();
     engine.prefetch(null);
     expect(fetchMock).not.toHaveBeenCalled();
