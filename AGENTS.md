@@ -123,8 +123,10 @@ The jsdom-free building blocks:
 | `src/lib/render-markdown-client.ts` | **No** (marked + browser DOMPurify) | snippet editor preview (client) | Markdown → safe HTML (client) |
 | `src/lib/html-to-markdown.ts` | **No** (turndown bundles domino) | snippet editor (client) + snippets API | HTML → Markdown |
 | `src/lib/speakable-text.ts` | **No** (marked + regex) | snippet editor (client) + TTS route (server) | Markdown → plain spoken text |
-| `src/lib/tts.ts` | **No** (Vertex REST + lamejs) | snippet TTS route (server **only** — pulls `google-auth-library`) | text → spoken MP3 (buffered `synthesizeSpeech` + streaming `streamSpeechMp3` via `streamGenerateContent`) |
-| `src/lib/audio-cache.ts` | **No** (crypto + supabase-js) | snippet TTS route (server **only**) | content-addressed MP3 cache in Supabase Storage |
+| `src/lib/tts.ts` | **No** (Vertex REST) | snippet/share TTS routes (server **only** — pulls `google-auth-library`) | text → spoken **AAC/fMP4** (buffered `synthesizeSpeech` + streaming `streamSpeechFmp4` via `streamGenerateContent`) |
+| `src/lib/fmp4.ts` + `src/lib/aac-encoder.ts` | **No** (WASM + mp4-muxer) | tts.ts (server **only**) | PCM → AAC-LC → fragmented MP4; encoder is vendored `vo-aacenc` WASM (Apache-2.0, `src/lib/vendor/`) |
+| `src/lib/tts-http.ts` | **No** (pure) | TTS routes | buffered + Range (206) `audio/mp4` serving for native/iOS<17.1 |
+| `src/lib/audio-cache.ts` | **No** (crypto + supabase-js) | TTS routes (server **only**) | content-addressed fMP4 cache in Supabase Storage (`.m4a`; format in the key) |
 | `src/lib/markdown-segments.ts` | **No** (marked + regex) | TTS route (`?seg=N`) + view page (server) + paragraph queue | split markdown into paragraph blocks (`segmentMarkdown`) for paragraph playback/highlight |
 | `src/lib/share-payload.ts` | **No** (pure) | shares-db + shares API + ShareSheet | snapshot an item/snippet into a share copy; email normalize/validate |
 | `src/lib/shares-db.ts` | **No** (supabase-js) | shares API (server **only**) | create/claim/accept/reject user-to-user shares |
@@ -153,6 +155,17 @@ goes to dnd-kit reorder). Snippets now have drag-reorder too
 `next.config.ts` CSP** (blob: media URLs) — otherwise playback silently fails.
 Paragraph playback = one track per paragraph (`segmentMarkdown` → `?seg=N`), so the
 playing track index drives the highlight.
+
+**Audio is AAC-LC in fragmented MP4** (`audio/mp4; codecs="mp4a.40.2"`) — the one
+format that streams on **iOS 17.1+ (ManagedMediaSource)** *and* Android
+(MediaSource) *and* plays in a native `<audio>`. The engine picks
+`MediaSource ?? ManagedMediaSource` (iOS exposes only the latter; sets
+`disableRemotePlayback`); anything without MSE falls back to native `<audio>`,
+which requests `&buffered=1` so the route serves a complete, `Content-Length`'d,
+**Range (206)** response (iOS native can't play a chunked stream). The encoder is
+a **vendored WASM build of `vo-aacenc` (Apache-2.0)** — pure WASM, no native
+binary, built with emscripten `ENVIRONMENT=web` (the node glue's `createRequire`
+breaks under webpack). MP3/lamejs is gone.
 
 For server-side HTML sanitization use **`sanitize-html`** (pure JS, no DOM). To parse
 HTML metadata without a DOM, extend `fetch-meta.ts` with regex. Browser-only code
