@@ -43,13 +43,13 @@ async function userId(): Promise<string> {
   return users[0].id;
 }
 
-// A short but DECODABLE MP3 (0.5s of silence, encoded the same way the route
-// does — see fixtures/silence.m4a, generated with @breezystack/lamejs) so the
+// A short but DECODABLE clip (0.5s of silence, fragmented MP4 / AAC — see
+// fixtures/silence.m4a, built with the vendored vo-aacenc WASM encoder) so the
 // stubbed TTS response actually loads in the <audio> element and reports a
 // duration. That's what guards the "0:00 / 0:00 won't play" bug. Read from a
 // fixture rather than encoded in-test (the encoder's module interop doesn't
 // survive Playwright's transpiler). Fully offline — never calls Vertex.
-function fakeMp3(): Buffer {
+function fakeAudio(): Buffer {
   return fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
 }
 
@@ -76,13 +76,13 @@ test.describe("Snippet text-to-speech", () => {
       { user_id: uid, title: "Listen to me", body_markdown: "# Listen\n\nThis is **spoken** text.", position: 1 },
     ])) as { id: string }[];
 
-    // Stub the TTS endpoint so we never hit Vertex — return MP3 audio. Regex so
+    // Stub the TTS endpoint so we never hit Vertex — return fMP4 audio. Regex so
     // it matches the content-addressed ?v=<hash> query.
-    const mp3 = fakeMp3();
+    const audioBody = fakeAudio();
     let requestedUrl = "";
     await page.route(new RegExp(`/api/snippets/${snip.id}/tts`), async (route) => {
       requestedUrl = route.request().url();
-      await route.fulfill({ status: 200, contentType: "audio/mp4", body: mp3 });
+      await route.fulfill({ status: 200, contentType: "audio/mp4", body: audioBody });
     });
 
     await page.goto(`/snippets/${snip.id}`);

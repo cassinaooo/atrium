@@ -33,7 +33,7 @@ async function insert(uid: string, row: object): Promise<string> {
   return ((await r.json()) as { id: string }[])[0].id;
 }
 
-const MP3 = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
+const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
 
 test.describe.configure({ mode: "serial" });
 
@@ -59,7 +59,7 @@ test.describe("Paragraph playback + highlight", () => {
     });
 
     await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
-      await r.fulfill({ status: 200, contentType: "audio/mp4", body: MP3 });
+      await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
     await page.goto(`/snippets/${id}`);

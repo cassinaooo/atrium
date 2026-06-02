@@ -1,7 +1,7 @@
 import { GoogleAuth } from "google-auth-library";
 import { markdownToSpeakableText } from "./speakable-text";
 import { TTS_MODEL, DEFAULT_VOICE } from "./tts-config";
-import { pcmToFmp4, createFmp4Streamer, FMP4_MIME } from "./fmp4";
+import { pcmToFmp4, createFmp4Streamer } from "./fmp4";
 
 // Re-export so server callers (the TTS route) have one import surface. The
 // browser editor imports markdownToSpeakableText from "./speakable-text"
@@ -9,7 +9,6 @@ import { pcmToFmp4, createFmp4Streamer, FMP4_MIME } from "./fmp4";
 export { markdownToSpeakableText };
 // Re-export the config constants so existing importers (route) need no change.
 export { TTS_MODEL, DEFAULT_VOICE };
-export { FMP4_MIME };
 
 // --- Configuration -------------------------------------------------------
 
@@ -156,7 +155,7 @@ export async function synthesizeSpeech(
 export interface StreamMarks {
   tokenMs?: number; // auth/token mint (measured before the stream starts)
   ttfaMs?: number; // time-to-first-audio: call start -> first audio chunk
-  totalMs?: number; // call start -> last MP3 frame
+  totalMs?: number; // call start -> last audio fragment
 }
 
 export interface StreamOptions {
