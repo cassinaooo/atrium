@@ -4,7 +4,7 @@
 // covers every platform. Encoder is the vendored vo-aacenc WASM (Apache-2.0).
 // Must never be imported from client code.
 
-import { Muxer, ArrayBufferTarget } from "mp4-muxer";
+import { Muxer, StreamTarget } from "mp4-muxer";
 import { createAacEncoder, AAC_FRAME_SAMPLES, type AacEncoder } from "./aac-encoder";
 
 // Gemini TTS PCM is s16le, 24 kHz, mono.
@@ -40,61 +40,82 @@ export interface FmpOptions {
   bitRate?: number;
 }
 
-// Feed a PCM buffer through the encoder one frame at a time, invoking `onFrame`
-// with each raw AAC frame in order. Pads a trailing partial frame with silence.
-function encodeFrames(
-  pcm: Buffer,
-  enc: AacEncoder,
-  channels: number,
-  onFrame: (aac: Uint8Array) => void
-): void {
-  const frameSamples = AAC_FRAME_SAMPLES * channels;
-  const total = pcm.length >> 1; // int16 count
-  const i16 = new Int16Array(pcm.buffer, pcm.byteOffset, total);
-  for (let off = 0; off < total; off += frameSamples) {
-    let frame: Int16Array;
-    if (off + frameSamples <= total) {
-      frame = i16.subarray(off, off + frameSamples);
-    } else {
-      frame = new Int16Array(frameSamples); // zero-padded
-      frame.set(i16.subarray(off, total));
-    }
-    const adts = enc.encodeFrame(frame);
-    if (adts) onFrame(stripAdts(adts));
-  }
+export interface Fmp4Streamer {
+  // Feed an arbitrary PCM (s16le) chunk; complete AAC frames are encoded and
+  // muxed, emitting fragments via the onChunk callback. Remainder bytes (incl. a
+  // possible odd byte across chunk boundaries) are buffered for the next call.
+  pushPcm(pcm: Buffer): void;
+  // Flush the trailing partial frame (zero-padded) and finalize the mp4.
+  finish(): void;
 }
 
-// Buffered: encode + mux a whole PCM buffer to a complete fragmented-MP4 file.
-// Used for the cache entry and the native/iOS<17.1 buffered+Range response.
-export async function pcmToFmp4(pcm: Buffer, opts: FmpOptions = {}): Promise<Buffer> {
+// Core PCM -> fragmented-MP4 streamer. `onChunk` receives mp4 bytes in order
+// (fragmented mode writes strictly forward, so concatenation == the full file).
+export async function createFmp4Streamer(
+  onChunk: (bytes: Uint8Array) => void,
+  opts: FmpOptions = {}
+): Promise<Fmp4Streamer> {
   const sampleRate = opts.sampleRate ?? TTS_SAMPLE_RATE;
   const channels = opts.channels ?? TTS_CHANNELS;
   const bitRate = opts.bitRate ?? TTS_AAC_BITRATE;
 
-  const enc = await createAacEncoder({ sampleRate, bitRate, channels });
+  const enc: AacEncoder = await createAacEncoder({ sampleRate, bitRate, channels });
   const muxer = new Muxer({
-    target: new ArrayBufferTarget(),
+    target: new StreamTarget({ onData: (data, _position) => onChunk(data) }),
     fastStart: "fragmented",
     audio: { codec: "aac", numberOfChannels: channels, sampleRate },
   });
   const description = audioSpecificConfig(sampleRate, channels);
   const frameDurUs = Math.round((AAC_FRAME_SAMPLES / sampleRate) * 1e6);
+  const frameBytes = AAC_FRAME_SAMPLES * channels * 2;
 
-  try {
-    let emitted = 0;
-    encodeFrames(pcm, enc, channels, (aac) => {
-      muxer.addAudioChunkRaw(
-        aac,
-        "key",
-        emitted * frameDurUs,
-        frameDurUs,
-        emitted === 0 ? { decoderConfig: { codec: "mp4a.40.2", sampleRate, numberOfChannels: channels, description } } : undefined
-      );
-      emitted++;
-    });
-    muxer.finalize();
-    return Buffer.from((muxer.target as ArrayBufferTarget).buffer);
-  } finally {
-    enc.close();
-  }
+  let emitted = 0;
+  let pending: Buffer<ArrayBufferLike> = Buffer.alloc(0); // bytes not yet a full frame
+
+  const encodeFrame = (frameBuf: Buffer) => {
+    // Copy into a fresh aligned buffer (a subarray may have an odd byteOffset).
+    const aligned = new Uint8Array(frameBytes);
+    aligned.set(frameBuf.subarray(0, Math.min(frameBuf.length, frameBytes)));
+    const samples = new Int16Array(aligned.buffer);
+    const adts = enc.encodeFrame(samples);
+    if (!adts) return;
+    muxer.addAudioChunkRaw(
+      stripAdts(adts),
+      "key",
+      emitted * frameDurUs,
+      frameDurUs,
+      emitted === 0
+        ? { decoderConfig: { codec: "mp4a.40.2", sampleRate, numberOfChannels: channels, description } }
+        : undefined
+    );
+    emitted++;
+  };
+
+  return {
+    pushPcm(pcm: Buffer) {
+      pending = pending.length ? Buffer.concat([pending, pcm]) : pcm;
+      let off = 0;
+      while (off + frameBytes <= pending.length) {
+        encodeFrame(pending.subarray(off, off + frameBytes));
+        off += frameBytes;
+      }
+      // Keep the remainder; copy so we don't pin the (possibly large) parent.
+      pending = off ? Buffer.from(pending.subarray(off)) : pending;
+    },
+    finish() {
+      if (pending.length > 0) encodeFrame(pending); // zero-padded final frame
+      enc.close();
+      muxer.finalize();
+    },
+  };
+}
+
+// Buffered: encode + mux a whole PCM buffer to a complete fragmented-MP4 file.
+// Used for the native/iOS<17.1 buffered+Range response and the cache entry.
+export async function pcmToFmp4(pcm: Buffer, opts: FmpOptions = {}): Promise<Buffer> {
+  const chunks: Uint8Array[] = [];
+  const streamer = await createFmp4Streamer((b) => chunks.push(b), opts);
+  streamer.pushPcm(pcm);
+  streamer.finish();
+  return Buffer.concat(chunks);
 }

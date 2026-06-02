@@ -30,10 +30,18 @@ unlike Fraunhofer FDK-AAC), small, and AAC-LC only — exactly what we need for
     <src>/common/cmnMemory.c <src>/aacenc/basic_op/basicop2.c \
     <src>/aacenc/basic_op/oper_32b.c <src>/aacenc/src/*.c vo-aac-wrapper.c \
     -s MODULARIZE=1 -s EXPORT_ES6=1 -s SINGLE_FILE=1 -s ALLOW_MEMORY_GROWTH=1 \
+    -s ENVIRONMENT=web \
     -s EXPORTED_FUNCTIONS='["_vo_aac_open","_vo_aac_encode","_vo_aac_close","_malloc","_free"]' \
     -s EXPORTED_RUNTIME_METHODS='["cwrap","HEAPU8","HEAP16"]' \
     -o vo-aac.mjs
   ```
+
+  `ENVIRONMENT=web` is deliberate: the default node glue calls
+  `createRequire(import.meta.url)`, which Next.js/webpack stubs out in the
+  serverless bundle (`createRequire is not a function` at runtime). The web glue
+  has no node `require`; with `SINGLE_FILE` the wasm is embedded (base64), so
+  there's nothing to file-load and it runs fine under the Node serverless
+  runtime too.
 
 ## License
 
