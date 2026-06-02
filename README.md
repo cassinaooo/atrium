@@ -274,6 +274,13 @@ src/
     ├── provision-user.ts     # Sign-in upsert + claim pending shares for the email
     ├── display-name.ts       # First-name attribution + avatar initial (pure)
     ├── use-long-press.ts     # Hold-to-share gesture (coexists with swipe + dnd-kit reorder)
+    ├── tts.ts                # Snippet/share TTS: Vertex → AAC/fMP4 (server only)
+    ├── fmp4.ts               # PCM → AAC-LC → fragmented MP4 (mp4-muxer; streaming + buffered)
+    ├── aac-encoder.ts        # Wrapper over the vendored vo-aacenc WASM encoder
+    ├── vendor/vo-aac.mjs     # Vendored AAC-LC encoder, vo-aacenc → WASM (Apache-2.0)
+    ├── tts-http.ts           # Buffered + Range (206) audio/mp4 serving (native/iOS<17.1)
+    ├── audio-cache.ts        # Content-addressed fMP4 cache in Supabase Storage
+    ├── audio-engine.ts       # Playback engine: MediaSource ?? ManagedMediaSource + native (client)
     ├── classify-share.ts     # Share-target URL-vs-text dispatch (pure)
     ├── html-to-markdown.ts   # Paste/share HTML → Markdown (turndown, no jsdom)
     ├── render-markdown.ts    # Markdown → sanitized HTML for the viewer (server, sanitize-html — no jsdom)
