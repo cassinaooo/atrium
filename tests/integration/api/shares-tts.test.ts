@@ -8,20 +8,20 @@ vi.mock("@/lib/logger", () => ({
 }));
 vi.mock("@/lib/tts", async () => {
   const actual = await vi.importActual<typeof import("@/lib/tts")>("@/lib/tts");
-  return { ...actual, streamSpeechMp3: vi.fn() };
+  return { ...actual, streamSpeechFmp4: vi.fn(), synthesizeSpeech: vi.fn() };
 });
 vi.mock("@/lib/audio-cache", async () => {
   const actual = await vi.importActual<typeof import("@/lib/audio-cache")>("@/lib/audio-cache");
-  return { ...actual, getCachedMp3: vi.fn(), putCachedMp3: vi.fn() };
+  return { ...actual, getCachedAudio: vi.fn(), putCachedAudio: vi.fn() };
 });
 
 import { auth } from "@/auth";
 import { getShareForRecipient } from "@/lib/shares-db";
-import { streamSpeechMp3 } from "@/lib/tts";
-import { getCachedMp3, putCachedMp3 } from "@/lib/audio-cache";
+import { streamSpeechFmp4, synthesizeSpeech } from "@/lib/tts";
+import { getCachedAudio, putCachedAudio } from "@/lib/audio-cache";
 import { GET } from "@/app/api/shares/[id]/tts/route";
 
-type OnComplete = (mp3: Buffer) => void | Promise<void>;
+type OnComplete = (audio: Buffer) => void | Promise<void>;
 function streamingMock(buf: Buffer) {
   return async (_t: string, opts?: { onComplete?: OnComplete }) =>
     new ReadableStream<Uint8Array>({
@@ -34,7 +34,7 @@ function streamingMock(buf: Buffer) {
 
 const ID = "share-1";
 const SESSION = { user: { id: "google-uid-abc" } };
-const FAKE_MP3 = Buffer.from([0xff, 0xfb, 0x90, 0x00]);
+const FAKE_AUDIO = Buffer.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70]);
 
 const SNIPPET_SHARE: Share = {
   id: ID,
@@ -56,20 +56,22 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(auth).mockResolvedValue(SESSION as never);
   vi.mocked(getShareForRecipient).mockResolvedValue(SNIPPET_SHARE);
-  vi.mocked(streamSpeechMp3).mockImplementation(streamingMock(FAKE_MP3) as never);
-  vi.mocked(getCachedMp3).mockResolvedValue(null);
-  vi.mocked(putCachedMp3).mockResolvedValue();
+  vi.mocked(streamSpeechFmp4).mockImplementation(streamingMock(FAKE_AUDIO) as never);
+  vi.mocked(synthesizeSpeech).mockResolvedValue(FAKE_AUDIO);
+  vi.mocked(getCachedAudio).mockResolvedValue(null);
+  vi.mocked(putCachedAudio).mockResolvedValue();
 });
 
 describe("GET /api/shares/[id]/tts", () => {
   it("serves cached audio buffered without calling Gemini (cache hit)", async () => {
     const cached = Buffer.from([0xff, 0xfb, 0x11, 0x22]);
-    vi.mocked(getCachedMp3).mockResolvedValueOnce(cached);
+    vi.mocked(getCachedAudio).mockResolvedValueOnce(cached);
     const res = await GET(req(), CTX);
     expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("audio/mpeg");
+    expect(res.headers.get("content-type")).toContain("audio/mp4");
+    expect(res.headers.get("accept-ranges")).toBe("bytes");
     expect(res.headers.get("cache-control")).toContain("immutable");
-    expect(streamSpeechMp3).not.toHaveBeenCalled();
+    expect(streamSpeechFmp4).not.toHaveBeenCalled();
     expect(Buffer.from(await res.arrayBuffer()).equals(cached)).toBe(true);
   });
 
@@ -77,17 +79,17 @@ describe("GET /api/shares/[id]/tts", () => {
     const res = await GET(req(), CTX);
     expect(res.status).toBe(200);
     await res.arrayBuffer();
-    const spoken = vi.mocked(streamSpeechMp3).mock.calls[0][0];
+    const spoken = vi.mocked(streamSpeechFmp4).mock.calls[0][0];
     expect(spoken).toContain("Hello");
     expect(spoken).not.toContain("*");
-    expect(putCachedMp3).toHaveBeenCalledTimes(1);
+    expect(putCachedAudio).toHaveBeenCalledTimes(1);
   });
 
   it("404 when the share isn't addressed to this user", async () => {
     vi.mocked(getShareForRecipient).mockResolvedValueOnce(null);
     const res = await GET(req(), CTX);
     expect(res.status).toBe(404);
-    expect(streamSpeechMp3).not.toHaveBeenCalled();
+    expect(streamSpeechFmp4).not.toHaveBeenCalled();
   });
 
   it("404 for a link share (no audio)", async () => {

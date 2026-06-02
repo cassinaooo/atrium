@@ -31,14 +31,21 @@ meant to be read or listened to via TTS.
     paragraph is **highlighted** in the rendered text (tap a paragraph to jump
     there, next/prev to move, scrub within one). Exact sync, no timing guesswork.
   - **Listen to all:** on the Snippets list, play through every snippet as a queue.
+  - **Format — AAC in fragmented MP4** (`audio/mp4`). This is the one format
+    that streams on **iOS 17.1+** (ManagedMediaSource) *and* Android (MediaSource)
+    *and* plays in a native `<audio>`, so first-sound is ~1s on every platform.
+    Encoded server-side by a vendored WebAssembly build of the `vo-aacenc`
+    encoder (Apache-2.0) — pure WASM, no native binary / ffmpeg.
   - **Caching:** generated audio is stored in a private Supabase Storage bucket
-    (`snippet-audio`), keyed by a hash of the spoken text + voice, so Gemini is
-    called only once per unique content; editing the snippet changes the hash and
-    regenerates. A cache hit is served buffered and is near-instant.
-  - **Streaming:** a cache *miss* streams the MP3 straight from Gemini's
-    `streamGenerateContent` as it's generated, so playback starts in ~1s instead
-    of waiting for the whole clip; the full result is teed into the cache as the
-    stream finishes.
+    (`snippet-audio`), keyed by a hash of the spoken text + voice + format, so
+    Gemini is called only once per unique content; editing the snippet changes
+    the hash and regenerates. A cache hit is served buffered (Range-aware) and is
+    near-instant.
+  - **Streaming:** a cache *miss* streams fragmented-MP4 audio straight from
+    Gemini's `streamGenerateContent` as it's generated, so playback starts in ~1s
+    instead of waiting for the whole clip; the full result is teed into the cache
+    as the stream finishes. (iOS native `<audio>`, which can't play a chunked
+    stream, instead gets a buffered + Range response.)
   - **Auth:** needs `GOOGLE_APPLICATION_CREDENTIALS_JSON` set when deployed —
     terraform wires it in from Secret Manager (see `terraform/`); local dev uses
     gcloud Application Default Credentials. The route logs a per-request timing
@@ -267,6 +274,13 @@ src/
     ├── provision-user.ts     # Sign-in upsert + claim pending shares for the email
     ├── display-name.ts       # First-name attribution + avatar initial (pure)
     ├── use-long-press.ts     # Hold-to-share gesture (coexists with swipe + dnd-kit reorder)
+    ├── tts.ts                # Snippet/share TTS: Vertex → AAC/fMP4 (server only)
+    ├── fmp4.ts               # PCM → AAC-LC → fragmented MP4 (mp4-muxer; streaming + buffered)
+    ├── aac-encoder.ts        # Wrapper over the vendored vo-aacenc WASM encoder
+    ├── vendor/vo-aac.mjs     # Vendored AAC-LC encoder, vo-aacenc → WASM (Apache-2.0)
+    ├── tts-http.ts           # Buffered + Range (206) audio/mp4 serving (native/iOS<17.1)
+    ├── audio-cache.ts        # Content-addressed fMP4 cache in Supabase Storage
+    ├── audio-engine.ts       # Playback engine: MediaSource ?? ManagedMediaSource + native (client)
     ├── classify-share.ts     # Share-target URL-vs-text dispatch (pure)
     ├── html-to-markdown.ts   # Paste/share HTML → Markdown (turndown, no jsdom)
     ├── render-markdown.ts    # Markdown → sanitized HTML for the viewer (server, sanitize-html — no jsdom)

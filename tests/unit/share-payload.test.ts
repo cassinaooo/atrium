@@ -101,7 +101,7 @@ describe("buildSnippetPayload", () => {
 
   it("yields the same TTS audio version as the original (cache hits, not regen)", () => {
     // A snippet copied to a recipient must produce the identical content-
-    // addressed audio key, so playback hits the sender's cached MP3.
+    // addressed audio key, so playback hits the sender's cached audio.
     const original = audioVersionForSnippet(SNIPPET);
     const copy = audioVersionForSnippet(buildSnippetPayload(SNIPPET));
     expect(copy).toBe(original);

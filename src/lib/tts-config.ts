@@ -1,6 +1,6 @@
 // TTS identity constants, split out so lightweight callers (the audio cache key
 // + the snippet view page that computes the content-addressed audio URL) can
-// import them WITHOUT pulling in google-auth-library / lamejs via tts.ts.
+// import them WITHOUT pulling in google-auth-library / the WASM AAC encoder via tts.ts.
 
 // Gemini 3.1 Flash TTS (preview). Part of the audio cache key — a model change
 // => new key => regenerate.

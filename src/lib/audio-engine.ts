@@ -2,13 +2,14 @@ import type { QueueTrack } from "./snippet-audio";
 
 // Imperative audio engine that drives ONE shared <audio> element. No React, so
 // it's the seam between player state and the DOM/MSE and is unit-testable with a
-// fake element. Two strategies behind one interface, chosen once at init:
-//   - MSE (Android Chrome / the Fold target): fetch the track and append chunks
-//     to a SourceBuffer, so playback starts progressively and seeking works
-//     within buffered data (no server Range needed).
-//   - Native (Safari/iOS, where audio/mpeg MSE is unreliable): plain `el.src`.
-// Either way, prefetch warms the immutable `?v=` URL in the browser HTTP cache
-// so the next track swaps fast.
+// fake element. Audio is AAC-LC in fragmented MP4. Two strategies, one append
+// path, chosen once at init:
+//   - MSE family (Android Chrome's MediaSource, iOS 17.1+'s ManagedMediaSource):
+//     fetch the track and append fragments to a SourceBuffer, so playback starts
+//     progressively (~1s) and seeking works within buffered data.
+//   - Native (older iOS / anything without MSE): plain `el.src`, which plays the
+//     buffered+Range fMP4 the server hands native clients (`&buffered=1`).
+// Either way, prefetch warms the immutable `?v=` URL in the browser HTTP cache.
 
 export interface EngineCallbacks {
   onTime(currentTime: number, duration: number): void;
@@ -29,14 +30,28 @@ export interface AudioEngine {
   destroy(): void;
 }
 
-const MIME = "audio/mpeg";
+// AAC-LC in MP4 — the one codec/container iOS MSE/MMS streams (and everything
+// else plays). Kept as a literal here (not imported from the server-only fmp4
+// module) so the encoder WASM never reaches the client bundle.
+const MIME = 'audio/mp4; codecs="mp4a.40.2"';
+
+// MediaSource on Chrome/Android + desktop; ManagedMediaSource on iOS 17.1+
+// (iOS doesn't expose plain MediaSource). Same append API for both.
+type MediaSourceCtor = typeof MediaSource;
+function getMediaSourceCtor(): MediaSourceCtor | undefined {
+  if (typeof window === "undefined") return undefined;
+  const w = window as unknown as { MediaSource?: MediaSourceCtor; ManagedMediaSource?: MediaSourceCtor };
+  return w.MediaSource ?? w.ManagedMediaSource;
+}
+function usingManagedMediaSource(): boolean {
+  if (typeof window === "undefined") return false;
+  const w = window as unknown as { MediaSource?: unknown; ManagedMediaSource?: unknown };
+  return !w.MediaSource && !!w.ManagedMediaSource;
+}
 
 export function mseSupported(): boolean {
-  return (
-    typeof MediaSource !== "undefined" &&
-    typeof MediaSource.isTypeSupported === "function" &&
-    MediaSource.isTypeSupported(MIME)
-  );
+  const Ctor = getMediaSourceCtor();
+  return !!Ctor && typeof Ctor.isTypeSupported === "function" && Ctor.isTypeSupported(MIME);
 }
 
 class Engine implements AudioEngine {
@@ -80,19 +95,37 @@ class Engine implements AudioEngine {
   private onPaused = () => this.cb?.onPaused();
   private onErr = () => this.el?.error && this.cb?.onError(this.el.error);
 
+  // Native (non-MSE) clients request the buffered, Content-Length'd, Range-able
+  // fMP4 the server hands them; MSE streams the fragmented one.
+  private resolveUrl(url: string): string {
+    if (this.useMse) return url;
+    return url + (url.includes("?") ? "&" : "?") + "buffered=1";
+  }
+
   load(track: QueueTrack): void {
     if (!this.el) return;
     this.teardownSource();
     if (this.useMse) this.loadMse(track.url);
     else {
-      this.el.src = track.url;
+      this.el.src = this.resolveUrl(track.url);
       this.el.load();
     }
   }
 
   private loadMse(url: string): void {
     const el = this.el!;
-    const ms = new MediaSource();
+    const Ctor = getMediaSourceCtor();
+    if (!Ctor) {
+      // Shouldn't happen (useMse was true), but fall back to native.
+      el.src = this.resolveUrl(url);
+      el.load();
+      return;
+    }
+    // ManagedMediaSource only opens when remote playback is disabled (WebKit).
+    // Harmless on Chrome (just hides the cast affordance for this audio).
+    if (usingManagedMediaSource()) el.disableRemotePlayback = true;
+
+    const ms = new Ctor();
     this.mediaSource = ms;
     this.objectUrl = URL.createObjectURL(ms);
     el.src = this.objectUrl;
@@ -201,8 +234,9 @@ class Engine implements AudioEngine {
     if (!url) return;
     const ac = new AbortController();
     this.prefetchAbort = ac;
-    // Warm the immutable ?v= URL in the browser HTTP cache for a fast swap.
-    fetch(url, { signal: ac.signal })
+    // Warm the immutable ?v= URL in the browser HTTP cache for a fast swap —
+    // the same (buffered) variant the native path will request.
+    fetch(this.resolveUrl(url), { signal: ac.signal })
       .then((r) => r.arrayBuffer())
       .catch(() => {
         /* best-effort */
