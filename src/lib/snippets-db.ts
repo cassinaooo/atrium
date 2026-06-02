@@ -84,18 +84,23 @@ export async function getSnippet(
   id: string
 ): Promise<Snippet | null> {
   const db = createServiceClient();
-  const userId = await getUserId(googleId);
-  if (!userId) return null;
-
+  // Single round-trip: inner-join users and filter by google_id, instead of a
+  // separate getUserId() query first. On the hot TTS path the extra round-trip
+  // was a big chunk of latency (ms_db). The joined `owner` is stripped before
+  // returning so the shape stays a plain Snippet.
   const { data } = await db
     .from("snippets")
-    .select("*")
+    .select("*, owner:users!inner(google_id)")
     .eq("id", id)
-    .eq("user_id", userId)
+    .eq("owner.google_id", googleId)
     .neq("archival_status", "deleted")
-    .single();
+    .maybeSingle();
 
-  return (data as Snippet) ?? null;
+  if (!data) return null;
+  // Strip the joined `owner` (used only for the WHERE filter) from the result.
+  // eslint-disable-next-line @typescript-eslint/no-unused-vars
+  const { owner, ...snippet } = data as Snippet & { owner: unknown };
+  return snippet as Snippet;
 }
 
 // Smallest position among the user's snippets minus one, so new snippets land

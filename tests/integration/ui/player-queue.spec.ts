@@ -28,8 +28,8 @@ async function seed(uid: string, rows: object[]) {
   await fetch(`${SUPA_URL}/rest/v1/snippets`, { method: "POST", headers: { ...headers(), Prefer: "return=minimal" }, body: JSON.stringify(rows) });
 }
 
-// Real (decodable) MP3 the stub returns — same fixture as snippet-tts.spec.
-const MP3 = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.mp3"));
+// Real (decodable) fMP4 audio the stub returns — same fixture as snippet-tts.spec.
+const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
 
 test.describe.configure({ mode: "serial" });
 
@@ -52,9 +52,9 @@ test.describe("Audio queue player", () => {
       { user_id: uid, title: "Second track", body_markdown: "Second snippet body.", position: 2 },
     ]);
 
-    // Stub every /tts request with the fixture MP3 — never hit Vertex.
+    // Stub every /tts request with the fixture audio — never hit Vertex.
     await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (route) => {
-      await route.fulfill({ status: 200, contentType: "audio/mpeg", body: MP3 });
+      await route.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
     await page.goto("/snippets");

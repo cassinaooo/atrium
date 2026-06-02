@@ -2,11 +2,16 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // markdownToSpeakableText lives in its own isomorphic module (no server-only
 // deps) so the snippet editor can derive the spoken text client-side too.
 import { markdownToSpeakableText } from "@/lib/speakable-text";
-import { pcmToMp3, synthesizeSpeech, streamSpeechMp3, DEFAULT_VOICE, resetTtsAuthCache, type SynthMarks, type StreamMarks } from "@/lib/tts";
+import { synthesizeSpeech, streamSpeechFmp4, DEFAULT_VOICE, resetTtsAuthCache, type SynthMarks, type StreamMarks } from "@/lib/tts";
 import { GoogleAuth } from "google-auth-library";
 
 // google-auth-library is mocked so no real Google credentials are ever needed.
 vi.mock("google-auth-library", () => ({ GoogleAuth: vi.fn() }));
+
+// Output audio is fragmented MP4 (AAC) — every file starts with an `ftyp` box.
+function isFragmentedMp4(buf: Buffer): boolean {
+  return buf.length > 12 && buf.toString("latin1", 0, 16).includes("ftyp");
+}
 
 describe("markdownToSpeakableText", () => {
   it("passes plain text through unchanged", () => {
@@ -70,31 +75,6 @@ describe("markdownToSpeakableText", () => {
   });
 });
 
-describe("pcmToMp3", () => {
-  // 1 second of silence: 24000 samples × 2 bytes (s16le mono).
-  const oneSecPcm = Buffer.alloc(24000 * 2);
-
-  function isMp3FrameSync(buf: Buffer): boolean {
-    // MPEG audio frame sync: 11 set bits — 0xFF followed by 0xE0-mask bits.
-    return buf.length > 1 && buf[0] === 0xff && (buf[1] & 0xe0) === 0xe0;
-  }
-
-  it("encodes PCM to a non-empty MP3 with a valid frame-sync header", () => {
-    const mp3 = pcmToMp3(oneSecPcm);
-    expect(mp3.length).toBeGreaterThan(0);
-    expect(isMp3FrameSync(mp3)).toBe(true);
-  });
-
-  it("compresses — the MP3 is far smaller than the source PCM", () => {
-    const mp3 = pcmToMp3(oneSecPcm);
-    expect(mp3.length).toBeLessThan(oneSecPcm.length);
-  });
-
-  it("handles odd-length input without throwing (alignment guard)", () => {
-    expect(() => pcmToMp3(Buffer.alloc(2401))).not.toThrow();
-  });
-});
-
 describe("synthesizeSpeech", () => {
   const realFetch = global.fetch;
 
@@ -132,13 +112,13 @@ describe("synthesizeSpeech", () => {
     vi.clearAllMocks();
   });
 
-  it("POSTs to the Vertex TTS endpoint and returns the audio as MP3", async () => {
+  it("POSTs to the Vertex TTS endpoint and returns the audio as fragmented MP4", async () => {
     vi.stubEnv(
       "GOOGLE_APPLICATION_CREDENTIALS_JSON",
       JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "<gcp-project>" })
     );
 
-    // 0.2s of silent PCM — enough to produce at least one MP3 frame.
+    // 0.2s of silent PCM — enough to produce at least one AAC frame.
     const fakePcm = Buffer.alloc(4800 * 2);
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(
@@ -152,7 +132,7 @@ describe("synthesizeSpeech", () => {
     );
     global.fetch = fetchMock as unknown as typeof fetch;
 
-    const mp3 = await synthesizeSpeech("Hello there", { voice: "Charon" });
+    const audio = await synthesizeSpeech("Hello there", { voice: "Charon" });
 
     // It hit the Vertex generateContent endpoint for the TTS model.
     const [url, init] = fetchMock.mock.calls[0];
@@ -170,10 +150,9 @@ describe("synthesizeSpeech", () => {
       Authorization: "Bearer fake-token",
     });
 
-    // Output is MP3 (frame-sync header), the encoded form of the returned PCM.
-    expect(mp3.length).toBeGreaterThan(0);
-    expect(mp3[0]).toBe(0xff);
-    expect(mp3[1] & 0xe0).toBe(0xe0);
+    // Output is fragmented MP4 (AAC), the encoded form of the returned PCM.
+    expect(audio.length).toBeGreaterThan(0);
+    expect(isFragmentedMp4(audio)).toBe(true);
   });
 
   it("throws when Vertex returns a non-OK status", async () => {
@@ -218,7 +197,7 @@ describe("synthesizeSpeech", () => {
   });
 });
 
-describe("streamSpeechMp3", () => {
+describe("streamSpeechFmp4", () => {
   const realFetch = global.fetch;
 
   beforeEach(() => {
@@ -260,14 +239,15 @@ describe("streamSpeechMp3", () => {
     return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
   }
 
-  it("streams MP3 frames and hands the full buffer to onComplete", async () => {
+  it("streams fragmented-MP4 audio and hands the full buffer to onComplete", async () => {
+    // Several frames worth of PCM so the muxer emits an init segment + fragment.
     global.fetch = vi
       .fn()
-      .mockResolvedValue(sseResponse([Buffer.alloc(1920), Buffer.alloc(1920)])) as unknown as typeof fetch;
+      .mockResolvedValue(sseResponse([Buffer.alloc(8192), Buffer.alloc(8192)])) as unknown as typeof fetch;
 
     let full: Buffer | undefined;
     const marks: StreamMarks = {};
-    const stream = await streamSpeechMp3("hello", { marks, onComplete: (mp3) => { full = mp3; } });
+    const stream = await streamSpeechFmp4("hello", { marks, onComplete: (audio) => { full = audio; } });
 
     const reader = stream.getReader();
     const out: Buffer[] = [];
@@ -279,8 +259,7 @@ describe("streamSpeechMp3", () => {
     const streamed = Buffer.concat(out);
 
     expect(streamed.length).toBeGreaterThan(0);
-    expect(streamed[0]).toBe(0xff); // MP3 frame sync
-    expect(streamed[1] & 0xe0).toBe(0xe0);
+    expect(isFragmentedMp4(streamed)).toBe(true); // starts with an ftyp box
     expect(full?.equals(streamed)).toBe(true); // onComplete saw exactly the streamed bytes
     expect(typeof marks.ttfaMs).toBe("number");
     expect(typeof marks.totalMs).toBe("number");
@@ -296,7 +275,7 @@ describe("streamSpeechMp3", () => {
         getProjectId: vi.fn().mockResolvedValue("p"),
       } as unknown as GoogleAuth;
     });
-    await expect(streamSpeechMp3("hi")).rejects.toThrow();
+    await expect(streamSpeechFmp4("hi")).rejects.toThrow();
   });
 });
 

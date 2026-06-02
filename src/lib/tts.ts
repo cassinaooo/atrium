@@ -1,7 +1,7 @@
 import { GoogleAuth } from "google-auth-library";
-import { Mp3Encoder } from "@breezystack/lamejs";
 import { markdownToSpeakableText } from "./speakable-text";
 import { TTS_MODEL, DEFAULT_VOICE } from "./tts-config";
+import { pcmToFmp4, createFmp4Streamer } from "./fmp4";
 
 // Re-export so server callers (the TTS route) have one import surface. The
 // browser editor imports markdownToSpeakableText from "./speakable-text"
@@ -17,39 +17,10 @@ const FALLBACK_PROJECT = "<gcp-project>";
 
 const SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 
-// Audio output. The model returns raw PCM; we encode to MP3 so the response
-// fits Vercel's 4.5 MB function-response cap (uncompressed WAV blows past it
-// after ~90s of audio). 48 kbps mono ≈ 6 KB/s → ~12 min fits the cap, which
-// covers the long-snippet (~1500-word) case. Tune SAMPLE_RATE to the model's
-// output; MP3_BITRATE_KBPS trades size for fidelity.
-const SAMPLE_RATE = 24000;
-const MP3_BITRATE_KBPS = 48;
-const MP3_FRAME_SAMPLES = 1152; // samples per MPEG layer III frame
-
-// --- MP3 encoding --------------------------------------------------------
-
-// Encode raw PCM (signed 16-bit LE, mono — what the model returns) to MP3.
-// Pure JS (lamejs), no native binaries / ffmpeg.
-export function pcmToMp3(pcm: Buffer, { sampleRate = SAMPLE_RATE, bitrateKbps = MP3_BITRATE_KBPS } = {}): Buffer {
-  // Copy into a fresh, 2-byte-aligned ArrayBuffer before viewing as Int16:
-  // Buffer.from(base64) can return a pooled buffer at an odd byteOffset, which
-  // would make `new Int16Array(buf.buffer, buf.byteOffset, …)` throw. All Node
-  // / Vercel runtimes are little-endian, matching the PCM's LE byte order.
-  const evenLength = pcm.length - (pcm.length % 2);
-  const aligned = new Uint8Array(evenLength);
-  aligned.set(pcm.subarray(0, evenLength));
-  const samples = new Int16Array(aligned.buffer);
-
-  const encoder = new Mp3Encoder(1, sampleRate, bitrateKbps);
-  const chunks: Buffer[] = [];
-  for (let i = 0; i < samples.length; i += MP3_FRAME_SAMPLES) {
-    const frame = encoder.encodeBuffer(samples.subarray(i, i + MP3_FRAME_SAMPLES));
-    if (frame.length) chunks.push(Buffer.from(frame));
-  }
-  const tail = encoder.flush();
-  if (tail.length) chunks.push(Buffer.from(tail));
-  return Buffer.concat(chunks);
-}
+// Audio output. The model returns raw PCM; we encode to AAC-LC in a FRAGMENTED
+// MP4 (vendored vo-aacenc WASM, see fmp4.ts). This is the one format that
+// streams on iOS (ManagedMediaSource) AND Android (MSE) AND plays in a native
+// <audio>, and AAC ~64 kbps mono stays well under Vercel's 4.5 MB response cap.
 
 // --- Auth ----------------------------------------------------------------
 
@@ -122,21 +93,11 @@ function ttsRequestBody(text: string, voice: string) {
   };
 }
 
-// Decode a base64 PCM chunk into a 2-byte-aligned Int16Array (LE, mono). See
-// pcmToMp3 for why the copy is required. Returns samples + any trailing odd
-// byte to carry into the next chunk (streaming boundaries don't always align).
-function pcmChunkToSamples(pcm: Buffer): { samples: Int16Array; leftover: Buffer } {
-  const usable = pcm.length - (pcm.length % 2);
-  const aligned = new Uint8Array(usable);
-  aligned.set(pcm.subarray(0, usable));
-  return { samples: new Int16Array(aligned.buffer), leftover: Buffer.from(pcm.subarray(usable)) };
-}
-
 // --- Synthesis (buffered) ------------------------------------------------
 
 // Optional timing sink — synthesizeSpeech fills these (ms) so the route can log
 // a per-stage breakdown: token = auth/token mint, vertex = generateContent
-// network round-trip + parse, encode = synchronous pcmToMp3 (blocks the loop).
+// network round-trip + parse, encode = PCM -> AAC/fMP4.
 export interface SynthMarks {
   tokenMs?: number;
   vertexMs?: number;
@@ -148,9 +109,10 @@ export interface SynthesizeOptions {
   marks?: SynthMarks;
 }
 
-// Returns a ready-to-play MP3 Buffer for the given text (one buffered Vertex
-// call — used for non-streaming callers, e.g. a future prefetch-on-view warmer).
-// The Play route uses streamSpeechMp3 instead. Throws on auth or API failure.
+// Returns a ready-to-play fragmented-MP4 (AAC) Buffer for the given text (one
+// buffered Vertex call). Used for native/iOS<17.1 (buffered+Range) serving and
+// to warm the cache. The MSE/MMS Play path uses streamSpeechFmp4 instead.
+// Throws on auth or API failure.
 export async function synthesizeSpeech(
   text: string,
   { voice = DEFAULT_VOICE, marks }: SynthesizeOptions = {}
@@ -179,13 +141,13 @@ export async function synthesizeSpeech(
   }
   const tVertex = performance.now();
 
-  const mp3 = pcmToMp3(Buffer.from(b64, "base64"));
+  const fmp4 = await pcmToFmp4(Buffer.from(b64, "base64"));
   if (marks) {
     marks.tokenMs = tToken - tStart;
     marks.vertexMs = tVertex - tToken;
     marks.encodeMs = performance.now() - tVertex;
   }
-  return mp3;
+  return fmp4;
 }
 
 // --- Synthesis (streaming) -----------------------------------------------
@@ -193,29 +155,30 @@ export async function synthesizeSpeech(
 export interface StreamMarks {
   tokenMs?: number; // auth/token mint (measured before the stream starts)
   ttfaMs?: number; // time-to-first-audio: call start -> first audio chunk
-  totalMs?: number; // call start -> last MP3 frame
+  totalMs?: number; // call start -> last audio fragment
 }
 
 export interface StreamOptions {
   voice?: string;
   marks?: StreamMarks;
-  // Awaited after the final MP3 frame, BEFORE the stream closes — the route uses
+  // Awaited after the final fragment, BEFORE the stream closes — the route uses
   // it to write the full audio to the cache within the streaming lifecycle, so
   // the serverless function doesn't freeze before the cache write lands.
-  onComplete?: (mp3: Buffer) => Promise<void> | void;
+  onComplete?: (audio: Buffer) => Promise<void> | void;
 }
 
-// Streams MP3 audio as Gemini generates it (streamGenerateContent SSE), so the
-// browser can start playing in ~1s instead of waiting for the whole clip. The
-// model produces audio ~3.5x faster than real time, so progressive playback
-// never underruns. A single stateful lamejs encoder turns the incremental PCM
-// chunks into one continuous, valid MP3 stream.
+// Streams fragmented-MP4 (AAC) audio as Gemini generates the PCM
+// (streamGenerateContent SSE), so MSE/MMS can start playing in ~1s instead of
+// waiting for the whole clip. The model produces audio ~3.5x faster than real
+// time, so progressive playback never underruns. Incremental PCM chunks are fed
+// through one stateful AAC encoder + fragmented-MP4 muxer (createFmp4Streamer),
+// which emits init+fragments forward-only.
 //
 // `await`s auth/token up front so a credential failure rejects here (the route
 // turns that into a 500). Failures DURING the stream (Vertex error mid-flight)
-// can't change the already-sent status — they surface to the client as an
-// <audio> error event instead. Returns the response-body ReadableStream.
-export async function streamSpeechMp3(
+// can't change the already-sent status — they surface to the client as a media
+// error event instead. Returns the response-body ReadableStream.
+export async function streamSpeechFmp4(
   text: string,
   { voice = DEFAULT_VOICE, marks, onComplete }: StreamOptions = {}
 ): Promise<ReadableStream<Uint8Array>> {
@@ -236,20 +199,17 @@ export async function streamSpeechMp3(
           throw new Error(`Vertex TTS stream failed: ${res.status} ${res.statusText} ${detail}`.trim());
         }
 
-        const encoder = new Mp3Encoder(1, SAMPLE_RATE, MP3_BITRATE_KBPS);
-        const collected: Buffer[] = [];
-        const push = (bytes: Uint8Array) => {
+        const collected: Uint8Array[] = [];
+        const streamer = await createFmp4Streamer((bytes) => {
           if (bytes.length) {
-            const b = Buffer.from(bytes);
-            collected.push(b);
-            controller.enqueue(b);
+            collected.push(bytes);
+            controller.enqueue(bytes);
           }
-        };
+        });
 
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
         let sse = "";
-        let leftover: Buffer = Buffer.alloc(0); // carry odd trailing byte across chunks
         let gotAudio = false;
 
         for (;;) {
@@ -273,12 +233,10 @@ export async function streamSpeechMp3(
               gotAudio = true;
               if (marks) marks.ttfaMs = performance.now() - tStart;
             }
-            const { samples, leftover: next } = pcmChunkToSamples(Buffer.concat([leftover, Buffer.from(data, "base64")]));
-            leftover = next;
-            push(encoder.encodeBuffer(samples));
+            streamer.pushPcm(Buffer.from(data, "base64"));
           }
         }
-        push(encoder.flush());
+        streamer.finish();
 
         const full = Buffer.concat(collected);
         if (marks) marks.totalMs = performance.now() - tStart;
@@ -287,7 +245,7 @@ export async function streamSpeechMp3(
         try {
           if (onComplete) await onComplete(full);
         } catch {
-          /* swallowed — onComplete (putCachedMp3) already logs its own failures */
+          /* swallowed — onComplete (putCachedAudio) already logs its own failures */
         }
         controller.close();
       } catch (err) {
