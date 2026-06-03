@@ -280,7 +280,8 @@ src/
     ├── vendor/vo-aac.mjs     # Vendored AAC-LC encoder, vo-aacenc → WASM (Apache-2.0)
     ├── tts-http.ts           # Buffered + Range (206) audio/mp4 serving (native/iOS<17.1)
     ├── audio-cache.ts        # Content-addressed fMP4 cache in Supabase Storage
-    ├── audio-engine.ts       # Playback engine: MediaSource ?? ManagedMediaSource + native (client)
+    ├── audio-engine.ts       # Playback engine: gapless MSE (Android) / per-clip MMS (iOS) / native (client)
+    ├── media-session.ts      # Lock-screen / background mediaSession wiring (client, pure-testable)
     ├── classify-share.ts     # Share-target URL-vs-text dispatch (pure)
     ├── html-to-markdown.ts   # Paste/share HTML → Markdown (turndown, no jsdom)
     ├── render-markdown.ts    # Markdown → sanitized HTML for the viewer (server, sanitize-html — no jsdom)
