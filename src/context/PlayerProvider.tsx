@@ -55,7 +55,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const engineRef = useRef<AudioEngine | null>(null);
   const playingRef = useRef(false);
-  playingRef.current = state.isPlaying;
+  // Mirror the latest committed isPlaying into a ref (in a commit-phase effect,
+  // not during render) so the load effects below can decide whether to auto-play
+  // on a track/queue change without depending on isPlaying — which would re-fire
+  // them on every play/pause. Declared before those effects so it runs first.
+  useEffect(() => {
+    playingRef.current = state.isPlaying;
+  }, [state.isPlaying]);
   // The queue index the engine is currently playing. Lets us tell an
   // engine-driven advance (onTrackChange — already in sync) apart from a
   // user-driven jump (next/prev/tap — needs the engine to seek/rebuild).

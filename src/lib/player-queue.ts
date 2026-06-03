@@ -67,7 +67,8 @@ export function playerReducer(s: PlayerState, a: PlayerAction): PlayerState {
     case "BUFFERED":
       return { ...s, buffered: a.buffered };
     case "TRACK_CHANGED":
-      // Engine advanced on its own (e.g. prefetched swap) — sync the index.
+      // Gapless: the playhead crossed into a new clip during continuous playback
+      // — sync the index (drives the highlight + MiniPlayer title) with no reload.
       return a.index >= 0 && a.index < s.tracks.length ? startTrack(s, a.index) : s;
     case "ENDED":
       // Auto-advance, or stop at the end of the queue.
