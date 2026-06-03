@@ -284,7 +284,7 @@ src/
     ├── markdown-segments.ts  # segmentMarkdown — split markdown into paragraph blocks (?seg=N)
     ├── speakable-text.ts     # Markdown → plain spoken text for TTS (marked + regex)
     ├── player-queue.ts       # Pure player-queue reducer (tracks/index; NEXT/PREV/ENDED/TRACK_CHANGED)
-    ├── audio-engine.ts       # Playback engine: gapless MSE (Android) / per-clip MMS (iOS) / native (client)
+    ├── audio-engine.ts       # Playback engine: gapless MSE+MMS (Android + iOS 17.1+) / native fallback (client)
     ├── media-session.ts      # Lock-screen / background mediaSession wiring (client, pure-testable)
     ├── classify-share.ts     # Share-target URL-vs-text dispatch (pure)
     ├── html-to-markdown.ts   # Paste/share HTML → Markdown (turndown, no jsdom)

@@ -252,6 +252,25 @@ describe("audio-engine — gapless MSE strategy", () => {
     expect(lastMS!.endOfStream).toHaveBeenCalledTimes(1);
   });
 
+  it("warms upcoming clips in parallel, ahead of the serial append", async () => {
+    // The serial append reads one clip's stream at a time; on a cache miss that
+    // keeps the buffer level with the playhead and underruns the next clip
+    // (which stops iOS background playback). Warming the next clips up front
+    // makes their in-order append fetches cache hits. Assert the next clips are
+    // fetched IMMEDIATELY on sourceopen — before the first clip finishes
+    // appending (no flush), proving the warm is ahead of the serial reader.
+    const el = fakeAudio();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, callbacks());
+    engine.setQueue(Q, 0);
+    lastMS!._open(); // streamClip(0) runs synchronously, warming 1..3
+    const fetched = (global.fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.map(
+      (c) => c[0]
+    );
+    expect(fetched).toContain(Q[1].url); // warmed, not yet reached by the append
+    expect(fetched).toContain(Q[2].url);
+  });
+
   it("reports PER-CLIP time, not the cumulative timeline (foreground UI unchanged)", async () => {
     const { el, cb, engine } = await startQueue();
     void engine;
@@ -278,5 +297,62 @@ describe("audio-engine — gapless MSE strategy", () => {
     el.emit("timeupdate");
     engine.seek(0.2); // 0.2s into clip 1 -> timeline 0.5 + 0.2
     expect(el.currentTime).toBeCloseTo(0.7, 5);
+  });
+});
+
+// iOS 17.1+ exposes ONLY ManagedMediaSource (no plain MediaSource). The
+// unification makes that path gapless too — same single SourceBuffer, plus the
+// `disableRemotePlayback` MMS needs to open. This is the coverage that proves
+// iOS is no longer on the per-clip path. (Real iOS background playback is still
+// device-only to verify — see reference-ci-audio-test-limits.)
+describe("audio-engine — gapless via ManagedMediaSource (iOS)", () => {
+  const realFetch = global.fetch;
+  let lastMS: FakeMediaSource | null = null;
+
+  beforeEach(() => {
+    lastMS = null;
+    const Ctor = function (this: unknown) {
+      const ms = new FakeMediaSource();
+      lastMS = ms;
+      return ms;
+    } as unknown as typeof MediaSource;
+    (Ctor as unknown as { isTypeSupported: typeof FakeMediaSource.isTypeSupported }).isTypeSupported =
+      FakeMediaSource.isTypeSupported;
+    // iOS shape: ManagedMediaSource present, plain MediaSource absent.
+    delete (window as unknown as { MediaSource?: unknown }).MediaSource;
+    delete (global as unknown as { MediaSource?: unknown }).MediaSource;
+    (window as unknown as { ManagedMediaSource: typeof MediaSource }).ManagedMediaSource = Ctor;
+    global.URL.createObjectURL = vi.fn(() => "blob:fake");
+    global.URL.revokeObjectURL = vi.fn();
+    global.fetch = fetchReturning({
+      "/api/snippets/a/tts?v=1": 50,
+      "/api/snippets/b/tts?v=1": 50,
+      "/api/snippets/c/tts?v=1": 50,
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+    delete (window as unknown as { ManagedMediaSource?: unknown }).ManagedMediaSource;
+    vi.clearAllMocks();
+  });
+
+  it("selects the gapless strategy on ManagedMediaSource-only (iOS)", () => {
+    const engine = createAudioEngine();
+    expect(engine.gapless).toBe(true);
+  });
+
+  it("uses ONE SourceBuffer in 'sequence' mode and sets disableRemotePlayback", async () => {
+    const el = fakeAudio();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, callbacks());
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+    expect(lastMS!.sourceBuffers.length).toBe(1);
+    expect(lastMS!.sourceBuffers[0].mode).toBe("sequence");
+    expect(lastMS!.sourceBuffers[0].appended).toEqual([50, 50, 50]);
+    // ManagedMediaSource needs this to fire 'sourceopen' under WebKit.
+    expect(el.disableRemotePlayback).toBe(true);
   });
 });

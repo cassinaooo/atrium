@@ -48,8 +48,8 @@ export function usePlayer(): PlayerContextValue {
 //     continuous SourceBuffer. We hand it the queue via setQueue and it reports
 //     clip boundaries via onTrackChange — no per-clip reload, so backgrounded
 //     playback never hits the silent gap that drops Android audio focus.
-//   - PER-CLIP (iOS ManagedMediaSource / native): the original flow — load the
-//     current track, advance on ENDED. Left untouched so iOS can't regress.
+//   - PER-CLIP (native fallback — no MediaSource, e.g. iOS < 17.1): the original
+//     flow — load the current track, advance on ENDED.
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(playerReducer, initialPlayerState);
   const audioRef = useRef<HTMLAudioElement>(null);
@@ -105,7 +105,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tracks]);
 
-  // PER-CLIP (native/iOS) — load the current track; prefetch the next. Untouched.
+  // PER-CLIP (native fallback, no MSE) — load the current track; prefetch the next.
   useEffect(() => {
     const engine = engineRef.current;
     if (!engine || engine.gapless || !current) return;
