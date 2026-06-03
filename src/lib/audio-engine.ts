@@ -2,22 +2,21 @@ import type { QueueTrack } from "./snippet-audio";
 
 // Imperative audio engine that drives ONE shared <audio> element. No React, so
 // it's the seam between player state and the DOM/MSE and is unit-testable with a
-// fake element. Audio is AAC-LC in fragmented MP4. Three strategies, chosen once
+// fake element. Audio is AAC-LC in fragmented MP4. Two strategies, chosen once
 // at init:
-//   - GAPLESS MSE (Android/desktop Chrome's real MediaSource): ONE MediaSource +
-//     ONE SourceBuffer in 'sequence' mode for the WHOLE queue. Every clip is
-//     appended onto it, so playback never stops between clips. This is the fix
-//     for the Android background-audio drop: with no silent gap, the page keeps
-//     "playing audio" and Chrome never freezes it / drops audio focus. The engine
-//     reports clip boundaries via onTrackChange so the UI index stays in sync.
-//   - PER-CLIP MSE (iOS 17.1+'s ManagedMediaSource): the original behavior — a
-//     fresh MediaSource per clip, advanced by the reducer's ENDED. Left UNCHANGED
-//     so iOS is untouched (the bug is Android-only; iOS works today).
+//   - GAPLESS MSE (the whole MediaSource family — Android/desktop Chrome's
+//     MediaSource AND iOS 17.1+'s ManagedMediaSource): ONE MediaSource + ONE
+//     SourceBuffer in 'sequence' mode for the WHOLE queue. Every clip is appended
+//     onto it, so playback never stops between clips. This is the fix for the
+//     background-audio drop: with no silent gap, the page keeps "playing audio"
+//     and the OS never freezes it / drops audio focus. The engine reports clip
+//     boundaries via onTrackChange so the UI index stays in sync. On iOS the
+//     element needs `disableRemotePlayback` for ManagedMediaSource to open.
 //   - Native (older iOS / anything without MSE): plain `el.src`, which plays the
-//     buffered+Range fMP4 the server hands native clients (`&buffered=1`).
-// In the two per-clip strategies, prefetch warms the next clip's immutable `?v=`
-// URL in the browser HTTP cache (the gapless path instead appends the whole queue
-// up front, so it needs no separate prefetch).
+//     buffered+Range fMP4 the server hands native clients (`&buffered=1`), one
+//     clip at a time, advanced by the reducer's ENDED. prefetch warms the next
+//     clip's immutable `?v=` URL in the HTTP cache (the gapless path appends the
+//     whole queue up front, so it needs no separate prefetch).
 
 export interface EngineCallbacks {
   onTime(currentTime: number, duration: number): void;
@@ -32,9 +31,9 @@ export interface EngineCallbacks {
 }
 
 export interface AudioEngine {
-  // True when the gapless single-SourceBuffer strategy is active (real
-  // MediaSource, not iOS ManagedMediaSource). The provider drives playback via
-  // setQueue() in this mode and via load() otherwise.
+  // True when the gapless single-SourceBuffer strategy is active (any MediaSource
+  // family — real MediaSource or iOS ManagedMediaSource). The provider drives
+  // playback via setQueue() in this mode and via load() (native) otherwise.
   readonly gapless: boolean;
   attach(el: HTMLAudioElement, cb: EngineCallbacks): void;
   // Gapless: build one continuous timeline from `tracks` starting at `startIndex`.
@@ -78,10 +77,13 @@ export function mseSupported(): boolean {
   return !!Ctor && typeof Ctor.isTypeSupported === "function" && Ctor.isTypeSupported(MIME);
 }
 
-// Gapless is the real-MediaSource path only. iOS ManagedMediaSource keeps the
-// per-clip path (untouched), so this change can't regress iOS.
+// Gapless covers the whole MediaSource family: real MediaSource (Android/desktop
+// Chrome) AND iOS 17.1+ ManagedMediaSource — both support a single long-lived
+// SourceBuffer in 'sequence' mode. Only clients with no MSE at all (e.g. iOS <
+// 17.1) fall back to the native per-clip path. (Kept distinct from mseSupported
+// so the gating intent is named; today they coincide.)
 export function gaplessSupported(): boolean {
-  return mseSupported() && !usingManagedMediaSource();
+  return mseSupported();
 }
 
 // Per-queue gapless bookkeeping. clipStarts[k] is the timeline start time of the
@@ -96,12 +98,23 @@ interface GaplessState {
   clipStarts: number[];
   lastNotified: number; // last queue index reported via onTrackChange
   abort: AbortController | null;
+  warmed: Set<string>; // clip URLs already look-ahead warmed (dedupe)
 }
+
+// How many clips ahead of the in-order append to pre-synthesize/cache. The
+// serial append only ever reads one clip's stream at a time; on a cache MISS the
+// TTS route streams synthesis at ~1x real-time, so without warming the buffer
+// never gets ahead of the playhead and the next clip's synthesis latency
+// underruns it — which on iOS background stops playback for good. Warming the
+// next few clips in PARALLEL (while the current one plays and the page is alive)
+// makes their in-order append fetches cache hits, keeping the buffer ahead.
+const WARM_AHEAD = 3;
 
 class Engine implements AudioEngine {
   private el: HTMLAudioElement | null = null;
   private cb: EngineCallbacks | null = null;
-  private readonly useMse: boolean;
+  // `gapless` (any MediaSource family) vs native: the one axis that picks the
+  // strategy. resolveUrl/prefetch/load only matter on the native branch.
   readonly gapless: boolean;
 
   private mediaSource: MediaSource | null = null;
@@ -110,8 +123,7 @@ class Engine implements AudioEngine {
   private prefetchAbort: AbortController | null = null;
   private gap: GaplessState | null = null;
 
-  constructor(useMse: boolean, gapless: boolean) {
-    this.useMse = useMse;
+  constructor(gapless: boolean) {
     this.gapless = gapless;
   }
 
@@ -170,9 +182,9 @@ class Engine implements AudioEngine {
   private onErr = () => this.el?.error && this.cb?.onError(this.el.error);
 
   // Native (non-MSE) clients request the buffered, Content-Length'd, Range-able
-  // fMP4 the server hands them; MSE streams the fragmented one.
+  // fMP4 the server hands them; the gapless MSE path streams the fragmented one.
   private resolveUrl(url: string): string {
-    if (this.useMse) return url;
+    if (this.gapless) return url;
     return url + (url.includes("?") ? "&" : "?") + "buffered=1";
   }
 
@@ -202,14 +214,13 @@ class Engine implements AudioEngine {
     return true;
   }
 
+  // Native-only load (the gapless MSE path uses setQueue/loadGapless). One clip
+  // at a time; the provider advances via the reducer's ENDED.
   load(track: QueueTrack): void {
     if (!this.el) return;
     this.teardownSource();
-    if (this.useMse) this.loadMse(track.url);
-    else {
-      this.el.src = this.resolveUrl(track.url);
-      this.el.load();
-    }
+    this.el.src = this.resolveUrl(track.url);
+    this.el.load();
   }
 
   // --- Gapless strategy: one MediaSource + one 'sequence'-mode SourceBuffer,
@@ -224,6 +235,10 @@ class Engine implements AudioEngine {
       return;
     }
     this.teardownSource();
+
+    // iOS ManagedMediaSource only fires 'sourceopen' when remote playback is
+    // disabled (WebKit). Harmless on Chrome (just hides the cast affordance).
+    if (usingManagedMediaSource()) el.disableRemotePlayback = true;
 
     const ms = new Ctor();
     this.mediaSource = ms;
@@ -243,6 +258,7 @@ class Engine implements AudioEngine {
       clipStarts: [0],
       lastNotified: startIndex,
       abort,
+      warmed: new Set(),
     };
 
     ms.addEventListener(
@@ -270,12 +286,33 @@ class Engine implements AudioEngine {
     );
   }
 
+  // Fire-and-forget warm of the next WARM_AHEAD clips so their in-order append
+  // fetches hit a warm (server + browser HTTP) cache instead of cold synthesis.
+  // Runs in parallel with the current clip's playback, keeping the buffer ahead.
+  private warmAhead(fromQueueIndex: number): void {
+    const g = this.gap;
+    if (!g) return;
+    for (let i = fromQueueIndex; i < fromQueueIndex + WARM_AHEAD && i < g.tracks.length; i++) {
+      const url = g.tracks[i].url;
+      if (g.warmed.has(url)) continue;
+      g.warmed.add(url);
+      fetch(url, { signal: g.abort?.signal })
+        .then((r) => r.arrayBuffer())
+        .catch(() => {
+          /* best-effort; the in-order append will retry this URL */
+        });
+    }
+  }
+
   // Fetch one clip and feed its bytes into the append pump.
   private streamClip(queueIndex: number): void {
     const g = this.gap;
     if (!g) return;
     g.appendingIndex = queueIndex;
     g.streamDone = false;
+    // Pre-synthesize the clips after this one (parallel) before we serially
+    // stream this one — so by the time the append reaches them they're cached.
+    this.warmAhead(queueIndex + 1);
     const url = g.tracks[queueIndex].url;
     (async () => {
       try {
@@ -350,85 +387,6 @@ class Engine implements AudioEngine {
     }
     const next = g.clipStarts[k + 1];
     return next != null ? next - start : NaN;
-  }
-
-  private loadMse(url: string): void {
-    const el = this.el!;
-    const Ctor = getMediaSourceCtor();
-    if (!Ctor) {
-      // Shouldn't happen (useMse was true), but fall back to native.
-      el.src = this.resolveUrl(url);
-      el.load();
-      return;
-    }
-    // ManagedMediaSource only opens when remote playback is disabled (WebKit).
-    // Harmless on Chrome (just hides the cast affordance for this audio).
-    if (usingManagedMediaSource()) el.disableRemotePlayback = true;
-
-    const ms = new Ctor();
-    this.mediaSource = ms;
-    this.objectUrl = URL.createObjectURL(ms);
-    el.src = this.objectUrl;
-    el.load();
-
-    const ac = new AbortController();
-    this.fetchAbort = ac;
-
-    ms.addEventListener(
-      "sourceopen",
-      () => {
-        let sb: SourceBuffer;
-        try {
-          sb = ms.addSourceBuffer(MIME);
-        } catch (e) {
-          this.cb?.onError(e);
-          return;
-        }
-        const pending: Uint8Array[] = [];
-        let streamDone = false;
-        // Single-in-flight append queue: never appendBuffer while updating.
-        const pump = () => {
-          if (sb.updating) return;
-          if (pending.length) {
-            try {
-              sb.appendBuffer(pending.shift()! as BufferSource);
-            } catch (e) {
-              this.cb?.onError(e);
-            }
-            return;
-          }
-          if (streamDone && ms.readyState === "open") {
-            try {
-              ms.endOfStream();
-            } catch {
-              /* already ended */
-            }
-          }
-        };
-        sb.addEventListener("updateend", pump);
-
-        (async () => {
-          try {
-            const res = await fetch(url, { signal: ac.signal });
-            if (!res.ok || !res.body) throw new Error(`TTS fetch failed: ${res.status}`);
-            const reader = res.body.getReader();
-            for (;;) {
-              const { done, value } = await reader.read();
-              if (done) break;
-              if (value && value.length) {
-                pending.push(value);
-                pump();
-              }
-            }
-            streamDone = true;
-            pump();
-          } catch (e) {
-            if ((e as { name?: string })?.name !== "AbortError") this.cb?.onError(e);
-          }
-        })();
-      },
-      { once: true }
-    );
   }
 
   private teardownSource(): void {
@@ -521,5 +479,5 @@ function bufferedEnd(sb: SourceBuffer): number {
 }
 
 export function createAudioEngine(): AudioEngine {
-  return new Engine(mseSupported(), gaplessSupported());
+  return new Engine(gaplessSupported());
 }
