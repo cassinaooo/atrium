@@ -79,9 +79,9 @@ test.describe("Snippet text-to-speech", () => {
     // Stub the TTS endpoint so we never hit Vertex — return fMP4 audio. Regex so
     // it matches the content-addressed ?v=<hash> query.
     const audioBody = fakeAudio();
-    let requestedUrl = "";
+    const requestedUrls: string[] = [];
     await page.route(new RegExp(`/api/snippets/${snip.id}/tts`), async (route) => {
-      requestedUrl = route.request().url();
+      requestedUrls.push(route.request().url());
       await route.fulfill({ status: 200, contentType: "audio/mp4", body: audioBody });
     });
 
@@ -94,9 +94,13 @@ test.describe("Snippet text-to-speech", () => {
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("mini-title")).toHaveText("Paragraph 1");
 
-    // The audio was fetched from the content-addressed (?v=<hash>) per-segment URL.
-    await expect.poll(() => requestedUrl, { timeout: 20_000 }).toMatch(/[?&]v=[0-9a-f]{64}/);
-    expect(requestedUrl).toContain("seg=0");
+    // Paragraph 1 was fetched from its content-addressed (?v=<hash>&seg=0) URL.
+    // (The gapless engine eagerly fetches later segments too, so assert seg=0 is
+    // AMONG the requests rather than pinning the last one.)
+    await expect
+      .poll(() => requestedUrls.find((u) => u.includes("seg=0")) ?? "", { timeout: 20_000 })
+      .toMatch(/[?&]v=[0-9a-f]{64}/);
+    expect(requestedUrls.some((u) => u.includes("seg=0"))).toBe(true);
 
     // The shared <audio> loads and exposes a finite, non-zero duration — the
     // regression guard for the "0:00 / 0:00 won't play" bug.
