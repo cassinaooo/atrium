@@ -9,7 +9,14 @@ vi.mock("@/lib/logger", () => ({
 
 import { auth } from "@/auth";
 import { getUserProfile, updateUserName } from "@/lib/db";
-import { GET, PATCH } from "@/app/api/profile/route";
+import { GET as rawGET, PATCH as rawPATCH } from "@/app/api/profile/route";
+
+// These handlers are wrapped by withLogging, whose signature requires the
+// (req, ctx) Next.js route context. This route ignores ctx, so inject a stub and
+// keep the call sites terse (matches the CTX pattern used across the api tests).
+const CTX = { params: Promise.resolve({}) };
+const GET = (req: Request) => rawGET(req, CTX);
+const PATCH = (req: Request) => rawPATCH(req, CTX);
 
 const MOCK_SESSION = { user: { id: "google-uid-abc" } };
 const PROFILE = { id: "u1", google_id: "google-uid-abc", email: "a@b.com", name: "Alice", avatar_url: null };
