@@ -1,0 +1,282 @@
+// @vitest-environment jsdom
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { createAudioEngine } from "@/lib/audio-engine";
+import type { QueueTrack } from "@/lib/snippet-audio";
+
+// The Android background-audio drop happens because the current engine tears the
+// <audio> element down and rebuilds a fresh MediaSource on every clip — a silent
+// gap during which Android drops audio focus and never resumes. The fix is a
+// GAPLESS engine: ONE MediaSource + ONE SourceBuffer in 'sequence' mode, with
+// every queued clip appended onto it so playback never stops. This test pins that
+// contract against a fake MediaSource (jsdom has none). It MUST fail against the
+// per-clip engine (no setQueue / a SourceBuffer per clip).
+//
+// Why this is the right CI proxy: Chrome opts a page OUT of freezing while it is
+// playing audio, so "audio never stops between clips" == "never background-killed"
+// (see reference-ci-audio-test-limits). We assert the no-gap invariant directly.
+
+const MIME = 'audio/mp4; codecs="mp4a.40.2"';
+
+// --- Fake SourceBuffer: appends grow a cumulative buffered end; each append
+// completes on a microtask (mirrors the real async updateend). A clip's byte
+// length encodes its duration (bytes / 100) so boundaries are deterministic.
+class FakeSourceBuffer {
+  mode: "segments" | "sequence" = "segments";
+  updating = false;
+  timestampOffset = 0;
+  private end = 0;
+  private listeners: Record<string, Array<() => void>> = {};
+  appended: number[] = []; // byte lengths, in order, across the WHOLE queue
+  addEventListener(t: string, h: () => void) {
+    (this.listeners[t] ||= []).push(h);
+  }
+  removeEventListener(t: string, h: () => void) {
+    this.listeners[t] = (this.listeners[t] || []).filter((x) => x !== h);
+  }
+  appendBuffer(chunk: BufferSource) {
+    const len = (chunk as Uint8Array).byteLength;
+    this.appended.push(len);
+    this.updating = true;
+    queueMicrotask(() => {
+      this.end += len / 100;
+      this.updating = false;
+      (this.listeners["updateend"] || []).forEach((h) => h());
+    });
+  }
+  get buffered() {
+    const end = this.end;
+    return { length: end > 0 ? 1 : 0, start: () => 0, end: () => end } as unknown as TimeRanges;
+  }
+  abort() {}
+  remove() {}
+}
+
+class FakeMediaSource {
+  static isTypeSupported = vi.fn((m: string) => m === MIME);
+  readyState: "closed" | "open" | "ended" = "closed";
+  sourceBuffers: FakeSourceBuffer[] = [];
+  private listeners: Record<string, Array<() => void>> = {};
+  endOfStream = vi.fn(() => {
+    this.readyState = "ended";
+  });
+  addEventListener(t: string, h: () => void) {
+    (this.listeners[t] ||= []).push(h);
+  }
+  removeEventListener(t: string, h: () => void) {
+    this.listeners[t] = (this.listeners[t] || []).filter((x) => x !== h);
+  }
+  addSourceBuffer(mime: string) {
+    if (mime !== MIME) throw new Error("unsupported mime " + mime);
+    const sb = new FakeSourceBuffer();
+    this.sourceBuffers.push(sb);
+    return sb as unknown as SourceBuffer;
+  }
+  // Test helper: the engine assigns el.src then el.load(); the browser then fires
+  // sourceopen. We drive that explicitly.
+  _open() {
+    this.readyState = "open";
+    (this.listeners["sourceopen"] || []).forEach((h) => h());
+  }
+}
+
+// --- Fake <audio> element that counts load() calls and src reassignments so we
+// can prove the element is never torn down between clips.
+function fakeAudio() {
+  const handlers: Record<string, Array<() => void>> = {};
+  let src = "";
+  const el = {
+    currentTime: 0,
+    duration: NaN,
+    paused: true,
+    error: null as MediaError | null,
+    buffered: { length: 0, start: () => 0, end: () => 0 } as unknown as TimeRanges,
+    disableRemotePlayback: false,
+    srcWrites: 0,
+    load: vi.fn(),
+    play: vi.fn(function (this: typeof el) {
+      this.paused = false;
+      return Promise.resolve();
+    }),
+    pause: vi.fn(function (this: typeof el) {
+      this.paused = true;
+    }),
+    removeAttribute: vi.fn(),
+    addEventListener: (t: string, h: () => void) => {
+      (handlers[t] ||= []).push(h);
+    },
+    removeEventListener: (t: string, h: () => void) => {
+      handlers[t] = (handlers[t] || []).filter((x) => x !== h);
+    },
+    emit: (t: string) => (handlers[t] || []).forEach((h) => h()),
+  };
+  Object.defineProperty(el, "src", {
+    get: () => src,
+    set: (v: string) => {
+      src = v;
+      el.srcWrites++;
+    },
+  });
+  return el;
+}
+
+// fetch returns one chunk per clip; chunk length encodes the clip duration.
+function fetchReturning(bytesByUrl: Record<string, number>) {
+  return vi.fn((url: string) => {
+    const len = bytesByUrl[url] ?? 50;
+    let sent = false;
+    const body = {
+      getReader: () => ({
+        read: () =>
+          sent
+            ? Promise.resolve({ done: true, value: undefined })
+            : ((sent = true), Promise.resolve({ done: false, value: new Uint8Array(len) })),
+      }),
+    };
+    return Promise.resolve({ ok: true, body } as unknown as Response);
+  });
+}
+
+const flush = async () => {
+  for (let i = 0; i < 40; i++) await Promise.resolve();
+};
+
+const callbacks = () => ({
+  onTime: vi.fn(),
+  onBuffered: vi.fn(),
+  onEnded: vi.fn(),
+  onPlaying: vi.fn(),
+  onPaused: vi.fn(),
+  onError: vi.fn(),
+  onTrackChange: vi.fn(),
+});
+
+const Q: QueueTrack[] = [
+  { id: "a", title: "A", url: "/api/snippets/a/tts?v=1" },
+  { id: "b", title: "B", url: "/api/snippets/b/tts?v=1" },
+  { id: "c", title: "C", url: "/api/snippets/c/tts?v=1" },
+];
+
+describe("audio-engine — gapless MSE strategy", () => {
+  const realFetch = global.fetch;
+  let lastMS: FakeMediaSource | null = null;
+
+  beforeEach(() => {
+    lastMS = null;
+    const Ctor = function (this: unknown) {
+      const ms = new FakeMediaSource();
+      lastMS = ms;
+      return ms;
+    } as unknown as typeof MediaSource;
+    (Ctor as unknown as { isTypeSupported: typeof FakeMediaSource.isTypeSupported }).isTypeSupported =
+      FakeMediaSource.isTypeSupported;
+    (window as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    (global as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    global.URL.createObjectURL = vi.fn(() => "blob:fake");
+    global.URL.revokeObjectURL = vi.fn();
+    global.fetch = fetchReturning({
+      "/api/snippets/a/tts?v=1": 50, // 0.50s
+      "/api/snippets/b/tts?v=1": 50, // -> boundary at 0.50
+      "/api/snippets/c/tts?v=1": 50, // -> boundary at 1.00
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+    delete (window as unknown as { MediaSource?: unknown }).MediaSource;
+    delete (global as unknown as { MediaSource?: unknown }).MediaSource;
+    vi.clearAllMocks();
+  });
+
+  async function startQueue() {
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open(); // browser fires sourceopen
+    await flush(); // drain fetch + append microtasks for the whole queue
+    return { el, cb, engine };
+  }
+
+  it("uses exactly ONE SourceBuffer for the whole 3-clip queue (not one per clip)", async () => {
+    await startQueue();
+    // The bug-causing engine builds a fresh MediaSource+SourceBuffer per clip.
+    expect(lastMS!.sourceBuffers.length).toBe(1);
+  });
+
+  it("puts the SourceBuffer in 'sequence' mode (gapless concatenation)", async () => {
+    await startQueue();
+    expect(lastMS!.sourceBuffers[0].mode).toBe("sequence");
+  });
+
+  it("appends every clip onto the same SourceBuffer", async () => {
+    await startQueue();
+    // 3 clips, one chunk each, all on sb[0].
+    expect(lastMS!.sourceBuffers[0].appended).toEqual([50, 50, 50]);
+  });
+
+  it("never tears the element down between clips (one load, one src write)", async () => {
+    const { el } = await startQueue();
+    expect(el.load).toHaveBeenCalledTimes(1);
+    expect(el.srcWrites).toBe(1);
+    expect(el.removeAttribute).not.toHaveBeenCalled();
+  });
+
+  it("fires onTrackChange as the playhead crosses clip boundaries", async () => {
+    const { el, cb } = await startQueue();
+    // boundaries: clip0 [0,0.5), clip1 [0.5,1.0), clip2 [1.0,1.5)
+    el.currentTime = 0.2;
+    el.emit("timeupdate");
+    el.currentTime = 0.6; // into clip 1
+    el.emit("timeupdate");
+    el.currentTime = 1.2; // into clip 2
+    el.emit("timeupdate");
+    const indices = cb.onTrackChange.mock.calls.map((c) => c[0]);
+    expect(indices).toEqual([1, 2]);
+  });
+
+  it("never pauses the element while auto-advancing across boundaries", async () => {
+    const { el } = await startQueue();
+    el.play();
+    el.pause.mockClear();
+    el.currentTime = 0.6;
+    el.emit("timeupdate");
+    el.currentTime = 1.2;
+    el.emit("timeupdate");
+    expect(el.pause).not.toHaveBeenCalled();
+    expect(el.paused).toBe(false);
+  });
+
+  it("signals end-of-queue once, after the last clip is appended", async () => {
+    await startQueue();
+    expect(lastMS!.endOfStream).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports PER-CLIP time, not the cumulative timeline (foreground UI unchanged)", async () => {
+    const { el, cb, engine } = await startQueue();
+    void engine;
+    // clipStarts = [0, 0.5, 1.0]; playhead at 0.6 is 0.1s into clip 1 (len 0.5).
+    el.currentTime = 0.6;
+    el.emit("timeupdate");
+    const [t, d] = cb.onTime.mock.calls.at(-1)!;
+    expect(t).toBeCloseTo(0.1, 5);
+    expect(d).toBeCloseTo(0.5, 5);
+
+    // Last clip uses the timeline total for its duration.
+    el.duration = 1.5;
+    el.currentTime = 1.2; // 0.2s into clip 2
+    el.emit("timeupdate");
+    const [t2, d2] = cb.onTime.mock.calls.at(-1)!;
+    expect(t2).toBeCloseTo(0.2, 5);
+    expect(d2).toBeCloseTo(0.5, 5);
+  });
+
+  it("seek() is clip-relative — maps onto the continuous timeline", async () => {
+    const { el, engine } = await startQueue();
+    // Move into clip 1 so lastNotified = 1.
+    el.currentTime = 0.6;
+    el.emit("timeupdate");
+    engine.seek(0.2); // 0.2s into clip 1 -> timeline 0.5 + 0.2
+    expect(el.currentTime).toBeCloseTo(0.7, 5);
+  });
+});

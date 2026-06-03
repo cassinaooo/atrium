@@ -8,7 +8,12 @@ vi.mock("@/lib/logger", () => ({
 
 import { auth } from "@/auth";
 import { updateSnippet } from "@/lib/snippets-db";
-import { POST } from "@/app/api/snippets/reorder/route";
+import { POST as rawPOST } from "@/app/api/snippets/reorder/route";
+
+// withLogging requires the (req, ctx) route context; this route ignores ctx, so
+// inject a stub and keep the call sites terse (matches the api-test CTX pattern).
+const CTX = { params: Promise.resolve({}) };
+const POST = (req: Request) => rawPOST(req, CTX);
 
 const MOCK_SESSION = { user: { id: "google-uid-abc" } };
 
