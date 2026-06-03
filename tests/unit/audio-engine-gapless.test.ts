@@ -252,6 +252,25 @@ describe("audio-engine — gapless MSE strategy", () => {
     expect(lastMS!.endOfStream).toHaveBeenCalledTimes(1);
   });
 
+  it("warms upcoming clips in parallel, ahead of the serial append", async () => {
+    // The serial append reads one clip's stream at a time; on a cache miss that
+    // keeps the buffer level with the playhead and underruns the next clip
+    // (which stops iOS background playback). Warming the next clips up front
+    // makes their in-order append fetches cache hits. Assert the next clips are
+    // fetched IMMEDIATELY on sourceopen — before the first clip finishes
+    // appending (no flush), proving the warm is ahead of the serial reader.
+    const el = fakeAudio();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, callbacks());
+    engine.setQueue(Q, 0);
+    lastMS!._open(); // streamClip(0) runs synchronously, warming 1..3
+    const fetched = (global.fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.map(
+      (c) => c[0]
+    );
+    expect(fetched).toContain(Q[1].url); // warmed, not yet reached by the append
+    expect(fetched).toContain(Q[2].url);
+  });
+
   it("reports PER-CLIP time, not the cumulative timeline (foreground UI unchanged)", async () => {
     const { el, cb, engine } = await startQueue();
     void engine;
