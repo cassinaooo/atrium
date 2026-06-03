@@ -151,10 +151,29 @@ goes to dnd-kit reorder). Snippets now have drag-reorder too
 **Audio player (client):** a global `PlayerProvider` in the root layout
 (`src/app/layout.tsx`) owns one shared `<audio>` + an imperative MSE/native
 `AudioEngine` (`src/lib/audio-engine.ts`) + a pure reducer (`src/lib/player-queue.ts`);
-`MiniPlayer` is the persistent bar. **MSE needs `media-src 'self' blob:` in the
-`next.config.ts` CSP** (blob: media URLs) — otherwise playback silently fails.
-Paragraph playback = one track per paragraph (`segmentMarkdown` → `?seg=N`), so the
-playing track index drives the highlight.
+`MiniPlayer` is the persistent bar. The lock-screen / background `mediaSession`
+wiring (metadata + play/pause/next/prev/seek handlers + position state) lives in
+`src/lib/media-session.ts` (factored out so it's unit-testable without React).
+**MSE needs `media-src 'self' blob:` in the `next.config.ts` CSP** (blob: media
+URLs) — otherwise playback silently fails. Paragraph playback = one track per
+paragraph (`segmentMarkdown` → `?seg=N`), so the playing track index drives the
+highlight.
+
+**Gapless queue playback (Android background-audio fix).** On Android/desktop
+Chrome (real `MediaSource`) the engine is **gapless**: ONE `MediaSource` + ONE
+`SourceBuffer` in `'sequence'` mode for the WHOLE queue, with every clip appended
+onto it (`engine.setQueue(tracks, startIndex)`). Because audio never stops between
+clips, Chrome never freezes the backgrounded page / drops audio focus — which is
+what previously killed a locked-screen queue after 2–3 clips (the old per-clip
+rebuild left a silent gap). The engine reports clip boundaries via `onTrackChange`
+(→ reducer `TRACK_CHANGED`) so `currentIndex`/highlight stay in sync with no
+reload; user next/prev/tap `goTo()`s within the buffered timeline (rebuilds only
+if the target clip isn't buffered yet). Time/seek are mapped back to **per-clip**
+so the scrubber is unchanged. **iOS is deliberately untouched:** ManagedMediaSource
+(`gaplessSupported()` is false there) keeps the original per-clip path, advanced by
+the reducer's `ENDED`. Note: real background/lock-screen behavior is device-only
+(not reproducible in CI — CDP page-freeze is a no-op); CI asserts the no-gap
+*invariant* instead (`tests/integration/ui/background-audio.spec.ts`).
 
 **Audio is AAC-LC in fragmented MP4** (`audio/mp4; codecs="mp4a.40.2"`) — the one
 format that streams on **iOS 17.1+ (ManagedMediaSource)** *and* Android
