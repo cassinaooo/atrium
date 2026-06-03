@@ -15,7 +15,9 @@ import type { QueueTrack } from "./snippet-audio";
 //     so iOS is untouched (the bug is Android-only; iOS works today).
 //   - Native (older iOS / anything without MSE): plain `el.src`, which plays the
 //     buffered+Range fMP4 the server hands native clients (`&buffered=1`).
-// Either way, prefetch warms the immutable `?v=` URL in the browser HTTP cache.
+// In the two per-clip strategies, prefetch warms the next clip's immutable `?v=`
+// URL in the browser HTTP cache (the gapless path instead appends the whole queue
+// up front, so it needs no separate prefetch).
 
 export interface EngineCallbacks {
   onTime(currentTime: number, duration: number): void;
