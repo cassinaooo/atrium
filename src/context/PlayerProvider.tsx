@@ -10,6 +10,12 @@ import {
 } from "@/lib/player-queue";
 import type { QueueTrack } from "@/lib/snippet-audio";
 import { createAudioEngine, type AudioEngine } from "@/lib/audio-engine";
+import {
+  wireMediaSession,
+  setMediaSessionMetadata,
+  setMediaSessionPlaybackState,
+  setMediaSessionPositionState,
+} from "@/lib/media-session";
 import MiniPlayer from "@/components/MiniPlayer";
 
 interface PlayerContextValue {
@@ -36,12 +42,30 @@ export function usePlayer(): PlayerContextValue {
 // Owns the single shared <audio> + the imperative AudioEngine, and renders the
 // global MiniPlayer. Lives in the root layout so playback survives the hard
 // tab navigations in MainNav.
+//
+// Two playback flows, chosen by `engine.gapless`:
+//   - GAPLESS (Android/desktop Chrome): the engine plays the WHOLE queue from one
+//     continuous SourceBuffer. We hand it the queue via setQueue and it reports
+//     clip boundaries via onTrackChange — no per-clip reload, so backgrounded
+//     playback never hits the silent gap that drops Android audio focus.
+//   - PER-CLIP (iOS ManagedMediaSource / native): the original flow — load the
+//     current track, advance on ENDED. Left untouched so iOS can't regress.
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(playerReducer, initialPlayerState);
   const audioRef = useRef<HTMLAudioElement>(null);
   const engineRef = useRef<AudioEngine | null>(null);
   const playingRef = useRef(false);
-  playingRef.current = state.isPlaying;
+  // Mirror the latest committed isPlaying into a ref (in a commit-phase effect,
+  // not during render) so the load effects below can decide whether to auto-play
+  // on a track/queue change without depending on isPlaying — which would re-fire
+  // them on every play/pause. Declared before those effects so it runs first.
+  useEffect(() => {
+    playingRef.current = state.isPlaying;
+  }, [state.isPlaying]);
+  // The queue index the engine is currently playing. Lets us tell an
+  // engine-driven advance (onTrackChange — already in sync) apart from a
+  // user-driven jump (next/prev/tap — needs the engine to seek/rebuild).
+  const engineIndexRef = useRef(0);
 
   // Attach the engine to the shared element once (client-only).
   useEffect(() => {
@@ -55,6 +79,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       onPlaying: () => dispatch({ type: "PLAY" }),
       onPaused: () => dispatch({ type: "PAUSE" }),
       onError: () => dispatch({ type: "ERROR" }),
+      onTrackChange: (index) => {
+        engineIndexRef.current = index;
+        dispatch({ type: "TRACK_CHANGED", index });
+      },
     });
     return () => {
       engine.destroy();
@@ -62,18 +90,43 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // Load the current track whenever it changes; prefetch the next.
   const current = state.tracks[state.currentIndex];
   const currentUrl = current?.url;
   const nextUrl = state.tracks[state.currentIndex + 1]?.url ?? null;
+  const tracks = state.tracks;
+
+  // GAPLESS — (re)build the continuous timeline whenever the QUEUE changes.
   useEffect(() => {
     const engine = engineRef.current;
-    if (!engine || !current) return;
+    if (!engine || !engine.gapless || !tracks.length) return;
+    engineIndexRef.current = state.currentIndex;
+    engine.setQueue(tracks, state.currentIndex);
+    if (playingRef.current) engine.play();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tracks]);
+
+  // PER-CLIP (native/iOS) — load the current track; prefetch the next. Untouched.
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine || engine.gapless || !current) return;
     engine.load(current);
     engine.prefetch(nextUrl);
     if (playingRef.current) engine.play();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentUrl]);
+
+  // GAPLESS — a user-driven index change (next/prev/tap/lock-screen) seeks within
+  // the buffered timeline, or rebuilds from there if that clip isn't buffered yet.
+  // Engine-driven advances (onTrackChange) are already in sync and skip this.
+  useEffect(() => {
+    const engine = engineRef.current;
+    if (!engine || !engine.gapless || !tracks.length) return;
+    if (state.currentIndex === engineIndexRef.current) return;
+    engineIndexRef.current = state.currentIndex;
+    if (!engine.goTo(state.currentIndex)) engine.setQueue(tracks, state.currentIndex);
+    if (playingRef.current) engine.play();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.currentIndex]);
 
   // Reflect explicit play/pause toggles (track changes are handled above).
   useEffect(() => {
@@ -86,58 +139,27 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
 
   // mediaSession metadata + playback state (lock-screen / notification).
   useEffect(() => {
-    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-    if (!current) {
-      navigator.mediaSession.metadata = null;
-      return;
-    }
-    try {
-      navigator.mediaSession.metadata = new MediaMetadata({
-        title: current.title,
-        artist: "Reader",
-        artwork: [{ src: "/api/icon/512", sizes: "512x512", type: "image/png" }],
-      });
-      navigator.mediaSession.playbackState = state.isPlaying ? "playing" : "paused";
-    } catch {
-      /* MediaMetadata unavailable in some webviews */
-    }
+    if (typeof navigator === "undefined") return;
+    setMediaSessionMetadata(navigator, current ? { title: current.title } : null);
+    setMediaSessionPlaybackState(navigator, state.isPlaying);
   }, [currentUrl, state.isPlaying, current]);
 
   // mediaSession action handlers (lock-screen buttons) — wired once.
   useEffect(() => {
-    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-    const ms = navigator.mediaSession;
-    const set = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
-      try {
-        ms.setActionHandler(action, handler);
-      } catch {
-        /* unsupported action */
-      }
-    };
-    set("play", () => dispatch({ type: "PLAY" }));
-    set("pause", () => dispatch({ type: "PAUSE" }));
-    set("previoustrack", () => dispatch({ type: "PREV" }));
-    set("nexttrack", () => dispatch({ type: "NEXT" }));
-    set("seekto", (d) => d.seekTime != null && engineRef.current?.seek(d.seekTime));
-    return () => {
-      (["play", "pause", "previoustrack", "nexttrack", "seekto"] as MediaSessionAction[]).forEach((a) => set(a, null));
-    };
+    if (typeof navigator === "undefined") return;
+    return wireMediaSession(navigator, {
+      play: () => dispatch({ type: "PLAY" }),
+      pause: () => dispatch({ type: "PAUSE" }),
+      previousTrack: () => dispatch({ type: "PREV" }),
+      nextTrack: () => dispatch({ type: "NEXT" }),
+      seekTo: (seconds) => engineRef.current?.seek(seconds),
+    });
   }, []);
 
-  // Keep the lock-screen scrubber in sync (only when duration is known/finite).
+  // Keep the lock-screen scrubber in sync (guarded on finite duration inside).
   useEffect(() => {
-    if (typeof navigator === "undefined" || !("mediaSession" in navigator)) return;
-    if (!navigator.mediaSession.setPositionState) return;
-    if (!Number.isFinite(state.duration) || state.duration <= 0) return;
-    try {
-      navigator.mediaSession.setPositionState({
-        duration: state.duration,
-        position: Math.min(state.currentTime, state.duration),
-        playbackRate: 1,
-      });
-    } catch {
-      /* throws on non-finite — guarded above */
-    }
+    if (typeof navigator === "undefined") return;
+    setMediaSessionPositionState(navigator, { duration: state.duration, position: state.currentTime });
   }, [state.currentTime, state.duration]);
 
   const value: PlayerContextValue = {
