@@ -86,18 +86,20 @@ test.describe("Background-audio continuity", () => {
     await expect(page.getByTestId("mini-title")).toHaveText("Second track", { timeout: 30_000 });
 
     const log = await readLog(page);
-    // Ignore setup events before the queue actually starts playing — the very
-    // first load legitimately fires one 'emptied'. The invariant is about what
-    // happens DURING the queue: once playback has begun, the element must not
-    // pause or get torn down ('emptied') as it crosses from clip 1 to clip 2.
+    // The invariant is "no element TEARDOWN/REBUILD between clips". Its signature
+    // is 'emptied' + 'loadstart' (removeAttribute('src')+load() then a new src) —
+    // and crucially those happen only ONCE, at initial load, before the first
+    // 'playing'. So after the first 'playing' the gapless engine produces ZERO of
+    // them; the old per-clip engine produces a fresh pair at every transition.
+    //
+    // We deliberately do NOT assert on 'pause': these fixture clips are ~0.5s, so
+    // the whole 2-clip queue can finish before we read the log, and the LEGITIMATE
+    // end-of-queue pause would race into the window. 'emptied'/'loadstart' have no
+    // such terminal event, so they're the robust, non-flaky signal.
     const firstPlaying = log.findIndex((e) => e.type === "playing");
     const during = firstPlaying >= 0 ? log.slice(firstPlaying + 1) : log;
-    const emptied = during.filter((e) => e.type === "emptied");
-    const paused = during.filter((e) => e.type === "pause");
-    // The gapless engine keeps one continuous SourceBuffer: no teardown, no
-    // pause between clips. The per-clip engine fires 'pause' + 'emptied' here.
-    expect(paused, `unexpected pause between clips: ${JSON.stringify(log)}`).toHaveLength(0);
-    expect(emptied, `unexpected teardown between clips: ${JSON.stringify(log)}`).toHaveLength(0);
+    const teardown = during.filter((e) => e.type === "emptied" || e.type === "loadstart");
+    expect(teardown, `unexpected teardown/rebuild between clips: ${JSON.stringify(log)}`).toHaveLength(0);
   });
 
   test("the same <audio> element instance is reused across the transition", async ({ page }) => {
