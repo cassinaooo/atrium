@@ -98,7 +98,17 @@ interface GaplessState {
   clipStarts: number[];
   lastNotified: number; // last queue index reported via onTrackChange
   abort: AbortController | null;
+  warmed: Set<string>; // clip URLs already look-ahead warmed (dedupe)
 }
+
+// How many clips ahead of the in-order append to pre-synthesize/cache. The
+// serial append only ever reads one clip's stream at a time; on a cache MISS the
+// TTS route streams synthesis at ~1x real-time, so without warming the buffer
+// never gets ahead of the playhead and the next clip's synthesis latency
+// underruns it — which on iOS background stops playback for good. Warming the
+// next few clips in PARALLEL (while the current one plays and the page is alive)
+// makes their in-order append fetches cache hits, keeping the buffer ahead.
+const WARM_AHEAD = 3;
 
 class Engine implements AudioEngine {
   private el: HTMLAudioElement | null = null;
@@ -248,6 +258,7 @@ class Engine implements AudioEngine {
       clipStarts: [0],
       lastNotified: startIndex,
       abort,
+      warmed: new Set(),
     };
 
     ms.addEventListener(
@@ -275,12 +286,33 @@ class Engine implements AudioEngine {
     );
   }
 
+  // Fire-and-forget warm of the next WARM_AHEAD clips so their in-order append
+  // fetches hit a warm (server + browser HTTP) cache instead of cold synthesis.
+  // Runs in parallel with the current clip's playback, keeping the buffer ahead.
+  private warmAhead(fromQueueIndex: number): void {
+    const g = this.gap;
+    if (!g) return;
+    for (let i = fromQueueIndex; i < fromQueueIndex + WARM_AHEAD && i < g.tracks.length; i++) {
+      const url = g.tracks[i].url;
+      if (g.warmed.has(url)) continue;
+      g.warmed.add(url);
+      fetch(url, { signal: g.abort?.signal })
+        .then((r) => r.arrayBuffer())
+        .catch(() => {
+          /* best-effort; the in-order append will retry this URL */
+        });
+    }
+  }
+
   // Fetch one clip and feed its bytes into the append pump.
   private streamClip(queueIndex: number): void {
     const g = this.gap;
     if (!g) return;
     g.appendingIndex = queueIndex;
     g.streamDone = false;
+    // Pre-synthesize the clips after this one (parallel) before we serially
+    // stream this one — so by the time the append reaches them they're cached.
+    this.warmAhead(queueIndex + 1);
     const url = g.tracks[queueIndex].url;
     (async () => {
       try {

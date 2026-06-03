@@ -170,7 +170,11 @@ rebuild left a silent gap). The engine reports clip boundaries via `onTrackChang
 (→ reducer `TRACK_CHANGED`) so `currentIndex`/highlight stay in sync with no
 reload; user next/prev/tap `goTo()`s within the buffered timeline (rebuilds only
 if the target clip isn't buffered yet). Time/seek are mapped back to **per-clip**
-so the scrubber is unchanged. On iOS the element sets `disableRemotePlayback` so
+so the scrubber is unchanged. The serial append warms the next `WARM_AHEAD`
+(3) clips in **parallel** (`warmAhead`) so a cache MISS doesn't underrun the
+buffer — without it, the TTS route streams cold synthesis at ~1x and the buffer
+never gets ahead of the playhead, which stopped iOS background playback on
+uncached clips. On iOS the element sets `disableRemotePlayback` so
 ManagedMediaSource opens. Only clients with **no MSE at all** (iOS < 17.1) use the
 native per-clip path (`engine.load`, advanced by the reducer's `ENDED`). So the
 engine is now just **two** strategies: `gapless` (any MSE) vs native.
