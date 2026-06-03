@@ -159,21 +159,25 @@ URLs) — otherwise playback silently fails. Paragraph playback = one track per
 paragraph (`segmentMarkdown` → `?seg=N`), so the playing track index drives the
 highlight.
 
-**Gapless queue playback (Android background-audio fix).** On Android/desktop
-Chrome (real `MediaSource`) the engine is **gapless**: ONE `MediaSource` + ONE
+**Gapless queue playback (background-audio fix).** For the **whole MediaSource
+family** — real `MediaSource` (Android/desktop Chrome) **and** iOS 17.1+
+`ManagedMediaSource` — the engine is **gapless**: ONE `MediaSource` + ONE
 `SourceBuffer` in `'sequence'` mode for the WHOLE queue, with every clip appended
 onto it (`engine.setQueue(tracks, startIndex)`). Because audio never stops between
-clips, Chrome never freezes the backgrounded page / drops audio focus — which is
+clips, the OS never freezes the backgrounded page / drops audio focus — which is
 what previously killed a locked-screen queue after 2–3 clips (the old per-clip
 rebuild left a silent gap). The engine reports clip boundaries via `onTrackChange`
 (→ reducer `TRACK_CHANGED`) so `currentIndex`/highlight stay in sync with no
 reload; user next/prev/tap `goTo()`s within the buffered timeline (rebuilds only
 if the target clip isn't buffered yet). Time/seek are mapped back to **per-clip**
-so the scrubber is unchanged. **iOS is deliberately untouched:** ManagedMediaSource
-(`gaplessSupported()` is false there) keeps the original per-clip path, advanced by
-the reducer's `ENDED`. Note: real background/lock-screen behavior is device-only
-(not reproducible in CI — CDP page-freeze is a no-op); CI asserts the no-gap
-*invariant* instead (`tests/integration/ui/background-audio.spec.ts`).
+so the scrubber is unchanged. On iOS the element sets `disableRemotePlayback` so
+ManagedMediaSource opens. Only clients with **no MSE at all** (iOS < 17.1) use the
+native per-clip path (`engine.load`, advanced by the reducer's `ENDED`). So the
+engine is now just **two** strategies: `gapless` (any MSE) vs native.
+Note: real background/lock-screen behavior is device-only (not reproducible in CI
+— CDP page-freeze is a no-op, Playwright WebKit ≠ Safari); CI asserts the no-gap
+*invariant* (`tests/integration/ui/background-audio.spec.ts`) + the gapless
+contract for both MediaSource and ManagedMediaSource (`audio-engine-gapless.test.ts`).
 
 **Audio is AAC-LC in fragmented MP4** (`audio/mp4; codecs="mp4a.40.2"`) — the one
 format that streams on **iOS 17.1+ (ManagedMediaSource)** *and* Android
