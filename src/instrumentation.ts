@@ -13,6 +13,7 @@ export async function register(): Promise<void> {
       environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV,
       tracesSampleRate: 0.1,
       sendDefaultPii: false,
+      enableLogs: true,
     });
   }
 }

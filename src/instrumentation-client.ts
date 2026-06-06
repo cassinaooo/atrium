@@ -27,6 +27,9 @@ if (dsn) {
     tracesSampleRate: 0.1,
     // Anonymous posture: never attach IP/cookies/user identifiers.
     sendDefaultPii: false,
+    // Structured Logs (GA 2025): the durable channel for product events + vitals
+    // (Sentry.logger.*), on a separate quota from errors.
+    enableLogs: true,
     // Survive disconnections: queue offline, flush on reconnect.
     transport: makeBrowserOfflineTransport(makeFetchTransport),
   });

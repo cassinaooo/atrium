@@ -1,8 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
 import "./globals.css";
-import { Analytics } from "@vercel/analytics/next";
-import { SpeedInsights } from "@vercel/speed-insights/next";
 import { PlayerProvider } from "@/context/PlayerProvider";
 import { ShareProvider } from "@/context/ShareProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
@@ -38,11 +36,8 @@ export default function RootLayout({
         <PlayerProvider>
           <ShareProvider>{children}</ShareProvider>
         </PlayerProvider>
-        {/* Client instrumentation: Vercel Analytics (events) + Speed Insights
-            (vitals dashboard) + our seam's Web Vitals reporter. All no-op off
-            Vercel / without keys. */}
-        <Analytics />
-        <SpeedInsights />
+        {/* Client instrumentation: forward Web Vitals through the telemetry seam
+            (→ Sentry logs). No-op without a Sentry DSN. */}
         <WebVitalsReporter />
         <script dangerouslySetInnerHTML={{ __html: `
           if ('serviceWorker' in navigator) {

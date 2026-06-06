@@ -1,21 +1,26 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // The telemetry seam is the ONLY module app code imports for instrumentation —
-// it wraps the vendor SDKs (Sentry for errors/breadcrumbs, Vercel for events)
-// behind one typed surface so call sites never touch a vendor directly and so
-// PII scrubbing happens in exactly one place. These tests mock both vendors and
-// assert the seam dispatches scrubbed payloads and no-ops when there's no window
-// (SSR / unconfigured), which is what keeps it safe to import anywhere.
+// it wraps ONE vendor (Sentry: errors via captureException, breadcrumbs via
+// addBreadcrumb, product events + vitals via Structured Logs / logger.info)
+// behind a typed surface so call sites never touch the SDK directly and PII
+// scrubbing happens in exactly one place. These tests mock Sentry and assert the
+// seam dispatches scrubbed payloads and no-ops when there's no window (SSR /
+// unconfigured), which is what keeps it safe to import anywhere.
 
-// Hoisted so the (hoisted) vi.mock factories below can reference them.
-const { track, addBreadcrumb, captureException } = vi.hoisted(() => ({
-  track: vi.fn(),
+// Hoisted so the (hoisted) vi.mock factory below can reference them.
+const { loggerInfo, addBreadcrumb, captureException } = vi.hoisted(() => ({
+  loggerInfo: vi.fn(),
   addBreadcrumb: vi.fn(),
   captureException: vi.fn(),
 }));
 
-vi.mock("@vercel/analytics", () => ({ track }));
-vi.mock("@sentry/nextjs", () => ({ addBreadcrumb, captureException, init: vi.fn() }));
+vi.mock("@sentry/nextjs", () => ({
+  addBreadcrumb,
+  captureException,
+  logger: { info: loggerInfo },
+  init: vi.fn(),
+}));
 
 import { scrub, trackEvent, captureError, breadcrumb, reportVital } from "@/lib/telemetry";
 
@@ -47,9 +52,9 @@ describe("scrub", () => {
 });
 
 describe("trackEvent", () => {
-  it("sends a scrubbed product event to Vercel and a Sentry breadcrumb", () => {
+  it("sends a scrubbed product event as a Sentry log + a breadcrumb", () => {
     trackEvent("link.saved", { count: 1, url: "https://private.example/article" });
-    expect(track).toHaveBeenCalledWith("link.saved", { count: 1 });
+    expect(loggerInfo).toHaveBeenCalledWith("link.saved", { count: 1 });
     expect(addBreadcrumb).toHaveBeenCalledWith(
       expect.objectContaining({ category: "event", message: "link.saved", data: { count: 1 } })
     );
@@ -58,7 +63,7 @@ describe("trackEvent", () => {
   it("no-ops without a window (SSR / unconfigured)", () => {
     vi.unstubAllGlobals();
     trackEvent("snippet.saved");
-    expect(track).not.toHaveBeenCalled();
+    expect(loggerInfo).not.toHaveBeenCalled();
     expect(addBreadcrumb).not.toHaveBeenCalled();
   });
 });
@@ -87,9 +92,9 @@ describe("breadcrumb", () => {
 });
 
 describe("reportVital", () => {
-  it("rounds the value and forwards metric name + rating to both vendors", () => {
+  it("rounds the value and forwards metric name + rating as a log + breadcrumb", () => {
     reportVital({ name: "LCP", value: 1234.7, rating: "good", id: "v-1" });
-    expect(track).toHaveBeenCalledWith("web_vital", { metric: "LCP", value: 1235, rating: "good" });
+    expect(loggerInfo).toHaveBeenCalledWith("web_vital", { metric: "LCP", value: 1235, rating: "good" });
     expect(addBreadcrumb).toHaveBeenCalledWith(
       expect.objectContaining({ category: "web-vital", message: "LCP", data: { metric: "LCP", value: 1235, rating: "good" } })
     );

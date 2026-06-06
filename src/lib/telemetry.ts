@@ -3,17 +3,21 @@
 // through here, so the rest of the app never imports a vendor SDK directly and
 // PII scrubbing lives in exactly one place ("centralize before fanning out").
 //
-// Vendors (chosen in the instrumentation proposal):
-//   - Sentry (@sentry/nextjs)  — errors + breadcrumbs ("what broke" + "the trail").
-//   - Vercel Analytics         — product events + web-vitals ("what users do").
+// ONE vendor: Sentry (@sentry/nextjs). The four pillars map to:
+//   - errors            -> captureError()      -> Sentry.captureException
+//   - breadcrumbs/trail -> breadcrumb()        -> Sentry.addBreadcrumb
+//   - product events    -> trackEvent()        -> Sentry.logger.info  (Structured
+//       Logs, GA 2025: separate quota from errors, queryable custom attributes,
+//       trace-connected). NOT captureMessage — that would create an Issue per
+//       event and burn the error quota.
+//   - web vitals        -> reportVital()       -> Sentry.logger.info
 //
-// Both are gated on a real `window` so importing this module during SSR (or in a
-// node unit test, or before Sentry.init runs) is a harmless no-op. Sentry's own
-// init is gated on NEXT_PUBLIC_SENTRY_DSN in instrumentation-client.ts; an
+// Everything is gated on a real `window`, so importing this module during SSR (or
+// in a node unit test, or before Sentry.init runs) is a harmless no-op. Sentry's
+// own init is gated on NEXT_PUBLIC_SENTRY_DSN in instrumentation-client.ts; an
 // uninitialised Sentry call is itself a safe no-op, so nothing leaves the client
 // until a DSN is configured.
 import * as Sentry from "@sentry/nextjs";
-import { track as vercelTrack } from "@vercel/analytics";
 
 // Closed set of product events. Typing the names keeps call sites from drifting
 // and gives us one place to see everything we emit. Grounded in the app's real
@@ -64,15 +68,15 @@ export function scrub(props?: TelemetryProps): TelemetryProps {
   return out;
 }
 
-/** Emit a product event (→ Vercel Analytics) and leave a Sentry breadcrumb so the
- *  event also shows up in the trail of any later error. */
+/** Emit a product event as a Sentry structured log (durable, queryable) and leave
+ *  a breadcrumb so the event also shows up inline in the trail of any later error. */
 export function trackEvent(event: TelemetryEvent, props?: TelemetryProps): void {
   if (!enabled()) return;
   const data = scrub(props);
   try {
-    vercelTrack(event, data);
+    Sentry.logger.info(event, data);
   } catch {
-    /* analytics must never break the app */
+    /* telemetry must never break the app */
   }
   try {
     Sentry.addBreadcrumb({ category: "event", message: event, data, level: "info" });
@@ -110,13 +114,15 @@ export interface Vital {
   id?: string;
 }
 
-/** Forward a Web Vital (LCP/INP/CLS/TTFB/FCP) to both vendors — a Vercel event
- *  for trends and a Sentry breadcrumb so vitals are visible in error context. */
+/** Forward a Web Vital (LCP/INP/CLS/TTFB/FCP) as a Sentry structured log (for
+ *  trends) plus a breadcrumb (so vitals are visible in error context). Sentry's
+ *  perf integration also samples vitals via tracing; this captures 100% of
+ *  sessions as logs, independent of the trace sample rate. */
 export function reportVital(metric: Vital): void {
   if (!enabled()) return;
   const data = { metric: metric.name, value: Math.round(metric.value), rating: metric.rating ?? null };
   try {
-    vercelTrack("web_vital", data);
+    Sentry.logger.info("web_vital", data);
   } catch {
     /* ignore */
   }
