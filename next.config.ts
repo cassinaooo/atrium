@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { withSentryConfig } from "@sentry/nextjs";
 
 const CSP = [
   "default-src 'self'",
@@ -41,4 +42,25 @@ const nextConfig: NextConfig = {
   },
 };
 
-export default nextConfig;
+// Source-map upload (so prod/preview stack traces de-minify in Sentry). Gated on
+// SENTRY_AUTH_TOKEN: with no token (local dev, CI, contributors) the build is the
+// plain config — completely unchanged, no plugin, no upload. On Vercel (token +
+// org + project injected for prod+preview) the Sentry build plugin injects debug
+// IDs and uploads maps for the matching release. We init Sentry MANUALLY in the
+// instrumentation files; this wrapper only does the build-time map upload.
+export default process.env.SENTRY_AUTH_TOKEN
+  ? withSentryConfig(nextConfig, {
+      org: process.env.SENTRY_ORG,
+      project: process.env.SENTRY_PROJECT,
+      authToken: process.env.SENTRY_AUTH_TOKEN,
+      // Visible in the Vercel build log so you can confirm uploads during setup;
+      // set `silent: true` once it's known-good to quiet the build.
+      silent: false,
+      // Upload a wider set of client bundles for better stack traces…
+      widenClientFileUpload: true,
+      // …but don't ship the .map files to users — upload to Sentry then delete.
+      sourcemaps: { deleteSourcemapsAfterUpload: true },
+      // Don't let the plugin phone home about our build.
+      telemetry: false,
+    })
+  : nextConfig;
