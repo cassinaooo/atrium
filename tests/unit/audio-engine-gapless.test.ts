@@ -148,6 +148,7 @@ const callbacks = () => ({
   onPaused: vi.fn(),
   onError: vi.fn(),
   onTrackChange: vi.fn(),
+  onEvict: vi.fn(),
 });
 
 const Q: QueueTrack[] = [
@@ -436,6 +437,7 @@ describe("audio-engine — gapless SourceBuffer overflow recovery", () => {
     expect(lastSB!.removeCalls.length).toBeGreaterThan(0); // evicted played audio
     expect(lastSB!.appended).toEqual([50, 50, 50]); // all three clips appended — none lost
     expect(cb.onError).not.toHaveBeenCalled(); // recoverable: not reported as an error
+    expect(cb.onEvict).toHaveBeenCalled(); // ...but the eviction IS surfaced (observable)
     expect(lastMS!.endOfStream).toHaveBeenCalledTimes(1); // queue completed
   });
 

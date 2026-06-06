@@ -28,6 +28,12 @@ export interface EngineCallbacks {
   // Gapless only: the playhead crossed into queue clip `index`. Lets the provider
   // sync currentIndex (highlight + MiniPlayer title) without a reload.
   onTrackChange?(index: number): void;
+  // Gapless only: played audio was evicted to free a FULL SourceBuffer. This is
+  // recovery, not an error — surfaced (as a breadcrumb, not an exception) so
+  // buffer pressure stays observable. Evictions far beyond "long snippet on a
+  // memory-tight device" flag a possible runaway-buffer regression instead of
+  // being silently papered over by the recovery.
+  onEvict?(detail: { start: number; end: number }): void;
 }
 
 export interface AudioEngine {
@@ -430,6 +436,7 @@ class Engine implements AudioEngine {
     } catch {
       return false;
     }
+    this.cb?.onEvict?.({ start, end });
     return true;
   }
 
@@ -539,8 +546,14 @@ class Engine implements AudioEngine {
   }
 }
 
-// A full-SourceBuffer append rejection. The DOMException name is stable across
-// browsers (the legacy numeric code 22 is not), so match on the name.
+// A full-SourceBuffer append rejection. Match on the DOMException name (the legacy
+// numeric code 22 isn't reliable across browsers). Per the MSE spec, appendBuffer
+// throws QuotaExceededError ONLY for the buffer-full condition — InvalidStateError
+// / TypeError cover every other failure, so this can't mask an unrelated error.
+// CAVEAT: "QuotaExceededError" is a generic platform name (localStorage/IndexedDB
+// throw it too); it's unambiguous here ONLY because the catch wraps a single
+// appendBuffer() call. Keep that try block scoped to the append — don't add other
+// work inside it, or the name match could start catching the wrong thing.
 function isQuotaError(e: unknown): boolean {
   return !!e && typeof e === "object" && (e as { name?: string }).name === "QuotaExceededError";
 }
