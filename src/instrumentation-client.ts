@@ -9,7 +9,13 @@
 // via withSentryConfig so the build is never wrapped (no source-map upload step
 // that can break the Next build) — source-map upload is a deliberate later slice.
 import * as Sentry from "@sentry/nextjs";
+// Offline transport lives in the browser SDK (re-exported into the client bundle).
+// It queues events in IndexedDB while offline and flushes on reconnect — without
+// it, errors that happen WHILE disconnected (the disconnection-correlated ones we
+// most want) are silently dropped.
+import { makeBrowserOfflineTransport, makeFetchTransport } from "@sentry/browser";
 import { breadcrumb } from "@/lib/telemetry";
+import { registerLifecycle } from "@/lib/lifecycle";
 
 const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
 
@@ -21,8 +27,15 @@ if (dsn) {
     tracesSampleRate: 0.1,
     // Anonymous posture: never attach IP/cookies/user identifiers.
     sendDefaultPii: false,
+    // Survive disconnections: queue offline, flush on reconnect.
+    transport: makeBrowserOfflineTransport(makeFetchTransport),
   });
 }
+
+// Lifecycle + connectivity instrumentation runs regardless of Sentry DSN — the
+// product events still flow to Vercel, and the seam no-ops cleanly if neither
+// vendor is configured.
+registerLifecycle();
 
 // Navigation breadcrumbs — the trail that leads to an error. Path only (no query
 // string), so we never capture content that a saved link/snippet might put in the
