@@ -43,6 +43,22 @@ if (settings) {
     enableLogs: true,
     // Survive disconnections: queue offline, flush on reconnect.
     transport: makeBrowserOfflineTransport(makeFetchTransport),
+    // Sentry auto-records fetch/xhr/navigation breadcrumbs with the FULL url — which
+    // can carry content/PII (e.g. /api/shares/recipient?email=…). Strip the query so
+    // these incidental breadcrumbs stay anonymous on every event. (The deliberate,
+    // consented request-failure capture in captureRequestFailure keeps full detail.)
+    beforeBreadcrumb(crumb) {
+      const data = crumb.data as { url?: unknown } | undefined;
+      if (data && typeof data.url === "string") {
+        try {
+          const u = new URL(data.url, "http://localhost");
+          data.url = u.origin === "http://localhost" ? u.pathname : `${u.origin}${u.pathname}`;
+        } catch {
+          /* leave non-URL strings alone */
+        }
+      }
+      return crumb;
+    },
   });
 }
 

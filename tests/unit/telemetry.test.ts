@@ -22,7 +22,14 @@ vi.mock("@sentry/nextjs", () => ({
   init: vi.fn(),
 }));
 
-import { scrub, trackEvent, captureError, breadcrumb, reportVital } from "@/lib/telemetry";
+import {
+  scrub,
+  trackEvent,
+  captureError,
+  breadcrumb,
+  reportVital,
+  captureRequestFailure,
+} from "@/lib/telemetry";
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -78,6 +85,54 @@ describe("captureError", () => {
   it("no-ops without a window", () => {
     vi.unstubAllGlobals();
     captureError(new Error("x"));
+    expect(captureException).not.toHaveBeenCalled();
+  });
+});
+
+describe("captureRequestFailure", () => {
+  it("attaches the request line, status, and RAW bodies/url — the deliberate PII exception", () => {
+    const err = new Error("HTTP 500 POST /api/items/link");
+    captureRequestFailure(err, {
+      requestId: "rid",
+      method: "POST",
+      url: "https://app/api/shares/recipient?email=a@b.c", // full url incl. query, kept on purpose
+      status: 500,
+      requestBody: '{"url":"https://secret"}',
+      responseBody: '{"error":"x"}',
+    });
+    expect(captureException).toHaveBeenCalledWith(
+      err,
+      expect.objectContaining({
+        tags: { request_failed: "true", request_id: "rid" },
+        extra: expect.objectContaining({
+          requestId: "rid",
+          method: "POST",
+          url: "https://app/api/shares/recipient?email=a@b.c",
+          status: 500,
+          requestBody: '{"url":"https://secret"}', // NOT scrubbed — unlike captureError
+          responseBody: '{"error":"x"}',
+        }),
+      })
+    );
+  });
+
+  it("caps very large bodies", () => {
+    const big = "x".repeat(5000);
+    captureRequestFailure(new Error("e"), {
+      requestId: "r",
+      method: "POST",
+      url: "/api/x",
+      status: 500,
+      requestBody: big,
+    });
+    const opts = captureException.mock.calls[0][1] as { extra: { requestBody: string } };
+    expect(opts.extra.requestBody.length).toBeLessThan(5000);
+    expect(opts.extra.requestBody).toContain("more)");
+  });
+
+  it("no-ops without a window (SSR / unconfigured)", () => {
+    vi.unstubAllGlobals();
+    captureRequestFailure(new Error("e"), { requestId: "r", method: "GET", url: "/x", status: null });
     expect(captureException).not.toHaveBeenCalled();
   });
 });
