@@ -109,9 +109,9 @@ export interface RequestFailureContext {
  * via `requestId` (echoed in the `x-request-id` response header).
  *
  * PII NOTE: this captures user content/PII by design and is gated behind user
- * consent at login (planned). It's localized HERE so the PII-capturing surface is
- * auditable and can be switched off in exactly one spot. Incidental auto-breadcrumbs
- * are query-stripped in instrumentation-client.ts; this channel keeps the detail.
+ * consent at login (planned). It's localized HERE so the deliberate, body-carrying
+ * capture is easy to find — though note telemetry generally now forwards data as-is
+ * (no scrub, breadcrumb URLs not stripped), so consent is the real gate.
  */
 export function captureRequestFailure(error: unknown, ctx: RequestFailureContext): void {
   if (!enabled()) return;
