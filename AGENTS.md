@@ -23,7 +23,7 @@ Tests that exercise the real unauthenticated flow (`tests/integration/ui/login.s
 Backend telemetry is covered by `logger`/`withLogging` (→ Vercel logs) + Supabase logs.
 **Client** telemetry goes through ONE seam: **`src/lib/telemetry.ts`**, backed by ONE
 vendor: **Sentry** (`@sentry/nextjs`). App code must import the seam, never the SDK
-directly — that keeps PII scrubbing in one place and the vendor swappable.
+directly — that keeps the vendor swappable and PII-handling decisions in one place.
 
 - `trackEvent(name, props)` — typed product events (`link.saved`, `snippet.saved`,
   `snippet.played`, `share.*`, `app.*`) → **`Sentry.logger.info`** (Structured Logs:
@@ -32,9 +32,24 @@ directly — that keeps PII scrubbing in one place and the vendor swappable.
 - `captureError(err, ctx)` / `breadcrumb(cat, msg, data)` — → Sentry errors/breadcrumbs.
 - `reportVital(metric)` — Web Vitals → `Sentry.logger.info` (100% of sessions, vs the
   10% trace sample). `WebVitalsReporter` in the layout feeds it via `useReportWebVitals`.
-- **`scrub()`** drops any prop whose key looks like content/PII (url/title/body/email/…)
-  and all non-primitives — anonymous posture, **never** capture saved content. Add new
-  event names to the `TelemetryEvent` union, not as free strings.
+- Props are forwarded to Sentry **as-is** — there is no key-based PII filter (the previous
+  anonymous `scrub()` was removed). Callers decide what to pass; `TelemetryProps` keeps
+  values to bounded primitives by type. Add new event names to the `TelemetryEvent` union,
+  not as free strings.
+- **`captureRequestFailure(err, ctx)`** captures user content/PII by design: it attaches the
+  full request URL + request/response **bodies** (raw, capped) so
+  a swallowed save/share/reorder failure is debuggable end-to-end. Client API calls go
+  through **`apiFetch`** (`src/lib/api-fetch.ts`), which tags each request with
+  `x-request-id` and calls this on a network error / non-2xx; **`withLogging`** logs the
+  matching request/response bodies server-side (text only — never the TTS audio) under the
+  same id, so Sentry (stack) ↔ Vercel logs (bodies) correlate. PII-bearing, so it's meant
+  to be **consent-gated** at login.
+- **Posture: full capture, prune later.** The goal is to see every piece of data in & out —
+  requests, user actions, lifecycle/interrupts. There is no anonymous filtering: `scrub()` is
+  gone and Sentry breadcrumb URLs are not query-stripped, so PII (saved links, emails) can
+  appear. The one exception: **never log audio bytes** — `withLogging` skips binary bodies
+  (the TTS `audio/mp4` stream); audio is recovered from the content-addressed cache instead.
+  PII capture is gated by login **consent**; excessive signal gets pruned as the app matures.
 
 Wiring: `src/instrumentation-client.ts` (gated `Sentry.init` with `enableLogs` + offline
 transport + `registerLifecycle()` + nav breadcrumbs), `src/instrumentation.ts`
