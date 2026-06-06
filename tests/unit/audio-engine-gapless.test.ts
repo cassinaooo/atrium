@@ -149,6 +149,7 @@ const callbacks = () => ({
   onError: vi.fn(),
   onTrackChange: vi.fn(),
   onEvict: vi.fn(),
+  onModeUnsupported: vi.fn(),
 });
 
 const Q: QueueTrack[] = [
@@ -457,6 +458,117 @@ describe("audio-engine — gapless SourceBuffer overflow recovery", () => {
     expect(cb.onError).toHaveBeenCalledTimes(1); // reported exactly once
     expect(lastSB!.appended).toEqual([50, 50]); // stalled before clip 3; chunk not dropped
     expect(lastMS!.endOfStream).not.toHaveBeenCalled();
+  });
+});
+
+// If the SourceBuffer rejects 'sequence' mode, the gapless concat assumption is at
+// risk. It's non-fatal (the engine carries on), but it must SURFACE — otherwise a
+// real engine incompatibility hides behind the swallowed setter error.
+describe("audio-engine — gapless SourceBuffer rejecting 'sequence' mode", () => {
+  const realFetch = global.fetch;
+  let lastMS: ModeRejectMediaSource | null = null;
+
+  // A SourceBuffer whose `mode` setter throws (some engines reject 'sequence').
+  class ModeRejectSourceBuffer {
+    updating = false;
+    private _mode: "segments" | "sequence" = "segments";
+    private end = 0;
+    private listeners: Record<string, Array<() => void>> = {};
+    appended: number[] = [];
+    get mode() {
+      return this._mode;
+    }
+    set mode(_v: "segments" | "sequence") {
+      throw new DOMException("sequence mode unsupported", "InvalidAccessError");
+    }
+    addEventListener(t: string, h: () => void) {
+      (this.listeners[t] ||= []).push(h);
+    }
+    removeEventListener(t: string, h: () => void) {
+      this.listeners[t] = (this.listeners[t] || []).filter((x) => x !== h);
+    }
+    appendBuffer(chunk: BufferSource) {
+      const len = (chunk as Uint8Array).byteLength;
+      this.appended.push(len);
+      this.updating = true;
+      queueMicrotask(() => {
+        this.end += len / 100;
+        this.updating = false;
+        (this.listeners["updateend"] || []).forEach((h) => h());
+      });
+    }
+    get buffered() {
+      return { length: this.end > 0 ? 1 : 0, start: () => 0, end: () => this.end } as unknown as TimeRanges;
+    }
+    abort() {}
+    remove() {}
+  }
+
+  class ModeRejectMediaSource {
+    static isTypeSupported = vi.fn((m: string) => m === MIME);
+    readyState: "closed" | "open" | "ended" = "closed";
+    sourceBuffers: ModeRejectSourceBuffer[] = [];
+    private listeners: Record<string, Array<() => void>> = {};
+    endOfStream = vi.fn(() => {
+      this.readyState = "ended";
+    });
+    addEventListener(t: string, h: () => void) {
+      (this.listeners[t] ||= []).push(h);
+    }
+    removeEventListener(t: string, h: () => void) {
+      this.listeners[t] = (this.listeners[t] || []).filter((x) => x !== h);
+    }
+    addSourceBuffer(mime: string) {
+      if (mime !== MIME) throw new Error("unsupported mime " + mime);
+      const sb = new ModeRejectSourceBuffer();
+      this.sourceBuffers.push(sb);
+      return sb as unknown as SourceBuffer;
+    }
+    _open() {
+      this.readyState = "open";
+      (this.listeners["sourceopen"] || []).forEach((h) => h());
+    }
+  }
+
+  beforeEach(() => {
+    lastMS = null;
+    const Ctor = function (this: unknown) {
+      const ms = new ModeRejectMediaSource();
+      lastMS = ms;
+      return ms;
+    } as unknown as typeof MediaSource;
+    (Ctor as unknown as { isTypeSupported: typeof ModeRejectMediaSource.isTypeSupported }).isTypeSupported =
+      ModeRejectMediaSource.isTypeSupported;
+    (window as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    (global as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    global.URL.createObjectURL = vi.fn(() => "blob:fake");
+    global.URL.revokeObjectURL = vi.fn();
+    global.fetch = fetchReturning({
+      "/api/snippets/a/tts?v=1": 50,
+      "/api/snippets/b/tts?v=1": 50,
+      "/api/snippets/c/tts?v=1": 50,
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+    delete (window as unknown as { MediaSource?: unknown }).MediaSource;
+    delete (global as unknown as { MediaSource?: unknown }).MediaSource;
+    vi.clearAllMocks();
+  });
+
+  it("surfaces onModeUnsupported but carries on appending the queue (non-fatal)", async () => {
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+
+    expect(cb.onModeUnsupported).toHaveBeenCalledWith({ requested: "sequence", actual: "segments" });
+    expect(cb.onError).not.toHaveBeenCalled(); // mode rejection is non-fatal
+    expect(lastMS!.sourceBuffers[0].appended).toEqual([50, 50, 50]); // still appended
   });
 });
 

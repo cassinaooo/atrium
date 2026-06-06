@@ -34,6 +34,11 @@ export interface EngineCallbacks {
   // memory-tight device" flag a possible runaway-buffer regression instead of
   // being silently papered over by the recovery.
   onEvict?(detail: { start: number; end: number }): void;
+  // Gapless only: the SourceBuffer rejected 'sequence' mode (the gapless concat
+  // assumption). Usually non-fatal — the engine fixes the mode and concatenation
+  // still works — but surfaced (breadcrumb, not exception) so a real engine
+  // incompatibility shows up instead of hiding behind the swallowed setter error.
+  onModeUnsupported?(detail: { requested: string; actual: string }): void;
 }
 
 export interface AudioEngine {
@@ -305,7 +310,9 @@ class Engine implements AudioEngine {
         try {
           sb.mode = "sequence";
         } catch {
-          /* some engines fix the mode; concatenation still works */
+          // Some engines fix the mode; concatenation still works. Surface it so a
+          // real incompatibility isn't hidden by the swallow.
+          this.cb?.onModeUnsupported?.({ requested: "sequence", actual: sb.mode });
         }
         if (this.gap) this.gap.sb = sb;
         sb.addEventListener("updateend", this.pump);

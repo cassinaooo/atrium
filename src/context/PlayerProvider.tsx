@@ -103,6 +103,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // pressure visible — so eviction can't silently mask a runaway-buffer bug.
       onEvict: ({ start, end }) =>
         breadcrumb("audio", "buffer.evict", { fromSec: Math.round(start), toSec: Math.round(end) }),
+      // The SourceBuffer rejected 'sequence' mode — gapless concat may be degraded.
+      // Breadcrumb (not an error) so a real engine incompatibility is visible.
+      onModeUnsupported: ({ requested, actual }) =>
+        breadcrumb("audio", "sourcebuffer.mode_unsupported", { requested, actual }),
     });
     return () => {
       engine.destroy();
