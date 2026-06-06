@@ -1,8 +1,8 @@
 locals {
-  project_id     = vercel_project.reader_app.id
-  team_id        = var.vercel_team_id
-  prod_preview   = toset(["production", "preview"])
-  proxy_url      = "https://reader-app-six-tau.vercel.app/api/auth"
+  project_id   = vercel_project.reader_app.id
+  team_id      = var.vercel_team_id
+  prod_preview = toset(["production", "preview"])
+  proxy_url    = "https://reader-app-six-tau.vercel.app/api/auth"
 }
 
 # ── Shared secrets (production + preview) ────────────────────────────────────
@@ -109,46 +109,57 @@ resource "vercel_project_environment_variable" "disable_auth" {
   target     = toset(["preview"])
 }
 
-# ── Sentry source-map upload (build-time) ─────────────────────────────────────
-#
-# next.config.ts engages the Sentry build plugin (uploads source maps so
-# prod/preview stack traces de-minify) ONLY when SENTRY_CI_AUTH_TOKEN is set. The
-# NEXT_PUBLIC_SENTRY_DSN / SENTRY_DSN vars (runtime telemetry) are managed
-# separately. To enable source maps:
-#   1. Create the Secret Manager secret `SENTRY_CI_AUTH_TOKEN` (a Sentry auth token
-#      scoped to project:releases) in project reader-app-496702.
-#   2. Replace the org/project SLUGS below — NOT the numeric IDs in the DSN; find
-#      them at sentry.io/organizations/<org-slug>/projects/<project-slug>/.
-#   3. Uncomment this block and `terraform apply`.
-# Left commented so `terraform plan` doesn't fail reading a secret that doesn't
-# exist yet (which would redden the Terraform workflow).
-#
-# data "google_secret_manager_secret_version" "sentry_ci_auth_token" {
-#   secret  = "SENTRY_CI_AUTH_TOKEN"
-#   project = "reader-app-496702"
-# }
-#
-# resource "vercel_project_environment_variable" "sentry_ci_auth_token" {
-#   project_id = local.project_id
-#   team_id    = local.team_id
-#   key        = "SENTRY_CI_AUTH_TOKEN"
-#   value      = data.google_secret_manager_secret_version.sentry_ci_auth_token.secret_data
-#   target     = local.prod_preview
-#   sensitive  = true
-# }
-#
-# resource "vercel_project_environment_variable" "sentry_org" {
-#   project_id = local.project_id
-#   team_id    = local.team_id
-#   key        = "SENTRY_ORG"
-#   value      = "your-sentry-org-slug"
-#   target     = local.prod_preview
-# }
-#
-# resource "vercel_project_environment_variable" "sentry_project" {
-#   project_id = local.project_id
-#   team_id    = local.team_id
-#   key        = "SENTRY_PROJECT"
-#   value      = "your-sentry-project-slug"
-#   target     = local.prod_preview
-# }
+# ── Sentry (client instrumentation) ───────────────────────────────────────────
+# All values sourced from Secret Manager (source of truth), same pattern as
+# GOOGLE_APPLICATION_CREDENTIALS_JSON above. Data sources are in main.tf.
+
+# DSN → two Vercel vars with the SAME value: the client one (NEXT_PUBLIC_, inlined
+# into the browser bundle) and the server one (Next.js runtime / onRequestError).
+resource "vercel_project_environment_variable" "next_public_sentry_dsn" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "NEXT_PUBLIC_SENTRY_DSN"
+  value      = data.google_secret_manager_secret_version.sentry_dsn.secret_data
+  target     = local.prod_preview
+  sensitive  = true
+}
+
+resource "vercel_project_environment_variable" "sentry_dsn" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "SENTRY_DSN"
+  value      = data.google_secret_manager_secret_version.sentry_dsn.secret_data
+  target     = local.prod_preview
+  sensitive  = true
+}
+
+# Build-time source-map upload token. SM secret `SENTRY_CI_AUTH_TOKEN` → Vercel
+# env var of the same name (next.config.ts reads it and passes it to the Sentry
+# build plugin explicitly). Only engages the plugin when present, so prod+preview
+# get de-minified stack traces.
+resource "vercel_project_environment_variable" "sentry_ci_auth_token" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "SENTRY_CI_AUTH_TOKEN"
+  value      = data.google_secret_manager_secret_version.sentry_ci_auth_token.secret_data
+  target     = local.prod_preview
+  sensitive  = true
+}
+
+resource "vercel_project_environment_variable" "sentry_org" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "SENTRY_ORG"
+  value      = data.google_secret_manager_secret_version.sentry_org.secret_data
+  target     = local.prod_preview
+  sensitive  = true
+}
+
+resource "vercel_project_environment_variable" "sentry_project" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "SENTRY_PROJECT"
+  value      = data.google_secret_manager_secret_version.sentry_project.secret_data
+  target     = local.prod_preview
+  sensitive  = true
+}
