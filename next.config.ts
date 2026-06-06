@@ -53,9 +53,9 @@ export default process.env.SENTRY_CI_AUTH_TOKEN
       org: process.env.SENTRY_ORG,
       project: process.env.SENTRY_PROJECT,
       authToken: process.env.SENTRY_CI_AUTH_TOKEN,
-      // Visible in the Vercel build log so you can confirm uploads during setup;
-      // set `silent: true` once it's known-good to quiet the build.
-      silent: false,
+      // Upload confirmed known-good on the first prod deploy (PR #56); kept quiet
+      // now so the Sentry plugin's source-map chatter doesn't clutter the build log.
+      silent: true,
       // Upload a wider set of client bundles for better stack traces…
       widenClientFileUpload: true,
       // …but don't ship the .map files to users — upload to Sentry then delete.
