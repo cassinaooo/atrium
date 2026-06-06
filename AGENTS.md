@@ -43,9 +43,13 @@ directly — that keeps the vendor swappable and PII-handling decisions in one p
   `x-request-id` and calls this on a network error / non-2xx; **`withLogging`** logs the
   matching request/response bodies server-side (text only — never the TTS audio) under the
   same id, so Sentry (stack) ↔ Vercel logs (bodies) correlate. PII-bearing, so it's meant
-  to be **consent-gated** at login; until then it's localized here to stay auditable.
-  Incidental Sentry breadcrumb URLs are query-stripped (`beforeBreadcrumb`) so only this
-  consented channel carries detail.
+  to be **consent-gated** at login.
+- **Posture: full capture, prune later.** The goal is to see every piece of data in & out —
+  requests, user actions, lifecycle/interrupts. There is no anonymous filtering: `scrub()` is
+  gone and Sentry breadcrumb URLs are not query-stripped, so PII (saved links, emails) can
+  appear. The one exception: **never log audio bytes** — `withLogging` skips binary bodies
+  (the TTS `audio/mp4` stream); audio is recovered from the content-addressed cache instead.
+  PII capture is gated by login **consent**; excessive signal gets pruned as the app matures.
 
 Wiring: `src/instrumentation-client.ts` (gated `Sentry.init` with `enableLogs` + offline
 transport + `registerLifecycle()` + nav breadcrumbs), `src/instrumentation.ts`
