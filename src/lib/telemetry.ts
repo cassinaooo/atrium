@@ -25,6 +25,11 @@ export type TelemetryEvent =
   | "share.sent"
   | "share.accepted"
   | "share.rejected"
+  // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
+  | "app.launched"
+  | "app.installed"
+  | "app.online"
+  | "app.offline"
   | "web_vital";
 
 // Only bounded primitives ever leave the client — never objects, arrays, or the
