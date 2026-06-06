@@ -16,13 +16,24 @@ import * as Sentry from "@sentry/nextjs";
 import { makeBrowserOfflineTransport, makeFetchTransport } from "@sentry/browser";
 import { breadcrumb } from "@/lib/telemetry";
 import { registerLifecycle } from "@/lib/lifecycle";
+import { resolveSentrySettings } from "@/lib/sentry-config";
 
-const dsn = process.env.NEXT_PUBLIC_SENTRY_DSN;
+// NEXT_PUBLIC_* read by direct member access here so Next inlines them into the
+// client bundle; the helper just decides on/off + environment. Runs in dev,
+// preview and prod (tagged accordingly); the Playwright webServer sets
+// NEXT_PUBLIC_SENTRY_DISABLED=1 so automated tests stay out of the stream.
+const settings = resolveSentrySettings({
+  dsn: process.env.NEXT_PUBLIC_SENTRY_DSN,
+  disabled: process.env.NEXT_PUBLIC_SENTRY_DISABLED,
+  environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
+  vercelEnv: process.env.NEXT_PUBLIC_VERCEL_ENV,
+  nodeEnv: process.env.NODE_ENV,
+});
 
-if (dsn) {
+if (settings) {
   Sentry.init({
-    dsn,
-    environment: process.env.NEXT_PUBLIC_VERCEL_ENV ?? process.env.NODE_ENV,
+    dsn: settings.dsn,
+    environment: settings.environment,
     // Modest tracing sample — perf signal without flooding the free tier.
     tracesSampleRate: 0.1,
     // Anonymous posture: never attach IP/cookies/user identifiers.

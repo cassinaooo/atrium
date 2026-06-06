@@ -31,6 +31,11 @@ export default defineConfig({
         url: "http://localhost:3000",
         reuseExistingServer: true,
         timeout: 120_000,
-        env: { DISABLE_AUTH: "true" },
+        // DISABLE_AUTH: stub auth for authenticated-flow tests.
+        // NEXT_PUBLIC_SENTRY_DISABLED: kill-switch so the test dev server never
+        // sends telemetry even if a DSN is set in .env.local — keeps automated
+        // runs out of the dev/preview/prod Sentry streams. A real env var beats
+        // .env.local in Next, so this wins.
+        env: { DISABLE_AUTH: "true", NEXT_PUBLIC_SENTRY_DISABLED: "1" },
       },
 });

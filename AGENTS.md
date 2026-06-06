@@ -44,8 +44,17 @@ render errors — Next 16 passes **`unstable_retry`**, not `reset`), `src/lib/li
 Audio-engine failures are captured at the `PlayerProvider` `onError` seam with the
 `gapless`/native strategy.
 
-**Everything is gated on a real `window` + `NEXT_PUBLIC_SENTRY_DSN`**, so with no DSN
-(local/CI) it's a complete no-op. Egress is direct-to-Sentry, so `next.config.ts` CSP
+**Environments.** `src/lib/sentry-config.ts` (`resolveSentrySettings`, unit-tested) is
+the shared on/off + environment decision for both entry files. Sentry runs in **dev,
+preview and prod**, tagged by environment so streams stay separate: `production`/`preview`
+from `VERCEL_ENV`/`NEXT_PUBLIC_VERCEL_ENV` on Vercel, `development` under local `next dev`
+(put the DSN in `.env.local` to opt in locally). Override the name with
+`NEXT_PUBLIC_SENTRY_ENVIRONMENT`. **Automated tests are excluded** via
+`NEXT_PUBLIC_SENTRY_DISABLED=1`, which `playwright.config.ts` sets on its dev server
+(Vitest never loads the instrumentation entry points, so it's already inert).
+
+**Everything is gated on a real `window` + a DSN** (and the kill-switch), so with no DSN
+it's a complete no-op. Egress is direct-to-Sentry, so `next.config.ts` CSP
 `connect-src` must keep the `*.sentry.io` grant — same class of silent-failure as the
 `media-src blob:` gotcha; guarded by `tests/unit/csp-telemetry.test.ts`. `/dev/crash`
 is a diagnostic route (404s in prod) that exercises the error boundary. Sentry is the

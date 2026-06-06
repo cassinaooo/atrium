@@ -1,16 +1,24 @@
 // Server-side instrumentation entry point (Next.js file convention). Initialises
 // Sentry for the Node and Edge runtimes and forwards uncaught request errors to
-// it via the `onRequestError` hook. Like the client side this is gated on a DSN,
-// so without one configured it's a complete no-op.
+// it via the `onRequestError` hook. Shares the on/off + environment decision with
+// the client via resolveSentrySettings, so without a DSN (or with the test
+// kill-switch) it's a complete no-op.
 import * as Sentry from "@sentry/nextjs";
+import { resolveSentrySettings } from "@/lib/sentry-config";
 
 export async function register(): Promise<void> {
-  const dsn = process.env.SENTRY_DSN ?? process.env.NEXT_PUBLIC_SENTRY_DSN;
-  if (!dsn) return;
+  const settings = resolveSentrySettings({
+    dsn: process.env.SENTRY_DSN ?? process.env.NEXT_PUBLIC_SENTRY_DSN,
+    disabled: process.env.SENTRY_DISABLED ?? process.env.NEXT_PUBLIC_SENTRY_DISABLED,
+    environment: process.env.SENTRY_ENVIRONMENT ?? process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT,
+    vercelEnv: process.env.VERCEL_ENV,
+    nodeEnv: process.env.NODE_ENV,
+  });
+  if (!settings) return;
   if (process.env.NEXT_RUNTIME === "nodejs" || process.env.NEXT_RUNTIME === "edge") {
     Sentry.init({
-      dsn,
-      environment: process.env.VERCEL_ENV ?? process.env.NODE_ENV,
+      dsn: settings.dsn,
+      environment: settings.environment,
       tracesSampleRate: 0.1,
       sendDefaultPii: false,
       enableLogs: true,
