@@ -17,6 +17,7 @@ import {
   setMediaSessionPositionState,
 } from "@/lib/media-session";
 import MiniPlayer from "@/components/MiniPlayer";
+import { captureError, breadcrumb, trackEvent } from "@/lib/telemetry";
 
 interface PlayerContextValue {
   state: PlayerState;
@@ -72,15 +73,29 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     if (!audioRef.current) return;
     const engine = createAudioEngine();
     engineRef.current = engine;
+    // The playback strategy (gapless MSE vs native) is the single most useful bit
+    // of context for the device-only audio bugs CI can't reproduce — record it.
+    breadcrumb("audio", "engine.ready", { gapless: engine.gapless });
     engine.attach(audioRef.current, {
       onTime: (currentTime, duration) => dispatch({ type: "TIME", currentTime, duration }),
       onBuffered: (buffered) => dispatch({ type: "BUFFERED", buffered }),
       onEnded: () => dispatch({ type: "ENDED" }),
       onPlaying: () => dispatch({ type: "PLAY" }),
       onPaused: () => dispatch({ type: "PAUSE" }),
-      onError: () => dispatch({ type: "ERROR" }),
+      // Every engine error path (MSE append/quota, fetch underrun, element error)
+      // funnels here. Capture with the strategy + MediaError code so an iOS
+      // background underrun arrives with enough context to act on.
+      onError: (err) => {
+        captureError(err, {
+          context: "audio-engine",
+          strategy: engine.gapless ? "gapless" : "native",
+          mediaErrorCode: audioRef.current?.error?.code ?? null,
+        });
+        dispatch({ type: "ERROR" });
+      },
       onTrackChange: (index) => {
         engineIndexRef.current = index;
+        breadcrumb("audio", "track.change", { index });
         dispatch({ type: "TRACK_CHANGED", index });
       },
     });
@@ -166,8 +181,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     state,
     canNext: canNext(state),
     canPrev: canPrev(state),
-    playQueue: (tracks, startIndex = 0) => dispatch({ type: "SET_QUEUE", tracks, startIndex }),
-    playSnippet: (track) => dispatch({ type: "SET_QUEUE", tracks: [track], startIndex: 0 }),
+    playQueue: (tracks, startIndex = 0) => {
+      trackEvent("snippet.played", { tracks: tracks.length, startIndex });
+      dispatch({ type: "SET_QUEUE", tracks, startIndex });
+    },
+    playSnippet: (track) => {
+      trackEvent("snippet.played", { tracks: 1, startIndex: 0 });
+      dispatch({ type: "SET_QUEUE", tracks: [track], startIndex: 0 });
+    },
     toggle: () => dispatch(state.isPlaying ? { type: "PAUSE" } : { type: "PLAY" }),
     next: () => dispatch({ type: "NEXT" }),
     prev: () => dispatch({ type: "PREV" }),

@@ -18,6 +18,61 @@ Tests that exercise the real unauthenticated flow (`tests/integration/ui/login.s
 
 `src/lib/logger.ts` emits structured JSON to stdout (one line per event). API routes wrapped with `withLogging` get `api.request`/`api.response` automatically. To consume logs in a test or debug session, capture stdout to a file (`/run-with-logs` does this).
 
+## Client instrumentation (errors / events / perf / breadcrumbs)
+
+Backend telemetry is covered by `logger`/`withLogging` (→ Vercel logs) + Supabase logs.
+**Client** telemetry goes through ONE seam: **`src/lib/telemetry.ts`**, backed by ONE
+vendor: **Sentry** (`@sentry/nextjs`). App code must import the seam, never the SDK
+directly — that keeps PII scrubbing in one place and the vendor swappable.
+
+- `trackEvent(name, props)` — typed product events (`link.saved`, `snippet.saved`,
+  `snippet.played`, `share.*`, `app.*`) → **`Sentry.logger.info`** (Structured Logs:
+  separate quota from errors, queryable attributes) + a breadcrumb. **Not**
+  `captureMessage` (that creates an Issue per event and burns the error quota).
+- `captureError(err, ctx)` / `breadcrumb(cat, msg, data)` — → Sentry errors/breadcrumbs.
+- `reportVital(metric)` — Web Vitals → `Sentry.logger.info` (100% of sessions, vs the
+  10% trace sample). `WebVitalsReporter` in the layout feeds it via `useReportWebVitals`.
+- **`scrub()`** drops any prop whose key looks like content/PII (url/title/body/email/…)
+  and all non-primitives — anonymous posture, **never** capture saved content. Add new
+  event names to the `TelemetryEvent` union, not as free strings.
+
+Wiring: `src/instrumentation-client.ts` (gated `Sentry.init` with `enableLogs` + offline
+transport + `registerLifecycle()` + nav breadcrumbs), `src/instrumentation.ts`
+(server/edge Sentry + `onRequestError`), `src/app/{error,global-error}.tsx` (capture
+render errors — Next 16 passes **`unstable_retry`**, not `reset`), `src/lib/lifecycle.ts`
+(foreground/background, Page Lifecycle freeze/resume, online/offline, PWA install).
+Audio-engine failures are captured at the `PlayerProvider` `onError` seam with the
+`gapless`/native strategy.
+
+**Environments.** `src/lib/sentry-config.ts` (`resolveSentrySettings`, unit-tested) is
+the shared on/off + environment decision for both entry files. Sentry runs in **dev,
+preview and prod**, tagged by environment so streams stay separate: `production`/`preview`
+from `VERCEL_ENV`/`NEXT_PUBLIC_VERCEL_ENV` on Vercel, `development` under local `next dev`
+(put the DSN in `.env.local` to opt in locally). Override the name with
+`NEXT_PUBLIC_SENTRY_ENVIRONMENT`. **Automated tests are excluded** via
+`NEXT_PUBLIC_SENTRY_DISABLED=1`, which `playwright.config.ts` sets on its dev server
+(Vitest never loads the instrumentation entry points, so it's already inert).
+
+**Everything is gated on a real `window` + a DSN** (and the kill-switch), so with no DSN
+it's a complete no-op. Egress is direct-to-Sentry, so `next.config.ts` CSP
+`connect-src` must keep the `*.sentry.io` grant — same class of silent-failure as the
+`media-src blob:` gotcha; guarded by `tests/unit/csp-telemetry.test.ts`. `/dev/crash`
+is a diagnostic route (404s in prod) that exercises the error boundary. Sentry is the
+only telemetry vendor today; product-analytics tooling (funnels/retention) is a
+deliberate later add behind the same seam (PostHog was the leading candidate).
+
+**Source maps.** `next.config.ts` wraps the config in `withSentryConfig` to upload
+source maps (de-minified prod/preview stack traces), but **only when `SENTRY_CI_AUTH_TOKEN`
+is set** — tokenless builds (local/CI) get the plain config, fully unchanged (guarded by
+`tests/unit/sourcemaps-config.test.ts`). On Vercel (prod+preview) the build sees
+`SENTRY_CI_AUTH_TOKEN` + `SENTRY_ORG` + `SENTRY_PROJECT`, and the runtime sees
+`NEXT_PUBLIC_SENTRY_DSN` + `SENTRY_DSN` — all wired from **Secret Manager** via Terraform
+(`terraform/main.tf` data sources → `terraform/env_vars.tf` Vercel env vars, same pattern
+as `GOOGLE_APPLICATION_CREDENTIALS_JSON`), not tfvars or manual dashboard entries. Upload failures are non-fatal (a bad
+token / Sentry outage won't break a deploy), and maps are deleted after upload (never
+served to users). Sentry is still init'd manually in the instrumentation files; this
+wrapper is build-time only.
+
 ## Skill ecosystem (in `.claude/skills/`)
 
 | Skill | When |
@@ -68,7 +123,7 @@ supabase db reset       # applies migrations in supabase/migrations/ (restarts c
 supabase db query "…" --local   # run SQL against the local DB
 ```
 
-The local stack credentials belong in `.env.local` (gitignored). The schema lives in `supabase/migrations/`. Seed a test user for DISABLE_AUTH:
+The local stack credentials belong in `.env.local` (gitignored). The schema lives in `supabase/migrations/`. The DISABLE_AUTH test user (`google_id = 'test-user'`) is seeded automatically by `supabase/seed.sql` on `supabase start` / `supabase db reset` (and the same file seeds it in CI's `ui` job). To (re)seed it by hand:
 
 ```bash
 supabase db query "INSERT INTO users (google_id, email, name) VALUES ('test-user', 'test@test.com', 'Test') ON CONFLICT (google_id) DO NOTHING" --local
@@ -77,6 +132,13 @@ supabase db query "INSERT INTO users (google_id, email, name) VALUES ('test-user
 `.env.test` (gitignored) is the source of truth — copy the values from `supabase status` there first, then sync to `.env.local`. After `supabase db reset` the dev server may need a restart since containers are recycled.
 
 ## Test layout
+
+**CI** (`.github/workflows/ci.yml`, on PRs + pushes to `main`): a fast `checks` job
+(`npm ci` → `lint` → `typecheck` (`tsc --noEmit`) → `test:unit` → `test:api`, no
+services) and a `ui` job (gated on `checks`) that boots a real Supabase stack via
+`supabase/setup-cli` + `supabase start` and runs the Playwright suite headless. Run the
+fast checks locally before pushing with
+`npm run lint && npm run typecheck && npm run test:unit && npm run test:api`.
 
 - `tests/unit/` — Vitest, no server.
 - `tests/integration/api/` — Vitest, mocked auth/db, tests route handlers in-process.

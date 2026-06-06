@@ -35,6 +35,32 @@ data "google_secret_manager_secret_version" "google_app_credentials_json" {
   project = var.gcp_project_id
 }
 
+# Sentry (client instrumentation). Secret Manager is the source of truth; values
+# are wired into Vercel env vars in env_vars.tf. "latest" version used by default.
+data "google_secret_manager_secret_version" "sentry_dsn" {
+  secret  = "SENTRY_DSN"
+  project = var.gcp_project_id
+}
+
+# Build-time token for source-map upload / releases. The SM secret name carries
+# `_CI_` to mark it the CI/build token (distinct from the runtime DSN); it's
+# surfaced to the build as the SENTRY_CI_AUTH_TOKEN Vercel env var (next.config.ts
+# passes it to the Sentry plugin explicitly, so the non-default name is fine).
+data "google_secret_manager_secret_version" "sentry_ci_auth_token" {
+  secret  = "SENTRY_CI_AUTH_TOKEN"
+  project = var.gcp_project_id
+}
+
+data "google_secret_manager_secret_version" "sentry_org" {
+  secret  = "SENTRY_ORG"
+  project = var.gcp_project_id
+}
+
+data "google_secret_manager_secret_version" "sentry_project" {
+  secret  = "SENTRY_PROJECT"
+  project = var.gcp_project_id
+}
+
 # Import existing project: terraform import vercel_project.reader_app <vercel-team-id>/<vercel-project-id>
 resource "vercel_project" "reader_app" {
   name      = "reader-app"
