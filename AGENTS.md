@@ -35,6 +35,16 @@ directly — that keeps PII scrubbing in one place and the vendor swappable.
 - **`scrub()`** drops any prop whose key looks like content/PII (url/title/body/email/…)
   and all non-primitives — anonymous posture, **never** capture saved content. Add new
   event names to the `TelemetryEvent` union, not as free strings.
+- **`captureRequestFailure(err, ctx)`** is the ONE deliberate exception to the anonymous
+  posture: it attaches the full request URL + request/response **bodies** (raw, capped) so
+  a swallowed save/share/reorder failure is debuggable end-to-end. Client API calls go
+  through **`apiFetch`** (`src/lib/api-fetch.ts`), which tags each request with
+  `x-request-id` and calls this on a network error / non-2xx; **`withLogging`** logs the
+  matching request/response bodies server-side (text only — never the TTS audio) under the
+  same id, so Sentry (stack) ↔ Vercel logs (bodies) correlate. PII-bearing, so it's meant
+  to be **consent-gated** at login; until then it's localized here to stay auditable.
+  Incidental Sentry breadcrumb URLs are query-stripped (`beforeBreadcrumb`) so only this
+  consented channel carries detail.
 
 Wiring: `src/instrumentation-client.ts` (gated `Sentry.init` with `enableLogs` + offline
 transport + `registerLifecycle()` + nav breadcrumbs), `src/instrumentation.ts`

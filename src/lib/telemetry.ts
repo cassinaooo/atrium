@@ -107,6 +107,56 @@ export function captureError(error: unknown, context?: TelemetryProps): void {
   }
 }
 
+// Bodies/URLs can be large; cap what we attach so one failure can't ship a huge
+// payload to Sentry or the logs.
+const MAX_BODY = 4000;
+function capBody(s: string | null | undefined): string | null {
+  if (s == null) return null;
+  return s.length > MAX_BODY ? `${s.slice(0, MAX_BODY)}…(+${s.length - MAX_BODY} more)` : s;
+}
+
+export interface RequestFailureContext {
+  requestId: string; // ties this to the server log line (x-request-id)
+  method: string;
+  url: string; // FULL url incl. query — part of the deliberate capture (see below)
+  status: number | null; // null when there was no response (network failure)
+  requestBody?: string | null;
+  responseBody?: string | null;
+}
+
+/**
+ * Capture a failed API request with FULL diagnostics — stack, request line, status,
+ * and request/response BODIES. This is the ONE place that deliberately bypasses the
+ * anonymous `scrub()` posture: bodies/URLs can contain user content + PII (a saved
+ * link, a snippet body, a recipient email), and we attach them raw so a swallowed
+ * save/share/reorder failure is debuggable end to end. Correlate to the server log
+ * via `requestId` (echoed in the `x-request-id` response header).
+ *
+ * PII NOTE: this is gated behind user consent at login (planned). Until then it is
+ * the explicit, documented exception to the anonymous posture — localized HERE so
+ * it's auditable and can be switched off in exactly one spot. Everything else still
+ * goes through scrub(). Incidental auto-breadcrumbs are query-stripped in
+ * instrumentation-client.ts; this consented channel keeps the detail.
+ */
+export function captureRequestFailure(error: unknown, ctx: RequestFailureContext): void {
+  if (!enabled()) return;
+  try {
+    Sentry.captureException(error, {
+      tags: { request_failed: "true", request_id: ctx.requestId },
+      extra: {
+        requestId: ctx.requestId,
+        method: ctx.method,
+        url: ctx.url,
+        status: ctx.status,
+        requestBody: capBody(ctx.requestBody),
+        responseBody: capBody(ctx.responseBody),
+      },
+    });
+  } catch {
+    /* telemetry must never break the app */
+  }
+}
+
 export interface Vital {
   name: string;
   value: number;

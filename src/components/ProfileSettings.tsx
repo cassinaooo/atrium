@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { apiFetch } from "@/lib/api-fetch";
 
 // Profile section of Settings. For now: change the display name only.
 export default function ProfileSettings({
@@ -25,7 +26,7 @@ export default function ProfileSettings({
     setSaved(false);
     setError(null);
     try {
-      const res = await fetch("/api/profile", {
+      const res = await apiFetch("/api/profile", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: trimmed }),
