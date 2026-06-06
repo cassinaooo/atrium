@@ -120,7 +120,7 @@ supabase db reset       # applies migrations in supabase/migrations/ (restarts c
 supabase db query "…" --local   # run SQL against the local DB
 ```
 
-The local stack credentials belong in `.env.local` (gitignored). The schema lives in `supabase/migrations/`. Seed a test user for DISABLE_AUTH:
+The local stack credentials belong in `.env.local` (gitignored). The schema lives in `supabase/migrations/`. The DISABLE_AUTH test user (`google_id = 'test-user'`) is seeded automatically by `supabase/seed.sql` on `supabase start` / `supabase db reset` (and the same file seeds it in CI's `ui` job). To (re)seed it by hand:
 
 ```bash
 supabase db query "INSERT INTO users (google_id, email, name) VALUES ('test-user', 'test@test.com', 'Test') ON CONFLICT (google_id) DO NOTHING" --local
@@ -130,10 +130,12 @@ supabase db query "INSERT INTO users (google_id, email, name) VALUES ('test-user
 
 ## Test layout
 
-**CI** (`.github/workflows/ci.yml`, on PRs + pushes to `main`): `npm ci` → `lint` →
-`typecheck` (`tsc --noEmit`) → `test:unit` → `test:api`. No services — the Playwright UI
-suite (needs a live Supabase stack) is not yet in CI; run it locally. Run the same
-checks locally before pushing with `npm run lint && npm run typecheck && npm run test:unit && npm run test:api`.
+**CI** (`.github/workflows/ci.yml`, on PRs + pushes to `main`): a fast `checks` job
+(`npm ci` → `lint` → `typecheck` (`tsc --noEmit`) → `test:unit` → `test:api`, no
+services) and a `ui` job (gated on `checks`) that boots a real Supabase stack via
+`supabase/setup-cli` + `supabase start` and runs the Playwright suite headless. Run the
+fast checks locally before pushing with
+`npm run lint && npm run typecheck && npm run test:unit && npm run test:api`.
 
 - `tests/unit/` — Vitest, no server.
 - `tests/integration/api/` — Vitest, mocked auth/db, tests route handlers in-process.
