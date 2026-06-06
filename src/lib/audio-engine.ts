@@ -121,9 +121,10 @@ const WARM_AHEAD = 3;
 // make room in a full SourceBuffer. The whole queue is appended onto ONE buffer
 // (gapless), so a long snippet eventually hits the browser's per-SourceBuffer
 // quota; we then drop the oldest played audio (everything before
-// currentTime - EVICT_MARGIN) to let the append continue. Big enough that a small
-// scrub-back still lands in the buffer; small enough to reclaim plenty of space.
-const EVICT_MARGIN = 30;
+// currentTime - EVICT_MARGIN) to let the append continue. 2 minutes keeps a
+// generous seek-back window buffered while still reclaiming plenty of space on a
+// long snippet.
+const EVICT_MARGIN = 120;
 
 class Engine implements AudioEngine {
   private el: HTMLAudioElement | null = null;
