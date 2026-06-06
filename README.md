@@ -102,12 +102,25 @@ Reader is installable as a Progressive Web App on Android and desktop Chrome.
 
 Once installed, Reader opens in its own standalone window without browser chrome.
 
+## Observability
+
+Client-side **errors, product events, performance (Web Vitals), app lifecycle and
+breadcrumbs** are captured through a single seam (`src/lib/telemetry.ts`) backed by
+**Sentry**. It's **anonymous** (action names + bounded metadata only — never your
+saved content) and **gated on `NEXT_PUBLIC_SENTRY_DSN`**, so without a DSN (local dev,
+CI) it's a complete no-op. Events tag their Sentry **environment** (`development` /
+`preview` / `production`) so streams stay separate, and **source maps** upload on Vercel
+builds for de-minified stack traces. On deployments the Sentry env vars are provisioned
+from Secret Manager via Terraform (`terraform/`). See the **Client instrumentation**
+section in `AGENTS.md` for the full design.
+
 ## Stack
 
 - **Next.js 16** (App Router, Node.js runtime)
 - **Supabase** — Postgres database
 - **NextAuth v5** — Google OAuth
 - **Tailwind CSS v4**
+- **Sentry** — client error/event/perf instrumentation (anonymous, env-gated)
 
 ## Setup
 
@@ -297,5 +310,13 @@ src/
     ├── validate-url.ts       # SSRF guard for user-supplied URLs
     ├── positions.ts          # Fractional indexing for item ordering
     ├── rate-limit.ts         # In-process sliding-window rate limiter
-    └── logger.ts             # Structured JSON logger
+    ├── logger.ts             # Structured JSON logger (server → Vercel logs)
+    ├── telemetry.ts          # Client telemetry seam — Sentry errors/events/vitals + PII scrub
+    ├── lifecycle.ts          # App lifecycle + connectivity instrumentation (freeze/resume, online/offline)
+    └── sentry-config.ts      # Shared Sentry on/off + environment decision (unit-tested)
+
+# Client instrumentation entry points (Next.js conventions, repo root / src):
+#   src/instrumentation-client.ts  — gated Sentry.init + offline transport + lifecycle + nav breadcrumbs
+#   src/instrumentation.ts         — server/edge Sentry.init + onRequestError
+#   src/app/{error,global-error}.tsx — React error boundaries that report to Sentry
 ```

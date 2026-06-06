@@ -9,6 +9,7 @@ import { htmlToMarkdown } from "@/lib/html-to-markdown";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { markdownToSpeakableText } from "@/lib/speakable-text";
 import { suggestTitleFromBody } from "@/lib/snippet-stats";
+import { trackEvent } from "@/lib/telemetry";
 
 export interface EditorInitial {
   id: string;
@@ -172,6 +173,9 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
         const { snippet } = await res.json();
         router.push(`/snippets/${snippet.id}`);
       }
+      // Metadata only: create vs edit, and whether the user hand-tuned the spoken
+      // text. Never the title/body/source.
+      trackEvent("snippet.saved", { mode: isEdit ? "edit" : "create", customSpeech: speechDirty });
       router.refresh();
     } catch {
       setError("Couldn't save. Try again.");

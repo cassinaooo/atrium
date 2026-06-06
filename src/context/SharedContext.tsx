@@ -8,6 +8,7 @@ import React, {
   useCallback,
 } from "react";
 import type { Share } from "@/lib/shares-db";
+import { trackEvent } from "@/lib/telemetry";
 
 interface SharedContextValue {
   shares: Share[];
@@ -46,6 +47,7 @@ export function SharedProvider({ children }: { children: React.ReactNode }) {
 
   const act = useCallback(async (id: string, action: "accept" | "reject") => {
     setShares((prev) => prev.filter((s) => s.id !== id));
+    trackEvent(action === "accept" ? "share.accepted" : "share.rejected");
     await fetch(`/api/shares/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },

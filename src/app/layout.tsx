@@ -3,6 +3,7 @@ import { Geist } from "next/font/google";
 import "./globals.css";
 import { PlayerProvider } from "@/context/PlayerProvider";
 import { ShareProvider } from "@/context/ShareProvider";
+import WebVitalsReporter from "@/components/WebVitalsReporter";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
 
@@ -35,6 +36,9 @@ export default function RootLayout({
         <PlayerProvider>
           <ShareProvider>{children}</ShareProvider>
         </PlayerProvider>
+        {/* Client instrumentation: forward Web Vitals through the telemetry seam
+            (→ Sentry logs). No-op without a Sentry DSN. */}
+        <WebVitalsReporter />
         <script dangerouslySetInnerHTML={{ __html: `
           if ('serviceWorker' in navigator) {
             navigator.serviceWorker.register('/sw.js');
