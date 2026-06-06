@@ -8,6 +8,7 @@ import React, {
   useCallback,
 } from "react";
 import type { Item } from "@/lib/db";
+import { trackEvent } from "@/lib/telemetry";
 
 export type ItemsView = "active" | "archived";
 
@@ -70,6 +71,9 @@ export function ItemsProvider({
     });
     if (!res.ok) throw new Error("Failed to save link");
     const { item } = await res.json();
+    // `titled` is a boolean quality signal (did fetch-meta resolve a title?) —
+    // never the title/url itself.
+    trackEvent("link.saved", { titled: Boolean(item?.title) });
     setItems((prev) => [item, ...prev].sort((a, b) => a.position - b.position));
   }, []);
 
