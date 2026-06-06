@@ -64,10 +64,11 @@ deliberate later add behind the same seam (PostHog was the leading candidate).
 **Source maps.** `next.config.ts` wraps the config in `withSentryConfig` to upload
 source maps (de-minified prod/preview stack traces), but **only when `SENTRY_CI_AUTH_TOKEN`
 is set** — tokenless builds (local/CI) get the plain config, fully unchanged (guarded by
-`tests/unit/sourcemaps-config.test.ts`). On Vercel, set `SENTRY_CI_AUTH_TOKEN` (secret) +
-`SENTRY_ORG` + `SENTRY_PROJECT` for prod+preview — a ready-to-uncomment Terraform block
-for these lives in `terraform/env_vars.tf` (commented until the `SENTRY_CI_AUTH_TOKEN`
-Secret Manager secret exists, so `terraform plan` stays green). Upload failures are non-fatal (a bad
+`tests/unit/sourcemaps-config.test.ts`). On Vercel (prod+preview) the build sees
+`SENTRY_CI_AUTH_TOKEN` + `SENTRY_ORG` + `SENTRY_PROJECT`, and the runtime sees
+`NEXT_PUBLIC_SENTRY_DSN` + `SENTRY_DSN` — all wired from **Secret Manager** via Terraform
+(`terraform/main.tf` data sources → `terraform/env_vars.tf` Vercel env vars, same pattern
+as `GOOGLE_APPLICATION_CREDENTIALS_JSON`), not tfvars or manual dashboard entries. Upload failures are non-fatal (a bad
 token / Sentry outage won't break a deploy), and maps are deleted after upload (never
 served to users). Sentry is still init'd manually in the instrumentation files; this
 wrapper is build-time only.
