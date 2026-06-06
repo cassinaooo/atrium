@@ -428,7 +428,7 @@ describe("audio-engine — gapless SourceBuffer overflow recovery", () => {
     engine.attach(el as unknown as HTMLAudioElement, cb);
     engine.setQueue(Q, 0);
     lastMS!._open(); // creates the SourceBuffer + starts streamClip(0)
-    el.currentTime = 55; // playhead deep enough that there's played audio to evict
+    el.currentTime = 200; // playhead past EVICT_MARGIN (120s) so there's played audio to evict
     lastSB!.throwOnAppendIndex = 2; // the 3rd clip's append overflows the buffer
     lastSB!.throwError = new DOMException("full", "QuotaExceededError");
     lastSB!.recoverAfterRemove = true; // freeing space lets the retry succeed
