@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { isValidEmail } from "@/lib/share-payload";
+import { trackEvent } from "@/lib/telemetry";
 import type { ShareTarget } from "@/context/ShareProvider";
 
 type Step = "email" | "confirm" | "done";
@@ -65,6 +66,9 @@ export default function ShareSheet({
         }),
       });
       if (!res.ok) throw new Error("share failed");
+      // Metadata only: what kind of thing was shared, and whether the recipient
+      // already had an account (pending-claim vs direct). Never the email/content.
+      trackEvent("share.sent", { itemType: target.type, recipientExists: recipient.exists });
       setStep("done");
     } catch {
       setError("Couldn't share — try again.");
