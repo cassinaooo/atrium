@@ -18,6 +18,40 @@ Tests that exercise the real unauthenticated flow (`tests/integration/ui/login.s
 
 `src/lib/logger.ts` emits structured JSON to stdout (one line per event). API routes wrapped with `withLogging` get `api.request`/`api.response` automatically. To consume logs in a test or debug session, capture stdout to a file (`/run-with-logs` does this).
 
+## Client instrumentation (errors / events / perf / breadcrumbs)
+
+Backend telemetry is covered by `logger`/`withLogging` (→ Vercel logs) + Supabase logs.
+**Client** telemetry goes through ONE seam: **`src/lib/telemetry.ts`**, backed by ONE
+vendor: **Sentry** (`@sentry/nextjs`). App code must import the seam, never the SDK
+directly — that keeps PII scrubbing in one place and the vendor swappable.
+
+- `trackEvent(name, props)` — typed product events (`link.saved`, `snippet.saved`,
+  `snippet.played`, `share.*`, `app.*`) → **`Sentry.logger.info`** (Structured Logs:
+  separate quota from errors, queryable attributes) + a breadcrumb. **Not**
+  `captureMessage` (that creates an Issue per event and burns the error quota).
+- `captureError(err, ctx)` / `breadcrumb(cat, msg, data)` — → Sentry errors/breadcrumbs.
+- `reportVital(metric)` — Web Vitals → `Sentry.logger.info` (100% of sessions, vs the
+  10% trace sample). `WebVitalsReporter` in the layout feeds it via `useReportWebVitals`.
+- **`scrub()`** drops any prop whose key looks like content/PII (url/title/body/email/…)
+  and all non-primitives — anonymous posture, **never** capture saved content. Add new
+  event names to the `TelemetryEvent` union, not as free strings.
+
+Wiring: `src/instrumentation-client.ts` (gated `Sentry.init` with `enableLogs` + offline
+transport + `registerLifecycle()` + nav breadcrumbs), `src/instrumentation.ts`
+(server/edge Sentry + `onRequestError`), `src/app/{error,global-error}.tsx` (capture
+render errors — Next 16 passes **`unstable_retry`**, not `reset`), `src/lib/lifecycle.ts`
+(foreground/background, Page Lifecycle freeze/resume, online/offline, PWA install).
+Audio-engine failures are captured at the `PlayerProvider` `onError` seam with the
+`gapless`/native strategy.
+
+**Everything is gated on a real `window` + `NEXT_PUBLIC_SENTRY_DSN`**, so with no DSN
+(local/CI) it's a complete no-op. Egress is direct-to-Sentry, so `next.config.ts` CSP
+`connect-src` must keep the `*.sentry.io` grant — same class of silent-failure as the
+`media-src blob:` gotcha; guarded by `tests/unit/csp-telemetry.test.ts`. `/dev/crash`
+is a diagnostic route (404s in prod) that exercises the error boundary. Sentry is the
+only telemetry vendor today; product-analytics tooling (funnels/retention) is a
+deliberate later add behind the same seam (PostHog was the leading candidate).
+
 ## Skill ecosystem (in `.claude/skills/`)
 
 | Skill | When |
