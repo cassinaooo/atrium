@@ -130,6 +130,11 @@ supabase db query "INSERT INTO users (google_id, email, name) VALUES ('test-user
 
 ## Test layout
 
+**CI** (`.github/workflows/ci.yml`, on PRs + pushes to `main`): `npm ci` → `lint` →
+`typecheck` (`tsc --noEmit`) → `test:unit` → `test:api`. No services — the Playwright UI
+suite (needs a live Supabase stack) is not yet in CI; run it locally. Run the same
+checks locally before pushing with `npm run lint && npm run typecheck && npm run test:unit && npm run test:api`.
+
 - `tests/unit/` — Vitest, no server.
 - `tests/integration/api/` — Vitest, mocked auth/db, tests route handlers in-process.
 - `tests/integration/ui/` — Playwright. Two workflows:
