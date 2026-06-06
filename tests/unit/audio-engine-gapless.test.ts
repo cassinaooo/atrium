@@ -300,6 +300,164 @@ describe("audio-engine — gapless MSE strategy", () => {
   });
 });
 
+// The whole queue is appended onto ONE 'sequence'-mode SourceBuffer, so a long
+// snippet eventually exhausts the browser's per-SourceBuffer quota and
+// appendBuffer throws QuotaExceededError (this is the prod bug: paragraph 19 cut
+// off at ~7s, then a decode-error + InvalidStateError cascade). The engine must
+// evict already-played audio and RETRY the same chunk — never drop it (a dropped
+// fMP4 fragment corrupts the stream -> MEDIA_ERR_DECODE).
+describe("audio-engine — gapless SourceBuffer overflow recovery", () => {
+  const realFetch = global.fetch;
+  let lastMS: ControlledMediaSource | null = null;
+  let lastSB: ControlledSourceBuffer | null = null;
+
+  // A SourceBuffer that can be told to throw a chosen error on a chosen append,
+  // and to "recover" (stop throwing) once remove() has freed space.
+  class ControlledSourceBuffer {
+    mode: "segments" | "sequence" = "segments";
+    updating = false;
+    private end = 0;
+    private startT = 0;
+    private listeners: Record<string, Array<() => void>> = {};
+    appended: number[] = [];
+    removeCalls: Array<[number, number]> = [];
+    appendCount = 0;
+    throwOnAppendIndex = -1;
+    throwError: unknown = null;
+    recoverAfterRemove = false;
+    addEventListener(t: string, h: () => void) {
+      (this.listeners[t] ||= []).push(h);
+    }
+    removeEventListener(t: string, h: () => void) {
+      this.listeners[t] = (this.listeners[t] || []).filter((x) => x !== h);
+    }
+    private fire(t: string) {
+      (this.listeners[t] || []).forEach((h) => h());
+    }
+    appendBuffer(chunk: BufferSource) {
+      if (this.appendCount++ === this.throwOnAppendIndex) throw this.throwError;
+      const len = (chunk as Uint8Array).byteLength;
+      this.appended.push(len);
+      this.updating = true;
+      queueMicrotask(() => {
+        this.end += len / 100;
+        this.updating = false;
+        this.fire("updateend");
+      });
+    }
+    remove(start: number, end: number) {
+      this.removeCalls.push([start, end]);
+      if (this.recoverAfterRemove) this.throwOnAppendIndex = -1;
+      this.startT = end;
+      this.updating = true;
+      queueMicrotask(() => {
+        this.updating = false;
+        this.fire("updateend");
+      });
+    }
+    get buffered() {
+      return {
+        length: this.end > this.startT ? 1 : 0,
+        start: () => this.startT,
+        end: () => this.end,
+      } as unknown as TimeRanges;
+    }
+    abort() {}
+  }
+
+  class ControlledMediaSource {
+    static isTypeSupported = vi.fn((m: string) => m === MIME);
+    readyState: "closed" | "open" | "ended" = "closed";
+    sourceBuffers: ControlledSourceBuffer[] = [];
+    private listeners: Record<string, Array<() => void>> = {};
+    endOfStream = vi.fn(() => {
+      this.readyState = "ended";
+    });
+    addEventListener(t: string, h: () => void) {
+      (this.listeners[t] ||= []).push(h);
+    }
+    removeEventListener(t: string, h: () => void) {
+      this.listeners[t] = (this.listeners[t] || []).filter((x) => x !== h);
+    }
+    addSourceBuffer(mime: string) {
+      if (mime !== MIME) throw new Error("unsupported mime " + mime);
+      const sb = new ControlledSourceBuffer();
+      this.sourceBuffers.push(sb);
+      lastSB = sb;
+      return sb as unknown as SourceBuffer;
+    }
+    _open() {
+      this.readyState = "open";
+      (this.listeners["sourceopen"] || []).forEach((h) => h());
+    }
+  }
+
+  beforeEach(() => {
+    lastMS = null;
+    lastSB = null;
+    const Ctor = function (this: unknown) {
+      const ms = new ControlledMediaSource();
+      lastMS = ms;
+      return ms;
+    } as unknown as typeof MediaSource;
+    (Ctor as unknown as { isTypeSupported: typeof ControlledMediaSource.isTypeSupported }).isTypeSupported =
+      ControlledMediaSource.isTypeSupported;
+    (window as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    (global as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    global.URL.createObjectURL = vi.fn(() => "blob:fake");
+    global.URL.revokeObjectURL = vi.fn();
+    global.fetch = fetchReturning({
+      "/api/snippets/a/tts?v=1": 50,
+      "/api/snippets/b/tts?v=1": 50,
+      "/api/snippets/c/tts?v=1": 50,
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+    delete (window as unknown as { MediaSource?: unknown }).MediaSource;
+    delete (global as unknown as { MediaSource?: unknown }).MediaSource;
+    vi.clearAllMocks();
+  });
+
+  it("evicts played audio and retries the chunk on QuotaExceededError (no chunk dropped)", async () => {
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open(); // creates the SourceBuffer + starts streamClip(0)
+    el.currentTime = 55; // playhead deep enough that there's played audio to evict
+    lastSB!.throwOnAppendIndex = 2; // the 3rd clip's append overflows the buffer
+    lastSB!.throwError = new DOMException("full", "QuotaExceededError");
+    lastSB!.recoverAfterRemove = true; // freeing space lets the retry succeed
+    await flush();
+
+    expect(lastSB!.removeCalls.length).toBeGreaterThan(0); // evicted played audio
+    expect(lastSB!.appended).toEqual([50, 50, 50]); // all three clips appended — none lost
+    expect(cb.onError).not.toHaveBeenCalled(); // recoverable: not reported as an error
+    expect(lastMS!.endOfStream).toHaveBeenCalledTimes(1); // queue completed
+  });
+
+  it("reports once and stops (no spin, no dropped chunk) when nothing can be evicted", async () => {
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    el.currentTime = 0; // playhead at the very start — nothing safe to evict
+    lastSB!.throwOnAppendIndex = 2;
+    lastSB!.throwError = new DOMException("full", "QuotaExceededError");
+    lastSB!.recoverAfterRemove = false;
+    await flush();
+
+    expect(cb.onError).toHaveBeenCalledTimes(1); // reported exactly once
+    expect(lastSB!.appended).toEqual([50, 50]); // stalled before clip 3; chunk not dropped
+    expect(lastMS!.endOfStream).not.toHaveBeenCalled();
+  });
+});
+
 // iOS 17.1+ exposes ONLY ManagedMediaSource (no plain MediaSource). The
 // unification makes that path gapless too — same single SourceBuffer, plus the
 // `disableRemotePlayback` MMS needs to open. This is the coverage that proves

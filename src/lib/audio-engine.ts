@@ -99,6 +99,7 @@ interface GaplessState {
   lastNotified: number; // last queue index reported via onTrackChange
   abort: AbortController | null;
   warmed: Set<string>; // clip URLs already look-ahead warmed (dedupe)
+  stalled: boolean; // a fatal append/media error stopped feeding this queue
 }
 
 // How many clips ahead of the in-order append to pre-synthesize/cache. The
@@ -109,6 +110,14 @@ interface GaplessState {
 // next few clips in PARALLEL (while the current one plays and the page is alive)
 // makes their in-order append fetches cache hits, keeping the buffer ahead.
 const WARM_AHEAD = 3;
+
+// Seconds of already-played audio to keep behind the playhead when evicting to
+// make room in a full SourceBuffer. The whole queue is appended onto ONE buffer
+// (gapless), so a long snippet eventually hits the browser's per-SourceBuffer
+// quota; we then drop the oldest played audio (everything before
+// currentTime - EVICT_MARGIN) to let the append continue. Big enough that a small
+// scrub-back still lands in the buffer; small enough to reclaim plenty of space.
+const EVICT_MARGIN = 30;
 
 class Engine implements AudioEngine {
   private el: HTMLAudioElement | null = null;
@@ -179,7 +188,19 @@ class Engine implements AudioEngine {
   private onEnded = () => this.cb?.onEnded();
   private onPlaying = () => this.cb?.onPlaying();
   private onPaused = () => this.cb?.onPaused();
-  private onErr = () => this.el?.error && this.cb?.onError(this.el.error);
+  private onErr = () => {
+    if (!this.el?.error) return;
+    // A fatal media error: stop feeding the element. Further appendBuffer() calls
+    // would throw InvalidStateError ("HTMLMediaElement.error is not null") in a
+    // tight loop, and in-flight clip fetches would stream synthesis into a dead
+    // element. (The eviction below prevents the buffer overflow that used to cause
+    // this; aborting here is the backstop against any other media error.)
+    if (this.gap) {
+      this.gap.stalled = true;
+      this.gap.abort?.abort();
+    }
+    this.cb?.onError(this.el.error);
+  };
 
   // Native (non-MSE) clients request the buffered, Content-Length'd, Range-able
   // fMP4 the server hands them; the gapless MSE path streams the fragmented one.
@@ -259,6 +280,7 @@ class Engine implements AudioEngine {
       lastNotified: startIndex,
       abort,
       warmed: new Set(),
+      stalled: false,
     };
 
     ms.addEventListener(
@@ -339,12 +361,33 @@ class Engine implements AudioEngine {
   // to the next clip (recording its timeline start) or end the stream.
   private pump = () => {
     const g = this.gap;
-    if (!g || !g.sb) return;
+    if (!g || !g.sb || g.stalled) return;
     if (g.sb.updating) return;
+    // The element has fatally errored — appending now throws InvalidStateError.
+    if (this.el?.error) return;
     if (g.pending.length) {
+      // Peek, don't shift: if appendBuffer throws we must NOT lose the chunk —
+      // dropping a fragment corrupts the fMP4 byte stream and the element later
+      // fails to decode (MEDIA_ERR_DECODE).
+      const chunk = g.pending[0] as BufferSource;
       try {
-        g.sb.appendBuffer(g.pending.shift()! as BufferSource);
+        g.sb.appendBuffer(chunk);
+        g.pending.shift(); // accepted — now remove it from the queue
       } catch (e) {
+        if (isQuotaError(e)) {
+          // SourceBuffer full. Free already-played audio and let the eviction's
+          // updateend re-drive pump to retry the SAME chunk — recoverable, so
+          // don't report. If nothing is safe to evict yet, stall cleanly (report
+          // once) rather than spin or drop a chunk and corrupt the stream.
+          if (this.evictBehindPlayhead()) return;
+          g.stalled = true;
+          g.abort?.abort();
+          this.cb?.onError(e);
+          return;
+        }
+        // Non-quota append failure: drop the offending chunk and report once so
+        // the pump can make progress instead of looping on a bad fragment.
+        g.pending.shift();
         this.cb?.onError(e);
       }
       return;
@@ -363,6 +406,32 @@ class Engine implements AudioEngine {
       }
     }
   };
+
+  // Free space in a full SourceBuffer by removing the oldest already-played audio
+  // (everything before currentTime - EVICT_MARGIN). 'sequence' mode keeps the
+  // timeline timestamps of the REMAINING data unchanged, so clipStarts and the
+  // per-clip time mapping stay valid. remove() is async: its updateend re-fires
+  // pump, which retries the append. Returns true if a removal was started.
+  private evictBehindPlayhead(): boolean {
+    const g = this.gap;
+    if (!g?.sb || !this.el) return false;
+    let start: number;
+    try {
+      const b = g.sb.buffered;
+      if (!b.length) return false;
+      start = b.start(0);
+    } catch {
+      return false;
+    }
+    const end = this.el.currentTime - EVICT_MARGIN;
+    if (!(end > start)) return false; // nothing safely behind the playhead yet
+    try {
+      g.sb.remove(start, end);
+    } catch {
+      return false;
+    }
+    return true;
+  }
 
   // Local clip index (0-based from baseIndex) the timeline playhead `t` sits in.
   private localClip(t: number): number {
@@ -468,6 +537,12 @@ class Engine implements AudioEngine {
     this.el = null;
     this.cb = null;
   }
+}
+
+// A full-SourceBuffer append rejection. The DOMException name is stable across
+// browsers (the legacy numeric code 22 is not), so match on the name.
+function isQuotaError(e: unknown): boolean {
+  return !!e && typeof e === "object" && (e as { name?: string }).name === "QuotaExceededError";
 }
 
 function bufferedEnd(sb: SourceBuffer): number {
