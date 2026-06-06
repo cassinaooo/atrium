@@ -43,6 +43,10 @@ if (settings) {
     enableLogs: true,
     // Survive disconnections: queue offline, flush on reconnect.
     transport: makeBrowserOfflineTransport(makeFetchTransport),
+    // Full capture by design (we want to see every request/action/lifecycle event
+    // in & out of the app, and prune later as it matures): breadcrumbs are kept as
+    // Sentry records them — fetch/xhr URLs are NOT query-stripped, so a saved link
+    // or recipient email in a URL will appear. PII capture is consent-gated at login.
   });
 }
 

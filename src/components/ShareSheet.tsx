@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { isValidEmail } from "@/lib/share-payload";
 import { trackEvent } from "@/lib/telemetry";
+import { apiFetch } from "@/lib/api-fetch";
 import type { ShareTarget } from "@/context/ShareProvider";
 
 type Step = "email" | "confirm" | "done";
@@ -37,7 +38,7 @@ export default function ShareSheet({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(
+      const res = await apiFetch(
         `/api/shares/recipient?email=${encodeURIComponent(email.trim())}`
       );
       if (!res.ok) throw new Error("lookup failed");
@@ -56,7 +57,7 @@ export default function ShareSheet({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/shares", {
+      const res = await apiFetch("/api/shares", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
