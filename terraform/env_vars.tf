@@ -108,3 +108,47 @@ resource "vercel_project_environment_variable" "disable_auth" {
   value      = "true"
   target     = toset(["preview"])
 }
+
+# ── Sentry source-map upload (build-time) ─────────────────────────────────────
+#
+# next.config.ts engages the Sentry build plugin (uploads source maps so
+# prod/preview stack traces de-minify) ONLY when SENTRY_AUTH_TOKEN is set. The
+# NEXT_PUBLIC_SENTRY_DSN / SENTRY_DSN vars (runtime telemetry) are managed
+# separately. To enable source maps:
+#   1. Create the Secret Manager secret `SENTRY_AUTH_TOKEN` (a Sentry auth token
+#      scoped to project:releases) in project reader-app-496702.
+#   2. Replace the org/project SLUGS below — NOT the numeric IDs in the DSN; find
+#      them at sentry.io/organizations/<org-slug>/projects/<project-slug>/.
+#   3. Uncomment this block and `terraform apply`.
+# Left commented so `terraform plan` doesn't fail reading a secret that doesn't
+# exist yet (which would redden the Terraform workflow).
+#
+# data "google_secret_manager_secret_version" "sentry_auth_token" {
+#   secret  = "SENTRY_AUTH_TOKEN"
+#   project = "reader-app-496702"
+# }
+#
+# resource "vercel_project_environment_variable" "sentry_auth_token" {
+#   project_id = local.project_id
+#   team_id    = local.team_id
+#   key        = "SENTRY_AUTH_TOKEN"
+#   value      = data.google_secret_manager_secret_version.sentry_auth_token.secret_data
+#   target     = local.prod_preview
+#   sensitive  = true
+# }
+#
+# resource "vercel_project_environment_variable" "sentry_org" {
+#   project_id = local.project_id
+#   team_id    = local.team_id
+#   key        = "SENTRY_ORG"
+#   value      = "your-sentry-org-slug"
+#   target     = local.prod_preview
+# }
+#
+# resource "vercel_project_environment_variable" "sentry_project" {
+#   project_id = local.project_id
+#   team_id    = local.team_id
+#   key        = "SENTRY_PROJECT"
+#   value      = "your-sentry-project-slug"
+#   target     = local.prod_preview
+# }
