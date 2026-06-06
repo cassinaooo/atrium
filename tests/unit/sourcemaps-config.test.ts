@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 // Source-map upload is wired via withSentryConfig, but it MUST stay gated on
-// SENTRY_AUTH_TOKEN so tokenless builds (local dev, CI, contributors without
+// SENTRY_CI_AUTH_TOKEN so tokenless builds (local dev, CI, contributors without
 // Sentry creds) get the plain config — unwrapped, no plugin, no upload. An
 // accidental un-gating would change/slow every build and could fail CI. This
 // guard fails if the wiring or the gate is dropped.
@@ -14,9 +14,9 @@ describe("Sentry source-map upload (next.config.ts)", () => {
     expect(CONFIG).toMatch(/withSentryConfig\s*\(/);
   });
 
-  it("gates the wrap on SENTRY_AUTH_TOKEN (tokenless builds stay plain)", () => {
+  it("gates the wrap on SENTRY_CI_AUTH_TOKEN (tokenless builds stay plain)", () => {
     // The export must branch on the token and fall back to the bare nextConfig.
-    expect(CONFIG).toMatch(/process\.env\.SENTRY_AUTH_TOKEN[\s\S]*\?[\s\S]*withSentryConfig/);
+    expect(CONFIG).toMatch(/process\.env\.SENTRY_CI_AUTH_TOKEN[\s\S]*\?[\s\S]*withSentryConfig/);
     expect(CONFIG).toMatch(/:\s*nextConfig/);
   });
 
