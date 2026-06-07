@@ -24,6 +24,7 @@ import { usePlayer } from "@/context/PlayerProvider";
 import { snippetToTrack } from "@/lib/snippet-audio";
 import type { Snippet } from "@/lib/snippets-db";
 import SnippetCard from "./SnippetCard";
+import { ListSkeleton } from "./skeletons";
 
 // Floating action button — opens the blank new-snippet editor. Lifts above the
 // MiniPlayer when a queue is active so the two don't overlap.
@@ -113,11 +114,7 @@ export default function SnippetList() {
     <>
       <div className="flex-1 max-w-2xl w-full mx-auto">
         {loading ? (
-          <div className="flex flex-col gap-3 p-4">
-            {[...Array(4)].map((_, i) => (
-              <div key={i} className="h-24 rounded-xl bg-gray-100 animate-pulse" />
-            ))}
-          </div>
+          <ListSkeleton />
         ) : snippets.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-24 text-gray-400">
             <p className="text-4xl mb-4">✍️</p>

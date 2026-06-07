@@ -38,7 +38,7 @@ export default async function SnippetPage({
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col overflow-x-hidden">
-      <AppHeader />
+      <AppHeader back />
       <SnippetView
         snippet={snippet}
         renderedHtml={renderedHtml}
