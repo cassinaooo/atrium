@@ -85,6 +85,27 @@ describe("GET /api/shares/[id]/tts", () => {
     expect(putCachedAudio).toHaveBeenCalledTimes(1);
   });
 
+  it("synthesizes buffered (iOS/Range) on a miss via synthesizeSpeech, then caches", async () => {
+    const res = await GET(new Request(`http://localhost:3000/api/shares/${ID}/tts?buffered=1`), CTX);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("audio/mp4");
+    // Buffered path uses the whole-clip synth, NOT the chunked stream.
+    expect(synthesizeSpeech).toHaveBeenCalledTimes(1);
+    expect(streamSpeechFmp4).not.toHaveBeenCalled();
+    expect(putCachedAudio).toHaveBeenCalledTimes(1);
+  });
+
+  it("400 when the snippet has no spoken text", async () => {
+    vi.mocked(getShareForRecipient).mockResolvedValueOnce({
+      ...SNIPPET_SHARE,
+      payload: { title: "Empty", body_markdown: "", speech_text: null, raw_html: null, source_url: null },
+    });
+    const res = await GET(req(), CTX);
+    expect(res.status).toBe(400);
+    expect(streamSpeechFmp4).not.toHaveBeenCalled();
+    expect(synthesizeSpeech).not.toHaveBeenCalled();
+  });
+
   it("404 when the share isn't addressed to this user", async () => {
     vi.mocked(getShareForRecipient).mockResolvedValueOnce(null);
     const res = await GET(req(), CTX);
