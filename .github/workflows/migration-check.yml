@@ -10,6 +10,16 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # need history to diff this PR's new migrations vs the base
+
+      # Backward-compatibility gate: prod rolls back the app, not the DB, so a new
+      # migration must not be destructive unless explicitly acknowledged. See the
+      # script header. (Pure git+grep; no secrets, fails fast before the dry-run.)
+      - name: Guard against destructive migrations
+        run: bash scripts/check-destructive-migrations.sh
+        env:
+          BASE_REF: ${{ github.event.pull_request.base.sha }}
 
       - uses: supabase/setup-cli@v1
         with:
