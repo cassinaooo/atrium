@@ -5,7 +5,7 @@ test.describe("Home screen — no horizontal overflow", () => {
     await page.goto("/");
 
     // Wait for the page to be hydrated (nav should be visible)
-    await expect(page.getByRole("heading", { name: "Reader" })).toBeVisible();
+    await expect(page.getByTestId("tab-active")).toBeVisible({ timeout: 20_000 });
 
     const overflows = await page.evaluate(() => {
       const results: { selector: string; scrollWidth: number; clientWidth: number }[] = [];
