@@ -217,7 +217,7 @@ test.describe("Snippets", () => {
     expect(emptyShare.status()).toBe(303);
   });
 
-  test("archiving a snippet moves it to the Archive tab with a type badge", async ({ page }) => {
+  test("archiving a snippet moves it to the Archive tab, distinguishable by its stats footer", async ({ page }) => {
     const [snip] = (await supaInsert("snippets", [
       { user_id: uid, title: "Archive me", body_markdown: "body to archive", position: 1 },
     ])) as { id: string }[];
@@ -230,11 +230,13 @@ test.describe("Snippets", () => {
     // No longer in the active list.
     await expect(page.getByText("Archive me")).toHaveCount(0);
 
-    // Present in the Archive tab, badged as a Snippet.
+    // Present in the Archive tab. Type badges were dropped (type is inferrable):
+    // a snippet card surfaces a word-count / listen-time footer instead.
     await page.goto("/archive");
     const card = page.getByTestId("snippet-card").filter({ hasText: "Archive me" });
     await expect(card).toBeVisible({ timeout: 20_000 }); // first /archive hit cold-compiles
-    await expect(card).toContainText("Snippet");
+    await expect(card).toContainText("min listen");
+    await expect(card).not.toContainText("Snippet");
   });
 
   test("archive is one combined stack — most-recently-archived first, types interleaved", async ({ page }) => {

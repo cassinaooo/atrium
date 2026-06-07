@@ -7,8 +7,10 @@ import type { Snippet } from "@/lib/snippets-db";
 import { useSnippets } from "@/context/SnippetsContext";
 import { useShare } from "@/context/ShareProvider";
 import { useLongPress } from "@/lib/use-long-press";
-import { bodyPreview, countWords, listenMinutes } from "@/lib/snippet-stats";
+import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import { formatCardDate } from "@/lib/format-date";
+import { CARD_RADIUS } from "@/lib/nested-radius";
+import CardThumbnail from "./CardThumbnail";
 
 interface Props {
   snippet: Snippet;
@@ -43,7 +45,6 @@ export default function SnippetCard({ snippet }: Props) {
 
   const words = countWords(snippet.body_markdown);
   const minutes = listenMinutes(words);
-  const preview = bodyPreview(snippet.body_markdown, 140);
 
   // Tap anywhere on the card opens the snippet view.
   function handleClick() {
@@ -87,7 +88,8 @@ export default function SnippetCard({ snippet }: Props) {
 
   return (
     <div
-      className="relative overflow-hidden rounded-xl"
+      className="relative overflow-hidden"
+      style={{ borderRadius: CARD_RADIUS }}
       data-testid="snippet-card"
       {...longPressHandlers}
     >
@@ -123,29 +125,34 @@ export default function SnippetCard({ snippet }: Props) {
           touchAction: "pan-y",
           userSelect: "none",
           willChange: "transform",
+          borderRadius: CARD_RADIUS,
+          boxShadow: "0 2px 4px rgba(0,0,0,0.05)",
         }}
-        className="cursor-pointer rounded-xl border bg-white p-4 shadow-sm"
+        className="flex cursor-pointer gap-3 border border-gray-100 bg-white p-3"
       >
-        <div className="flex items-start justify-between gap-2">
-          <span className="font-medium text-gray-900 line-clamp-2 leading-snug">
+        {/* Snippets have no source site — the app glyph stands in, keeping the
+            row layout consistent with link cards. */}
+        <CardThumbnail padding={12} />
+
+        <div className="min-w-0 flex-1">
+          {/* Title: single line, ellipsis, no wrap. */}
+          <span className="block truncate text-sm font-medium text-gray-900">
             {snippet.title || "Untitled snippet"}
           </span>
-          <SnippetTypeBadge />
-        </div>
 
-        {preview && (
-          <p className="mt-1 text-sm text-gray-500 line-clamp-3">{preview}</p>
-        )}
+          {/* No body preview on cards — uniform row height keeps the square
+              thumbnail consistent. */}
 
-        {/* Footer: stats (left) and timestamp (lower-right). Active view shows
-            date added; archive shows date archived (updated_at). */}
-        <div className="mt-2 flex items-end justify-between gap-2">
-          <p className="min-w-0 truncate text-xs text-gray-400">
-            {words} {words === 1 ? "word" : "words"} · ~{minutes} min listen
-          </p>
-          <span data-testid="card-date" className="flex-shrink-0 text-xs text-gray-400">
-            {formatCardDate(view === "archived" ? snippet.updated_at : snippet.created_at)}
-          </span>
+          {/* Footer: stats (left) and timestamp (lower-right). Active view shows
+              date added; archive shows date archived (updated_at). */}
+          <div className="mt-1 flex items-end justify-between gap-2">
+            <p className="min-w-0 truncate text-[11px] text-gray-400">
+              {words} {words === 1 ? "word" : "words"} · ~{minutes} min listen
+            </p>
+            <span data-testid="card-date" className="flex-shrink-0 text-[11px] text-gray-400">
+              {formatCardDate(view === "archived" ? snippet.updated_at : snippet.created_at)}
+            </span>
+          </div>
         </div>
       </div>
     </div>

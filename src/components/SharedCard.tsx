@@ -3,11 +3,9 @@
 import { useState } from "react";
 import { useDrag } from "@use-gesture/react";
 import type { Share } from "@/lib/shares-db";
-import type { LinkPayload, SnippetPayload } from "@/lib/share-payload";
 import { useSharedItems } from "@/context/SharedContext";
 import { usePlayer } from "@/context/PlayerProvider";
 import { sharedSnippetAudioUrl } from "@/lib/snippet-audio";
-import { bodyPreview } from "@/lib/snippet-stats";
 import { firstName } from "@/lib/display-name";
 import { LinkTypeBadge } from "./ItemCard";
 import { SnippetTypeBadge } from "./SnippetCard";
@@ -35,9 +33,6 @@ export default function SharedCard({ share }: Props) {
   const title =
     (share.payload as { title?: string }).title ||
     (isSnippet ? "Untitled snippet" : "Shared link");
-  const preview = isSnippet
-    ? bodyPreview((share.payload as SnippetPayload).body_markdown, 140)
-    : (share.payload as LinkPayload).excerpt;
   const destination = isSnippet ? "Snippets" : "Links";
 
   // In-tab playback for snippet shares (before accepting). The track id is the
@@ -117,9 +112,7 @@ export default function SharedCard({ share }: Props) {
           {isSnippet ? <SnippetTypeBadge /> : <LinkTypeBadge />}
         </div>
 
-        {preview && (
-          <p className="mt-1 text-sm text-gray-500 line-clamp-3">{preview}</p>
-        )}
+        {/* No body preview — consistent with the other card views. */}
 
         <div className="mt-2 flex items-end justify-between gap-2">
           <span

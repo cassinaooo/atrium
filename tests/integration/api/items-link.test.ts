@@ -40,6 +40,7 @@ const MOCK_ITEM: Item = {
   url: "https://example.com",
   title: "Example Domain",
   cover_url: null,
+  favicon_url: "https://example.com/favicon.ico",
   excerpt: "",
   content_html: null,
   position: -1,
@@ -68,6 +69,7 @@ describe("POST /api/items/link", () => {
     vi.mocked(fetchPageMeta).mockResolvedValue({
       title: "Server Og Title",
       cover_url: "https://cdn.example.com/og.jpg",
+      favicon_url: "https://example.com/favicon.ico",
       excerpt: "Server og description",
     });
   });

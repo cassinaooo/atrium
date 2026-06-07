@@ -5,6 +5,12 @@ import { logger } from "./logger";
 export interface PageMeta {
   title: string;
   cover_url: string | null;
+  // The source site's logo, shown as the card thumbnail. Best-effort: the
+  // declared <link rel="icon"> (resolved + https-validated), else the
+  // conventional /favicon.ico at the origin. Null only if even that can't be
+  // formed (e.g. a non-https origin). The card falls back to an app glyph if
+  // the URL turns out to 404 at render time.
+  favicon_url: string | null;
   excerpt: string;
 }
 
@@ -19,6 +25,44 @@ function extractMetaContent(html: string, property: string): string | null {
   );
   const m = html.match(re);
   return m ? (m[1] ?? m[2] ?? null) : null;
+}
+
+// Pull the href of the first <link rel="...icon...">. Matches rel-before-href
+// and href-before-rel orderings; accepts any rel token containing "icon"
+// (icon, shortcut icon, apple-touch-icon). Returns the raw (possibly relative)
+// href, or null if no icon link is declared.
+function extractIconHref(html: string): string | null {
+  const re = new RegExp(
+    `<link\\s[^>]*rel=["'][^"']*icon[^"']*["'][^>]*href=["']([^"']+)["']` +
+      `|<link\\s[^>]*href=["']([^"']+)["'][^>]*rel=["'][^"']*icon[^"']*["']`,
+    "i"
+  );
+  const m = html.match(re);
+  return m ? (m[1] ?? m[2] ?? null) : null;
+}
+
+// Resolve the card thumbnail (site logo). Prefers a declared icon link; falls
+// back to the conventional /favicon.ico at the origin. Only ever returns an
+// https URL that passes the SSRF guard, else null.
+function resolveFavicon(html: string, baseUrl: string): string | null {
+  const candidates: string[] = [];
+  const declared = extractIconHref(html);
+  if (declared && /^https?:\/\/|^\/\/|^\//.test(declared)) candidates.push(declared);
+  // Universal fallback — almost every site serves /favicon.ico even with no
+  // declared <link>.
+  candidates.push("/favicon.ico");
+
+  for (const raw of candidates) {
+    try {
+      const resolved = new URL(raw, baseUrl);
+      if (resolved.protocol !== "https:") continue;
+      validatePublicUrl(resolved.href);
+      return resolved.href;
+    } catch {
+      // try the next candidate
+    }
+  }
+  return null;
 }
 
 function decodeHTMLEntities(str: string): string {
@@ -62,6 +106,7 @@ export function parsePageMeta(html: string, baseUrl: string): PageMeta {
   return {
     title,
     cover_url,
+    favicon_url: resolveFavicon(html, baseUrl),
     excerpt: rawOgDesc ? decodeHTMLEntities(rawOgDesc).slice(0, 200) : "",
   };
 }
@@ -137,13 +182,13 @@ async function fetchPdfMeta(url: string, timeoutMs: number): Promise<PageMeta> {
   const start = Date.now();
 
   const res = await ssrfSafeFetch(url, timeoutMs);
-  if (!res.ok) return { title: filename || host, cover_url: null, excerpt: "" };
+  if (!res.ok) return { title: filename || host, cover_url: null, favicon_url: null, excerpt: "" };
 
   // Bail early when Content-Length reveals an oversized PDF
   const cl = res.headers.get("content-length");
   if (cl && parseInt(cl, 10) > PDF_SIZE_CAP_BYTES) {
     logger.info("extract.pdf_too_large", { host, bytes: cl });
-    return { title: filename || host, cover_url: null, excerpt: "" };
+    return { title: filename || host, cover_url: null, favicon_url: null, excerpt: "" };
   }
 
   const bytes = res.body
@@ -151,7 +196,7 @@ async function fetchPdfMeta(url: string, timeoutMs: number): Promise<PageMeta> {
     : null;
   if (!bytes) {
     logger.info("extract.pdf_too_large", { host });
-    return { title: filename || host, cover_url: null, excerpt: "" };
+    return { title: filename || host, cover_url: null, favicon_url: null, excerpt: "" };
   }
 
   try {
@@ -173,10 +218,10 @@ async function fetchPdfMeta(url: string, timeoutMs: number): Promise<PageMeta> {
       hasAuthor: !!pdfAuthor,
       ms: Date.now() - start,
     });
-    return { title, cover_url: null, excerpt };
+    return { title, cover_url: null, favicon_url: null, excerpt };
   } catch (e) {
     logger.warn("extract.pdf_parse_failed", { host, err: (e as Error).message });
-    return { title: host, cover_url: null, excerpt: "" };
+    return { title: host, cover_url: null, favicon_url: null, excerpt: "" };
   }
 }
 
