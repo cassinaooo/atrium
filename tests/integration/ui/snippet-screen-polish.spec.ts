@@ -39,7 +39,7 @@ test.describe("Snippet screen polish (PR4)", () => {
     id = await seedSnippet(await userId());
   });
 
-  test("no type badge; Play/Edit are icon-only and Play is right-aligned by the title", async ({ page }) => {
+  test("no type badge; Play/Edit are icon-only, in a row below the title (Edit left, Play right)", async ({ page }) => {
     await page.goto(`/snippets/${id}`);
     const title = page.locator("h1", { hasText: "Polish Test Snippet" });
     await expect(title).toBeVisible({ timeout: 20_000 });
@@ -53,13 +53,18 @@ test.describe("Snippet screen polish (PR4)", () => {
     await expect(play).not.toContainText("Play");
     await expect(edit).not.toContainText("Edit");
 
-    // Play is right-aligned and on the same row as the title (its left edge is
-    // to the right of the title's left edge; tops roughly aligned).
+    // Edit + Play sit in a row BELOW the title: both lower than the title,
+    // Edit aligned left, Play aligned right (Play's left edge right of Edit's).
     const tb = await title.boundingBox();
+    const eb = await edit.boundingBox();
     const pb = await play.boundingBox();
-    expect(tb && pb).toBeTruthy();
-    expect(pb!.x).toBeGreaterThan(tb!.x);
-    expect(Math.abs(pb!.y - tb!.y)).toBeLessThan(40);
+    expect(tb && eb && pb).toBeTruthy();
+    expect(eb!.y).toBeGreaterThan(tb!.y + tb!.height - 1); // below the title
+    expect(pb!.y).toBeGreaterThan(tb!.y + tb!.height - 1);
+    expect(Math.abs(eb!.y - pb!.y)).toBeLessThan(8); // same row
+    expect(pb!.x).toBeGreaterThan(eb!.x); // Play right of Edit
+    // Edit hugs the left, Play hugs the right of the content column.
+    expect(eb!.x).toBeLessThan(tb!.x + 24);
   });
 
   test("no Markdown/Raw-HTML view tabs in the viewer", async ({ page }) => {
