@@ -40,30 +40,84 @@ export type CreateShareResult =
   | { ok: true; status: ShareStatus; recipientName: string | null }
   | { ok: false; error: "not_found" };
 
+// A recipient the sender has shared with before (or just looked up).
+export interface RecentRecipient {
+  email: string;
+  name: string | null;
+  avatarUrl: string | null;
+}
+
 // Resolve an email to an existing account (case-insensitive). Returns the row
-// id + display name, or null if nobody has signed up with that address yet.
+// id + display name + avatar, or null if nobody has signed up with that address.
 async function findUserByEmail(
   email: string
-): Promise<{ id: string; name: string | null } | null> {
+): Promise<{ id: string; name: string | null; avatar_url: string | null } | null> {
   const db = createServiceClient();
   const { data } = await db
     .from("users")
-    .select("id, name")
+    .select("id, name, avatar_url")
     // Case-insensitive but LITERAL match — escape `_`/`%` so they aren't
     // treated as wildcards (which could resolve to the wrong account).
     .ilike("email", escapeLikePattern(normalizeEmail(email)))
     .limit(1)
     .maybeSingle();
-  return (data as { id: string; name: string | null } | null) ?? null;
+  return (data as { id: string; name: string | null; avatar_url: string | null } | null) ?? null;
 }
 
 // Confirmation-step lookup: does this email map to an account, and if so, what
-// is their display name? No error either way — a miss just means "pending".
+// display name + avatar to show? No error either way — a miss just means "pending".
 export async function lookupRecipient(
   email: string
-): Promise<{ exists: boolean; name: string | null }> {
+): Promise<{ exists: boolean; name: string | null; avatarUrl: string | null }> {
   const found = await findUserByEmail(email);
-  return { exists: !!found, name: found?.name ?? null };
+  return { exists: !!found, name: found?.name ?? null, avatarUrl: found?.avatar_url ?? null };
+}
+
+// The sender's most-recent distinct share recipients (for the share sheet's
+// quick-pick row). Newest first, deduped by email, capped. Joins users for the
+// recipient's current name/avatar when they have an account.
+export async function getRecentRecipients(
+  googleId: string,
+  limit = 6
+): Promise<RecentRecipient[]> {
+  const db = createServiceClient();
+  const senderId = await getUserId(googleId);
+  if (!senderId) return [];
+
+  const { data } = await db
+    .from("shares")
+    .select("recipient_email, created_at")
+    .eq("sender_user_id", senderId)
+    .order("created_at", { ascending: false });
+
+  // Distinct recipient emails, newest first, capped.
+  const rows = (data as { recipient_email: string }[] | null) ?? [];
+  const emails: string[] = [];
+  const seen = new Set<string>();
+  for (const r of rows) {
+    if (seen.has(r.recipient_email)) continue;
+    seen.add(r.recipient_email);
+    emails.push(r.recipient_email);
+    if (emails.length >= limit) break;
+  }
+  if (!emails.length) return [];
+
+  // Look up current name/avatar for any of those that have an account (a plain
+  // join, not a PostgREST embed — no FK-relationship dependency).
+  const { data: users } = await db
+    .from("users")
+    .select("email, name, avatar_url")
+    .in("email", emails);
+  const byEmail = new Map(
+    ((users as { email: string; name: string | null; avatar_url: string | null }[] | null) ?? []).map(
+      (u) => [u.email.toLowerCase(), u] as const
+    )
+  );
+
+  return emails.map((email) => {
+    const u = byEmail.get(email.toLowerCase());
+    return { email, name: u?.name ?? null, avatarUrl: u?.avatar_url ?? null };
+  });
 }
 
 // Share an owned item/snippet with an email. Snapshots a COPY into the share

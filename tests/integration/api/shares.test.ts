@@ -5,6 +5,7 @@ vi.mock("@/lib/shares-db", () => ({
   createShare: vi.fn(),
   getReceivedShares: vi.fn(),
   lookupRecipient: vi.fn(),
+  getRecentRecipients: vi.fn(),
   acceptShare: vi.fn(),
   rejectShare: vi.fn(),
 }));
@@ -18,12 +19,14 @@ import {
   createShare,
   getReceivedShares,
   lookupRecipient,
+  getRecentRecipients,
   acceptShare,
   rejectShare,
 } from "@/lib/shares-db";
 import { rateLimit } from "@/lib/rate-limit";
 import { GET as listGET, POST as createPOST } from "@/app/api/shares/route";
 import { GET as recipientGET } from "@/app/api/shares/recipient/route";
+import { GET as recipientsGET } from "@/app/api/shares/recipients/route";
 import { PATCH as itemPATCH } from "@/app/api/shares/[id]/route";
 
 const MOCK_SESSION = { user: { id: "google-uid-abc", email: "alice@example.com" } };
@@ -44,7 +47,7 @@ beforeEach(() => {
   vi.mocked(rateLimit).mockReturnValue(true);
   vi.mocked(createShare).mockResolvedValue({ ok: true, status: "received", recipientName: "Bob" });
   vi.mocked(getReceivedShares).mockResolvedValue([]);
-  vi.mocked(lookupRecipient).mockResolvedValue({ exists: true, name: "Bob" });
+  vi.mocked(lookupRecipient).mockResolvedValue({ exists: true, name: "Bob", avatarUrl: null });
   vi.mocked(acceptShare).mockResolvedValue({ itemType: "snippet" });
   vi.mocked(rejectShare).mockResolvedValue(true);
 });
@@ -150,17 +153,17 @@ describe("GET /api/shares/recipient", () => {
       NO_CTX
     );
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ exists: true, name: "Bob" });
+    expect(await res.json()).toEqual({ exists: true, name: "Bob", avatarUrl: null });
   });
 
   it("reports a non-existent account without error", async () => {
-    vi.mocked(lookupRecipient).mockResolvedValueOnce({ exists: false, name: null });
+    vi.mocked(lookupRecipient).mockResolvedValueOnce({ exists: false, name: null, avatarUrl: null });
     const res = await recipientGET(
       new Request("http://localhost:3000/api/shares/recipient?email=future@example.com"),
       NO_CTX
     );
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ exists: false, name: null });
+    expect(await res.json()).toEqual({ exists: false, name: null, avatarUrl: null });
   });
 
   it("400 on a malformed email", async () => {
@@ -175,6 +178,32 @@ describe("GET /api/shares/recipient", () => {
     vi.mocked(auth).mockResolvedValueOnce(null as never);
     const res = await recipientGET(
       new Request("http://localhost:3000/api/shares/recipient?email=bob@example.com"),
+      NO_CTX
+    );
+    expect(res.status).toBe(401);
+  });
+});
+
+describe("GET /api/shares/recipients", () => {
+  it("returns the session user's recent recipients", async () => {
+    vi.mocked(getRecentRecipients).mockResolvedValueOnce([
+      { email: "bob@example.com", name: "Bob", avatarUrl: "https://x/a.png" },
+    ]);
+    const res = await recipientsGET(
+      new Request("http://localhost:3000/api/shares/recipients"),
+      NO_CTX
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      recipients: [{ email: "bob@example.com", name: "Bob", avatarUrl: "https://x/a.png" }],
+    });
+    expect(getRecentRecipients).toHaveBeenCalledWith("google-uid-abc");
+  });
+
+  it("401 when unauthenticated", async () => {
+    vi.mocked(auth).mockResolvedValueOnce(null as never);
+    const res = await recipientsGET(
+      new Request("http://localhost:3000/api/shares/recipients"),
       NO_CTX
     );
     expect(res.status).toBe(401);
