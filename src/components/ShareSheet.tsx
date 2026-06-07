@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { isValidEmail } from "@/lib/share-payload";
 import { avatarInitial, firstName } from "@/lib/display-name";
+import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent } from "@/lib/telemetry";
+import { apiFetch } from "@/lib/api-fetch";
 import type { ShareTarget } from "@/context/ShareProvider";
 
 type Step = "email" | "confirm" | "done";
@@ -82,7 +84,7 @@ export default function ShareSheet({
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/shares/recipients")
+    apiFetch("/api/shares/recipients")
       .then((r) => (r.ok ? r.json() : { recipients: [] }))
       .then((d) => {
         if (!cancelled) setRecents(d.recipients ?? []);
@@ -98,7 +100,7 @@ export default function ShareSheet({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/shares", {
+      const res = await apiFetch("/api/shares", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -135,7 +137,9 @@ export default function ShareSheet({
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(`/api/shares/recipient?email=${encodeURIComponent(email.trim())}`);
+      const res = await apiFetch(
+        `/api/shares/recipient?email=${encodeURIComponent(email.trim())}`
+      );
       if (!res.ok) throw new Error("lookup failed");
       const { exists, name, avatarUrl } = await res.json();
       setRecipient({ email: email.trim(), exists, name, avatarUrl: avatarUrl ?? null });

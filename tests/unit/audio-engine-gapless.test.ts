@@ -148,6 +148,8 @@ const callbacks = () => ({
   onPaused: vi.fn(),
   onError: vi.fn(),
   onTrackChange: vi.fn(),
+  onEvict: vi.fn(),
+  onModeUnsupported: vi.fn(),
 });
 
 const Q: QueueTrack[] = [
@@ -297,6 +299,276 @@ describe("audio-engine — gapless MSE strategy", () => {
     el.emit("timeupdate");
     engine.seek(0.2); // 0.2s into clip 1 -> timeline 0.5 + 0.2
     expect(el.currentTime).toBeCloseTo(0.7, 5);
+  });
+});
+
+// The whole queue is appended onto ONE 'sequence'-mode SourceBuffer, so a long
+// snippet eventually exhausts the browser's per-SourceBuffer quota and
+// appendBuffer throws QuotaExceededError (this is the prod bug: paragraph 19 cut
+// off at ~7s, then a decode-error + InvalidStateError cascade). The engine must
+// evict already-played audio and RETRY the same chunk — never drop it (a dropped
+// fMP4 fragment corrupts the stream -> MEDIA_ERR_DECODE).
+describe("audio-engine — gapless SourceBuffer overflow recovery", () => {
+  const realFetch = global.fetch;
+  let lastMS: ControlledMediaSource | null = null;
+  let lastSB: ControlledSourceBuffer | null = null;
+
+  // A SourceBuffer that can be told to throw a chosen error on a chosen append,
+  // and to "recover" (stop throwing) once remove() has freed space.
+  class ControlledSourceBuffer {
+    mode: "segments" | "sequence" = "segments";
+    updating = false;
+    private end = 0;
+    private startT = 0;
+    private listeners: Record<string, Array<() => void>> = {};
+    appended: number[] = [];
+    removeCalls: Array<[number, number]> = [];
+    appendCount = 0;
+    throwOnAppendIndex = -1;
+    throwError: unknown = null;
+    recoverAfterRemove = false;
+    addEventListener(t: string, h: () => void) {
+      (this.listeners[t] ||= []).push(h);
+    }
+    removeEventListener(t: string, h: () => void) {
+      this.listeners[t] = (this.listeners[t] || []).filter((x) => x !== h);
+    }
+    private fire(t: string) {
+      (this.listeners[t] || []).forEach((h) => h());
+    }
+    appendBuffer(chunk: BufferSource) {
+      if (this.appendCount++ === this.throwOnAppendIndex) throw this.throwError;
+      const len = (chunk as Uint8Array).byteLength;
+      this.appended.push(len);
+      this.updating = true;
+      queueMicrotask(() => {
+        this.end += len / 100;
+        this.updating = false;
+        this.fire("updateend");
+      });
+    }
+    remove(start: number, end: number) {
+      this.removeCalls.push([start, end]);
+      if (this.recoverAfterRemove) this.throwOnAppendIndex = -1;
+      this.startT = end;
+      this.updating = true;
+      queueMicrotask(() => {
+        this.updating = false;
+        this.fire("updateend");
+      });
+    }
+    get buffered() {
+      return {
+        length: this.end > this.startT ? 1 : 0,
+        start: () => this.startT,
+        end: () => this.end,
+      } as unknown as TimeRanges;
+    }
+    abort() {}
+  }
+
+  class ControlledMediaSource {
+    static isTypeSupported = vi.fn((m: string) => m === MIME);
+    readyState: "closed" | "open" | "ended" = "closed";
+    sourceBuffers: ControlledSourceBuffer[] = [];
+    private listeners: Record<string, Array<() => void>> = {};
+    endOfStream = vi.fn(() => {
+      this.readyState = "ended";
+    });
+    addEventListener(t: string, h: () => void) {
+      (this.listeners[t] ||= []).push(h);
+    }
+    removeEventListener(t: string, h: () => void) {
+      this.listeners[t] = (this.listeners[t] || []).filter((x) => x !== h);
+    }
+    addSourceBuffer(mime: string) {
+      if (mime !== MIME) throw new Error("unsupported mime " + mime);
+      const sb = new ControlledSourceBuffer();
+      this.sourceBuffers.push(sb);
+      lastSB = sb;
+      return sb as unknown as SourceBuffer;
+    }
+    _open() {
+      this.readyState = "open";
+      (this.listeners["sourceopen"] || []).forEach((h) => h());
+    }
+  }
+
+  beforeEach(() => {
+    lastMS = null;
+    lastSB = null;
+    const Ctor = function (this: unknown) {
+      const ms = new ControlledMediaSource();
+      lastMS = ms;
+      return ms;
+    } as unknown as typeof MediaSource;
+    (Ctor as unknown as { isTypeSupported: typeof ControlledMediaSource.isTypeSupported }).isTypeSupported =
+      ControlledMediaSource.isTypeSupported;
+    (window as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    (global as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    global.URL.createObjectURL = vi.fn(() => "blob:fake");
+    global.URL.revokeObjectURL = vi.fn();
+    global.fetch = fetchReturning({
+      "/api/snippets/a/tts?v=1": 50,
+      "/api/snippets/b/tts?v=1": 50,
+      "/api/snippets/c/tts?v=1": 50,
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+    delete (window as unknown as { MediaSource?: unknown }).MediaSource;
+    delete (global as unknown as { MediaSource?: unknown }).MediaSource;
+    vi.clearAllMocks();
+  });
+
+  it("evicts played audio and retries the chunk on QuotaExceededError (no chunk dropped)", async () => {
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open(); // creates the SourceBuffer + starts streamClip(0)
+    el.currentTime = 200; // playhead past EVICT_MARGIN (120s) so there's played audio to evict
+    lastSB!.throwOnAppendIndex = 2; // the 3rd clip's append overflows the buffer
+    lastSB!.throwError = new DOMException("full", "QuotaExceededError");
+    lastSB!.recoverAfterRemove = true; // freeing space lets the retry succeed
+    await flush();
+
+    expect(lastSB!.removeCalls.length).toBeGreaterThan(0); // evicted played audio
+    expect(lastSB!.appended).toEqual([50, 50, 50]); // all three clips appended — none lost
+    expect(cb.onError).not.toHaveBeenCalled(); // recoverable: not reported as an error
+    expect(cb.onEvict).toHaveBeenCalled(); // ...but the eviction IS surfaced (observable)
+    expect(lastMS!.endOfStream).toHaveBeenCalledTimes(1); // queue completed
+  });
+
+  it("reports once and stops (no spin, no dropped chunk) when nothing can be evicted", async () => {
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    el.currentTime = 0; // playhead at the very start — nothing safe to evict
+    lastSB!.throwOnAppendIndex = 2;
+    lastSB!.throwError = new DOMException("full", "QuotaExceededError");
+    lastSB!.recoverAfterRemove = false;
+    await flush();
+
+    expect(cb.onError).toHaveBeenCalledTimes(1); // reported exactly once
+    expect(lastSB!.appended).toEqual([50, 50]); // stalled before clip 3; chunk not dropped
+    expect(lastMS!.endOfStream).not.toHaveBeenCalled();
+  });
+});
+
+// If the SourceBuffer rejects 'sequence' mode, the gapless concat assumption is at
+// risk. It's non-fatal (the engine carries on), but it must SURFACE — otherwise a
+// real engine incompatibility hides behind the swallowed setter error.
+describe("audio-engine — gapless SourceBuffer rejecting 'sequence' mode", () => {
+  const realFetch = global.fetch;
+  let lastMS: ModeRejectMediaSource | null = null;
+
+  // A SourceBuffer whose `mode` setter throws (some engines reject 'sequence').
+  class ModeRejectSourceBuffer {
+    updating = false;
+    private _mode: "segments" | "sequence" = "segments";
+    private end = 0;
+    private listeners: Record<string, Array<() => void>> = {};
+    appended: number[] = [];
+    get mode() {
+      return this._mode;
+    }
+    set mode(_v: "segments" | "sequence") {
+      throw new DOMException("sequence mode unsupported", "InvalidAccessError");
+    }
+    addEventListener(t: string, h: () => void) {
+      (this.listeners[t] ||= []).push(h);
+    }
+    removeEventListener(t: string, h: () => void) {
+      this.listeners[t] = (this.listeners[t] || []).filter((x) => x !== h);
+    }
+    appendBuffer(chunk: BufferSource) {
+      const len = (chunk as Uint8Array).byteLength;
+      this.appended.push(len);
+      this.updating = true;
+      queueMicrotask(() => {
+        this.end += len / 100;
+        this.updating = false;
+        (this.listeners["updateend"] || []).forEach((h) => h());
+      });
+    }
+    get buffered() {
+      return { length: this.end > 0 ? 1 : 0, start: () => 0, end: () => this.end } as unknown as TimeRanges;
+    }
+    abort() {}
+    remove() {}
+  }
+
+  class ModeRejectMediaSource {
+    static isTypeSupported = vi.fn((m: string) => m === MIME);
+    readyState: "closed" | "open" | "ended" = "closed";
+    sourceBuffers: ModeRejectSourceBuffer[] = [];
+    private listeners: Record<string, Array<() => void>> = {};
+    endOfStream = vi.fn(() => {
+      this.readyState = "ended";
+    });
+    addEventListener(t: string, h: () => void) {
+      (this.listeners[t] ||= []).push(h);
+    }
+    removeEventListener(t: string, h: () => void) {
+      this.listeners[t] = (this.listeners[t] || []).filter((x) => x !== h);
+    }
+    addSourceBuffer(mime: string) {
+      if (mime !== MIME) throw new Error("unsupported mime " + mime);
+      const sb = new ModeRejectSourceBuffer();
+      this.sourceBuffers.push(sb);
+      return sb as unknown as SourceBuffer;
+    }
+    _open() {
+      this.readyState = "open";
+      (this.listeners["sourceopen"] || []).forEach((h) => h());
+    }
+  }
+
+  beforeEach(() => {
+    lastMS = null;
+    const Ctor = function (this: unknown) {
+      const ms = new ModeRejectMediaSource();
+      lastMS = ms;
+      return ms;
+    } as unknown as typeof MediaSource;
+    (Ctor as unknown as { isTypeSupported: typeof ModeRejectMediaSource.isTypeSupported }).isTypeSupported =
+      ModeRejectMediaSource.isTypeSupported;
+    (window as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    (global as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    global.URL.createObjectURL = vi.fn(() => "blob:fake");
+    global.URL.revokeObjectURL = vi.fn();
+    global.fetch = fetchReturning({
+      "/api/snippets/a/tts?v=1": 50,
+      "/api/snippets/b/tts?v=1": 50,
+      "/api/snippets/c/tts?v=1": 50,
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+    delete (window as unknown as { MediaSource?: unknown }).MediaSource;
+    delete (global as unknown as { MediaSource?: unknown }).MediaSource;
+    vi.clearAllMocks();
+  });
+
+  it("surfaces onModeUnsupported but carries on appending the queue (non-fatal)", async () => {
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+
+    expect(cb.onModeUnsupported).toHaveBeenCalledWith({ requested: "sequence", actual: "segments" });
+    expect(cb.onError).not.toHaveBeenCalled(); // mode rejection is non-fatal
+    expect(lastMS!.sourceBuffers[0].appended).toEqual([50, 50, 50]); // still appended
   });
 });
 
