@@ -1,5 +1,12 @@
 import { test, expect } from "@playwright/test";
 
+// Measure overflow at the REAL primary target — Galaxy Z Fold 6 unfolded portrait
+// (884×1104, mobile) — not the project's Desktop Chrome default (1280×720). A
+// horizontal-overflow regression only shows at the actual form factor. (No visual
+// baseline here, so overriding the viewport is safe — unlike the drag-reorder
+// snapshot, which would need its .png regenerated.)
+test.use({ viewport: { width: 884, height: 1104 }, isMobile: true, hasTouch: true });
+
 test.describe("No horizontal scroll on home screen", () => {
   test("body and main container have no horizontal overflow", async ({ page }) => {
     await page.goto("/");
