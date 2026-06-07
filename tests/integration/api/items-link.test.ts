@@ -29,6 +29,7 @@ vi.mock("@/lib/fetch-meta", () => ({
 import { auth } from "@/auth";
 import { createItem, getTopPosition } from "@/lib/db";
 import { fetchPageMeta } from "@/lib/fetch-meta";
+import { rateLimit } from "@/lib/rate-limit";
 import { POST } from "@/app/api/items/link/route";
 
 const MOCK_SESSION = { user: { id: "google-uid-abc", email: "test@example.com" } };
@@ -98,6 +99,15 @@ describe("POST /api/items/link", () => {
     const res = await POST(makeRequest({ url: "https://example.com" }), CTX);
 
     expect(res.status).toBe(401);
+    expect(createItem).not.toHaveBeenCalled();
+  });
+
+  it("returns 429 when rate limited (and does not create)", async () => {
+    vi.mocked(rateLimit).mockReturnValueOnce(false);
+
+    const res = await POST(makeRequest({ url: "https://example.com" }), CTX);
+
+    expect(res.status).toBe(429);
     expect(createItem).not.toHaveBeenCalled();
   });
 
