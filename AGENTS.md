@@ -123,7 +123,13 @@ supabase start
 # see .env.example and .env.test.example for the exact key names
 ```
 
-> **Note:** The `/start-supabase` skill script (`start-supabase.sh`) is currently broken — its Python heredoc has an empty path literal instead of `$CONFIG`. Use `supabase start` directly instead of invoking the skill.
+> **Note:** `/start-supabase` gives each worker clone an isolated stack (port block +
+> Docker project-id derived from `$PWD`) so parallel agents don't collide on the shared
+> `:54321` stack / `test-user`. **Caveat:** this VM can't run two *full* stacks at once
+> (the storage + analytics containers fail their health checks under the load). For a
+> second concurrent worker, bring the stack up lean —
+> `supabase start -x storage-api -x imgproxy` with `[analytics] enabled = false` (keep
+> `[storage] enabled = true`; a migration references `storage.objects`).
 
 ## Local development stack
 
