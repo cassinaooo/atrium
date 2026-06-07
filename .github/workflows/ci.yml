@@ -83,6 +83,26 @@ jobs:
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 
+      # Build a PRODUCTION bundle for the test server. The Playwright webServer runs
+      # `npm run start` (not `next dev`) in CI so there's no per-route on-demand
+      # compile to throttle parallel workers — the suite runs across 4 workers, each
+      # with its own seeded DB user (tests/.../_fixtures.ts). NEXT_PUBLIC_* are inlined
+      # at build time, so the Supabase public env must be set here too.
+      - name: Build app (production)
+        run: |
+          eval "$(supabase status -o env)"
+          export NEXT_PUBLIC_SUPABASE_URL="${API_URL:-http://127.0.0.1:54321}"
+          export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$ANON_KEY"
+          export SUPABASE_SECRET_KEY="$SERVICE_ROLE_KEY" # env.ts requires it at import-time
+          npm run build
+        env:
+          # Kill-switch: never wire source-map upload / telemetry into a test build
+          # (no SENTRY_CI_AUTH_TOKEN here anyway → plain config).
+          NEXT_PUBLIC_SENTRY_DISABLED: "1"
+          AUTH_SECRET: test-secret-must-be-at-least-32-characters-pad
+          AUTH_GOOGLE_ID: dummy-google-client-id
+          AUTH_GOOGLE_SECRET: dummy-google-client-secret
+
       - name: Run UI tests
         run: |
           # Map the local stack's credentials into the app's env vars. supabase-js
@@ -96,8 +116,11 @@ jobs:
           npm run test:ui
         env:
           CI: "true"
-          # DISABLE_AUTH is set by the Playwright webServer; these satisfy env.ts'
-          # presence checks (real OAuth is bypassed).
+          # The prod server (npm run start) reads DISABLE_AUTH at runtime to stub auth
+          # and to pick each worker's seeded user via the test-worker cookie.
+          DISABLE_AUTH: "true"
+          NEXT_PUBLIC_SENTRY_DISABLED: "1"
+          # Satisfy env.ts' presence checks (real OAuth is bypassed).
           AUTH_SECRET: test-secret-must-be-at-least-32-characters-pad
           AUTH_GOOGLE_ID: dummy-google-client-id
           AUTH_GOOGLE_SECRET: dummy-google-client-secret
