@@ -3,7 +3,7 @@
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
+  MouseSensor,
   TouchSensor,
   closestCenter,
   useSensor,
@@ -65,7 +65,7 @@ export default function ItemList() {
   // hold with <5 px movement — a hold is now reorder-only (no long-press share),
   // so this is the sole hold gesture and a quick tap still opens the card.
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    useSensor(MouseSensor, {
       activationConstraint: { distance: 10 },
     }),
     useSensor(TouchSensor, {
