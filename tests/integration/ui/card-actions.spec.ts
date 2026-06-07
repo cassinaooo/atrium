@@ -106,4 +106,23 @@ test.describe("Card actions (3-dots menu)", () => {
 
     await expect(page.getByTestId("share-sheet")).toBeVisible({ timeout: 5_000 });
   });
+
+  test("an open menu layers above the next card (its ⋯ button doesn't poke through)", async ({ page }) => {
+    const cards = page.locator('[data-testid="item-card"]');
+    await cards.first().getByTestId("card-menu-button").click();
+    await expect(page.getByTestId("card-menu").first()).toBeVisible();
+
+    // The dropdown overlaps the second card. At the second card's ⋯ button
+    // location the topmost element must belong to the OPEN menu (its z-50 escapes
+    // the per-card stacking context) — not the second card's own ⋯ button.
+    const hit = await page.evaluate(() => {
+      const all = [...document.querySelectorAll("[data-testid=item-card]")];
+      const btn2 = all[1].querySelector("[data-testid=card-menu-button]") as HTMLElement;
+      const r = btn2.getBoundingClientRect();
+      const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return { inMenu: !!top?.closest("[data-testid=card-menu]"), isCard2Button: btn2.contains(top) };
+    });
+    expect(hit.inMenu).toBe(true);
+    expect(hit.isCard2Button).toBe(false);
+  });
 });
