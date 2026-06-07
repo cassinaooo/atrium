@@ -95,9 +95,11 @@ export default function SnippetView({
     "prose prose-sm max-w-none text-gray-800 [&_a]:text-blue-600 [&_blockquote]:border-l-4 [&_blockquote]:border-gray-200 [&_blockquote]:pl-3 [&_blockquote]:text-gray-500 [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-semibold [&_li]:ml-5 [&_li]:list-disc [&_p]:my-2";
 
   return (
-    <div className="mx-auto w-full max-w-2xl flex-1 p-4">
+    <div className="mx-auto w-full max-w-2xl flex-1 py-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
       {/* Title, then a button row below it: Edit (icon-only) aligned LEFT,
-          Play (icon-only) aligned RIGHT. */}
+          Play (icon-only) aligned RIGHT. The horizontal padding tracks the
+          safe-area insets so the Play button never tucks under the iOS
+          rounded corner / notch. */}
       <div className="min-w-0">
         <h1 className="text-xl font-bold leading-snug text-gray-900 break-words">
           {title}
