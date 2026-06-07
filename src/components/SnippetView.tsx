@@ -96,38 +96,36 @@ export default function SnippetView({
 
   return (
     <div className="mx-auto w-full max-w-2xl flex-1 p-4">
-      {/* Title row: title on the left; Edit + Play (icon-only) right-aligned and
-          on the same line as the title. */}
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <h1 className="text-xl font-bold leading-snug text-gray-900 break-words">
-            {title}
-          </h1>
-          {snippet.source_url && (
-            <p className="mt-1 truncate text-xs text-gray-400">Source: {snippet.source_url}</p>
-          )}
-        </div>
-        <div className="flex flex-shrink-0 items-center gap-2">
-          <Link
-            href={`/snippets/${snippet.id}/edit`}
-            data-testid="snippet-edit-button"
-            aria-label="Edit snippet"
-            title="Edit"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 text-lg text-gray-700 hover:bg-gray-50"
-          >
-            ✏️
-          </Link>
-          <button
-            type="button"
-            onClick={play}
-            data-testid="snippet-play"
-            aria-label="Play snippet audio"
-            title="Play"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-lg text-white hover:bg-blue-700"
-          >
-            ▶
-          </button>
-        </div>
+      {/* Title, then a button row below it: Edit (icon-only) aligned LEFT,
+          Play (icon-only) aligned RIGHT. */}
+      <div className="min-w-0">
+        <h1 className="text-xl font-bold leading-snug text-gray-900 break-words">
+          {title}
+        </h1>
+        {snippet.source_url && (
+          <p className="mt-1 truncate text-xs text-gray-400">Source: {snippet.source_url}</p>
+        )}
+      </div>
+      <div className="mt-3 flex items-center justify-between">
+        <Link
+          href={`/snippets/${snippet.id}/edit`}
+          data-testid="snippet-edit-button"
+          aria-label="Edit snippet"
+          title="Edit"
+          className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 text-lg text-gray-700 hover:bg-gray-50"
+        >
+          ✏️
+        </Link>
+        <button
+          type="button"
+          onClick={play}
+          data-testid="snippet-play"
+          aria-label="Play snippet audio"
+          title="Play"
+          className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-lg text-white hover:bg-blue-700"
+        >
+          ▶
+        </button>
       </div>
 
       {/* Rendered snippet (the only representation shown in the viewer). */}
