@@ -17,7 +17,7 @@ interface ShareContextValue {
 const ShareContext = createContext<ShareContextValue | null>(null);
 
 // Owns the share action sheet. Lives in the root layout so any card on any tab
-// can open it via useShare().openShare(...) (typically from a long-press).
+// can open it via useShare().openShare(...) (from the card's 3-dots menu).
 export function ShareProvider({ children }: { children: React.ReactNode }) {
   const [target, setTarget] = useState<ShareTarget | null>(null);
   const openShare = useCallback((t: ShareTarget) => setTarget(t), []);

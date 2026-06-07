@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -62,28 +62,6 @@ async function reseedItems() {
   ]);
 }
 
-async function swipeCard(page: Page, card: ReturnType<Page["locator"]>, direction: "left" | "right") {
-  await expect(card).toBeVisible({ timeout: 8_000 });
-  const box = await card.boundingBox();
-  if (!box) throw new Error("Could not get bounding box for card");
-
-  const y = box.y + box.height / 2;
-  const startX = direction === "left"
-    ? box.x + box.width * 0.75
-    : box.x + box.width * 0.25;
-  const endX = direction === "left"
-    ? box.x + box.width * 0.05
-    : box.x + box.width * 0.95;
-
-  await page.mouse.move(startX, y);
-  await page.mouse.down();
-  const steps = 15;
-  for (let i = 1; i <= steps; i++) {
-    await page.mouse.move(startX + ((endX - startX) * i) / steps, y);
-  }
-  await page.mouse.up();
-}
-
 test.describe.configure({ mode: "serial" });
 
 test.describe("Archived view", () => {
@@ -107,12 +85,14 @@ test.describe("Archived view", () => {
     await expect(page.getByText("Active Archive Test Item")).not.toBeVisible();
   });
 
-  test("archive tab shows empty state when no archived items exist (after unarchiving)", async ({ page }) => {
+  test("archive tab shows empty state when no archived items exist (after restoring)", async ({ page }) => {
     await page.locator('[data-testid="tab-archive"]').click();
     await expect(page.getByText("Archived Archive Test Item")).toBeVisible({ timeout: 20_000 }); // first hit to the /archive route lazy-compiles
 
+    // Restore via the 3-dots menu (labeled "Restore" in the Archive tab).
     const card = page.locator('[data-testid="item-card"]').first();
-    await swipeCard(page, card, "right");
+    await card.getByTestId("card-menu-button").click();
+    await card.getByTestId("card-menu-archive").click();
 
     await expect(page.locator('[data-testid="item-card"]')).toHaveCount(0, { timeout: 5_000 });
     await expect(page.getByText("Nothing archived yet")).toBeVisible();

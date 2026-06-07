@@ -46,16 +46,11 @@ async function senderId(): Promise<string> {
   return rows[0].id;
 }
 
-// A still long-press: press, hold past the 500ms threshold without moving, release.
-async function longPress(page: Page, card: Locator) {
-  const box = await card.boundingBox();
-  if (!box) throw new Error("no bounding box");
-  const x = box.x + box.width / 2;
-  const y = box.y + box.height / 2;
-  await page.mouse.move(x, y);
-  await page.mouse.down();
-  await page.waitForTimeout(650);
-  await page.mouse.up();
+// Open the share sheet via the card's 3-dots overflow menu (long-press-to-share
+// was replaced by this menu to fix the iOS gesture conflict).
+async function openShareMenu(card: Locator) {
+  await card.getByTestId("card-menu-button").click();
+  await card.getByTestId("card-menu-share").click();
 }
 
 async function swipe(page: Page, card: Locator, dir: "left" | "right") {
@@ -72,7 +67,7 @@ async function swipe(page: Page, card: Locator, dir: "left" | "right") {
 
 test.describe.configure({ mode: "serial" });
 
-test.describe("Sharing — long-press send flow", () => {
+test.describe("Sharing — send flow (3-dots menu)", () => {
   let uid: string;
 
   test.beforeAll(async () => {
@@ -90,12 +85,12 @@ test.describe("Sharing — long-press send flow", () => {
     await supaDelete("shares", `sender_user_id=eq.${uid}`);
   });
 
-  test("long-press → confirm shows the recipient name → share creates a row", async ({ page }) => {
+  test("menu → Share → confirm shows the recipient name → share creates a row", async ({ page }) => {
     await page.goto("/snippets");
     const card = page.locator('[data-testid="snippet-card"]').first();
     await expect(card).toBeVisible({ timeout: 10_000 });
 
-    await longPress(page, card);
+    await openShareMenu(card);
     await expect(page.locator('[data-testid="share-sheet"]')).toBeVisible({ timeout: 4_000 });
 
     await page.fill('[data-testid="share-email-input"]', "alice@example.com");
@@ -122,12 +117,12 @@ test.describe("Sharing — long-press send flow", () => {
     expect(shares[0].item_type).toBe("snippet");
   });
 
-  test("long-press → unknown email shows the pending message (no error)", async ({ page }) => {
+  test("menu → Share → unknown email shows the pending message (no error)", async ({ page }) => {
     await page.goto("/snippets");
     const card = page.locator('[data-testid="snippet-card"]').first();
     await expect(card).toBeVisible({ timeout: 10_000 });
 
-    await longPress(page, card);
+    await openShareMenu(card);
     await expect(page.locator('[data-testid="share-sheet"]')).toBeVisible({ timeout: 4_000 });
 
     await page.fill('[data-testid="share-email-input"]', "nobody@nowhere.test");

@@ -66,8 +66,8 @@ meant to be read or listened to via TTS.
 
 Share any link or snippet with another person by email.
 
-- **Send:** **long-press** (hold) a card on any list, then enter a recipient email
-  and confirm. If the email maps to an account you'll see *"Share with [Name]?"*;
+- **Send:** open a card's **⋯ menu** (on any list) → **Share**, then enter a
+  recipient email and confirm. If the email maps to an account you'll see *"Share with [Name]?"*;
   if not, *"[email] hasn't joined yet — we'll add this to their stack when they sign
   in."* Either way it just succeeds.
 - **Copy, not a link:** the recipient gets their own **copy** — there's no ongoing
@@ -89,8 +89,10 @@ Share any link or snippet with another person by email.
 
 ## Reordering
 
-Both the **Links** and **Snippets** lists support **drag to reorder** — long-press a
-card and drag (fractional-index positions, persisted server-side).
+Both the **Links** and **Snippets** lists support **drag to reorder** — hold a
+card and drag (fractional-index positions, persisted server-side). Holding is
+now reorder-only; other card actions (share, archive, delete) live in the card's
+**⋯ menu**.
 
 ## Installing as a PWA
 
@@ -272,6 +274,7 @@ src/
 │   ├── settings/             # Settings page (Profile: display name)
 │   └── page.tsx              # Home — reading list dashboard
 ├── components/               # AddItemBar, ItemCard, ItemList, MainNav, AppHeader,
+│                             #   CardThumbnail, CardActionsMenu (3-dots),
 │                             #   Snippet{Card,List,Editor,View}, ArchiveView,
 │                             #   UserMenu, ProfileSettings, ShareSheet, Shared{Card,List}
 ├── context/
@@ -286,7 +289,6 @@ src/
     ├── share-payload.ts      # Snapshot an item/snippet into a share copy; email helpers (pure)
     ├── provision-user.ts     # Sign-in upsert + claim pending shares for the email
     ├── display-name.ts       # First-name attribution + avatar initial (pure)
-    ├── use-long-press.ts     # Hold-to-share gesture (coexists with swipe + dnd-kit reorder)
     ├── tts.ts                # Snippet/share TTS: Vertex → AAC/fMP4 (server only)
     ├── fmp4.ts               # PCM → AAC-LC → fragmented MP4 (mp4-muxer; streaming + buffered)
     ├── aac-encoder.ts        # Wrapper over the vendored vo-aacenc WASM encoder
@@ -305,7 +307,8 @@ src/
     ├── render-markdown-client.ts # Markdown → sanitized HTML for the editor live preview (browser DOMPurify)
     ├── markdown-sanitize.ts  # Shared tag/attr allow-list for both renderers
     ├── snippet-stats.ts      # Word count, listen estimate, title suggestion, preview
-    ├── fetch-meta.ts         # Server-side og: tag fetch (no DOM, regex-only) — used by link + share routes
+    ├── nested-radius.ts      # Concentric border-radius math (4px card anchor)
+    ├── fetch-meta.ts         # Server-side og: tag + favicon fetch (no DOM, regex-only) — link + share routes
     ├── ssrf-fetch.ts         # SSRF-safe fetch with DNS pinning
     ├── validate-url.ts       # SSRF guard for user-supplied URLs
     ├── positions.ts          # Fractional indexing for item ordering
