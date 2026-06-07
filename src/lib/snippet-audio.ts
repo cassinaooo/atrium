@@ -40,14 +40,17 @@ export function snippetToTrack(
 // Build a per-paragraph queue for one snippet. `segments[i].audioVersion` is the
 // content hash of paragraph i's spoken text (computed server-side). Each track
 // is tagged with groupId (the snippet) + segmentIndex (the paragraph) for
-// highlight mapping.
+// highlight mapping, and carries the SNIPPET title (not "Paragraph N") so the
+// player status reads "{title} - {current}/{total}" (see currentPosition).
 export function segmentTracks(
   snippetId: string,
-  segments: { audioVersion: string; label?: string }[]
+  snippetTitle: string,
+  segments: { audioVersion: string }[]
 ): QueueTrack[] {
+  const title = snippetTitle || "Untitled snippet";
   return segments.map((seg, i) => ({
     id: `${snippetId}#${i}`,
-    title: seg.label ?? `Paragraph ${i + 1}`,
+    title,
     url: snippetAudioUrl(snippetId, seg.audioVersion, { seg: i }),
     groupId: snippetId,
     segmentIndex: i,
