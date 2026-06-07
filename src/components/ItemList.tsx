@@ -3,7 +3,7 @@
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
+  MouseSensor,
   TouchSensor,
   closestCenter,
   useSensor,
@@ -22,9 +22,12 @@ import { useItems } from "@/context/ItemsContext";
 import ItemCard from "./ItemCard";
 import type { Item } from "@/lib/db";
 
-// Thin wrapper — applies only the dnd-kit transform/transition in idle and
-// dragging states.  No visual styling is added: the wrapper is transparent to
-// the user.
+// Thin wrapper — applies only the dnd-kit transform/transition. While this item
+// is the one being dragged we HIDE it (opacity 0) and render the held card in a
+// DragOverlay instead: the overlay keeps the card at its real (held) size as it
+// moves, while the list reflows to open a gap at the drop slot. So there's no
+// faded "ghost" left behind and the held card never resizes to the slot it's
+// hovering.
 function SortableItem({ item }: { item: Item }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: item.id });
@@ -37,11 +40,15 @@ function SortableItem({ item }: { item: Item }) {
       style={{
         transform: CSS.Transform.toString(transform),
         transition,
-        // Keep the item visible but faded while its DragOverlay clone is flying
-        opacity: isDragging ? 0.4 : 1,
-        // Ensure touch events for the long-press sensor don't conflict with
-        // the card's own pan-y swipe handler
+        opacity: isDragging ? 0 : 1,
+        // manipulation (not pan-y): lets the touch hold-sensor start a vertical
+        // reorder drag instead of the browser claiming the gesture as a scroll.
         touchAction: "manipulation",
+        // Suppress the iOS long-press text selection / callout so a hold starts
+        // the reorder drag instead of selecting the card's text.
+        userSelect: "none",
+        WebkitUserSelect: "none",
+        WebkitTouchCallout: "none",
       }}
     >
       <ItemCard item={item} />
@@ -53,11 +60,11 @@ export default function ItemList() {
   const { items, loading, view, reorderItem } = useItems();
   const [activeItem, setActiveItem] = useState<Item | null>(null);
 
-  // Desktop: activate after moving ≥10 px (no delay needed — no swipe conflict).
-  // Mobile (touch): require a 500 ms hold with <5 px movement so a quick
-  // horizontal swipe never accidentally starts a reorder drag.
+  // Desktop: activate after moving ≥10 px. Mobile (touch): require a 500 ms
+  // hold with <5 px movement — a hold is now reorder-only (no long-press share),
+  // so this is the sole hold gesture and a quick tap still opens the card.
   const sensors = useSensors(
-    useSensor(PointerSensor, {
+    useSensor(MouseSensor, {
       activationConstraint: { distance: 10 },
     }),
     useSensor(TouchSensor, {
@@ -106,7 +113,7 @@ export default function ItemList() {
       <div className="flex flex-col items-center justify-center py-24 text-gray-400">
         <p className="text-4xl mb-4">📭</p>
         <p className="text-lg font-medium">Nothing archived yet</p>
-        <p className="text-sm mt-1">Swipe right on any item to archive it</p>
+        <p className="text-sm mt-1">Use a card&apos;s ⋯ menu to archive it</p>
       </div>
     ) : (
       <div className="flex flex-col items-center justify-center py-24 text-gray-400">
@@ -132,8 +139,9 @@ export default function ItemList() {
         </div>
       </SortableContext>
 
-      {/* DragOverlay renders a floating clone of the card while dragging.
-          It lives outside the list flow so it doesn't affect layout. */}
+      {/* The held card, at its real size, following the pointer. The source row
+          above is hidden (opacity 0) so there's no ghost — just this card and
+          the gap that opens at the drop slot. */}
       <DragOverlay>
         {activeItem ? <ItemCard item={activeItem} /> : null}
       </DragOverlay>

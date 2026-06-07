@@ -6,8 +6,9 @@ import ItemCard from "./ItemCard";
 import SnippetCard from "./SnippetCard";
 
 // Unified Archive: archived reading-list items and archived snippets together.
-// Snippet cards carry a "Snippet" badge so the two types are distinguishable.
-// Swipe right on either to restore. Both contexts are provided by the page.
+// Type is inferrable from each card's footer (URL vs. word count / listen time).
+// Use a card's 3-dots menu → Restore to bring it back. Both contexts are
+// provided by the page.
 export default function ArchiveView() {
   const { items, loading: itemsLoading } = useItems();
   const { snippets, loading: snippetsLoading } = useSnippets();
@@ -27,7 +28,7 @@ export default function ArchiveView() {
       <div className="flex flex-col items-center justify-center py-24 text-gray-400">
         <p className="text-4xl mb-4">📭</p>
         <p className="text-lg font-medium">Nothing archived yet</p>
-        <p className="text-sm mt-1">Swipe right on any item or snippet to archive it</p>
+        <p className="text-sm mt-1">Use a card&apos;s ⋯ menu to archive items and snippets</p>
       </div>
     );
   }

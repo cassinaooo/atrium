@@ -3,7 +3,7 @@
 import {
   DndContext,
   DragOverlay,
-  PointerSensor,
+  MouseSensor,
   TouchSensor,
   closestCenter,
   useSensor,
@@ -42,8 +42,9 @@ function NewSnippetFab({ raised }: { raised: boolean }) {
   );
 }
 
-// Transparent dnd-kit wrapper — applies only transform/transition, no visual
-// change in idle (same constraint as ItemList's SortableItem).
+// dnd-kit wrapper. The dragged item is hidden (opacity 0) and re-rendered in a
+// DragOverlay at its real held size; the list reflows to open a gap. No ghost,
+// and the held card never resizes to the slot it hovers (same as ItemList).
 function SortableSnippet({ snippet }: { snippet: Snippet }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: snippet.id });
@@ -56,8 +57,15 @@ function SortableSnippet({ snippet }: { snippet: Snippet }) {
       style={{
         transform: CSS.Transform.toString(transform),
         transition,
-        opacity: isDragging ? 0.4 : 1,
+        opacity: isDragging ? 0 : 1,
+        // manipulation (not pan-y): the touch hold-sensor can start a vertical
+        // reorder drag instead of the browser scrolling.
         touchAction: "manipulation",
+        // Suppress the iOS long-press text selection / callout so a hold starts
+        // the reorder drag instead of selecting text.
+        userSelect: "none",
+        WebkitUserSelect: "none",
+        WebkitTouchCallout: "none",
       }}
     >
       <SnippetCard snippet={snippet} />
@@ -71,10 +79,10 @@ export default function SnippetList() {
   const playerActive = state.tracks.length > 0;
   const [activeSnippet, setActiveSnippet] = useState<Snippet | null>(null);
 
-  // Desktop: activate after 10px. Mobile: 500ms hold with <5px movement so a
-  // horizontal swipe never starts a reorder (matches ItemList).
+  // Desktop: activate after 10px. Mobile: 500ms hold with <5px movement (hold
+  // is reorder-only now; matches ItemList).
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 10 } }),
+    useSensor(MouseSensor, { activationConstraint: { distance: 10 } }),
     useSensor(TouchSensor, { activationConstraint: { delay: 500, tolerance: 5 } })
   );
 
