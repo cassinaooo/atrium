@@ -230,3 +230,77 @@ test.describe("Shared with me — tab + swipe routing", () => {
     ).toBeVisible({ timeout: 10_000 });
   });
 });
+
+test.describe("Sharing — recent recipients + skip-confirm (PR5)", () => {
+  let uid: string;
+  let aliceId: string;
+
+  test.beforeAll(async () => {
+    uid = await testUserId();
+    aliceId = await senderId(); // alice@example.com, name "Alice Smith"
+  });
+
+  test.beforeEach(async () => {
+    await supaDelete("snippets", `user_id=eq.${uid}`);
+    await supaInsert("snippets", [
+      { user_id: uid, title: "Recents Snippet", body_markdown: "share me", position: 1 },
+    ]);
+    // One past share test-user -> alice, so alice is a recent recipient.
+    await supaDelete("shares", `sender_user_id=eq.${uid}`);
+    await supaInsert("shares", [
+      {
+        sender_user_id: uid,
+        sender_name: "Test",
+        recipient_email: "alice@example.com",
+        recipient_user_id: aliceId,
+        item_type: "snippet",
+        payload: { title: "Past", body_markdown: "x", speech_text: null, raw_html: null, source_url: null },
+        status: "accepted",
+      },
+    ]);
+  });
+
+  test("the share sheet shows recent recipients; tapping one shares directly (skips confirm)", async ({ page }) => {
+    await page.goto("/snippets");
+    const card = page.locator('[data-testid="snippet-card"]').first();
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await openShareMenu(card);
+    await expect(page.locator('[data-testid="share-sheet"]')).toBeVisible({ timeout: 4_000 });
+
+    // The recent-recipients row shows Alice (looked up via /api/shares/recipients).
+    const recent = page.locator('[data-testid="recent-recipient"]', { hasText: "Alice" });
+    await expect(recent).toBeVisible({ timeout: 20_000 });
+
+    // Tapping it sends immediately — straight to "done", no confirm step.
+    const created = page.waitForResponse(
+      (r) => r.url().endsWith("/api/shares") && r.request().method() === "POST" && r.ok(),
+      { timeout: 10_000 }
+    );
+    await recent.click();
+    await created;
+    await expect(page.locator('[data-testid="share-done"]')).toBeVisible({ timeout: 5_000 });
+    await expect(page.locator('[data-testid="share-confirm"]')).toHaveCount(0);
+
+    // Two shares to alice now exist (the seeded one + this one).
+    const shares = await supaGet(
+      "shares",
+      `sender_user_id=eq.${uid}&recipient_email=eq.alice@example.com&select=id`
+    );
+    expect(shares.length).toBe(2);
+  });
+
+  test("the confirm step shows the recipient's avatar", async ({ page }) => {
+    await page.goto("/snippets");
+    const card = page.locator('[data-testid="snippet-card"]').first();
+    await expect(card).toBeVisible({ timeout: 20_000 });
+    await openShareMenu(card);
+
+    await page.fill('[data-testid="share-email-input"]', "alice@example.com");
+    await page.click('[data-testid="share-continue"]');
+    const confirm = page.locator('[data-testid="share-confirm"]');
+    await expect(confirm).toBeVisible({ timeout: 20_000 });
+    // The avatar (initial fallback — alice has no photo) sits next to the name.
+    await expect(confirm.getByText("A", { exact: true })).toBeVisible();
+    await expect(page.locator('[data-testid="share-confirm-name"]')).toContainText("Alice");
+  });
+});

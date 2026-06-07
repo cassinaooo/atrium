@@ -26,6 +26,6 @@ export const GET = withLogging(async (req) => {
     return NextResponse.json({ error: "Invalid email" }, { status: 400 });
   }
 
-  const { exists, name } = await lookupRecipient(email);
-  return NextResponse.json({ exists, name });
+  const { exists, name, avatarUrl } = await lookupRecipient(email);
+  return NextResponse.json({ exists, name, avatarUrl });
 });
