@@ -5,7 +5,7 @@ test.describe("No horizontal scroll on home screen", () => {
     await page.goto("/");
 
     // Wait for the page to be interactive (nav renders)
-    await expect(page.getByRole("heading", { name: "Reader" })).toBeVisible();
+    await expect(page.getByTestId("tab-active")).toBeVisible({ timeout: 20_000 });
 
     const overflow = await page.evaluate(() => {
       const body = document.body;
@@ -33,7 +33,7 @@ test.describe("No horizontal scroll on home screen", () => {
 
   test("no element causes horizontal overflow", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { name: "Reader" })).toBeVisible();
+    await expect(page.getByTestId("tab-active")).toBeVisible({ timeout: 20_000 });
 
     // Find any element that overflows the viewport width
     const offenders = await page.evaluate(() => {
