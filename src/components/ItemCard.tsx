@@ -1,13 +1,14 @@
 "use client";
 
 import { useRef, useState } from "react";
-import Image from "next/image";
 import { useDrag } from "@use-gesture/react";
 import type { Item } from "@/lib/db";
 import { useItems } from "@/context/ItemsContext";
 import { useShare } from "@/context/ShareProvider";
 import { useLongPress } from "@/lib/use-long-press";
 import { formatCardDate } from "@/lib/format-date";
+import { CARD_RADIUS } from "@/lib/nested-radius";
+import CardThumbnail from "./CardThumbnail";
 
 export function LinkTypeBadge() {
   return (
@@ -19,16 +20,6 @@ export function LinkTypeBadge() {
 
 interface Props {
   item: Item;
-}
-
-function safeHttpsUrl(url: string | null): string | null {
-  if (!url) return null;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:" ? url : null;
-  } catch {
-    return null;
-  }
 }
 
 function safeHref(url: string | null): string | null {
@@ -59,7 +50,6 @@ export default function ItemCard({ item }: Props) {
     openShare({ type: "link", id: item.id, title: item.title })
   );
 
-  const coverUrl = safeHttpsUrl(item.cover_url);
   const itemHref = safeHref(item.url);
 
   // Tap anywhere on the card opens the link in a new tab.
@@ -104,7 +94,8 @@ export default function ItemCard({ item }: Props) {
 
   return (
     <div
-      className="relative overflow-hidden rounded-xl"
+      className="relative overflow-hidden"
+      style={{ borderRadius: CARD_RADIUS }}
       data-testid="item-card"
       {...longPressHandlers}
     >
@@ -140,31 +131,29 @@ export default function ItemCard({ item }: Props) {
           touchAction: "pan-y",
           userSelect: "none",
           willChange: "transform",
+          borderRadius: CARD_RADIUS,
+          boxShadow: "0 2px 4px rgba(0,0,0,0.05)",
         }}
-        className={`flex gap-3 rounded-xl border bg-white p-4 shadow-sm ${
+        className={`flex gap-3 border border-gray-100 bg-white p-3 ${
           itemHref ? "cursor-pointer" : ""
         } ${item.is_read ? "opacity-50" : ""} ${
-          showDelete ? "shadow-red-100" : showArchive ? "shadow-amber-100" : ""
+          showDelete ? "ring-1 ring-red-100" : showArchive ? "ring-1 ring-amber-100" : ""
         }`}
       >
-        {/* Cover image — proxied through Next.js image optimizer */}
-        {coverUrl && (
-          <div className="flex-shrink-0 w-16 h-16 relative rounded-lg overflow-hidden bg-gray-100">
-            <Image src={coverUrl} alt="" fill className="object-cover" />
-          </div>
-        )}
+        {/* Thumbnail: the source site's logo (favicon); app glyph on miss. The
+            page-thumbnail image (cover_url) is still saved but no longer shown
+            here — reserved for a future offline-reading header. */}
+        <CardThumbnail src={item.favicon_url} padding={12} />
 
         {/* Content */}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <span className="font-medium text-gray-900 line-clamp-2 leading-snug">
-              {item.title}
-            </span>
-            <LinkTypeBadge />
-          </div>
+        <div className="min-w-0 flex-1">
+          {/* Title: single line, ellipsis, no wrap. */}
+          <span className="block truncate text-sm font-medium text-gray-900">
+            {item.title}
+          </span>
 
           {item.excerpt && (
-            <p className="mt-1 text-sm text-gray-500 line-clamp-2">
+            <p className="mt-0.5 line-clamp-2 text-xs text-gray-500">
               {item.excerpt}
             </p>
           )}
@@ -172,10 +161,10 @@ export default function ItemCard({ item }: Props) {
           {/* Footer: hostname (left) and timestamp (lower-right). Active view
               shows date added; archive shows date archived (updated_at). */}
           <div className="mt-1 flex items-end justify-between gap-2">
-            <p className="min-w-0 truncate text-xs text-gray-400">
+            <p className="min-w-0 truncate text-[11px] text-gray-400">
               {itemHref ? new URL(itemHref).hostname : ""}
             </p>
-            <span data-testid="card-date" className="flex-shrink-0 text-xs text-gray-400">
+            <span data-testid="card-date" className="flex-shrink-0 text-[11px] text-gray-400">
               {formatCardDate(view === "archived" ? item.updated_at : item.created_at)}
             </span>
           </div>
