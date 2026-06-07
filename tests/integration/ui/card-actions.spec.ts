@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect } from "@playwright/test";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -14,7 +14,6 @@ if (fs.existsSync(envPath)) {
 const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
 const SUPA_KEY = process.env.SUPABASE_SECRET_KEY ?? "";
 
-// Supabase REST API helpers (no realtime / WebSocket needed)
 function supaHeaders() {
   return { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, "Content-Type": "application/json" };
 }
@@ -40,81 +39,71 @@ async function reseedItems() {
 
   await supaDelete("items", `user_id=eq.${userId}`);
   await supaInsert("items", [
-    { user_id: userId, type: "link", title: "Swipe Test Item A", url: "https://example.com/a", position: 1, is_read: false },
-    { user_id: userId, type: "link", title: "Swipe Test Item B", url: "https://example.com/b", position: 2, is_read: false },
-    { user_id: userId, type: "link", title: "Swipe Test Item C", url: "https://example.com/c", position: 3, is_read: false },
+    { user_id: userId, type: "link", title: "Menu Test Item A", url: "https://example.com/a", position: 1, is_read: false },
+    { user_id: userId, type: "link", title: "Menu Test Item B", url: "https://example.com/b", position: 2, is_read: false },
+    { user_id: userId, type: "link", title: "Menu Test Item C", url: "https://example.com/c", position: 3, is_read: false },
   ]);
 }
 
-// Simulate a horizontal pointer drag across a card.
-// @use-gesture/react listens on pointer events so page.mouse works in mobile-viewport mode.
-async function swipeCard(page: Page, direction: "left" | "right") {
-  const card = page.locator('[data-testid="item-card"]').first();
-  await expect(card).toBeVisible({ timeout: 8_000 });
-  const box = await card.boundingBox();
-  if (!box) throw new Error("Could not get bounding box for card");
-
-  const y = box.y + box.height / 2;
-  const startX = direction === "left"
-    ? box.x + box.width * 0.75
-    : box.x + box.width * 0.25;
-  const endX = direction === "left"
-    ? box.x + box.width * 0.05
-    : box.x + box.width * 0.95;
-
-  await page.mouse.move(startX, y);
-  await page.mouse.down();
-  const steps = 15;
-  for (let i = 1; i <= steps; i++) {
-    await page.mouse.move(startX + ((endX - startX) * i) / steps, y);
-  }
-  await page.mouse.up();
-}
-
-// Run sequentially — tests share DB state and consume one item each
+// Card actions moved from swipe/long-press to a 3-dots overflow menu (the iOS
+// gesture-conflict fix). Hold is now reorder-only; a tap still opens the card.
 test.describe.configure({ mode: "serial" });
 
-test.describe("Swipe actions", () => {
-  test.beforeAll(async () => {
-    await reseedItems();
-  });
-
+test.describe("Card actions (3-dots menu)", () => {
   test.beforeEach(async ({ page }) => {
+    await reseedItems();
     await page.goto("/");
-    // Wait for items to appear — server sync completes after IndexedDB load
+    // First /-route hit cold-compiles in dev — allow generous time.
     await expect(page.locator('[data-testid="item-card"]').first()).toBeVisible({
-      timeout: 10_000,
+      timeout: 20_000,
     });
   });
 
   test("tapping a link card opens its URL in a new tab", async ({ page }) => {
     const card = page.locator('[data-testid="item-card"]').first();
-    await expect(card).toBeVisible({ timeout: 8_000 });
-    const [popup] = await Promise.all([
-      page.waitForEvent("popup"),
-      card.click(), // tap anywhere on the card (not just the title)
-    ]);
+    const [popup] = await Promise.all([page.waitForEvent("popup"), card.click()]);
     expect(popup.url()).toContain("example.com");
     await popup.close();
   });
 
-  test("swipe left removes the item (delete)", async ({ page }) => {
-    const cards = page.locator('[data-testid="item-card"]');
-    const initialCount = await cards.count();
-    expect(initialCount).toBeGreaterThan(0);
+  test("tapping the 3-dots button opens the menu and does NOT open the card", async ({ page }) => {
+    const card = page.locator('[data-testid="item-card"]').first();
+    let popupOpened = false;
+    page.on("popup", () => (popupOpened = true));
 
-    await swipeCard(page, "left");
-
-    await expect(cards).toHaveCount(initialCount - 1, { timeout: 3_000 });
+    await card.getByTestId("card-menu-button").click();
+    await expect(card.getByTestId("card-menu")).toBeVisible();
+    expect(popupOpened).toBe(false);
   });
 
-  test("swipe right removes the item (archive)", async ({ page }) => {
+  test("menu → Archive removes the item from the active list", async ({ page }) => {
     const cards = page.locator('[data-testid="item-card"]');
-    const initialCount = await cards.count();
-    expect(initialCount).toBeGreaterThan(0);
+    const initial = await cards.count();
+    expect(initial).toBeGreaterThan(0);
 
-    await swipeCard(page, "right");
+    const first = cards.first();
+    await first.getByTestId("card-menu-button").click();
+    await first.getByTestId("card-menu-archive").click();
 
-    await expect(cards).toHaveCount(initialCount - 1, { timeout: 3_000 });
+    await expect(cards).toHaveCount(initial - 1, { timeout: 5_000 });
+  });
+
+  test("menu → Delete removes the item from the active list", async ({ page }) => {
+    const cards = page.locator('[data-testid="item-card"]');
+    const initial = await cards.count();
+
+    const first = cards.first();
+    await first.getByTestId("card-menu-button").click();
+    await first.getByTestId("card-menu-delete").click();
+
+    await expect(cards).toHaveCount(initial - 1, { timeout: 5_000 });
+  });
+
+  test("menu → Share opens the share sheet", async ({ page }) => {
+    const first = page.locator('[data-testid="item-card"]').first();
+    await first.getByTestId("card-menu-button").click();
+    await first.getByTestId("card-menu-share").click();
+
+    await expect(page.getByTestId("share-sheet")).toBeVisible({ timeout: 5_000 });
   });
 });
