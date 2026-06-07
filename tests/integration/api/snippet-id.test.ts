@@ -92,6 +92,21 @@ describe("PATCH /api/snippets/[id]", () => {
     expect(patch.archival_status).toBe("archived");
   });
 
+  it("sets speech_text from a string override", async () => {
+    await PATCH(patchReq({ speech_text: "spoken override" }), CTX);
+    const patch = vi.mocked(updateSnippet).mock.calls[0][2];
+    expect(patch.speech_text).toBe("spoken override");
+  });
+
+  it("clears speech_text on explicit null (revert to auto-derive from body)", async () => {
+    await PATCH(patchReq({ speech_text: null }), CTX);
+    const patch = vi.mocked(updateSnippet).mock.calls[0][2];
+    // The route must distinguish explicit null (clear override) from "absent" — the
+    // server side of the Regenerate fix.
+    expect("speech_text" in patch).toBe(true);
+    expect(patch.speech_text).toBeNull();
+  });
+
   it("ignores unknown fields", async () => {
     const res = await PATCH(patchReq({ user_id: "evil", bogus: 1 }), CTX);
     expect(res.status).toBe(400);

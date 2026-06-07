@@ -300,6 +300,34 @@ describe("audio-engine — gapless MSE strategy", () => {
     engine.seek(0.2); // 0.2s into clip 1 -> timeline 0.5 + 0.2
     expect(el.currentTime).toBeCloseTo(0.7, 5);
   });
+
+  it("goTo() seeks to a buffered clip's start; returns false (rebuild) when out of range", async () => {
+    const { el, engine } = await startQueue();
+    // clipStarts = [0, 0.5, 1.0] for the three 0.5s fixture clips.
+    expect(engine.goTo(1)).toBe(true);
+    expect(el.currentTime).toBeCloseTo(0.5, 5);
+    expect(engine.goTo(2)).toBe(true);
+    expect(el.currentTime).toBeCloseTo(1.0, 5);
+    // Not buffered yet / out of range -> false so the provider rebuilds via setQueue.
+    expect(engine.goTo(99)).toBe(false);
+    expect(engine.goTo(-1)).toBe(false);
+  });
+
+  it("destroy() removes element listeners so events no longer reach callbacks", async () => {
+    const { el, cb, engine } = await startQueue();
+    engine.destroy();
+    cb.onTime.mockClear();
+    cb.onEnded.mockClear();
+    cb.onPlaying.mockClear();
+    // After teardown the shared <audio> may be reused by a new engine — stale
+    // listeners would fire dead callbacks. Assert none remain.
+    el.emit("timeupdate");
+    el.emit("ended");
+    el.emit("playing");
+    expect(cb.onTime).not.toHaveBeenCalled();
+    expect(cb.onEnded).not.toHaveBeenCalled();
+    expect(cb.onPlaying).not.toHaveBeenCalled();
+  });
 });
 
 // The whole queue is appended onto ONE 'sequence'-mode SourceBuffer, so a long

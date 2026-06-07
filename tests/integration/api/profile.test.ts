@@ -9,6 +9,7 @@ vi.mock("@/lib/logger", () => ({
 
 import { auth } from "@/auth";
 import { getUserProfile, updateUserName } from "@/lib/db";
+import { rateLimit } from "@/lib/rate-limit";
 import { GET as rawGET, PATCH as rawPATCH } from "@/app/api/profile/route";
 
 // These handlers are wrapped by withLogging, whose signature requires the
@@ -73,5 +74,12 @@ describe("PATCH /api/profile", () => {
     vi.mocked(auth).mockResolvedValueOnce(null as never);
     const res = await PATCH(patchReq({ name: "X" }));
     expect(res.status).toBe(401);
+  });
+
+  it("429 when rate limited (and does not write)", async () => {
+    vi.mocked(rateLimit).mockReturnValueOnce(false);
+    const res = await PATCH(patchReq({ name: "Alice" }));
+    expect(res.status).toBe(429);
+    expect(updateUserName).not.toHaveBeenCalled();
   });
 });

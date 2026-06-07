@@ -3,6 +3,7 @@ import {
   wireMediaSession,
   setMediaSessionMetadata,
   setMediaSessionPlaybackState,
+  setMediaSessionPositionState,
   type MediaSessionIntents,
 } from "@/lib/media-session";
 
@@ -119,5 +120,39 @@ describe("media-session wiring", () => {
     expect(() => wireMediaSession(nav, intents())()).not.toThrow();
     expect(() => setMediaSessionMetadata(nav, { title: "x" })).not.toThrow();
     expect(() => setMediaSessionPlaybackState(nav, true)).not.toThrow();
+  });
+});
+
+describe("setMediaSessionPositionState (lock-screen scrubber)", () => {
+  it("forwards duration/position and defaults playbackRate to 1", () => {
+    const { nav, ms } = fakeNavigator();
+    setMediaSessionPositionState(nav, { duration: 100, position: 30 });
+    expect(ms.setPositionState).toHaveBeenCalledWith({ duration: 100, position: 30, playbackRate: 1 });
+  });
+
+  it("clamps position into [0, duration]", () => {
+    const { nav, ms } = fakeNavigator();
+    setMediaSessionPositionState(nav, { duration: 100, position: 250 }); // past the end
+    setMediaSessionPositionState(nav, { duration: 100, position: -5 }); // before the start
+    expect(ms.setPositionState).toHaveBeenNthCalledWith(1, expect.objectContaining({ position: 100 }));
+    expect(ms.setPositionState).toHaveBeenNthCalledWith(2, expect.objectContaining({ position: 0 }));
+  });
+
+  it("is a no-op for non-finite or non-positive duration (setPositionState would throw)", () => {
+    const { nav, ms } = fakeNavigator();
+    for (const duration of [NaN, Infinity, 0, -1]) {
+      setMediaSessionPositionState(nav, { duration, position: 0 });
+    }
+    expect(ms.setPositionState).not.toHaveBeenCalled();
+  });
+
+  it("passes through a custom playbackRate", () => {
+    const { nav, ms } = fakeNavigator();
+    setMediaSessionPositionState(nav, { duration: 10, position: 1, playbackRate: 1.5 });
+    expect(ms.setPositionState).toHaveBeenCalledWith({ duration: 10, position: 1, playbackRate: 1.5 });
+  });
+
+  it("no-op (no throw) when mediaSession is unavailable", () => {
+    expect(() => setMediaSessionPositionState({} as Navigator, { duration: 10, position: 1 })).not.toThrow();
   });
 });
