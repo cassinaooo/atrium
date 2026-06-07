@@ -1,0 +1,144 @@
+name: Release
+
+# On every push to main: run the FULL test suite and deploy IN PARALLEL (the deploy
+# does NOT wait for the tests), then a `verify` gate checks both. On any failure it
+# rolls back the APP (vercel) to the previous prod deployment, opens an incident issue
+# assigned to the repo owner (prod-only alert), and fails the run.
+#
+# The DB is deliberately NOT rolled back: migrations are kept backward-compatible by
+# the destructive-migration guard (migration-check.yml), so the previous app version
+# always runs fine against the live schema — an app-only rollback is safe.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # manual release/deploy
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false # never cancel an in-flight deploy/verify
+
+jobs:
+  # Full suite (lint/typecheck/unit/api + Playwright), reused from ci.yml.
+  test:
+    uses: ./.github/workflows/ci.yml
+    secrets: inherit
+
+  # Does this push touch anything that can affect prod? If not, skip the deploy.
+  # (Mirrors the agreed paths-ignore list: docs/tests/CI/agent-config/local-supabase
+  # config never reach prod — see the deploy reasoning.)
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.gate.outputs.app }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: gate
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "app=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          before='${{ github.event.before }}'
+          if [ -z "$before" ] || [ "$before" = "0000000000000000000000000000000000000000" ]; then
+            echo "app=true" >> "$GITHUB_OUTPUT"; exit 0   # unknown base → deploy to be safe
+          fi
+          changed="$(git diff --name-only "$before" "${{ github.sha }}")"
+          prod="$(printf '%s\n' "$changed" | grep -vE '(\.md$|^tests/|^playwright\.config\.ts$|^\.github/|^\.claude/|^supabase/config\.toml$|^supabase/seed\.sql$)' || true)"
+          echo "prod-relevant changes:"; printf '%s\n' "${prod:-<none>}"
+          [ -n "$prod" ] && echo "app=true" >> "$GITHUB_OUTPUT" || echo "app=false" >> "$GITHUB_OUTPUT"
+
+  # Migrate + deploy — runs in PARALLEL with `test` (no `needs: test`).
+  deploy:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      prev: ${{ steps.prev.outputs.id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Capture the CURRENT prod deployment so `verify` can roll back to it.
+      - id: prev
+        run: |
+          id=$(curl -s "https://api.vercel.com/v6/deployments?projectId=$VERCEL_PROJECT_ID&teamId=$VERCEL_ORG_ID&target=production&state=READY&limit=1" \
+            -H "Authorization: Bearer $VERCEL_TOKEN" | jq -r '.deployments[0].uid // empty')
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+          echo "previous prod deployment: ${id:-<none>}"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      # Migrations are backward-compatible (enforced by the destructive-migration
+      # guard), so applying them before tests finish is safe.
+      - name: Apply migrations
+        run: |
+          supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
+          supabase db push
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Deploy to Vercel (prod)
+        run: npx vercel deploy --prod --token "$VERCEL_TOKEN"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+  # Gate: tests passed AND (if it ran) the deploy succeeded? If not — and a deploy
+  # actually went out — roll the app back to the previous prod deployment and alert.
+  verify:
+    needs: [test, deploy, changes]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write # to open the prod-only incident issue below
+    steps:
+      - id: eval
+        run: |
+          echo "test=${{ needs.test.result }}  deploy=${{ needs.deploy.result }}"
+          ok=true
+          [ "${{ needs.test.result }}" = "success" ] || ok=false
+          # deploy 'skipped' (no prod-relevant change) is fine; only failure counts.
+          case "${{ needs.deploy.result }}" in success|skipped) ;; *) ok=false ;; esac
+          echo "ok=$ok" >> "$GITHUB_OUTPUT"
+
+      - name: Roll back the app
+        if: steps.eval.outputs.ok == 'false' && needs.deploy.result == 'success' && needs.deploy.outputs.prev != ''
+        run: |
+          echo "Rolling back prod to ${{ needs.deploy.outputs.prev }}"
+          npx vercel rollback "${{ needs.deploy.outputs.prev }}" --token "$VERCEL_TOKEN" --yes
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+
+      # Prod-only alert: open an incident issue assigned to the owner (issue-assignment
+      # emails are separate from the all-or-nothing Actions notification toggle). Native,
+      # no SMTP/secrets. Best-effort — never let it mask the real failure.
+      - name: Open incident issue
+        if: steps.eval.outputs.ok == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --title "🔴 Prod release failed — ${GITHUB_SHA::7}" \
+            --assignee "${{ github.repository_owner }}" \
+            --body "test=${{ needs.test.result }} · deploy=${{ needs.deploy.result }}
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
+
+      - name: Fail the run
+        if: steps.eval.outputs.ok == 'false'
+        run: exit 1
