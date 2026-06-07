@@ -44,6 +44,9 @@ export const POST = withLogging(async (req) => {
     url,
     title: metaResult?.title ?? hostname,
     cover_url: metaResult?.cover_url ?? null,
+    // Site logo for the card thumbnail. Fall back to the conventional
+    // /favicon.ico even when metadata fetch failed entirely.
+    favicon_url: metaResult?.favicon_url ?? `https://${hostname}/favicon.ico`,
     excerpt: metaResult?.excerpt ?? "",
     content_html: null,
     position,

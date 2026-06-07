@@ -37,6 +37,7 @@ beforeEach(() => {
     title: "T",
     excerpt: "e",
     cover_url: null,
+    favicon_url: null,
   });
   vi.mocked(createDraft).mockResolvedValue("draft-id-123");
   vi.mocked(rateLimit).mockReturnValue(true);
