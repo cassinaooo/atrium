@@ -77,12 +77,13 @@ Share any link or snippet with another person by email.
   sync, so your later edits or deletes don't propagate.
 - **Pending shares:** sharing with an email that has no account yet **queues** the
   share; it appears in that person's **Shared with me** tab the first time they sign in.
-- **Shared with me** (the 4th tab): received cards show the title and
-  *"Shared by [Name]"*. **Swipe left** to keep it (moves into your own Snippets/Links
-  tab); **swipe right** to delete it (the sender's original is untouched).
-- **Listen before keeping:** shared snippets have a **▶ Play** button right in the
-  tab. Because the copy is identical content, playback is served from the existing
-  audio cache — no regeneration.
+- **Shared with me** (the 4th tab): received cards use the same chrome as the rest
+  of the app (thumbnail, no type badge) and show the title and *"Shared by [Name]"*.
+  The card's **⋯ menu** has **Move to Snippets/Links** to keep it (materializes a copy
+  in your own tab) and **Remove** to discard it (the sender's original is untouched).
+- **Accept, then listen:** once you **Move** a shared snippet into your own
+  Snippets tab it plays like any other — and because the copy is identical
+  content, playback is served from the existing audio cache, no regeneration.
 
 ## Settings & profile
 
