@@ -2,8 +2,8 @@ name: Release
 
 # On every push to main: run the FULL test suite and deploy IN PARALLEL (the deploy
 # does NOT wait for the tests), then a `verify` gate checks both. On any failure it
-# rolls back the APP (vercel) to the previous prod deployment and fails the run (so
-# GitHub's standard Actions notifications fire).
+# rolls back the APP (vercel) to the previous prod deployment, opens an incident issue
+# assigned to the repo owner (prod-only alert), and fails the run.
 #
 # The DB is deliberately NOT rolled back: migrations are kept backward-compatible by
 # the destructive-migration guard (migration-check.yml), so the previous app version
@@ -102,6 +102,9 @@ jobs:
     needs: [test, deploy, changes]
     if: always()
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write # to open the prod-only incident issue below
     steps:
       - id: eval
         run: |
@@ -122,7 +125,20 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
 
-      # Fail the run so GitHub's standard Actions notifications fire.
-      - name: Fail the run if release didn't fully succeed
+      # Prod-only alert: open an incident issue assigned to the owner (issue-assignment
+      # emails are separate from the all-or-nothing Actions notification toggle). Native,
+      # no SMTP/secrets. Best-effort — never let it mask the real failure.
+      - name: Open incident issue
+        if: steps.eval.outputs.ok == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue create \
+            --title "🔴 Prod release failed — ${GITHUB_SHA::7}" \
+            --assignee "${{ github.repository_owner }}" \
+            --body "test=${{ needs.test.result }} · deploy=${{ needs.deploy.result }}
+          Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
+
+      - name: Fail the run
         if: steps.eval.outputs.ok == 'false'
         run: exit 1
