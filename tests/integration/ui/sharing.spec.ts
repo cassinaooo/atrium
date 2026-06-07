@@ -1,4 +1,4 @@
-import { test, expect, type Page, type Locator } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -53,16 +53,11 @@ async function openShareMenu(card: Locator) {
   await card.getByTestId("card-menu-share").click();
 }
 
-async function swipe(page: Page, card: Locator, dir: "left" | "right") {
-  const box = await card.boundingBox();
-  if (!box) throw new Error("no bounding box");
-  const y = box.y + box.height / 2;
-  const x0 = dir === "left" ? box.x + box.width * 0.75 : box.x + box.width * 0.25;
-  const x1 = dir === "left" ? box.x + box.width * 0.05 : box.x + box.width * 0.95;
-  await page.mouse.move(x0, y);
-  await page.mouse.down();
-  for (let i = 1; i <= 12; i++) await page.mouse.move(x0 + ((x1 - x0) * i) / 12, y);
-  await page.mouse.up();
+// Open a card's 3-dots menu and click one of its items. The Shared tab moved
+// accept/reject off swipe and into this menu (parity with the other cards).
+async function cardMenu(card: Locator, itemTestId: string) {
+  await card.getByTestId("card-menu-button").click();
+  await card.getByTestId(itemTestId).click();
 }
 
 test.describe.configure({ mode: "serial" });
@@ -191,7 +186,21 @@ test.describe("Shared with me — tab + swipe routing", () => {
     await expect(page.locator('[data-testid="mini-status"]')).toContainText("Gift Snippet");
   });
 
-  test("swipe right rejects (removes from my account)", async ({ page }) => {
+  test("received cards use the shared UX-sweep chrome (no type badge, thumbnail + ⋯ menu)", async ({ page }) => {
+    await page.goto("/shared");
+    const card = page.locator('[data-testid="shared-card"]').first();
+    await expect(card).toBeVisible({ timeout: 10_000 });
+
+    // No type-tag badges anywhere on the Shared tab (parity with the other lists).
+    for (const badge of ["Link", "Snippet"]) {
+      await expect(page.getByText(badge, { exact: true })).toHaveCount(0);
+    }
+    // Same card building blocks as Links/Snippets: a thumbnail and the 3-dots menu.
+    await expect(card.getByTestId("card-thumbnail")).toBeVisible();
+    await expect(card.getByTestId("card-menu-button")).toBeVisible();
+  });
+
+  test("the ⋯ menu → Remove rejects (removes from my account)", async ({ page }) => {
     await page.goto("/shared");
     const cards = page.locator('[data-testid="shared-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
@@ -201,12 +210,12 @@ test.describe("Shared with me — tab + swipe routing", () => {
       (r) => r.url().includes("/api/shares/") && r.request().method() === "PATCH" && r.ok(),
       { timeout: 10_000 }
     );
-    await swipe(page, cards.first(), "right");
+    await cardMenu(cards.first(), "card-menu-reject");
     await done;
     await expect(cards).toHaveCount(before - 1, { timeout: 3_000 });
   });
 
-  test("swipe left accepts and moves it into the native tab", async ({ page }) => {
+  test("the ⋯ menu → Move to Snippets accepts and moves it into the native tab", async ({ page }) => {
     // Start from a clean snippets list so we can detect the materialized copy.
     await supaDelete("snippets", `user_id=eq.${uid}`);
 
@@ -220,7 +229,7 @@ test.describe("Shared with me — tab + swipe routing", () => {
       (r) => r.url().includes("/api/shares/") && r.request().method() === "PATCH" && r.ok(),
       { timeout: 10_000 }
     );
-    await swipe(page, snippetCard, "left");
+    await cardMenu(snippetCard, "card-menu-accept");
     await done;
 
     // It now appears in the user's Snippets tab.

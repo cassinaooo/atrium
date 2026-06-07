@@ -15,14 +15,6 @@ interface Props {
   snippet: Snippet;
 }
 
-export function SnippetTypeBadge() {
-  return (
-    <span className="inline-flex items-center rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-medium text-violet-700">
-      Snippet
-    </span>
-  );
-}
-
 export default function SnippetCard({ snippet }: Props) {
   const { removeSnippet, archiveSnippet, unarchiveSnippet, view } = useSnippets();
   const { openShare } = useShare();

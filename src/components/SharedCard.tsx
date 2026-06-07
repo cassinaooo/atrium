@@ -1,47 +1,60 @@
 "use client";
 
-import { useState } from "react";
-import { useDrag } from "@use-gesture/react";
 import type { Share } from "@/lib/shares-db";
 import { useSharedItems } from "@/context/SharedContext";
 import { usePlayer } from "@/context/PlayerProvider";
 import { sharedSnippetAudioUrl } from "@/lib/snippet-audio";
 import { firstName } from "@/lib/display-name";
-import { LinkTypeBadge } from "./ItemCard";
-import { SnippetTypeBadge } from "./SnippetCard";
-
-// Distance (px) to trigger an action (matches ItemCard/SnippetCard).
-const THRESHOLD = 80;
+import { countWords, listenMinutes } from "@/lib/snippet-stats";
+import { CARD_RADIUS } from "@/lib/nested-radius";
+import CardThumbnail from "./CardThumbnail";
+import CardActionsMenu from "./CardActionsMenu";
 
 interface Props {
   share: Share;
 }
 
-// A received share. NOTE the swipe mapping is the spec's, which is the INVERSE
-// of the rest of the app:
-//   swipe LEFT  -> accept: move into the recipient's own tab (snippet→Snippets,
-//                  link→Links)
-//   swipe RIGHT -> reject: delete from the recipient's account (sender's
-//                  original is untouched)
+function hostOf(url: string | null | undefined): string {
+  if (!url) return "";
+  try {
+    return new URL(url).hostname;
+  } catch {
+    return "";
+  }
+}
+
+// A received share, rendered with the same chrome as the Links/Snippets/Archive
+// cards (CardThumbnail + uniform footer, no type badge, 4px radius) so the
+// Shared tab is visually consistent with the rest of the app. Actions moved off
+// swipe and into the shared 3-dots menu (CardActionsMenu): Move to {tab} =
+// accept (materialize into the recipient's own list), Remove = reject. Snippet
+// shares keep an in-tab Play button (hits the sender's cached audio).
 export default function SharedCard({ share }: Props) {
   const { acceptShare, rejectShare } = useSharedItems();
   const { state, playSnippet, toggle } = usePlayer();
-  const [offsetX, setOffsetX] = useState(0);
-  const [dragging, setDragging] = useState(false);
 
   const isSnippet = share.item_type === "snippet";
-  const title =
-    (share.payload as { title?: string }).title ||
-    (isSnippet ? "Untitled snippet" : "Shared link");
+  const payload = share.payload as {
+    title?: string;
+    url?: string | null;
+    body_markdown?: string;
+  };
+  const title = payload.title || (isSnippet ? "Untitled snippet" : "Shared link");
   const destination = isSnippet ? "Snippets" : "Links";
+
+  // Footer meta mirrors the native cards: snippets show word/listen stats,
+  // links show their hostname.
+  const words = isSnippet ? countWords(payload.body_markdown ?? "") : 0;
+  const meta = isSnippet
+    ? `${words} ${words === 1 ? "word" : "words"} · ~${listenMinutes(words)} min listen`
+    : hostOf(payload.url);
 
   // In-tab playback for snippet shares (before accepting). The track id is the
   // share id; its TTS URL hits the sender's already-generated audio via the
   // content-addressed cache.
   const isCurrent = state.tracks[state.currentIndex]?.id === share.id;
   const isPlaying = isCurrent && state.isPlaying;
-  function handlePlay(e: React.MouseEvent) {
-    e.stopPropagation();
+  function handlePlay() {
     if (isCurrent) {
       toggle();
     } else {
@@ -53,86 +66,62 @@ export default function SharedCard({ share }: Props) {
     }
   }
 
-  const bind = useDrag(
-    ({ movement: [mx], last, velocity: [vx] }) => {
-      if (last) {
-        const triggered = Math.abs(mx) > THRESHOLD || Math.abs(vx) > 0.5;
-        if (triggered && mx < 0) {
-          // accept (move into native tab)
-          setOffsetX(-600);
-          setTimeout(() => acceptShare(share.id), 220);
-        } else if (triggered && mx > 0) {
-          // reject (delete)
-          setOffsetX(600);
-          setTimeout(() => rejectShare(share.id), 220);
-        } else {
-          setOffsetX(0);
-        }
-        setDragging(false);
-      } else {
-        setOffsetX(mx);
-        setDragging(true);
-      }
-    },
-    { axis: "x", filterTaps: true }
-  );
-
   return (
-    <div className="relative overflow-hidden rounded-xl" data-testid="shared-card">
-      {/* Action hint. Swiping left reveals the right edge (accept/move, green);
-          swiping right reveals the left edge (reject/delete, red). */}
+    <div data-testid="shared-card" style={{ borderRadius: CARD_RADIUS }}>
       <div
-        className={`absolute inset-0 flex items-center ${
-          offsetX <= 0
-            ? "justify-end pr-5 bg-emerald-500"
-            : "justify-start pl-5 bg-red-500"
-        }`}
+        style={{ borderRadius: CARD_RADIUS, boxShadow: "0 2px 4px rgba(0,0,0,0.05)" }}
+        className="relative flex items-start gap-3 border border-gray-100 bg-white p-3"
       >
-        <span className="text-white text-sm font-medium select-none" aria-hidden>
-          {offsetX <= 0 ? `➜ Move to ${destination}` : "🗑 Delete"}
-        </span>
-      </div>
+        {/* Shares carry no favicon snapshot, so the app glyph stands in — keeps
+            the row layout identical to a link/snippet card. */}
+        <CardThumbnail src={null} padding={12} />
 
-      <div
-        {...bind()}
-        data-testid="shared-card-body"
-        style={{
-          transform: `translateX(${offsetX}px)`,
-          transition: dragging ? "none" : "transform 0.28s cubic-bezier(0.25,0.46,0.45,0.94)",
-          touchAction: "pan-y",
-          userSelect: "none",
-          willChange: "transform",
-        }}
-        className="rounded-xl border bg-white p-4 shadow-sm"
-      >
-        <div className="flex items-start justify-between gap-2">
-          <span className="font-medium text-gray-900 line-clamp-2 leading-snug">
-            {title}
-          </span>
-          {isSnippet ? <SnippetTypeBadge /> : <LinkTypeBadge />}
+        <div className="min-w-0 flex-1">
+          {/* Title: single line, ellipsis. pr-6 reserves room for the ⋯ menu. */}
+          <span className="block truncate pr-6 text-sm font-medium text-gray-900">{title}</span>
+
+          {/* Footer: play (snippet only) + meta on the left, attribution right. */}
+          <div className="mt-1 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2">
+              {isSnippet && (
+                <button
+                  type="button"
+                  data-testid="shared-play"
+                  aria-label={isPlaying ? "Pause" : "Play"}
+                  onClick={handlePlay}
+                  className="flex h-6 w-6 flex-shrink-0 items-center justify-center rounded-full bg-blue-600 text-[10px] text-white hover:bg-blue-700"
+                >
+                  {isPlaying ? "❚❚" : "▶"}
+                </button>
+              )}
+              <p className="min-w-0 truncate text-[11px] text-gray-400">{meta}</p>
+            </div>
+            <span
+              data-testid="shared-by"
+              className="min-w-0 flex-shrink-0 truncate text-[11px] text-gray-400"
+            >
+              Shared by {firstName(share.sender_name)}
+            </span>
+          </div>
         </div>
 
-        {/* No body preview — consistent with the other card views. */}
-
-        <div className="mt-2 flex items-end justify-between gap-2">
-          <span
-            data-testid="shared-by"
-            className="min-w-0 truncate text-xs text-gray-400"
-          >
-            Shared by {firstName(share.sender_name)}
-          </span>
-
-          {isSnippet && (
-            <button
-              type="button"
-              data-testid="shared-play"
-              aria-label={isPlaying ? "Pause" : "Play"}
-              onClick={handlePlay}
-              className="flex-shrink-0 rounded-full bg-blue-600 px-3 py-1 text-xs font-medium text-white hover:bg-blue-700"
-            >
-              {isPlaying ? "❚❚ Pause" : "▶ Play"}
-            </button>
-          )}
+        {/* Overflow menu — accept (move into native tab) / reject (remove). */}
+        <div className="absolute right-1 top-1">
+          <CardActionsMenu
+            actions={[
+              {
+                label: `Move to ${destination}`,
+                testid: "card-menu-accept",
+                onClick: () => acceptShare(share.id),
+              },
+              {
+                label: "Remove",
+                testid: "card-menu-reject",
+                danger: true,
+                onClick: () => rejectShare(share.id),
+              },
+            ]}
+          />
         </div>
       </div>
     </div>
