@@ -2,14 +2,12 @@
 
 import {
   DndContext,
-  DragOverlay,
   PointerSensor,
   TouchSensor,
   closestCenter,
   useSensor,
   useSensors,
   type DragEndEvent,
-  type DragStartEvent,
 } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -17,7 +15,6 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { useState } from "react";
 import { useItems } from "@/context/ItemsContext";
 import ItemCard from "./ItemCard";
 import type { Item } from "@/lib/db";
@@ -35,12 +32,13 @@ function SortableItem({ item }: { item: Item }) {
       {...attributes}
       {...listeners}
       style={{
+        // No DragOverlay clone: the held card itself follows the pointer (its
+        // useSortable transform) at full opacity, and the list reflows around
+        // it. We show only the held card and its effect on the list — no ghost.
         transform: CSS.Transform.toString(transform),
         transition,
-        // Keep the item visible but faded while its DragOverlay clone is flying
-        opacity: isDragging ? 0.4 : 1,
-        // Ensure touch events for the long-press sensor don't conflict with
-        // the card's own pan-y swipe handler
+        zIndex: isDragging ? 1 : undefined,
+        boxShadow: isDragging ? "0 6px 16px rgba(0,0,0,0.12)" : undefined,
         touchAction: "manipulation",
       }}
     >
@@ -51,11 +49,10 @@ function SortableItem({ item }: { item: Item }) {
 
 export default function ItemList() {
   const { items, loading, view, reorderItem } = useItems();
-  const [activeItem, setActiveItem] = useState<Item | null>(null);
 
-  // Desktop: activate after moving ≥10 px (no delay needed — no swipe conflict).
-  // Mobile (touch): require a 500 ms hold with <5 px movement so a quick
-  // horizontal swipe never accidentally starts a reorder drag.
+  // Desktop: activate after moving ≥10 px. Mobile (touch): require a 500 ms
+  // hold with <5 px movement — a hold is now reorder-only (no long-press share),
+  // so this is the sole hold gesture and a quick tap still opens the card.
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 10 },
@@ -65,12 +62,7 @@ export default function ItemList() {
     })
   );
 
-  function handleDragStart({ active }: DragStartEvent) {
-    setActiveItem(items.find((i) => i.id === active.id) ?? null);
-  }
-
   function handleDragEnd({ active, over }: DragEndEvent) {
-    setActiveItem(null);
     if (!over || active.id === over.id) return;
 
     const draggedId = active.id as string;
@@ -121,7 +113,6 @@ export default function ItemList() {
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
-      onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
       <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
@@ -131,12 +122,6 @@ export default function ItemList() {
           ))}
         </div>
       </SortableContext>
-
-      {/* DragOverlay renders a floating clone of the card while dragging.
-          It lives outside the list flow so it doesn't affect layout. */}
-      <DragOverlay>
-        {activeItem ? <ItemCard item={activeItem} /> : null}
-      </DragOverlay>
     </DndContext>
   );
 }
