@@ -77,7 +77,7 @@ Share any link or snippet with another person by email.
   sync, so your later edits or deletes don't propagate.
 - **Pending shares:** sharing with an email that has no account yet **queues** the
   share; it appears in that person's **Shared with me** tab the first time they sign in.
-- **Shared with me** (the 4th tab): received cards show the title, a preview, and
+- **Shared with me** (the 4th tab): received cards show the title and
   *"Shared by [Name]"*. **Swipe left** to keep it (moves into your own Snippets/Links
   tab); **swipe right** to delete it (the sender's original is untouched).
 - **Listen before keeping:** shared snippets have a **▶ Play** button right in the
