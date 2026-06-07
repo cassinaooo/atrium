@@ -67,10 +67,12 @@ meant to be read or listened to via TTS.
 
 Share any link or snippet with another person by email.
 
-- **Send:** open a card's **⋯ menu** (on any list) → **Share**, then enter a
-  recipient email and confirm. If the email maps to an account you'll see *"Share with [Name]?"*;
-  if not, *"[email] hasn't joined yet — we'll add this to their stack when they sign
-  in."* Either way it just succeeds.
+- **Send:** open a card's **⋯ menu** (on any list) → **Share**. A **Recent** row
+  of people you've shared with before (avatar + name) sits above the email box —
+  tap one to send **straight away** (no confirm step). Or type an email and
+  confirm: if it maps to an account you'll see their **avatar** + *"Share with
+  [Name]?"*; if not, *"[email] hasn't joined yet — we'll add this to their stack
+  when they sign in."* Either way it just succeeds.
 - **Copy, not a link:** the recipient gets their own **copy** — there's no ongoing
   sync, so your later edits or deletes don't propagate.
 - **Pending shares:** sharing with an email that has no account yet **queues** the
@@ -265,7 +267,8 @@ src/
 │   │   ├── shares/           # GET, POST — received feed / send a share by email
 │   │   ├── shares/[id]/      # PATCH — accept / reject a received share
 │   │   ├── shares/[id]/tts/  # GET — in-tab TTS for a shared snippet
-│   │   ├── shares/recipient/ # GET — does an email map to an account? (+ name)
+│   │   ├── shares/recipient/ # GET — does an email map to an account? (+ name, avatar)
+│   │   ├── shares/recipients/ # GET — the sender's recent share recipients (quick-pick)
 │   │   ├── profile/          # GET, PATCH — read / update the user's display name
 │   │   └── auth/[...nextauth]/ # NextAuth handler
 │   ├── login/                # Login page (Google OAuth)
