@@ -146,6 +146,14 @@ test.describe("Snippet text-to-speech", () => {
     );
     await page.getByTestId("snippet-speech-regenerate").click();
     await expect(page.getByTestId("snippet-speech-input")).toHaveValue(/body/);
+
+    // Saving after Regenerate must CLEAR the override (speech_text -> null) so TTS
+    // keeps deriving from the body on future edits — Regenerate reverts to the
+    // markdown-derived text, it does not freeze a new override.
+    await page.getByTestId("snippet-save").click();
+    await expect(page).toHaveURL(new RegExp(`/snippets/${snip.id}$`), { timeout: 20_000 });
+    const afterRegen = await supaGet("snippets", `id=eq.${snip.id}&select=speech_text`);
+    expect(afterRegen[0].speech_text).toBeNull();
   });
 
   test("Play button surfaces an error when synthesis fails", async ({ page }) => {
