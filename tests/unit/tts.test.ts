@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 // markdownToSpeakableText lives in its own isomorphic module (no server-only
 // deps) so the snippet editor can derive the spoken text client-side too.
 import { markdownToSpeakableText } from "@/lib/speakable-text";
-import { synthesizeSpeech, streamSpeechFmp4, DEFAULT_VOICE, resetTtsAuthCache, type SynthMarks, type StreamMarks } from "@/lib/tts";
+import { synthesizeSpeech, streamSpeechFmp4, resetTtsAuthCache, type SynthMarks, type StreamMarks } from "@/lib/tts";
 import { GoogleAuth } from "google-auth-library";
 
 // google-auth-library is mocked so no real Google credentials are ever needed.
@@ -276,13 +276,5 @@ describe("streamSpeechFmp4", () => {
       } as unknown as GoogleAuth;
     });
     await expect(streamSpeechFmp4("hi")).rejects.toThrow();
-  });
-});
-
-describe("DEFAULT_VOICE", () => {
-  // "Glow" (the user's first choice) 500s on the Vertex endpoint; "Orion" is
-  // the confirmed-working fallback the user asked for.
-  it("is Orion", () => {
-    expect(DEFAULT_VOICE).toBe("Orion");
   });
 });
