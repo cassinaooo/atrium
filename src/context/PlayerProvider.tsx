@@ -98,6 +98,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         breadcrumb("audio", "track.change", { index });
         dispatch({ type: "TRACK_CHANGED", index });
       },
+      // Recovery, not an error: the engine freed a full SourceBuffer by dropping
+      // already-played audio. A breadcrumb (not a captured exception) keeps buffer
+      // pressure visible — so eviction can't silently mask a runaway-buffer bug.
+      onEvict: ({ start, end }) =>
+        breadcrumb("audio", "buffer.evict", { fromSec: Math.round(start), toSec: Math.round(end) }),
+      // The SourceBuffer rejected 'sequence' mode — gapless concat may be degraded.
+      // Breadcrumb (not an error) so a real engine incompatibility is visible.
+      onModeUnsupported: ({ requested, actual }) =>
+        breadcrumb("audio", "sourcebuffer.mode_unsupported", { requested, actual }),
     });
     return () => {
       engine.destroy();
