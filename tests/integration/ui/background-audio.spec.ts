@@ -24,8 +24,9 @@ async function userId(): Promise<string> {
 async function clearSnippets(uid: string) {
   await fetch(`${SUPA_URL}/rest/v1/snippets?user_id=eq.${uid}`, { method: "DELETE", headers: headers() });
 }
-async function seed(uid: string, rows: object[]) {
-  await fetch(`${SUPA_URL}/rest/v1/snippets`, { method: "POST", headers: { ...headers(), Prefer: "return=minimal" }, body: JSON.stringify(rows) });
+async function seed(uid: string, rows: object[]): Promise<{ id: string }[]> {
+  const r = await fetch(`${SUPA_URL}/rest/v1/snippets`, { method: "POST", headers: { ...headers(), Prefer: "return=representation" }, body: JSON.stringify(rows) });
+  return r.json();
 }
 
 const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
@@ -64,26 +65,29 @@ test.describe("Background-audio continuity", () => {
     await clearSnippets(uid);
   });
 
+  // A two-clip queue. "Listen to all" was removed, so we build the queue from a
+  // single snippet's TWO PARAGRAPHS — paragraph playback is also a multi-clip
+  // queue, exercising the same gapless / no-teardown invariant. Status reads
+  // "{title} - {n}/2".
   async function startQueueOfTwo(page: Page) {
-    await seed(uid, [
-      { user_id: uid, title: "First track", body_markdown: "First snippet body.", position: 1 },
-      { user_id: uid, title: "Second track", body_markdown: "Second snippet body.", position: 2 },
+    const [snip] = await seed(uid, [
+      { user_id: uid, title: "Two Para Snippet", body_markdown: "First paragraph.\n\nSecond paragraph.", position: 1 },
     ]);
     await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (route) => {
       await route.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
-    await page.goto("/snippets");
-    const listenAll = page.getByTestId("listen-to-all");
-    await expect(listenAll).toBeVisible({ timeout: 20_000 });
+    await page.goto(`/snippets/${snip.id}`);
+    const play = page.getByTestId("snippet-play");
+    await expect(play).toBeVisible({ timeout: 20_000 });
     await instrumentAudio(page);
-    await listenAll.click();
-    await expect(page.getByTestId("mini-title")).toHaveText("First track", { timeout: 20_000 });
+    await play.click();
+    await expect(page.getByTestId("mini-status")).toContainText("1/2", { timeout: 20_000 });
   }
 
   test("auto-advancing from clip 1 to clip 2 never tears the element down (no gap)", async ({ page }) => {
     await startQueueOfTwo(page);
     // Let it advance to the second clip ON ITS OWN (no next() click).
-    await expect(page.getByTestId("mini-title")).toHaveText("Second track", { timeout: 30_000 });
+    await expect(page.getByTestId("mini-status")).toContainText("2/2", { timeout: 30_000 });
 
     const log = await readLog(page);
     // The invariant is "no element TEARDOWN/REBUILD between clips". Its signature
@@ -107,7 +111,7 @@ test.describe("Background-audio continuity", () => {
     const audio = page.getByTestId("player-audio");
     // Tag the element node, advance, and confirm it's the very same node.
     await audio.evaluate((el) => ((el as HTMLAudioElement & { __tag?: number }).__tag = 1234));
-    await expect(page.getByTestId("mini-title")).toHaveText("Second track", { timeout: 30_000 });
+    await expect(page.getByTestId("mini-status")).toContainText("2/2", { timeout: 30_000 });
     const tag = await audio.evaluate((el) => (el as HTMLAudioElement & { __tag?: number }).__tag);
     expect(tag).toBe(1234);
   });

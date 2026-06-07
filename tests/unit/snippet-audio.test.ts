@@ -12,13 +12,23 @@ describe("snippetAudioUrl", () => {
 });
 
 describe("segmentTracks", () => {
-  it("builds a paragraph queue tagged with groupId + segmentIndex", () => {
-    const tracks = segmentTracks("snipA", [{ audioVersion: "v0" }, { audioVersion: "v1", label: "Intro" }]);
+  it("builds a paragraph queue tagged with groupId + segmentIndex, titled by the snippet", () => {
+    const tracks = segmentTracks("snipA", "My Snippet", [
+      { audioVersion: "v0" },
+      { audioVersion: "v1" },
+    ]);
     expect(tracks).toHaveLength(2);
     expect(tracks[0]).toMatchObject({ id: "snipA#0", groupId: "snipA", segmentIndex: 0 });
     expect(tracks[0].url).toBe("/api/snippets/snipA/tts?v=v0&seg=0");
-    expect(tracks[1].title).toBe("Intro");
+    // Every paragraph track carries the snippet title (drives "{title} - n/total").
+    expect(tracks[0].title).toBe("My Snippet");
+    expect(tracks[1].title).toBe("My Snippet");
     expect(tracks[1].segmentIndex).toBe(1);
+  });
+
+  it("falls back to 'Untitled snippet' when the title is empty", () => {
+    const tracks = segmentTracks("s", "", [{ audioVersion: "v" }]);
+    expect(tracks[0].title).toBe("Untitled snippet");
   });
 });
 
