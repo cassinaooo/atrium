@@ -93,11 +93,8 @@ export default function ItemCard({ item }: Props) {
             {item.title}
           </span>
 
-          {item.excerpt && (
-            <p className="mt-0.5 line-clamp-2 text-xs text-gray-500">
-              {item.excerpt}
-            </p>
-          )}
+          {/* No excerpt on cards — keeps every row a uniform height (so the
+              square thumbnail is consistent). The excerpt is still saved. */}
 
           {/* Footer: hostname (left) and timestamp (lower-right). Active view
               shows date added; archive shows date archived (updated_at). */}
