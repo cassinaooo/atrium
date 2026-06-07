@@ -7,7 +7,7 @@ import type { Snippet } from "@/lib/snippets-db";
 import { useSnippets } from "@/context/SnippetsContext";
 import { useShare } from "@/context/ShareProvider";
 import { useLongPress } from "@/lib/use-long-press";
-import { bodyPreview, countWords, listenMinutes } from "@/lib/snippet-stats";
+import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import { formatCardDate } from "@/lib/format-date";
 import { CARD_RADIUS } from "@/lib/nested-radius";
 import CardThumbnail from "./CardThumbnail";
@@ -45,7 +45,6 @@ export default function SnippetCard({ snippet }: Props) {
 
   const words = countWords(snippet.body_markdown);
   const minutes = listenMinutes(words);
-  const preview = bodyPreview(snippet.body_markdown, 140);
 
   // Tap anywhere on the card opens the snippet view.
   function handleClick() {
@@ -141,9 +140,8 @@ export default function SnippetCard({ snippet }: Props) {
             {snippet.title || "Untitled snippet"}
           </span>
 
-          {preview && (
-            <p className="mt-0.5 line-clamp-2 text-xs text-gray-500">{preview}</p>
-          )}
+          {/* No body preview on cards — uniform row height keeps the square
+              thumbnail consistent. */}
 
           {/* Footer: stats (left) and timestamp (lower-right). Active view shows
               date added; archive shows date archived (updated_at). */}
