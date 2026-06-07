@@ -5,7 +5,6 @@ import { isValidEmail } from "@/lib/share-payload";
 import { avatarInitial, firstName } from "@/lib/display-name";
 import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent } from "@/lib/telemetry";
-import { apiFetch } from "@/lib/api-fetch";
 import type { ShareTarget } from "@/context/ShareProvider";
 
 type Step = "email" | "confirm" | "done";
