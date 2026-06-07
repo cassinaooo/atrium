@@ -2,6 +2,7 @@
 
 import { useSharedItems } from "@/context/SharedContext";
 import SharedCard from "./SharedCard";
+import { ListSkeleton } from "./skeletons";
 
 // "Shared with me": items other users sent to this account. Visually similar to
 // Archive — a flat list of received cards, most-recent first (server order).
@@ -10,13 +11,7 @@ export default function SharedList() {
   const { shares, loading } = useSharedItems();
 
   if (loading) {
-    return (
-      <div className="flex flex-col gap-3 p-4">
-        {[...Array(4)].map((_, i) => (
-          <div key={i} className="h-20 rounded-xl bg-gray-100 animate-pulse" />
-        ))}
-      </div>
-    );
+    return <ListSkeleton />;
   }
 
   if (shares.length === 0) {
