@@ -91,8 +91,9 @@ test.describe("Snippet text-to-speech", () => {
     await play.click();
 
     // The global MiniPlayer appears, playing this snippet's first paragraph.
+    // The status reads "{title} - {current}/{total}" — assert it's on paragraph 1.
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId("mini-title")).toHaveText("Paragraph 1");
+    await expect(page.getByTestId("mini-status")).toContainText("1/");
 
     // Paragraph 1 was fetched from its content-addressed (?v=<hash>&seg=0) URL.
     // (The gapless engine eagerly fetches later segments too, so assert seg=0 is

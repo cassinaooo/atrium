@@ -188,7 +188,7 @@ test.describe("Shared with me — tab + swipe routing", () => {
 
     await snippetCard.locator('[data-testid="shared-play"]').click();
     await expect(page.locator('[data-testid="mini-player"]')).toBeVisible({ timeout: 5_000 });
-    await expect(page.locator('[data-testid="mini-title"]')).toHaveText("Gift Snippet");
+    await expect(page.locator('[data-testid="mini-status"]')).toContainText("Gift Snippet");
   });
 
   test("swipe right rejects (removes from my account)", async ({ page }) => {
