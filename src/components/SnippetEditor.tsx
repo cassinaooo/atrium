@@ -282,8 +282,14 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
           <button
             type="button"
             onClick={() => {
-              setSpeechText(markdownToSpeakableText(body));
-              setSpeechDirty(true);
+              // Regenerate = revert to the markdown-derived spoken text: clear the
+              // override so it keeps tracking the body and saves speech_text: null
+              // (displaySpeech shows the live derivation while not dirty; editing
+              // the textarea re-establishes an override). Previously this set
+              // speechDirty=true, which froze the derived text as an override so it
+              // no longer tracked later body edits.
+              setSpeechText("");
+              setSpeechDirty(false);
             }}
             data-testid="snippet-speech-regenerate"
             className="mt-2 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
