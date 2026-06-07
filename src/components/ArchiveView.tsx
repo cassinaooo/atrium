@@ -4,6 +4,7 @@ import { useItems } from "@/context/ItemsContext";
 import { useSnippets } from "@/context/SnippetsContext";
 import ItemCard from "./ItemCard";
 import SnippetCard from "./SnippetCard";
+import { ListSkeleton } from "./skeletons";
 
 // Unified Archive: archived reading-list items and archived snippets together.
 // Type is inferrable from each card's footer (URL vs. word count / listen time).
@@ -14,13 +15,7 @@ export default function ArchiveView() {
   const { snippets, loading: snippetsLoading } = useSnippets();
 
   if (itemsLoading || snippetsLoading) {
-    return (
-      <div className="flex flex-col gap-3 p-4">
-        {[...Array(4)].map((_, i) => (
-          <div key={i} className="h-20 rounded-xl bg-gray-100 animate-pulse" />
-        ))}
-      </div>
-    );
+    return <ListSkeleton />;
   }
 
   if (items.length === 0 && snippets.length === 0) {

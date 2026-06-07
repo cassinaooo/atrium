@@ -17,6 +17,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import { useItems } from "@/context/ItemsContext";
 import ItemCard from "./ItemCard";
+import { ListSkeleton } from "./skeletons";
 import type { Item } from "@/lib/db";
 
 // Thin wrapper — applies only the dnd-kit transform/transition in idle and
@@ -84,13 +85,7 @@ export default function ItemList() {
   }
 
   if (loading) {
-    return (
-      <div className="flex flex-col gap-3 p-4">
-        {[...Array(4)].map((_, i) => (
-          <div key={i} className="h-20 rounded-xl bg-gray-100 animate-pulse" />
-        ))}
-      </div>
-    );
+    return <ListSkeleton />;
   }
 
   if (items.length === 0) {
