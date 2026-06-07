@@ -110,7 +110,7 @@ export default function ItemCard({ item }: Props) {
 
         {/* Overflow menu — absolutely positioned in the top-right corner so it
             overlays (doesn't consume a horizontal column from the content). */}
-        <div className="absolute right-1 top-1 z-10">
+        <div className="absolute right-1 top-1">
           <CardActionsMenu
             onShare={() => openShare({ type: "link", id: item.id, title: item.title })}
             onArchive={() => (view === "archived" ? unarchiveItem(item.id) : archiveItem(item.id))}
