@@ -61,6 +61,11 @@ function SortableSnippet({ snippet }: { snippet: Snippet }) {
         // manipulation (not pan-y): the touch hold-sensor can start a vertical
         // reorder drag instead of the browser scrolling.
         touchAction: "manipulation",
+        // Suppress the iOS long-press text selection / callout so a hold starts
+        // the reorder drag instead of selecting text.
+        userSelect: "none",
+        WebkitUserSelect: "none",
+        WebkitTouchCallout: "none",
       }}
     >
       <SnippetCard snippet={snippet} />

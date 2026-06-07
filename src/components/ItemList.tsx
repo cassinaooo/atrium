@@ -45,6 +45,11 @@ function SortableItem({ item }: { item: Item }) {
         // manipulation (not pan-y): lets the touch hold-sensor start a vertical
         // reorder drag instead of the browser claiming the gesture as a scroll.
         touchAction: "manipulation",
+        // Suppress the iOS long-press text selection / callout so a hold starts
+        // the reorder drag instead of selecting the card's text.
+        userSelect: "none",
+        WebkitUserSelect: "none",
+        WebkitTouchCallout: "none",
       }}
     >
       <ItemCard item={item} />
