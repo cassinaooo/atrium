@@ -126,7 +126,10 @@ test.describe("Background-audio continuity", () => {
       Object.defineProperty(document, "hidden", { configurable: true, get: () => true });
       document.dispatchEvent(new Event("visibilitychange"));
     });
-    await page.waitForTimeout(800);
+    // The visibilitychange handler (if any) runs synchronously during dispatch, so
+    // no arbitrary wait is needed — read paused right after. This guards that we have
+    // NOT added a pause-on-hidden handler (the OS/browser keeps audio playing while
+    // backgrounded); if someone wires document.hidden -> pause, this flips to true.
     const paused = await page.evaluate(() => (document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement).paused);
     expect(paused).toBe(false);
   });

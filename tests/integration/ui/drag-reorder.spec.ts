@@ -78,7 +78,9 @@ async function reseedItems() {
 test.describe.configure({ mode: "serial" });
 
 test.describe("Drag to reorder", () => {
-  test.beforeAll(async () => {
+  // Reseed before EACH test so a CI retry starts from a known state, not the
+  // mutated leftovers of a prior (reorder-mutating) run.
+  test.beforeEach(async () => {
     await reseedItems();
   });
 

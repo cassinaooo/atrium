@@ -8,6 +8,7 @@ import React, {
   useCallback,
 } from "react";
 import type { Snippet } from "@/lib/snippets-db";
+import { apiFetch } from "@/lib/api-fetch";
 
 export type SnippetsView = "active" | "archived";
 
@@ -45,7 +46,7 @@ export function SnippetsProvider({
       try {
         const url =
           view === "archived" ? "/api/snippets?status=archived" : "/api/snippets";
-        const res = await fetch(url);
+        const res = await apiFetch(url);
         if (res.ok) {
           const { snippets: fetched } = await res.json();
           if (!cancelled) setSnippets(fetched);
@@ -63,7 +64,7 @@ export function SnippetsProvider({
   const patchStatus = useCallback(
     async (id: string, archival_status: string) => {
       setSnippets((prev) => prev.filter((s) => s.id !== id));
-      await fetch(`/api/snippets/${id}`, {
+      await apiFetch(`/api/snippets/${id}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ archival_status }),
@@ -74,7 +75,7 @@ export function SnippetsProvider({
 
   const removeSnippet = useCallback(async (id: string) => {
     setSnippets((prev) => prev.filter((s) => s.id !== id));
-    await fetch(`/api/snippets/${id}`, { method: "DELETE" });
+    await apiFetch(`/api/snippets/${id}`, { method: "DELETE" });
   }, []);
 
   const archiveSnippet = useCallback(
@@ -104,7 +105,7 @@ export function SnippetsProvider({
       );
 
       try {
-        const res = await fetch("/api/snippets/reorder", {
+        const res = await apiFetch("/api/snippets/reorder", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ id, prevPosition, nextPosition }),
