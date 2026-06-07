@@ -1,57 +1,20 @@
-import { test, expect } from "@playwright/test";
-import * as fs from "fs";
-import * as path from "path";
+import { test, expect, supaInsert } from "./_fixtures";
 
-// Load .env.test so the test process can reach the local Supabase REST API
-const envPath = path.resolve(process.cwd(), ".env.test");
-if (fs.existsSync(envPath)) {
-  for (const line of fs.readFileSync(envPath, "utf8").split("\n")) {
-    const m = line.match(/^([^#=]+)=(.*)$/);
-    if (m) process.env[m[1].trim()] = m[2].trim();
-  }
-}
-
-const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
-const SUPA_KEY = process.env.SUPABASE_SECRET_KEY ?? "";
-
-function supaHeaders() {
-  return { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, "Content-Type": "application/json" };
-}
-async function supaGet(table: string, qs: string) {
-  const r = await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, { headers: supaHeaders() });
-  return r.json();
-}
-async function supaDelete(table: string, qs: string) {
-  await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, { method: "DELETE", headers: supaHeaders() });
-}
-async function supaInsert(table: string, rows: object[]) {
-  await fetch(`${SUPA_URL}/rest/v1/${table}`, {
-    method: "POST",
-    headers: { ...supaHeaders(), Prefer: "return=minimal" },
-    body: JSON.stringify(rows),
-  });
-}
-
-async function reseedItems() {
-  const users = await supaGet("users", "google_id=eq.test-user&select=id");
-  if (!users?.[0]?.id) throw new Error("test-user not found in DB");
-  const userId = users[0].id;
-
-  await supaDelete("items", `user_id=eq.${userId}`);
+// Per-worker isolation (see _fixtures.ts): `uid` is this worker's own user with a
+// clean slate per test, so no delete-all and no serial mode are needed.
+async function seedItems(uid: string) {
   await supaInsert("items", [
-    { user_id: userId, type: "link", title: "Menu Test Item A", url: "https://example.com/a", position: 1, is_read: false },
-    { user_id: userId, type: "link", title: "Menu Test Item B", url: "https://example.com/b", position: 2, is_read: false },
-    { user_id: userId, type: "link", title: "Menu Test Item C", url: "https://example.com/c", position: 3, is_read: false },
+    { user_id: uid, type: "link", title: "Menu Test Item A", url: "https://example.com/a", position: 1, is_read: false },
+    { user_id: uid, type: "link", title: "Menu Test Item B", url: "https://example.com/b", position: 2, is_read: false },
+    { user_id: uid, type: "link", title: "Menu Test Item C", url: "https://example.com/c", position: 3, is_read: false },
   ]);
 }
 
 // Card actions moved from swipe/long-press to a 3-dots overflow menu (the iOS
 // gesture-conflict fix). Hold is now reorder-only; a tap still opens the card.
-test.describe.configure({ mode: "serial" });
-
 test.describe("Card actions (3-dots menu)", () => {
-  test.beforeEach(async ({ page }) => {
-    await reseedItems();
+  test.beforeEach(async ({ page, uid }) => {
+    await seedItems(uid);
     await page.goto("/");
     // First /-route hit cold-compiles in dev — allow generous time.
     await expect(page.locator('[data-testid="item-card"]').first()).toBeVisible({

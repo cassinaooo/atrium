@@ -1,27 +1,25 @@
-import { test, expect, supaInsert, supaGet, testUserId } from "./_fixtures";
+import { test, expect, supaInsert, supaGet } from "./_fixtures";
 
-// Canonical example of the data-independent pattern (see _fixtures.ts) AND a
-// self-test of the fixture helper. It is parallel-safe by construction: it only
-// ever creates and reads rows carrying its own unique `tag`, and asserts by that
-// tag — never on a global count and never with a delete-all. This is the shape the
-// 7 remaining delete-all specs will be converted to (once the in-flight UX PRs land).
-test.describe("data-independent fixtures (example + self-test)", () => {
-  test("a uniquely-tagged item is seeded, scoped, and visible on the home screen", async ({ page, tag }) => {
-    const uid = await testUserId();
-    const title = `Example item ${tag}`;
+// Canonical example of the per-worker isolation pattern (see _fixtures.ts) AND a
+// self-test of the fixture. It is parallel-safe by construction: the `uid` fixture
+// gives this worker its OWN seeded user with a clean slate, and the `test-worker`
+// cookie makes the app render exactly that user's data — so this can run alongside
+// any other spec with no collisions, no tags, and no delete-all.
+test.describe("per-worker isolation (example + self-test)", () => {
+  test("a seeded item is owned by this worker's user and visible on the home screen", async ({ page, uid }) => {
+    const title = "Example item";
 
-    const [item] = await supaInsert<{ id: string; title: string }>("items", [
-      { user_id: uid, type: "link", title, url: `https://example.com/${tag}`, position: 1, is_read: false },
+    const [item] = await supaInsert<{ id: string }>("items", [
+      { user_id: uid, type: "link", title, url: "https://example.com/x", position: 1, is_read: false },
     ]);
     expect(item?.id).toBeTruthy();
 
-    // Scoped read: exactly one row carries this tag — no assumptions about how many
-    // other items exist, so this is safe to run alongside any other test.
-    const mine = await supaGet("items", `user_id=eq.${uid}&title=like.*${tag}*&select=id`);
+    // Clean slate per the fixture, so this worker's user owns exactly one item — a
+    // global count is safe here precisely because the dataset is isolated.
+    const mine = await supaGet("items", `user_id=eq.${uid}&select=id`);
     expect(mine).toHaveLength(1);
 
     await page.goto("/");
     await expect(page.getByText(title)).toBeVisible({ timeout: 20_000 });
-    // No delete-all: the `tag` fixture removes only this test's row in teardown.
   });
 });

@@ -1,47 +1,10 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, supaInsert, supaGet } from "./_fixtures";
 import * as fs from "fs";
 import * as path from "path";
 
-// Load .env.test so the test process can reach the local Supabase REST API.
-const envPath = path.resolve(process.cwd(), ".env.test");
-if (fs.existsSync(envPath)) {
-  for (const line of fs.readFileSync(envPath, "utf8").split("\n")) {
-    const m = line.match(/^([^#=]+)=(.*)$/);
-    if (m) process.env[m[1].trim()] = m[2].trim();
-  }
-}
-
-const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
-const SUPA_KEY = process.env.SUPABASE_SECRET_KEY ?? "";
-
-function supaHeaders() {
-  return { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, "Content-Type": "application/json" };
-}
-async function supaGet(table: string, qs: string) {
-  const r = await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, { headers: supaHeaders() });
-  return r.json();
-}
-async function supaDelete(table: string, qs: string) {
-  await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, { method: "DELETE", headers: supaHeaders() });
-}
-async function supaInsert(table: string, rows: object[]): Promise<unknown[]> {
-  const r = await fetch(`${SUPA_URL}/rest/v1/${table}`, {
-    method: "POST",
-    headers: { ...supaHeaders(), Prefer: "return=representation" },
-    body: JSON.stringify(rows),
-  });
-  return r.json();
-}
-
-async function userId(): Promise<string> {
-  const users = await supaGet("users", "google_id=eq.test-user&select=id");
-  if (!users?.[0]?.id) {
-    throw new Error(
-      "test-user not found — run: supabase db query \"INSERT INTO users (google_id, email, name) VALUES ('test-user','test@test.com','Test') ON CONFLICT (google_id) DO NOTHING\" --local"
-    );
-  }
-  return users[0].id;
-}
+// Per-worker isolation (see _fixtures.ts): `uid` is this worker's own user with a
+// clean slate per test, so no delete-all and no serial mode are needed. Each test
+// seeds its own snippet under `uid`.
 
 // A short but DECODABLE clip (0.5s of silence, fragmented MP4 / AAC — see
 // fixtures/silence.m4a, built with the vendored vo-aacenc WASM encoder) so the
@@ -53,25 +16,12 @@ function fakeAudio(): Buffer {
   return fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
 }
 
-test.describe.configure({ mode: "serial" });
-
 test.describe("Snippet text-to-speech", () => {
-  let uid: string;
-
-  test.beforeAll(async () => {
-    uid = await userId();
-  });
-
   test.beforeEach(async () => {
     test.setTimeout(90_000);
-    await supaDelete("snippets", `user_id=eq.${uid}`);
   });
 
-  test.afterAll(async () => {
-    await supaDelete("snippets", `user_id=eq.${uid}`);
-  });
-
-  test("Play hands off to the global player, which loads and plays the audio", async ({ page }) => {
+  test("Play hands off to the global player, which loads and plays the audio", async ({ page, uid }) => {
     const [snip] = (await supaInsert("snippets", [
       { user_id: uid, title: "Listen to me", body_markdown: "# Listen\n\nThis is **spoken** text.", position: 1 },
     ])) as { id: string }[];
@@ -113,7 +63,7 @@ test.describe("Snippet text-to-speech", () => {
     expect(Number.isFinite(dur)).toBe(true);
   });
 
-  test("Edit screen shows the speakable text, lets you edit and regenerate it", async ({ page }) => {
+  test("Edit screen shows the speakable text, lets you edit and regenerate it", async ({ page, uid }) => {
     const [snip] = (await supaInsert("snippets", [
       { user_id: uid, title: "Tune me", body_markdown: "# Title\n\nThe **body** text.", position: 1 },
     ])) as { id: string }[];
@@ -157,7 +107,7 @@ test.describe("Snippet text-to-speech", () => {
     expect(afterRegen[0].speech_text).toBeNull();
   });
 
-  test("Play button surfaces an error when synthesis fails", async ({ page }) => {
+  test("Play button surfaces an error when synthesis fails", async ({ page, uid }) => {
     const [snip] = (await supaInsert("snippets", [
       { user_id: uid, title: "Broken audio", body_markdown: "body", position: 1 },
     ])) as { id: string }[];

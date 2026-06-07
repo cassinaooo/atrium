@@ -1,39 +1,18 @@
-import { test, expect } from "@playwright/test";
-import * as fs from "fs";
-import * as path from "path";
+import { test, expect, supaPatch } from "./_fixtures";
 
-const envPath = path.resolve(process.cwd(), ".env.test");
-if (fs.existsSync(envPath)) {
-  for (const line of fs.readFileSync(envPath, "utf8").split("\n")) {
-    const m = line.match(/^([^#=]+)=(.*)$/);
-    if (m) process.env[m[1].trim()] = m[2].trim();
-  }
+// Per-worker isolation (see _fixtures.ts): each test mutates its OWN worker user, so
+// the profile-name flow is collision-free. The fixture wipes items/snippets but not
+// the users row, so beforeEach resets this worker's name to a known value.
+async function setName(uid: string, name: string) {
+  // PostgREST returns 2xx with ZERO rows affected on a missing row, so assert one
+  // was actually updated rather than running on unseeded state.
+  const rows = await supaPatch("users", `id=eq.${uid}`, { name });
+  if (rows.length === 0) throw new Error(`setName updated 0 rows — ${uid} missing?`);
 }
-
-const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
-const SUPA_KEY = process.env.SUPABASE_SECRET_KEY ?? "";
-function supaHeaders() {
-  return { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, "Content-Type": "application/json" };
-}
-async function setName(name: string) {
-  const res = await fetch(`${SUPA_URL}/rest/v1/users?google_id=eq.test-user`, {
-    method: "PATCH",
-    headers: { ...supaHeaders(), Prefer: "return=representation" },
-    body: JSON.stringify({ name }),
-  });
-  // PostgREST returns 2xx with ZERO rows affected on a bad key / missing row, so the
-  // old fire-and-forget could leave the test running on unseeded state. Assert a row
-  // was actually updated.
-  if (!res.ok) throw new Error(`setName PATCH failed: ${res.status}`);
-  const rows = (await res.json()) as unknown[];
-  if (rows.length === 0) throw new Error("setName updated 0 rows — test-user missing?");
-}
-
-test.describe.configure({ mode: "serial" });
 
 test.describe("User menu + Settings", () => {
-  test.beforeEach(async () => {
-    await setName("Test User");
+  test.beforeEach(async ({ uid }) => {
+    await setName(uid, "Test User");
   });
 
   test("avatar opens a menu with Settings and Sign off", async ({ page }) => {

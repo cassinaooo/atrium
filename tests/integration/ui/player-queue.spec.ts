@@ -1,56 +1,25 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, supaInsert } from "./_fixtures";
 import * as fs from "fs";
 import * as path from "path";
 
-// Load .env.test so the test process can reach the local Supabase REST API.
-const envPath = path.resolve(process.cwd(), ".env.test");
-if (fs.existsSync(envPath)) {
-  for (const line of fs.readFileSync(envPath, "utf8").split("\n")) {
-    const m = line.match(/^([^#=]+)=(.*)$/);
-    if (m) process.env[m[1].trim()] = m[2].trim();
-  }
-}
-
-const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
-const SUPA_KEY = process.env.SUPABASE_SECRET_KEY ?? "";
-const headers = () => ({ apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, "Content-Type": "application/json" });
-
-async function userId(): Promise<string> {
-  const r = await fetch(`${SUPA_URL}/rest/v1/users?google_id=eq.test-user&select=id`, { headers: headers() });
-  const rows = await r.json();
-  if (!rows?.[0]?.id) throw new Error("test-user not found — seed it (see AGENTS.md)");
-  return rows[0].id;
-}
-async function clearSnippets(uid: string) {
-  await fetch(`${SUPA_URL}/rest/v1/snippets?user_id=eq.${uid}`, { method: "DELETE", headers: headers() });
-}
-async function seed(uid: string, rows: object[]): Promise<{ id: string }[]> {
-  const r = await fetch(`${SUPA_URL}/rest/v1/snippets`, { method: "POST", headers: { ...headers(), Prefer: "return=representation" }, body: JSON.stringify(rows) });
-  return r.json();
+// Per-worker isolation (see _fixtures.ts): `uid` is this worker's own user with a
+// clean slate per test, so no delete-all and no serial mode are needed.
+async function seed(rows: Record<string, unknown>[]): Promise<{ id: string }[]> {
+  return supaInsert<{ id: string }>("snippets", rows);
 }
 
 // Real (decodable) fMP4 audio the stub returns — same fixture as snippet-tts.spec.
 const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
 
-test.describe.configure({ mode: "serial" });
-
 test.describe("Audio queue player", () => {
-  let uid: string;
-  test.beforeAll(async () => {
-    uid = await userId();
-  });
   test.beforeEach(async () => {
     test.setTimeout(90_000);
-    await clearSnippets(uid);
-  });
-  test.afterAll(async () => {
-    await clearSnippets(uid);
   });
 
-  test("paragraph Play queues a snippet; tap-to-jump, mediaSession, persist across tabs", async ({ page }) => {
+  test("paragraph Play queues a snippet; tap-to-jump, mediaSession, persist across tabs", async ({ page, uid }) => {
     // A snippet with TWO paragraphs → a two-clip queue (replaces the removed
     // "Listen to all"). Status reads "{title} - {n}/2".
-    await seed(uid, [
+    await seed([
       { user_id: uid, title: "Queue Test", body_markdown: "First paragraph.\n\nSecond paragraph.", position: 1 },
     ]);
 
