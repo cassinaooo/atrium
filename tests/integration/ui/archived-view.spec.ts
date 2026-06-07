@@ -65,11 +65,10 @@ async function reseedItems() {
 test.describe.configure({ mode: "serial" });
 
 test.describe("Archived view", () => {
-  test.beforeAll(async () => {
-    await reseedItems();
-  });
-
+  // Reseed before EACH test (not once in beforeAll) so a CI retry of any test starts
+  // from a known state instead of the mutated leftovers of a prior run.
   test.beforeEach(async ({ page }) => {
+    await reseedItems();
     await page.goto("/");
     await expect(page.locator('[data-testid="item-card"]').first()).toBeVisible({ timeout: 10_000 });
   });
