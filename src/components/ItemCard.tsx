@@ -77,9 +77,8 @@ export default function ItemCard({ item }: Props) {
         style={{
           borderRadius: CARD_RADIUS,
           boxShadow: "0 2px 4px rgba(0,0,0,0.05)",
-          touchAction: "pan-y",
         }}
-        className={`flex items-start gap-3 border border-gray-100 bg-white p-3 ${
+        className={`relative flex items-start gap-3 border border-gray-100 bg-white p-3 ${
           itemHref ? "cursor-pointer" : ""
         } ${item.is_read ? "opacity-50" : ""}`}
       >
@@ -88,8 +87,9 @@ export default function ItemCard({ item }: Props) {
 
         {/* Content */}
         <div className="min-w-0 flex-1">
-          {/* Title: single line, ellipsis, no wrap. */}
-          <span className="block truncate text-sm font-medium text-gray-900">
+          {/* Title: single line, ellipsis, no wrap. pr-6 reserves room for the
+              overlaid ⋯ menu so the title never runs under it. */}
+          <span className="block truncate pr-6 text-sm font-medium text-gray-900">
             {item.title}
           </span>
 
@@ -111,13 +111,16 @@ export default function ItemCard({ item }: Props) {
           </div>
         </div>
 
-        {/* Overflow menu: archive / delete / share. */}
-        <CardActionsMenu
-          onShare={() => openShare({ type: "link", id: item.id, title: item.title })}
-          onArchive={() => (view === "archived" ? unarchiveItem(item.id) : archiveItem(item.id))}
-          onDelete={() => removeItem(item.id)}
-          archiveLabel={view === "archived" ? "Restore" : "Archive"}
-        />
+        {/* Overflow menu — absolutely positioned in the top-right corner so it
+            overlays (doesn't consume a horizontal column from the content). */}
+        <div className="absolute right-1 top-1 z-10">
+          <CardActionsMenu
+            onShare={() => openShare({ type: "link", id: item.id, title: item.title })}
+            onArchive={() => (view === "archived" ? unarchiveItem(item.id) : archiveItem(item.id))}
+            onDelete={() => removeItem(item.id)}
+            archiveLabel={view === "archived" ? "Restore" : "Archive"}
+          />
+        </div>
       </div>
     </div>
   );

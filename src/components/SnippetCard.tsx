@@ -73,17 +73,17 @@ export default function SnippetCard({ snippet }: Props) {
         style={{
           borderRadius: CARD_RADIUS,
           boxShadow: "0 2px 4px rgba(0,0,0,0.05)",
-          touchAction: "pan-y",
         }}
-        className="flex cursor-pointer items-start gap-3 border border-gray-100 bg-white p-3"
+        className="relative flex cursor-pointer items-start gap-3 border border-gray-100 bg-white p-3"
       >
         {/* Snippets have no source site — the app glyph stands in, keeping the
             row layout consistent with link cards. */}
         <CardThumbnail padding={12} />
 
         <div className="min-w-0 flex-1">
-          {/* Title: single line, ellipsis, no wrap. */}
-          <span className="block truncate text-sm font-medium text-gray-900">{title}</span>
+          {/* Title: single line, ellipsis, no wrap. pr-6 reserves room for the
+              overlaid ⋯ menu so the title never runs under it. */}
+          <span className="block truncate pr-6 text-sm font-medium text-gray-900">{title}</span>
 
           {preview && (
             <p className="mt-0.5 line-clamp-2 text-xs text-gray-500">{preview}</p>
@@ -101,15 +101,18 @@ export default function SnippetCard({ snippet }: Props) {
           </div>
         </div>
 
-        {/* Overflow menu: archive / delete / share. */}
-        <CardActionsMenu
-          onShare={() => openShare({ type: "snippet", id: snippet.id, title })}
-          onArchive={() =>
-            view === "archived" ? unarchiveSnippet(snippet.id) : archiveSnippet(snippet.id)
-          }
-          onDelete={() => removeSnippet(snippet.id)}
-          archiveLabel={view === "archived" ? "Restore" : "Archive"}
-        />
+        {/* Overflow menu — absolutely positioned in the top-right corner so it
+            overlays (doesn't consume a horizontal column from the content). */}
+        <div className="absolute right-1 top-1 z-10">
+          <CardActionsMenu
+            onShare={() => openShare({ type: "snippet", id: snippet.id, title })}
+            onArchive={() =>
+              view === "archived" ? unarchiveSnippet(snippet.id) : archiveSnippet(snippet.id)
+            }
+            onDelete={() => removeSnippet(snippet.id)}
+            archiveLabel={view === "archived" ? "Restore" : "Archive"}
+          />
+        </div>
       </div>
     </div>
   );
