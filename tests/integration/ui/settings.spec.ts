@@ -16,11 +16,17 @@ function supaHeaders() {
   return { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, "Content-Type": "application/json" };
 }
 async function setName(name: string) {
-  await fetch(`${SUPA_URL}/rest/v1/users?google_id=eq.test-user`, {
+  const res = await fetch(`${SUPA_URL}/rest/v1/users?google_id=eq.test-user`, {
     method: "PATCH",
-    headers: { ...supaHeaders(), Prefer: "return=minimal" },
+    headers: { ...supaHeaders(), Prefer: "return=representation" },
     body: JSON.stringify({ name }),
   });
+  // PostgREST returns 2xx with ZERO rows affected on a bad key / missing row, so the
+  // old fire-and-forget could leave the test running on unseeded state. Assert a row
+  // was actually updated.
+  if (!res.ok) throw new Error(`setName PATCH failed: ${res.status}`);
+  const rows = (await res.json()) as unknown[];
+  if (rows.length === 0) throw new Error("setName updated 0 rows — test-user missing?");
 }
 
 test.describe.configure({ mode: "serial" });

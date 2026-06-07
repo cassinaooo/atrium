@@ -53,7 +53,7 @@ test("a touch hold-drag reorders a card (no PointerSensor/selection interference
   const sx = a.x + a.width / 2;
   const sy = a.y + a.height / 2;
   const ty = third.y + third.height * 0.75;
-  const touch = (type: string, x: number, y: number) =>
+  const touch = (type: "touchStart" | "touchMove" | "touchEnd", x: number, y: number) =>
     cdp.send("Input.dispatchTouchEvent", { type, touchPoints: type === "touchEnd" ? [] : [{ x, y }] });
 
   // Hold still past the 500ms TouchSensor delay, then drag down past Gamma.
