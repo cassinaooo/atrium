@@ -23,6 +23,11 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
+  // Draw under the rounded corners / notch / home indicator so that
+  // `env(safe-area-inset-*)` resolves to real values on iOS. Without this the
+  // insets are 0 and edge-anchored controls (the MiniPlayer + the snippet
+  // Play button) sit under the rounded display corner and become hard to tap.
+  viewportFit: "cover",
 };
 
 export default function RootLayout({
