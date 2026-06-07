@@ -71,9 +71,12 @@ test.describe("Audio queue player", () => {
     await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.duration), { timeout: 20_000 }).toBeGreaterThan(0);
     await expect(page.getByTestId("mini-seek")).toBeEnabled();
 
-    // mediaSession metadata reflects the current track (lock-screen).
-    const mediaTitle = await page.evaluate(() => navigator.mediaSession?.metadata?.title ?? null);
-    expect(mediaTitle).toBe("First track");
+    // mediaSession metadata reflects the current track (lock-screen). Poll — the
+    // React effect that sets it runs after state settles + a paint, so a one-shot
+    // read races it.
+    await expect
+      .poll(() => page.evaluate(() => navigator.mediaSession?.metadata?.title ?? null), { timeout: 10_000 })
+      .toBe("First track");
 
     // Next / prev move through the queue.
     await page.getByTestId("mini-next").click();

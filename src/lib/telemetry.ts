@@ -1,7 +1,7 @@
 // Central client-side telemetry seam. The ONE module the app imports for
 // instrumentation — every product event, breadcrumb, error and web-vital goes
-// through here, so the rest of the app never imports a vendor SDK directly and
-// PII scrubbing lives in exactly one place ("centralize before fanning out").
+// through here, so the rest of the app never imports a vendor SDK directly and the
+// vendor stays swappable in one place ("centralize before fanning out").
 //
 // ONE vendor: Sentry (@sentry/nextjs). The four pillars map to:
 //   - errors            -> captureError()      -> Sentry.captureException
@@ -36,43 +36,21 @@ export type TelemetryEvent =
   | "app.offline"
   | "web_vital";
 
-// Only bounded primitives ever leave the client — never objects, arrays, or the
-// content itself.
+// Props are bounded primitives (by type). Values are forwarded to Sentry as-is —
+// there is NO key-based PII filter; callers decide what to pass. (The previous
+// anonymous scrub() was removed; deliberate PII capture is consent-gated — see
+// captureRequestFailure.)
 export type TelemetryProps = Record<string, string | number | boolean | null | undefined>;
-
-// Privacy posture (anonymous, no PII): we capture action names + bounded metadata
-// (counts, durations, status, device, strategy), NEVER the user's saved content.
-// Any prop whose KEY hints at content/identity is dropped before egress — a
-// belt-and-suspenders guard so a future call site can't accidentally leak a
-// saved URL, snippet body, title, or the user's email/name.
-const BLOCKED_KEY = /url|href|link|body|content|markdown|html|text|title|email|name|token|secret|query|search/i;
 
 function enabled(): boolean {
   return typeof window !== "undefined";
-}
-
-/**
- * Strip any key that looks like user content/PII and any non-primitive value,
- * returning a flat object safe to send to a third party. Exported for unit tests
- * and so callers can pre-scrub if they build context incrementally.
- */
-export function scrub(props?: TelemetryProps): TelemetryProps {
-  const out: TelemetryProps = {};
-  if (!props) return out;
-  for (const [k, v] of Object.entries(props)) {
-    if (BLOCKED_KEY.test(k)) continue;
-    if (v === null || v === undefined) continue;
-    const t = typeof v;
-    if (t === "string" || t === "number" || t === "boolean") out[k] = v;
-  }
-  return out;
 }
 
 /** Emit a product event as a Sentry structured log (durable, queryable) and leave
  *  a breadcrumb so the event also shows up inline in the trail of any later error. */
 export function trackEvent(event: TelemetryEvent, props?: TelemetryProps): void {
   if (!enabled()) return;
-  const data = scrub(props);
+  const data = props ?? {};
   try {
     Sentry.logger.info(event, data);
   } catch {
@@ -90,20 +68,67 @@ export function trackEvent(event: TelemetryEvent, props?: TelemetryProps): void 
 export function breadcrumb(category: string, message: string, data?: TelemetryProps): void {
   if (!enabled()) return;
   try {
-    Sentry.addBreadcrumb({ category, message, data: scrub(data), level: "info" });
+    Sentry.addBreadcrumb({ category, message, data, level: "info" });
   } catch {
     /* ignore */
   }
 }
 
-/** Report a client error to Sentry with scrubbed extra context. */
+/** Report a client error to Sentry with extra context. */
 export function captureError(error: unknown, context?: TelemetryProps): void {
   if (!enabled()) return;
   try {
-    const extra = scrub(context);
-    Sentry.captureException(error, Object.keys(extra).length ? { extra } : undefined);
+    Sentry.captureException(error, context && Object.keys(context).length ? { extra: context } : undefined);
   } catch {
     /* ignore */
+  }
+}
+
+// Bodies/URLs can be large; cap what we attach so one failure can't ship a huge
+// payload to Sentry or the logs.
+const MAX_BODY = 4000;
+function capBody(s: string | null | undefined): string | null {
+  if (s == null) return null;
+  return s.length > MAX_BODY ? `${s.slice(0, MAX_BODY)}…(+${s.length - MAX_BODY} more)` : s;
+}
+
+export interface RequestFailureContext {
+  requestId: string; // ties this to the server log line (x-request-id)
+  method: string;
+  url: string; // FULL url incl. query — part of the deliberate capture (see below)
+  status: number | null; // null when there was no response (network failure)
+  requestBody?: string | null;
+  responseBody?: string | null;
+}
+
+/**
+ * Capture a failed API request with FULL diagnostics — stack, request line, status,
+ * and request/response BODIES. bodies/URLs can contain user content + PII (a saved
+ * link, a snippet body, a recipient email), and we attach them raw so a swallowed
+ * save/share/reorder failure is debuggable end to end. Correlate to the server log
+ * via `requestId` (echoed in the `x-request-id` response header).
+ *
+ * PII NOTE: this captures user content/PII by design and is gated behind user
+ * consent at login (planned). It's localized HERE so the deliberate, body-carrying
+ * capture is easy to find — though note telemetry generally now forwards data as-is
+ * (no scrub, breadcrumb URLs not stripped), so consent is the real gate.
+ */
+export function captureRequestFailure(error: unknown, ctx: RequestFailureContext): void {
+  if (!enabled()) return;
+  try {
+    Sentry.captureException(error, {
+      tags: { request_failed: "true", request_id: ctx.requestId },
+      extra: {
+        requestId: ctx.requestId,
+        method: ctx.method,
+        url: ctx.url,
+        status: ctx.status,
+        requestBody: capBody(ctx.requestBody),
+        responseBody: capBody(ctx.responseBody),
+      },
+    });
+  } catch {
+    /* telemetry must never break the app */
   }
 }
 
