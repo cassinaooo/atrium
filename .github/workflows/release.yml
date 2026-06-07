@@ -2,7 +2,8 @@ name: Release
 
 # On every push to main: run the FULL test suite and deploy IN PARALLEL (the deploy
 # does NOT wait for the tests), then a `verify` gate checks both. On any failure it
-# rolls back the APP (vercel) to the previous prod deployment and emails an alert.
+# rolls back the APP (vercel) to the previous prod deployment and fails the run (so
+# GitHub's standard Actions notifications fire).
 #
 # The DB is deliberately NOT rolled back: migrations are kept backward-compatible by
 # the destructive-migration guard (migration-check.yml), so the previous app version
