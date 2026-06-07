@@ -106,6 +106,12 @@ test.describe("Swipe actions", () => {
     await swipeCard(page, "left");
 
     await expect(cards).toHaveCount(initialCount - 1, { timeout: 3_000 });
+
+    // Removing the card isn't enough — distinguish delete from archive at the DB
+    // level: swipe-left soft-deletes (archival_status -> 'deleted').
+    const [user] = await supaGet("users", "google_id=eq.test-user&select=id");
+    const deleted = await supaGet("items", `user_id=eq.${user.id}&archival_status=eq.deleted&select=id`);
+    expect(deleted.length).toBe(1);
   });
 
   test("swipe right removes the item (archive)", async ({ page }) => {
@@ -116,5 +122,10 @@ test.describe("Swipe actions", () => {
     await swipeCard(page, "right");
 
     await expect(cards).toHaveCount(initialCount - 1, { timeout: 3_000 });
+
+    // swipe-right ARCHIVES (archival_status -> 'archived'), not delete.
+    const [user] = await supaGet("users", "google_id=eq.test-user&select=id");
+    const archived = await supaGet("items", `user_id=eq.${user.id}&archival_status=eq.archived&select=id`);
+    expect(archived.length).toBe(1);
   });
 });
