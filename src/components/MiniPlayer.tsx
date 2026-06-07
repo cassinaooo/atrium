@@ -35,7 +35,10 @@ export default function MiniPlayer() {
   return (
     <div
       data-testid="mini-player"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] shadow-[0_-2px_10px_rgba(0,0,0,0.06)] backdrop-blur"
+      // Horizontal padding respects the safe-area insets (and keeps a 1rem
+      // minimum) so the play/pause button at the left never sits under the
+      // rounded bottom corner on iOS; the bottom inset clears the home indicator.
+      className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] shadow-[0_-2px_10px_rgba(0,0,0,0.06)] backdrop-blur"
     >
       <div className="mx-auto flex max-w-2xl items-center gap-3">
         {/* Play / pause — ~30% smaller than before (was h-12). */}
