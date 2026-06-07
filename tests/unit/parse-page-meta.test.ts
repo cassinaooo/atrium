@@ -114,4 +114,43 @@ describe("parsePageMeta", () => {
     );
     expect(result.cover_url).toBeNull();
   });
+
+  describe("favicon_url (card thumbnail / site logo)", () => {
+    it("resolves a declared rel=icon href against the base URL", () => {
+      const result = parsePageMeta(
+        html(`<link rel="icon" href="/assets/favicon.png" />`),
+        BASE
+      );
+      expect(result.favicon_url).toBe("https://example.com/assets/favicon.png");
+    });
+
+    it("matches href-before-rel attribute ordering", () => {
+      const result = parsePageMeta(
+        html(`<link href="https://cdn.example.com/icon.svg" rel="shortcut icon" />`),
+        BASE
+      );
+      expect(result.favicon_url).toBe("https://cdn.example.com/icon.svg");
+    });
+
+    it("accepts apple-touch-icon (any rel token containing 'icon')", () => {
+      const result = parsePageMeta(
+        html(`<link rel="apple-touch-icon" href="/touch.png" />`),
+        BASE
+      );
+      expect(result.favicon_url).toBe("https://example.com/touch.png");
+    });
+
+    it("falls back to /favicon.ico at the origin when none is declared", () => {
+      const result = parsePageMeta(html(`<title>No icon link</title>`), BASE);
+      expect(result.favicon_url).toBe("https://example.com/favicon.ico");
+    });
+
+    it("falls back to /favicon.ico when the declared icon is not https", () => {
+      const result = parsePageMeta(
+        html(`<link rel="icon" href="http://example.com/insecure.ico" />`),
+        BASE
+      );
+      expect(result.favicon_url).toBe("https://example.com/favicon.ico");
+    });
+  });
 });

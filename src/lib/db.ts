@@ -10,6 +10,10 @@ export interface Item {
   title: string;
   url: string | null;
   cover_url: string | null;
+  // The source site's logo (favicon), shown as the card thumbnail. cover_url is
+  // still saved (kept for a future offline-reading header) but no longer the
+  // thumbnail. Null falls back to an app glyph in the card.
+  favicon_url: string | null;
   excerpt: string | null;
   content_html: string | null;
   position: number;
@@ -84,7 +88,11 @@ export async function getItems(googleId: string): Promise<Item[]> {
 
 export async function createItem(
   googleId: string,
-  item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at">
+  // favicon_url is optional on input (defaults to NULL) so existing callers —
+  // e.g. accepting a shared link, whose payload predates favicons — keep working.
+  item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at" | "favicon_url"> & {
+    favicon_url?: string | null;
+  }
 ): Promise<Item> {
   const db = createServiceClient();
   const start = Date.now();
