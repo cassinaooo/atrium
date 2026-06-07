@@ -130,7 +130,7 @@ test.describe("Sharing — send flow (3-dots menu)", () => {
   });
 });
 
-test.describe("Shared with me — tab + swipe routing", () => {
+test.describe("Shared with me — tab + accept/reject routing", () => {
   let uid: string;
   let sid: string;
 
