@@ -98,7 +98,7 @@ export default function ItemList() {
       <div className="flex flex-col items-center justify-center py-24 text-gray-400">
         <p className="text-4xl mb-4">📭</p>
         <p className="text-lg font-medium">Nothing archived yet</p>
-        <p className="text-sm mt-1">Swipe right on any item to archive it</p>
+        <p className="text-sm mt-1">Use a card&apos;s ⋯ menu to archive it</p>
       </div>
     ) : (
       <div className="flex flex-col items-center justify-center py-24 text-gray-400">

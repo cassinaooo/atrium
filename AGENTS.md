@@ -205,10 +205,11 @@ hits the sender's audio), swipe **right** = reject. Snippet shares can be
 **played in-tab before accepting** via `/api/shares/[id]/tts` (recipient-scoped,
 whole-snippet; same cache as the snippet route → a hit), enqueued to the global
 MiniPlayer. A global `ShareProvider` in
-the root layout owns the `ShareSheet`; cards open it via a **long-press**
-(`useLongPress`, hold-still → decided on pointer-up so a hold-then-drag still
-goes to dnd-kit reorder). Snippets now have drag-reorder too
-(`/api/snippets/reorder`, mirroring items).
+the root layout owns the `ShareSheet`; cards open it via the card's **3-dots
+menu** (`CardActionsMenu` → Share). Holding a card is **reorder-only** now
+(dnd-kit); the old long-press-to-share was removed to fix an iOS gesture
+conflict. Snippets have drag-reorder too (`/api/snippets/reorder`, mirroring
+items).
 
 **Audio player (client):** a global `PlayerProvider` in the root layout
 (`src/app/layout.tsx`) owns one shared `<audio>` + an imperative MSE/native
