@@ -31,6 +31,11 @@ export default defineConfig({
         url: "http://localhost:3000",
         reuseExistingServer: true,
         timeout: 120_000,
+        // Keep the Next dev server's compile/request/ready spam ("[WebServer] …")
+        // out of the test output. stderr stays piped so a genuine dev-server crash
+        // still surfaces on a failing run.
+        stdout: "ignore",
+        stderr: "pipe",
         // DISABLE_AUTH: stub auth for authenticated-flow tests.
         // NEXT_PUBLIC_SENTRY_DISABLED: kill-switch so the test dev server never
         // sends telemetry even if a DSN is set in .env.local — keeps automated
