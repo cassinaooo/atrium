@@ -21,7 +21,6 @@ import { useState } from "react";
 import Link from "next/link";
 import { useSnippets } from "@/context/SnippetsContext";
 import { usePlayer } from "@/context/PlayerProvider";
-import { snippetToTrack } from "@/lib/snippet-audio";
 import type { Snippet } from "@/lib/snippets-db";
 import SnippetCard from "./SnippetCard";
 import { ListSkeleton } from "./skeletons";
@@ -71,7 +70,7 @@ function SortableSnippet({ snippet }: { snippet: Snippet }) {
 
 export default function SnippetList() {
   const { snippets, loading, reorderSnippet } = useSnippets();
-  const { playQueue, state } = usePlayer();
+  const { state } = usePlayer();
   const playerActive = state.tracks.length > 0;
   const [activeSnippet, setActiveSnippet] = useState<Snippet | null>(null);
 
@@ -118,14 +117,6 @@ export default function SnippetList() {
           </div>
         ) : (
           <div className="flex flex-col gap-3 p-4">
-            <button
-              type="button"
-              data-testid="listen-to-all"
-              onClick={() => playQueue(snippets.map(snippetToTrack), 0)}
-              className="self-start rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
-            >
-              ▶ Listen to all
-            </button>
             <DndContext
               sensors={sensors}
               collisionDetection={closestCenter}
