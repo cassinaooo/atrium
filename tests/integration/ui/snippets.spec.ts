@@ -94,7 +94,7 @@ test.describe("Snippets", () => {
     await expect(card).toContainText("min listen");
   });
 
-  test("viewer segmented control switches between rendered, markdown and raw HTML", async ({ page }) => {
+  test("the viewer renders the snippet and has no Markdown/Raw-HTML view tabs", async ({ page }) => {
     const [snip] = (await supaInsert("snippets", [
       {
         user_id: uid,
@@ -112,14 +112,10 @@ test.describe("Snippets", () => {
       timeout: 20_000,
     });
 
-    // Markdown source.
-    await page.getByTestId("view-markdown").click();
-    await expect(page.getByTestId("snippet-markdown")).toContainText("**bold**");
-
-    // Raw HTML — shown as escaped text, NOT rendered (no real <strong> element).
-    await page.getByTestId("view-html").click();
-    await expect(page.getByTestId("snippet-html")).toContainText("<strong>bold</strong>");
-    await expect(page.locator('[data-testid="snippet-html"] strong')).toHaveCount(0);
+    // The view-mode toggle was removed from the viewer — those representations
+    // live only in the editor now.
+    await expect(page.getByTestId("view-markdown")).toHaveCount(0);
+    await expect(page.getByTestId("view-html")).toHaveCount(0);
   });
 
   test("pasting rich HTML is converted to markdown and keeps the raw HTML archive", async ({ page }) => {
@@ -140,12 +136,16 @@ test.describe("Snippets", () => {
 
     await page.getByTestId("snippet-save").click();
     // Wait on the viewer loading (cold dev compile of the POST + view route).
-    await expect(page.getByTestId("view-html")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("snippet-rendered")).toBeVisible({ timeout: 20_000 });
     await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/);
 
-    // The raw HTML archive survived the round-trip.
-    await page.getByTestId("view-html").click();
-    await expect(page.getByTestId("snippet-html")).toContainText("<strong>Bold</strong>");
+    // The raw HTML archive survived the round-trip. The viewer no longer
+    // surfaces it (that's an editor-only representation), so verify via the DB.
+    const rows = (await supaGet(
+      "snippets",
+      `user_id=eq.${uid}&order=created_at.desc&limit=1&select=raw_html`
+    )) as { raw_html: string }[];
+    expect(rows[0].raw_html).toContain("<strong>Bold</strong>");
   });
 
   test("the markdown editor shows live syntax highlighting", async ({ page }) => {

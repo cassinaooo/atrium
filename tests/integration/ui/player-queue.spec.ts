@@ -24,8 +24,9 @@ async function userId(): Promise<string> {
 async function clearSnippets(uid: string) {
   await fetch(`${SUPA_URL}/rest/v1/snippets?user_id=eq.${uid}`, { method: "DELETE", headers: headers() });
 }
-async function seed(uid: string, rows: object[]) {
-  await fetch(`${SUPA_URL}/rest/v1/snippets`, { method: "POST", headers: { ...headers(), Prefer: "return=minimal" }, body: JSON.stringify(rows) });
+async function seed(uid: string, rows: object[]): Promise<{ id: string }[]> {
+  const r = await fetch(`${SUPA_URL}/rest/v1/snippets`, { method: "POST", headers: { ...headers(), Prefer: "return=representation" }, body: JSON.stringify(rows) });
+  return r.json();
 }
 
 // Real (decodable) fMP4 audio the stub returns — same fixture as snippet-tts.spec.
@@ -46,10 +47,11 @@ test.describe("Audio queue player", () => {
     await clearSnippets(uid);
   });
 
-  test("'Listen to all' queues snippets; next/prev, mediaSession, persist across tabs", async ({ page }) => {
+  test("paragraph Play queues a snippet; tap-to-jump, mediaSession, persist across tabs", async ({ page }) => {
+    // A snippet with TWO paragraphs → a two-clip queue (replaces the removed
+    // "Listen to all"). Status reads "{title} - {n}/2".
     await seed(uid, [
-      { user_id: uid, title: "First track", body_markdown: "First snippet body.", position: 1 },
-      { user_id: uid, title: "Second track", body_markdown: "Second snippet body.", position: 2 },
+      { user_id: uid, title: "Queue Test", body_markdown: "First paragraph.\n\nSecond paragraph.", position: 1 },
     ]);
 
     // Stub every /tts request with the fixture audio — never hit Vertex.
@@ -57,36 +59,42 @@ test.describe("Audio queue player", () => {
       await route.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
+    // Open via the list (client-side) so history has /snippets for the back
+    // button + persistence check later.
     await page.goto("/snippets");
-    const listenAll = page.getByTestId("listen-to-all");
-    await expect(listenAll).toBeVisible({ timeout: 20_000 });
-    await listenAll.click();
+    await page.getByTestId("snippet-card-link").first().click();
+    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 20_000 });
+    const play = page.getByTestId("snippet-play");
+    await expect(play).toBeVisible({ timeout: 20_000 });
+    await play.click();
 
-    // Mini-player appears, starts at the first track.
+    // Mini-player appears, starts at the first paragraph.
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId("mini-title")).toHaveText("First track");
+    await expect(page.getByTestId("mini-status")).toContainText("Queue Test - 1/2");
 
     // Loads + exposes a finite duration -> the scrubber is enabled (seek works).
     const audio = page.getByTestId("player-audio");
     await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.duration), { timeout: 20_000 }).toBeGreaterThan(0);
     await expect(page.getByTestId("mini-seek")).toBeEnabled();
 
-    // mediaSession metadata reflects the current track (lock-screen).
+    // mediaSession metadata reflects the current snippet (lock-screen).
     const mediaTitle = await page.evaluate(() => navigator.mediaSession?.metadata?.title ?? null);
-    expect(mediaTitle).toBe("First track");
+    expect(mediaTitle).toBe("Queue Test");
 
-    // Next / prev move through the queue.
-    await page.getByTestId("mini-next").click();
-    await expect(page.getByTestId("mini-title")).toHaveText("Second track");
-    await page.getByTestId("mini-prev").click();
-    await expect(page.getByTestId("mini-title")).toHaveText("First track");
+    // Tap a paragraph to jump within the queue (no prev/next buttons now).
+    await page.getByTestId("seg-1").click();
+    await expect(page.getByTestId("mini-status")).toContainText("2/2");
+    await page.getByTestId("seg-0").click();
+    await expect(page.getByTestId("mini-status")).toContainText("1/2");
 
-    // The player persists across a tab navigation (it lives in the root layout):
-    // the bar is still up and still showing one of the queued tracks. (We don't
-    // pin the exact title — a clip may auto-advance while navigating.)
+    // The player persists across client-side navigation (it lives in the root
+    // layout). Back to the list (the snippet screen has no tabs), then a tab.
+    await page.getByTestId("back-button").click();
+    await expect(page).toHaveURL(/\/snippets$/, { timeout: 20_000 });
+    await expect(page.getByTestId("mini-player")).toBeVisible();
     await page.getByTestId("tab-archive").click();
     await expect(page).toHaveURL(/\/archive$/, { timeout: 20_000 });
     await expect(page.getByTestId("mini-player")).toBeVisible();
-    await expect(page.getByTestId("mini-title")).toHaveText(/track$/);
+    await expect(page.getByTestId("mini-status")).toContainText("Queue Test");
   });
 });
