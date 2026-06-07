@@ -81,6 +81,15 @@ describe("POST /api/items/link", () => {
     expect(res.status).toBe(201);
     expect(json.item).toMatchObject({ url: "https://example.com", type: "link" });
     expect(createItem).toHaveBeenCalledOnce();
+    // Assert on the payload the ROUTE built (createItem's args), not the echoed
+    // mock return — otherwise the test passes regardless of what the route sends.
+    expect(vi.mocked(createItem).mock.calls[0][1]).toMatchObject({
+      type: "link",
+      url: "https://example.com",
+      title: "Server Og Title",
+      is_read: false,
+      archival_status: "active",
+    });
   });
 
   it("returns 401 when the user is not authenticated", async () => {

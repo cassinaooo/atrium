@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import type { Item } from "@/lib/db";
 import { trackEvent } from "@/lib/telemetry";
+import { apiFetch } from "@/lib/api-fetch";
 
 export type ItemsView = "active" | "archived";
 
@@ -45,7 +46,7 @@ export function ItemsProvider({
       setLoading(true);
       try {
         const url = view === "archived" ? "/api/items?status=archived" : "/api/items";
-        const res = await fetch(url);
+        const res = await apiFetch(url);
         if (res.ok) {
           const { items: fetched } = await res.json();
           if (!cancelled) setItems(fetched);
@@ -64,7 +65,7 @@ export function ItemsProvider({
   }, []);
 
   const addLink = useCallback(async (url: string) => {
-    const res = await fetch("/api/items/link", {
+    const res = await apiFetch("/api/items/link", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url }),
@@ -79,12 +80,12 @@ export function ItemsProvider({
 
   const removeItem = useCallback(async (id: string) => {
     setItems((prev) => prev.filter((i) => i.id !== id));
-    await fetch(`/api/items/${id}`, { method: "DELETE" });
+    await apiFetch(`/api/items/${id}`, { method: "DELETE" });
   }, []);
 
   const archiveItem = useCallback(async (id: string) => {
     setItems((prev) => prev.filter((i) => i.id !== id));
-    await fetch(`/api/items/${id}`, {
+    await apiFetch(`/api/items/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ archival_status: "archived" }),
@@ -93,7 +94,7 @@ export function ItemsProvider({
 
   const unarchiveItem = useCallback(async (id: string) => {
     setItems((prev) => prev.filter((i) => i.id !== id));
-    await fetch(`/api/items/${id}`, {
+    await apiFetch(`/api/items/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ archival_status: "active" }),
@@ -107,7 +108,7 @@ export function ItemsProvider({
     const item = items.find((i) => i.id === id);
     if (!item) return;
     const newVal = !item.is_read;
-    await fetch(`/api/items/${id}`, {
+    await apiFetch(`/api/items/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ is_read: newVal }),
@@ -138,7 +139,7 @@ export function ItemsProvider({
       );
 
       try {
-        const res = await fetch("/api/items/reorder", {
+        const res = await apiFetch("/api/items/reorder", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ id, prevPosition, nextPosition }),

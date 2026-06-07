@@ -10,6 +10,7 @@ import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { markdownToSpeakableText } from "@/lib/speakable-text";
 import { suggestTitleFromBody } from "@/lib/snippet-stats";
 import { trackEvent } from "@/lib/telemetry";
+import { apiFetch } from "@/lib/api-fetch";
 
 export interface EditorInitial {
   id: string;
@@ -61,7 +62,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     if (!draftId) return;
     let cancelled = false;
     (async () => {
-      const res = await fetch(`/api/snippets/drafts/${draftId}`);
+      const res = await apiFetch(`/api/snippets/drafts/${draftId}`);
       if (!res.ok || cancelled) return;
       const { draft } = await res.json();
       if (cancelled) return;
@@ -150,7 +151,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
           speech_text: speechPayload,
         };
         if (rawEdited && rawHtml != null) payload.raw_html = rawHtml;
-        const res = await fetch(`/api/snippets/${initial!.id}`, {
+        const res = await apiFetch(`/api/snippets/${initial!.id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
@@ -158,7 +159,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
         if (!res.ok) throw new Error("save failed");
         router.push(`/snippets/${initial!.id}`);
       } else {
-        const res = await fetch("/api/snippets", {
+        const res = await apiFetch("/api/snippets", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -281,8 +282,14 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
           <button
             type="button"
             onClick={() => {
-              setSpeechText(markdownToSpeakableText(body));
-              setSpeechDirty(true);
+              // Regenerate = revert to the markdown-derived spoken text: clear the
+              // override so it keeps tracking the body and saves speech_text: null
+              // (displaySpeech shows the live derivation while not dirty; editing
+              // the textarea re-establishes an override). Previously this set
+              // speechDirty=true, which froze the derived text as an override so it
+              // no longer tracked later body edits.
+              setSpeechText("");
+              setSpeechDirty(false);
             }}
             data-testid="snippet-speech-regenerate"
             className="mt-2 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"

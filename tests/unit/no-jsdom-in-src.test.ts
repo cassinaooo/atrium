@@ -21,6 +21,12 @@ function tsFiles(dir: string): string[] {
 
 describe("src/ is jsdom-free (Vercel Node runtime safety)", () => {
   it("no file under src/ imports jsdom", () => {
+    // Positive control: if the regex breaks, the whole guard silently passes —
+    // pin that it matches the import/require forms it must catch (and not others).
+    expect(IMPORT_JSDOM.test('import { JSDOM } from "jsdom"')).toBe(true);
+    expect(IMPORT_JSDOM.test("const x = require('jsdom')")).toBe(true);
+    expect(IMPORT_JSDOM.test('import sanitizeHtml from "sanitize-html"')).toBe(false);
+
     const offenders = tsFiles(SRC).filter((f) =>
       IMPORT_JSDOM.test(readFileSync(f, "utf8"))
     );
