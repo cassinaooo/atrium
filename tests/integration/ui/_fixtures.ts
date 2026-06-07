@@ -98,17 +98,20 @@ export async function userIdFor(googleId: string): Promise<string> {
 export const workerGoogleId = (workerIndex: number) => `test-user-w${workerIndex}`;
 export const workerUserId = (workerIndex: number) => userIdFor(workerGoogleId(workerIndex));
 
-// Best-effort clean slate for a worker's isolated user. FK-safe order (children first).
+// Best-effort clean slate for a worker's isolated user. All these tables FK only to
+// `users` (not each other), so the deletes are independent → fire them in parallel to
+// keep fixture overhead off the critical path (the suite is CPU-bound; serial REST
+// round-trips here were pure blocking latency).
 export async function wipeUser(uid: string): Promise<void> {
-  for (const qs of [
-    `sender_user_id=eq.${uid}`,
-    `recipient_user_id=eq.${uid}`,
-  ]) {
-    await supaDelete("shares", qs).catch(() => {});
-  }
-  for (const table of ["snippet_drafts", "snippets", "items"]) {
-    await supaDelete(table, `user_id=eq.${uid}`).catch(() => {});
-  }
+  await Promise.all(
+    [
+      supaDelete("shares", `sender_user_id=eq.${uid}`),
+      supaDelete("shares", `recipient_user_id=eq.${uid}`),
+      supaDelete("snippet_drafts", `user_id=eq.${uid}`),
+      supaDelete("snippets", `user_id=eq.${uid}`),
+      supaDelete("items", `user_id=eq.${uid}`),
+    ].map((p) => p.catch(() => {}))
+  );
 }
 
 // Playwright `test` with per-worker isolation:
@@ -126,9 +129,8 @@ export const test = base.extend<{ uid: string }>({
   },
   uid: async ({}, provide, testInfo) => {
     const id = await workerUserId(testInfo.parallelIndex);
-    await wipeUser(id);
-    await provide(id);
-    await wipeUser(id);
+    await wipeUser(id); // clean slate BEFORE each test is the guarantee; the next
+    await provide(id);  // test's pre-wipe handles cleanup, so no post-wipe needed.
   },
 });
 
