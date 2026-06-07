@@ -10,7 +10,7 @@ Primary target is **Galaxy Z Fold 6 unfolded** inner display, portrait: 884×110
 
 ## Auth & local testing
 
-`src/auth.ts` exports a wrapped `auth()`. Setting `DISABLE_AUTH=true` short-circuits the session check to a stub test user. Use it for any local UI test that needs an authenticated home screen. **Never** ship `DISABLE_AUTH=true` to a deployed environment.
+`src/auth.ts` exports a wrapped `auth()`. Setting `DISABLE_AUTH=true` short-circuits the session check to a stub test user (`test-user`, or the per-worker `test-user-w<N>` when a `test-worker` cookie is present — see parallel Playwright in the Test layout section). Use it for any local UI test that needs an authenticated home screen. **Never** ship `DISABLE_AUTH=true` to a deployed environment.
 
 Tests that exercise the real unauthenticated flow (`tests/integration/ui/login.spec.ts`) call `test.skip` when `DISABLE_AUTH=true` is set.
 
@@ -144,7 +144,7 @@ supabase db reset       # applies migrations in supabase/migrations/ (restarts c
 supabase db query "…" --local   # run SQL against the local DB
 ```
 
-The local stack credentials belong in `.env.local` (gitignored). The schema lives in `supabase/migrations/`. The DISABLE_AUTH test user (`google_id = 'test-user'`) is seeded automatically by `supabase/seed.sql` on `supabase start` / `supabase db reset` (and the same file seeds it in CI's `ui` job). To (re)seed it by hand:
+The local stack credentials belong in `.env.local` (gitignored). The schema lives in `supabase/migrations/`. The DISABLE_AUTH test user (`google_id = 'test-user'`) **plus the per-worker users `test-user-w0..w15`** (for parallel Playwright — see the Test layout section) are seeded automatically by `supabase/seed.sql` on `supabase start` / `supabase db reset` (and the same file seeds them in CI's `ui` job). To (re)seed the default user by hand:
 
 ```bash
 supabase db query "INSERT INTO users (google_id, email, name) VALUES ('test-user', 'test@test.com', 'Test') ON CONFLICT (google_id) DO NOTHING" --local
@@ -157,9 +157,21 @@ supabase db query "INSERT INTO users (google_id, email, name) VALUES ('test-user
 **CI** (`.github/workflows/ci.yml`, on PRs + pushes to `main`): a fast `checks` job
 (`npm ci` → `lint` → `typecheck` (`tsc --noEmit`) → `test:unit` → `test:api`, no
 services) and a `ui` job (gated on `checks`) that boots a real Supabase stack via
-`supabase/setup-cli` + `supabase start` and runs the Playwright suite headless. Run the
-fast checks locally before pushing with
+`supabase/setup-cli` + `supabase start`, **builds a production bundle**, and runs the
+Playwright suite headless **across 4 parallel workers**. Run the fast checks locally
+before pushing with
 `npm run lint && npm run typecheck && npm run test:unit && npm run test:api`.
+
+**Parallel Playwright (per-worker DB isolation).** The UI suite runs `workers: 4` in
+CI. Each worker authenticates as its OWN seeded user (`test-user-w0..w15`, see
+`supabase/seed.sql`): the shared `tests/integration/ui/_fixtures.ts` sets a
+`test-worker` cookie keyed on `parallelIndex`, and the `DISABLE_AUTH` stub in
+`src/auth.ts` resolves the app to that worker's user — so workers share one DB without
+delete-all collisions. Convert a spec by importing `test`/`expect`/`supa*` from
+`./_fixtures` and using the `uid` fixture (this worker's user id, clean slate per
+test); see the header comment in `_fixtures.ts`. CI runs against a **production build**
+(`npm run start`), not `next dev` — dev's on-demand route compile throttles parallel
+workers; the build is a dedicated CI step. Local runs still use `next dev`.
 
 - `tests/unit/` — Vitest, no server.
 - `tests/integration/api/` — Vitest, mocked auth/db, tests route handlers in-process.
@@ -170,7 +182,7 @@ fast checks locally before pushing with
   supabase start
   npx playwright test tests/integration/ui/<spec>.spec.ts
   ```
-  The `webServer` config in `playwright.config.ts` starts `npm run dev` with `DISABLE_AUTH=true` automatically and reuses an existing server if port 3000 is already up.
+  Locally the `webServer` config in `playwright.config.ts` starts `npm run dev` with `DISABLE_AUTH=true` automatically and reuses an existing server if port 3000 is already up. (In CI it runs `npm run start` against a prebuilt prod bundle instead — see the parallel-Playwright note above.)
 
   **When you also need logs (interactive dev):**
   ```bash
