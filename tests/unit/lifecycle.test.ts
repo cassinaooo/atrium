@@ -57,6 +57,14 @@ describe("registerLifecycle", () => {
     expect(breadcrumb).toHaveBeenCalledWith("lifecycle", "resume");
   });
 
+  it("breadcrumbs bfcache pagehide/pageshow with the persisted flag", () => {
+    registerLifecycle();
+    win.dispatchEvent(Object.assign(new Event("pagehide"), { persisted: true }));
+    win.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: false }));
+    expect(breadcrumb).toHaveBeenCalledWith("lifecycle", "pagehide", { persisted: true });
+    expect(breadcrumb).toHaveBeenCalledWith("lifecycle", "pageshow", { persisted: false });
+  });
+
   it("tracks online/offline transitions as events (to size the offline problem)", () => {
     registerLifecycle();
     win.dispatchEvent(new Event("offline"));
