@@ -31,11 +31,12 @@ export default defineConfig({
         url: "http://localhost:3000",
         reuseExistingServer: true,
         timeout: 120_000,
-        // Keep the Next dev server's compile/request/ready spam ("[WebServer] …")
-        // out of the test output. stderr stays piped so a genuine dev-server crash
-        // still surfaces on a failing run.
-        stdout: "ignore",
-        stderr: "pipe",
+        // In CI, fully silence the Next dev server's "[WebServer] …" output — a
+        // failure is reproduced and debugged LOCALLY (where the full logs show), and
+        // Playwright uploads a trace artifact on failure. Locally, keep the dev
+        // server's full stdout+stderr for debugging.
+        stdout: process.env.CI ? "ignore" : "pipe",
+        stderr: process.env.CI ? "ignore" : "pipe",
         // DISABLE_AUTH: stub auth for authenticated-flow tests.
         // NEXT_PUBLIC_SENTRY_DISABLED: kill-switch so the test dev server never
         // sends telemetry even if a DSN is set in .env.local — keeps automated
