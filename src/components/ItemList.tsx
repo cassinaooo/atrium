@@ -2,12 +2,14 @@
 
 import {
   DndContext,
+  DragOverlay,
   PointerSensor,
   TouchSensor,
   closestCenter,
   useSensor,
   useSensors,
   type DragEndEvent,
+  type DragStartEvent,
 } from "@dnd-kit/core";
 import {
   SortableContext,
@@ -15,13 +17,17 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
+import { useState } from "react";
 import { useItems } from "@/context/ItemsContext";
 import ItemCard from "./ItemCard";
 import type { Item } from "@/lib/db";
 
-// Thin wrapper — applies only the dnd-kit transform/transition in idle and
-// dragging states.  No visual styling is added: the wrapper is transparent to
-// the user.
+// Thin wrapper — applies only the dnd-kit transform/transition. While this item
+// is the one being dragged we HIDE it (opacity 0) and render the held card in a
+// DragOverlay instead: the overlay keeps the card at its real (held) size as it
+// moves, while the list reflows to open a gap at the drop slot. So there's no
+// faded "ghost" left behind and the held card never resizes to the slot it's
+// hovering.
 function SortableItem({ item }: { item: Item }) {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: item.id });
@@ -32,13 +38,11 @@ function SortableItem({ item }: { item: Item }) {
       {...attributes}
       {...listeners}
       style={{
-        // No DragOverlay clone: the held card itself follows the pointer (its
-        // useSortable transform) at full opacity, and the list reflows around
-        // it. We show only the held card and its effect on the list — no ghost.
         transform: CSS.Transform.toString(transform),
         transition,
-        zIndex: isDragging ? 1 : undefined,
-        boxShadow: isDragging ? "0 6px 16px rgba(0,0,0,0.12)" : undefined,
+        opacity: isDragging ? 0 : 1,
+        // manipulation (not pan-y): lets the touch hold-sensor start a vertical
+        // reorder drag instead of the browser claiming the gesture as a scroll.
         touchAction: "manipulation",
       }}
     >
@@ -49,6 +53,7 @@ function SortableItem({ item }: { item: Item }) {
 
 export default function ItemList() {
   const { items, loading, view, reorderItem } = useItems();
+  const [activeItem, setActiveItem] = useState<Item | null>(null);
 
   // Desktop: activate after moving ≥10 px. Mobile (touch): require a 500 ms
   // hold with <5 px movement — a hold is now reorder-only (no long-press share),
@@ -62,7 +67,12 @@ export default function ItemList() {
     })
   );
 
+  function handleDragStart({ active }: DragStartEvent) {
+    setActiveItem(items.find((i) => i.id === active.id) ?? null);
+  }
+
   function handleDragEnd({ active, over }: DragEndEvent) {
+    setActiveItem(null);
     if (!over || active.id === over.id) return;
 
     const draggedId = active.id as string;
@@ -113,6 +123,7 @@ export default function ItemList() {
     <DndContext
       sensors={sensors}
       collisionDetection={closestCenter}
+      onDragStart={handleDragStart}
       onDragEnd={handleDragEnd}
     >
       <SortableContext items={items.map((i) => i.id)} strategy={verticalListSortingStrategy}>
@@ -122,6 +133,13 @@ export default function ItemList() {
           ))}
         </div>
       </SortableContext>
+
+      {/* The held card, at its real size, following the pointer. The source row
+          above is hidden (opacity 0) so there's no ghost — just this card and
+          the gap that opens at the drop slot. */}
+      <DragOverlay>
+        {activeItem ? <ItemCard item={activeItem} /> : null}
+      </DragOverlay>
     </DndContext>
   );
 }
