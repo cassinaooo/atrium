@@ -172,18 +172,13 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
     await expect(page.locator('[data-testid="shared-by"]').first()).toHaveText("Shared by Alice");
   });
 
-  test("a snippet share can be played in-tab (enqueues to the mini-player)", async ({ page }) => {
+  test("shared cards have no in-tab play button (accept first, then listen)", async ({ page }) => {
     await page.goto("/shared");
     const snippetCard = page.locator('[data-testid="shared-card"]', { hasText: "Gift Snippet" });
     await expect(snippetCard).toBeVisible({ timeout: 10_000 });
 
-    // Link shares have no play button; snippet shares do.
-    const linkCard = page.locator('[data-testid="shared-card"]', { hasText: "Gift Link" });
-    await expect(linkCard.locator('[data-testid="shared-play"]')).toHaveCount(0);
-
-    await snippetCard.locator('[data-testid="shared-play"]').click();
-    await expect(page.locator('[data-testid="mini-player"]')).toBeVisible({ timeout: 5_000 });
-    await expect(page.locator('[data-testid="mini-status"]')).toContainText("Gift Snippet");
+    // The Play affordance was dropped — neither snippet nor link shares carry one.
+    await expect(page.locator('[data-testid="shared-play"]')).toHaveCount(0);
   });
 
   test("received cards use the shared UX-sweep chrome (no type badge, thumbnail + ⋯ menu)", async ({ page }) => {
