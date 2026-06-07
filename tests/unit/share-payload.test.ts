@@ -17,6 +17,7 @@ const ITEM: Item = {
   title: "A Link",
   url: "https://example.com/a",
   cover_url: "https://example.com/cover.png",
+  favicon_url: "https://example.com/favicon.ico",
   excerpt: "an excerpt",
   content_html: "<p>hi</p>",
   position: 1,
