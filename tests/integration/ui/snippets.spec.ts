@@ -1,72 +1,14 @@
-import { test, expect } from "@playwright/test";
-import * as fs from "fs";
-import * as path from "path";
+import { test, expect, supaInsert, supaGet } from "./_fixtures";
 
-// Load .env.test so the test process can reach the local Supabase REST API.
-const envPath = path.resolve(process.cwd(), ".env.test");
-if (fs.existsSync(envPath)) {
-  for (const line of fs.readFileSync(envPath, "utf8").split("\n")) {
-    const m = line.match(/^([^#=]+)=(.*)$/);
-    if (m) process.env[m[1].trim()] = m[2].trim();
-  }
-}
-
-const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
-const SUPA_KEY = process.env.SUPABASE_SECRET_KEY ?? "";
-
-function supaHeaders() {
-  return { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, "Content-Type": "application/json" };
-}
-async function supaGet(table: string, qs: string) {
-  const r = await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, { headers: supaHeaders() });
-  return r.json();
-}
-async function supaDelete(table: string, qs: string) {
-  await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, { method: "DELETE", headers: supaHeaders() });
-}
-async function supaInsert(table: string, rows: object[]): Promise<unknown[]> {
-  const r = await fetch(`${SUPA_URL}/rest/v1/${table}`, {
-    method: "POST",
-    headers: { ...supaHeaders(), Prefer: "return=representation" },
-    body: JSON.stringify(rows),
-  });
-  return r.json();
-}
-
-async function userId(): Promise<string> {
-  const users = await supaGet("users", "google_id=eq.test-user&select=id");
-  if (!users?.[0]?.id) {
-    throw new Error(
-      "test-user not found — run: supabase db query \"INSERT INTO users (google_id, email, name) VALUES ('test-user','test@test.com','Test') ON CONFLICT (google_id) DO NOTHING\" --local"
-    );
-  }
-  return users[0].id;
-}
-
-async function clearSnippets(uid: string) {
-  await supaDelete("snippets", `user_id=eq.${uid}`);
-  await supaDelete("snippet_drafts", `user_id=eq.${uid}`);
-}
-
-test.describe.configure({ mode: "serial" });
-
+// Per-worker isolation (see _fixtures.ts): the `uid` fixture gives each test its own
+// user with a clean slate before/after, so empty-list and combined-archive-order
+// assertions are valid and no delete-all / serial mode is needed.
 test.describe("Snippets", () => {
-  let uid: string;
-
-  test.beforeAll(async () => {
-    uid = await userId();
-  });
-
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ uid }) => {
     // First hit to each App Router route triggers an on-demand dev compile
     // (3-5s each); a single flow can touch several routes, so widen the budget.
     test.setTimeout(90_000);
-    await clearSnippets(uid);
-  });
-
-  // Shared-DB hygiene: don't leave archived snippets behind for sibling specs.
-  test.afterAll(async () => {
-    await clearSnippets(uid);
+    void uid; // requesting `uid` here guarantees every test starts from a clean slate
   });
 
   test("create a snippet via the editor, then see it in the list and viewer", async ({ page }) => {
@@ -94,7 +36,7 @@ test.describe("Snippets", () => {
     await expect(card).toContainText("min listen");
   });
 
-  test("the viewer renders the snippet and has no Markdown/Raw-HTML view tabs", async ({ page }) => {
+  test("the viewer renders the snippet and has no Markdown/Raw-HTML view tabs", async ({ page, uid }) => {
     const [snip] = (await supaInsert("snippets", [
       {
         user_id: uid,
@@ -118,7 +60,7 @@ test.describe("Snippets", () => {
     await expect(page.getByTestId("view-html")).toHaveCount(0);
   });
 
-  test("pasting rich HTML is converted to markdown and keeps the raw HTML archive", async ({ page }) => {
+  test("pasting rich HTML is converted to markdown and keeps the raw HTML archive", async ({ page, uid }) => {
     await page.goto("/snippets/new");
     const body = page.getByTestId("snippet-body-input");
     await body.click();
@@ -176,7 +118,7 @@ test.describe("Snippets", () => {
     await expect(preview.locator("h2")).toHaveText("Changed");
   });
 
-  test("share-target draft pre-fills the new-snippet editor", async ({ page }) => {
+  test("share-target draft pre-fills the new-snippet editor", async ({ page, uid }) => {
     const [draft] = (await supaInsert("snippet_drafts", [
       {
         user_id: uid,
@@ -217,7 +159,7 @@ test.describe("Snippets", () => {
     expect(emptyShare.status()).toBe(303);
   });
 
-  test("archiving a snippet moves it to the Archive tab, distinguishable by its stats footer", async ({ page }) => {
+  test("archiving a snippet moves it to the Archive tab, distinguishable by its stats footer", async ({ page, uid }) => {
     const [snip] = (await supaInsert("snippets", [
       { user_id: uid, title: "Archive me", body_markdown: "body to archive", position: 1 },
     ])) as { id: string }[];
@@ -239,10 +181,7 @@ test.describe("Snippets", () => {
     await expect(card).not.toContainText("Snippet");
   });
 
-  test("archive is one combined stack — most-recently-archived first, types interleaved", async ({ page }) => {
-    // This test also seeds items, which beforeEach doesn't clear — manage them
-    // here and clean up after so sibling item specs aren't polluted.
-    await supaDelete("items", `user_id=eq.${uid}`);
+  test("archive is one combined stack — most-recently-archived first, types interleaved", async ({ page, uid }) => {
     // updated_at is respected on INSERT (the set_updated_at trigger only fires
     // on UPDATE), so we can pin archive recency with distinct timestamps that
     // interleave the two types: link, snippet, link, snippet (newest -> oldest).
@@ -255,26 +194,22 @@ test.describe("Snippets", () => {
       { user_id: uid, title: "Snippet 4th", body_markdown: "b", position: 2, archival_status: "archived", updated_at: "2026-01-01T00:00:00Z" },
     ]);
 
-    try {
-      await page.goto("/archive");
-      const cards = page.locator('[data-testid="item-card"], [data-testid="snippet-card"]');
-      await expect(cards.first()).toBeVisible({ timeout: 20_000 });
-      await expect(cards).toHaveCount(4);
+    await page.goto("/archive");
+    const cards = page.locator('[data-testid="item-card"], [data-testid="snippet-card"]');
+    await expect(cards.first()).toBeVisible({ timeout: 20_000 });
+    await expect(cards).toHaveCount(4);
 
-      const order = (await cards.allTextContents()).map((t) =>
-        t.includes("Link 1st") ? "L1"
-        : t.includes("Snippet 2nd") ? "S2"
-        : t.includes("Link 3rd") ? "L3"
-        : t.includes("Snippet 4th") ? "S4" : "?"
-      );
-      // Interleaved purely by archive recency (NOT grouped by type).
-      expect(order).toEqual(["L1", "S2", "L3", "S4"]);
-    } finally {
-      await supaDelete("items", `user_id=eq.${uid}`);
-    }
+    const order = (await cards.allTextContents()).map((t) =>
+      t.includes("Link 1st") ? "L1"
+      : t.includes("Snippet 2nd") ? "S2"
+      : t.includes("Link 3rd") ? "L3"
+      : t.includes("Snippet 4th") ? "S4" : "?"
+    );
+    // Interleaved purely by archive recency (NOT grouped by type).
+    expect(order).toEqual(["L1", "S2", "L3", "S4"]);
   });
 
-  test("tapping an archived snippet opens its reading view", async ({ page }) => {
+  test("tapping an archived snippet opens its reading view", async ({ page, uid }) => {
     const [snip] = (await supaInsert("snippets", [
       {
         user_id: uid,

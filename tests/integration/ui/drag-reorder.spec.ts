@@ -1,55 +1,12 @@
-import { test, expect } from "@playwright/test";
-import * as fs from "fs";
-import * as path from "path";
+import { test, expect, supaInsert } from "./_fixtures";
 
-// Load .env.test so the test process can reach the local Supabase REST API
-const envPath = path.resolve(process.cwd(), ".env.test");
-if (fs.existsSync(envPath)) {
-  for (const line of fs.readFileSync(envPath, "utf8").split("\n")) {
-    const m = line.match(/^([^#=]+)=(.*)$/);
-    if (m) process.env[m[1].trim()] = m[2].trim();
-  }
-}
-
-const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
-const SUPA_KEY = process.env.SUPABASE_SECRET_KEY ?? "";
-
-function supaHeaders() {
-  return {
-    apikey: SUPA_KEY,
-    Authorization: `Bearer ${SUPA_KEY}`,
-    "Content-Type": "application/json",
-  };
-}
-async function supaGet(table: string, qs: string) {
-  const r = await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, {
-    headers: supaHeaders(),
-  });
-  return r.json();
-}
-async function supaDelete(table: string, qs: string) {
-  await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, {
-    method: "DELETE",
-    headers: supaHeaders(),
-  });
-}
-async function supaInsert(table: string, rows: object[]) {
-  await fetch(`${SUPA_URL}/rest/v1/${table}`, {
-    method: "POST",
-    headers: { ...supaHeaders(), Prefer: "return=minimal" },
-    body: JSON.stringify(rows),
-  });
-}
-
-async function reseedItems() {
-  const users = await supaGet("users", "google_id=eq.test-user&select=id");
-  if (!users?.[0]?.id) throw new Error("test-user not found in DB");
-  const userId = users[0].id;
-
-  await supaDelete("items", `user_id=eq.${userId}`);
+// Per-worker isolation (see _fixtures.ts): `uid` is this worker's own user with a
+// clean slate per test, so no delete-all and no serial mode are needed. The order
+// assertions stay valid because this worker's user owns exactly these 3 items.
+async function seedItems(uid: string) {
   await supaInsert("items", [
     {
-      user_id: userId,
+      user_id: uid,
       type: "link",
       title: "Drag Item Alpha",
       url: "https://example.com/alpha",
@@ -57,7 +14,7 @@ async function reseedItems() {
       is_read: false,
     },
     {
-      user_id: userId,
+      user_id: uid,
       type: "link",
       title: "Drag Item Beta",
       url: "https://example.com/beta",
@@ -65,7 +22,7 @@ async function reseedItems() {
       is_read: false,
     },
     {
-      user_id: userId,
+      user_id: uid,
       type: "link",
       title: "Drag Item Gamma",
       url: "https://example.com/gamma",
@@ -75,13 +32,11 @@ async function reseedItems() {
   ]);
 }
 
-test.describe.configure({ mode: "serial" });
-
 test.describe("Drag to reorder", () => {
   // Reseed before EACH test so a CI retry starts from a known state, not the
   // mutated leftovers of a prior (reorder-mutating) run.
-  test.beforeEach(async () => {
-    await reseedItems();
+  test.beforeEach(async ({ uid }) => {
+    await seedItems(uid);
   });
 
   // ── Functional test ────────────────────────────────────────────────────────

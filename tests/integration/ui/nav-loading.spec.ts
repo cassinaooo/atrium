@@ -1,49 +1,19 @@
-import { test, expect } from "@playwright/test";
-import * as fs from "fs";
-import * as path from "path";
+import { test, expect, supaInsert } from "./_fixtures";
 
-const envPath = path.resolve(process.cwd(), ".env.test");
-if (fs.existsSync(envPath)) {
-  for (const line of fs.readFileSync(envPath, "utf8").split("\n")) {
-    const m = line.match(/^([^#=]+)=(.*)$/);
-    if (m) process.env[m[1].trim()] = m[2].trim();
-  }
+// Per-worker isolation (see _fixtures.ts): `uid` is this worker's own user with a
+// clean slate per test, so no delete-all and no serial mode are needed.
+async function seed(uid: string) {
+  await supaInsert("items", [
+    { user_id: uid, type: "link", title: "Nav Test Link", url: "https://example.com/n", position: 1, is_read: false, archival_status: "active" },
+  ]);
+  await supaInsert("snippets", [
+    { user_id: uid, title: "Nav Test Snippet", body_markdown: "First paragraph.\n\nSecond paragraph.", position: 1, archival_status: "active" },
+  ]);
 }
-
-const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
-const SUPA_KEY = process.env.SUPABASE_SECRET_KEY ?? "";
-const headers = { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, "Content-Type": "application/json" };
-
-async function userId(): Promise<string> {
-  const r = await fetch(`${SUPA_URL}/rest/v1/users?google_id=eq.test-user&select=id`, { headers });
-  return (await r.json())[0].id;
-}
-async function del(table: string, qs: string) {
-  await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, { method: "DELETE", headers });
-}
-async function insert(table: string, rows: object[]) {
-  await fetch(`${SUPA_URL}/rest/v1/${table}`, {
-    method: "POST",
-    headers: { ...headers, Prefer: "return=minimal" },
-    body: JSON.stringify(rows),
-  });
-}
-
-test.describe.configure({ mode: "serial" });
 
 test.describe("Top bar + loading states (PR3)", () => {
-  let uid: string;
-
-  test.beforeAll(async () => {
-    uid = await userId();
-    await del("items", `user_id=eq.${uid}`);
-    await del("snippets", `user_id=eq.${uid}`);
-    await insert("items", [
-      { user_id: uid, type: "link", title: "Nav Test Link", url: "https://example.com/n", position: 1, is_read: false, archival_status: "active" },
-    ]);
-    await insert("snippets", [
-      { user_id: uid, title: "Nav Test Snippet", body_markdown: "First paragraph.\n\nSecond paragraph.", position: 1, archival_status: "active" },
-    ]);
+  test.beforeEach(async ({ uid }) => {
+    await seed(uid);
   });
 
   test("the top bar no longer shows the 'Reader' word-mark", async ({ page }) => {
