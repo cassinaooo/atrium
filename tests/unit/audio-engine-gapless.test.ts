@@ -150,6 +150,7 @@ const callbacks = () => ({
   onTrackChange: vi.fn(),
   onEvict: vi.fn(),
   onModeUnsupported: vi.fn(),
+  onNetworkError: vi.fn(),
 });
 
 const Q: QueueTrack[] = [
@@ -654,5 +655,151 @@ describe("audio-engine — gapless via ManagedMediaSource (iOS)", () => {
     expect(lastMS!.sourceBuffers[0].appended).toEqual([50, 50, 50]);
     // ManagedMediaSource needs this to fire 'sourceopen' under WebKit.
     expect(el.disableRemotePlayback).toBe(true);
+  });
+});
+
+// The whole queue feeds ONE 'sequence' SourceBuffer. Without back-pressure the
+// pump buffers the entire snippet up front; on a memory-tight device that fills
+// the per-SourceBuffer quota with NOT-YET-PLAYED audio and then quota-throws with
+// nothing behind the playhead to evict — a permanent stall (READER-APP-2, 228
+// events in prod). The engine must cap how far ahead of the playhead it appends
+// (MAX_BUFFER_AHEAD = 90s) and resume feeding as playback drains the buffer. Each
+// fixture clip here is 10000 bytes => 100s (bytes/100), so a single clip already
+// exceeds the cap and the boundaries are deterministic.
+describe("audio-engine — gapless forward-buffer back-pressure", () => {
+  const realFetch = global.fetch;
+  let lastMS: FakeMediaSource | null = null;
+
+  beforeEach(() => {
+    lastMS = null;
+    const Ctor = function (this: unknown) {
+      const ms = new FakeMediaSource();
+      lastMS = ms;
+      return ms;
+    } as unknown as typeof MediaSource;
+    (Ctor as unknown as { isTypeSupported: typeof FakeMediaSource.isTypeSupported }).isTypeSupported =
+      FakeMediaSource.isTypeSupported;
+    (window as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    (global as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    global.URL.createObjectURL = vi.fn(() => "blob:fake");
+    global.URL.revokeObjectURL = vi.fn();
+    global.fetch = fetchReturning({
+      "/api/snippets/a/tts?v=1": 10000, // 100s
+      "/api/snippets/b/tts?v=1": 10000, // 100s
+      "/api/snippets/c/tts?v=1": 10000, // 100s
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+    delete (window as unknown as { MediaSource?: unknown }).MediaSource;
+    delete (global as unknown as { MediaSource?: unknown }).MediaSource;
+    vi.clearAllMocks();
+  });
+
+  it("stops appending once it is MAX_BUFFER_AHEAD seconds ahead of the playhead", async () => {
+    const el = fakeAudio();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, callbacks());
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+    const sb = lastMS!.sourceBuffers[0];
+    // Playhead at 0: clip 0 (100s) buffers, then 100s ahead > 90s cap — clip 1 is
+    // held in `pending`, NOT appended. The pre-fix engine appended all three.
+    expect(sb.appended).toEqual([10000]);
+    expect(lastMS!.endOfStream).not.toHaveBeenCalled();
+  });
+
+  it("resumes appending as playback drains the buffer below the cap (no stall)", async () => {
+    const el = fakeAudio();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, callbacks());
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+    const sb = lastMS!.sourceBuffers[0];
+    expect(sb.appended).toEqual([10000]); // held at the cap
+
+    // Playback advances to 50s: now only 50s buffered ahead (< 90) -> clip 1 appends,
+    // which puts us 150s ahead again, so clip 2 is held.
+    el.currentTime = 50;
+    el.emit("timeupdate");
+    await flush();
+    expect(sb.appended).toEqual([10000, 10000]);
+    expect(lastMS!.endOfStream).not.toHaveBeenCalled();
+
+    // Advance past clip 1: clip 2 (the last) appends and the queue ends.
+    el.currentTime = 150;
+    el.emit("timeupdate");
+    await flush();
+    expect(sb.appended).toEqual([10000, 10000, 10000]);
+    expect(lastMS!.endOfStream).toHaveBeenCalledTimes(1);
+  });
+});
+
+// A clip fetch that fails with a transient network error (offline blip, reset,
+// mid-stream drop) is ordinary mobile flakiness, not an actionable bug — it must
+// surface as a breadcrumb (onNetworkError), NOT a captured exception (onError),
+// so the audio path stops minting low-signal Sentry issues (READER-APP-5). A
+// genuine HTTP failure (non-2xx) still reports through onError.
+describe("audio-engine — gapless clip-fetch failures", () => {
+  const realFetch = global.fetch;
+  let lastMS: FakeMediaSource | null = null;
+
+  beforeEach(() => {
+    lastMS = null;
+    const Ctor = function (this: unknown) {
+      const ms = new FakeMediaSource();
+      lastMS = ms;
+      return ms;
+    } as unknown as typeof MediaSource;
+    (Ctor as unknown as { isTypeSupported: typeof FakeMediaSource.isTypeSupported }).isTypeSupported =
+      FakeMediaSource.isTypeSupported;
+    (window as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    (global as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    global.URL.createObjectURL = vi.fn(() => "blob:fake");
+    global.URL.revokeObjectURL = vi.fn();
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+    delete (window as unknown as { MediaSource?: unknown }).MediaSource;
+    delete (global as unknown as { MediaSource?: unknown }).MediaSource;
+    vi.clearAllMocks();
+  });
+
+  it("downgrades a transient network TypeError to onNetworkError (not onError)", async () => {
+    // fetch rejects with a TypeError — the shape the browser throws for a network
+    // failure (the prod `TypeError: network error`).
+    global.fetch = vi.fn(() =>
+      Promise.reject(new TypeError("network error"))
+    ) as unknown as typeof fetch;
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+
+    expect(cb.onNetworkError).toHaveBeenCalledTimes(1);
+    expect(cb.onError).not.toHaveBeenCalled();
+  });
+
+  it("still reports a genuine HTTP failure (non-2xx) through onError", async () => {
+    global.fetch = vi.fn(() =>
+      Promise.resolve({ ok: false, status: 500, body: null } as unknown as Response)
+    ) as unknown as typeof fetch;
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+
+    expect(cb.onError).toHaveBeenCalledTimes(1);
+    expect(cb.onNetworkError).not.toHaveBeenCalled();
   });
 });
