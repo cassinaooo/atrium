@@ -185,7 +185,10 @@ delete-all collisions. Convert a spec by importing `test`/`expect`/`supa*` from
 `./_fixtures` and using the `uid` fixture (this worker's user id, clean slate per
 test); see the header comment in `_fixtures.ts`. CI runs against a **production build**
 (`npm run start`), not `next dev` — dev's on-demand route compile throttles parallel
-workers; the build is a dedicated CI step. Local runs still use `next dev`.
+workers; the build is a dedicated CI step. Local single-spec runs use `next dev` for
+fast iteration; for a full local run use **`npm run test:ui:full`**, which builds and
+runs in the same prod mode (1 worker/core, deterministic, ~6× faster on the suite and
+green instead of cold-compile-flaky).
 
 - `tests/unit/` — Vitest, no server.
 - `tests/integration/api/` — Vitest, mocked auth/db, tests route handlers in-process.
@@ -197,6 +200,13 @@ workers; the build is a dedicated CI step. Local runs still use `next dev`.
   npx playwright test tests/integration/ui/<spec>.spec.ts
   ```
   Locally the `webServer` config in `playwright.config.ts` starts `npm run dev` with `DISABLE_AUTH=true` automatically and reuses an existing server if port 3000 is already up. (In CI it runs `npm run start` against a prebuilt prod bundle instead — see the parallel-Playwright note above.)
+
+  **Full-suite run (verification, not iteration):**
+  ```bash
+  supabase start
+  npm run test:ui:full      # next build → PROD=1 playwright test
+  ```
+  `PROD=1` flips the same config to prod mode: serves `npm run start` (not `next dev`), runs 1 worker/core, and does NOT reuse an existing `:3000` server. Use this for "is it actually green before I push" — it mirrors CI (deterministic, no cold-compile flakiness) and is ~6× faster on the suite than the dev path. Pay the upfront build.
 
   **When you also need logs (interactive dev):**
   ```bash
