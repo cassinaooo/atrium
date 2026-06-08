@@ -78,6 +78,52 @@ supabase start --workdir "$REPO_ROOT" 2>&1
 # format (publishable / secret), not the legacy anon / service_role JWTs.
 eval "$(supabase status --workdir "$REPO_ROOT" -o env 2>/dev/null | sed 's/^/SB_/')"
 
+# Write the env files the app (.env.local → next dev) and the test runner
+# (.env.test → Playwright UI fixtures + api tests) actually read, so a fresh
+# clone is turnkey. Without .env.test the UI fixtures fall back to the default
+# :54321 — which an isolated stack never uses — and every DB test dies with
+# "TypeError: fetch failed". MERGE, don't overwrite: we touch only the Supabase
+# keys and preserve any other lines (Google OAuth, Vertex creds, Sentry DSN,
+# AUTH_SECRET, …) the user already has. Both files are gitignored.
+REPO_ROOT="$REPO_ROOT" SB_API_URL="$SB_API_URL" SB_PUBLISHABLE_KEY="$SB_PUBLISHABLE_KEY" \
+SB_SECRET_KEY="$SB_SECRET_KEY" SB_ANON_KEY="$SB_ANON_KEY" SB_DB_URL="$SB_DB_URL" \
+PROJECT_ID="$PROJECT_ID" python3 - <<'PY'
+import os, pathlib
+
+E = os.environ
+managed = {
+    "SUPABASE_URL": E["SB_API_URL"],
+    "NEXT_PUBLIC_SUPABASE_URL": E["SB_API_URL"],
+    "NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY": E["SB_PUBLISHABLE_KEY"],
+    "SUPABASE_SECRET_KEY": E["SB_SECRET_KEY"],
+    "SUPABASE_ANON_KEY": E["SB_ANON_KEY"],
+    "DATABASE_URL": E["SB_DB_URL"],
+    "SUPABASE_PROJECT_ID": E["PROJECT_ID"],
+}
+
+def merge(path):
+    p = pathlib.Path(path)
+    lines = p.read_text().splitlines() if p.exists() else []
+    out, seen = [], set()
+    for ln in lines:
+        stripped = ln.lstrip()
+        key = ln.split("=", 1)[0].strip() if ("=" in ln and not stripped.startswith("#")) else None
+        if key in managed:
+            out.append("%s=%s" % (key, managed[key]))
+            seen.add(key)
+        else:
+            out.append(ln)
+    for k, v in managed.items():
+        if k not in seen:
+            out.append("%s=%s" % (k, v))
+    p.write_text("\n".join(out) + "\n")
+    print("wrote", p)
+
+root = pathlib.Path(E["REPO_ROOT"])
+merge(root / ".env.local")
+merge(root / ".env.test")
+PY
+
 echo "export SUPABASE_URL=${SB_API_URL}"
 echo "export NEXT_PUBLIC_SUPABASE_URL=${SB_API_URL}"
 echo "export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=${SB_PUBLISHABLE_KEY}"
