@@ -12,12 +12,35 @@
 //       event and burn the error quota.
 //   - web vitals        -> reportVital()       -> Sentry.logger.info
 //
-// Everything is gated on a real `window`, so importing this module during SSR (or
-// in a node unit test, or before Sentry.init runs) is a harmless no-op. Sentry's
-// own init is gated on NEXT_PUBLIC_SENTRY_DSN in instrumentation-client.ts; an
-// uninitialised Sentry call is itself a safe no-op, so nothing leaves the client
-// until a DSN is configured.
-import * as Sentry from "@sentry/nextjs";
+// This module imports NO vendor SDK. The active client is INJECTED by
+// instrumentation-client.ts (`setSentryClient`) once it has LAZILY loaded Sentry —
+// so the SDK lives in its own async chunk off the hydration critical path, and a
+// build with telemetry off (the Playwright test build, or any DSN-less build) tree-
+// shakes the SDK out of every client chunk entirely. Until a client is registered
+// (and always during SSR), every call here is a safe no-op.
+
+// The minimal vendor surface the seam needs. Sentry is adapted to this in
+// instrumentation-client.ts; keeping it abstract is what makes the vendor swappable
+// — and lets unit tests inject a plain mock with no SDK.
+export interface TelemetryClient {
+  captureException(error: unknown, hint?: { extra?: Record<string, unknown>; tags?: Record<string, string> }): void;
+  addBreadcrumb(b: { category: string; message: string; data?: Record<string, unknown>; level?: string }): void;
+  logger: { info(message: string, attributes?: Record<string, unknown>): void };
+}
+
+let client: TelemetryClient | null = null;
+
+/** Register (or clear) the telemetry vendor client. Called once by
+ *  instrumentation-client.ts after it lazily loads + inits Sentry. */
+export function setSentryClient(c: TelemetryClient | null): void {
+  client = c;
+}
+
+// A call is live only with a real `window` AND a registered client (so importing
+// this during SSR, or before the lazy SDK load resolves, is a harmless no-op).
+function active(): TelemetryClient | null {
+  return typeof window !== "undefined" ? client : null;
+}
 
 // Closed set of product events. Typing the names keeps call sites from drifting
 // and gives us one place to see everything we emit. Grounded in the app's real
@@ -42,22 +65,19 @@ export type TelemetryEvent =
 // captureRequestFailure.)
 export type TelemetryProps = Record<string, string | number | boolean | null | undefined>;
 
-function enabled(): boolean {
-  return typeof window !== "undefined";
-}
-
 /** Emit a product event as a Sentry structured log (durable, queryable) and leave
  *  a breadcrumb so the event also shows up inline in the trail of any later error. */
 export function trackEvent(event: TelemetryEvent, props?: TelemetryProps): void {
-  if (!enabled()) return;
+  const c = active();
+  if (!c) return;
   const data = props ?? {};
   try {
-    Sentry.logger.info(event, data);
+    c.logger.info(event, data);
   } catch {
     /* telemetry must never break the app */
   }
   try {
-    Sentry.addBreadcrumb({ category: "event", message: event, data, level: "info" });
+    c.addBreadcrumb({ category: "event", message: event, data, level: "info" });
   } catch {
     /* ignore */
   }
@@ -66,9 +86,10 @@ export function trackEvent(event: TelemetryEvent, props?: TelemetryProps): void 
 /** Drop a Sentry breadcrumb — used for non-event state transitions (navigation,
  *  audio commands, engine strategy) that give an error report its context. */
 export function breadcrumb(category: string, message: string, data?: TelemetryProps): void {
-  if (!enabled()) return;
+  const c = active();
+  if (!c) return;
   try {
-    Sentry.addBreadcrumb({ category, message, data, level: "info" });
+    c.addBreadcrumb({ category, message, data, level: "info" });
   } catch {
     /* ignore */
   }
@@ -76,9 +97,10 @@ export function breadcrumb(category: string, message: string, data?: TelemetryPr
 
 /** Report a client error to Sentry with extra context. */
 export function captureError(error: unknown, context?: TelemetryProps): void {
-  if (!enabled()) return;
+  const c = active();
+  if (!c) return;
   try {
-    Sentry.captureException(error, context && Object.keys(context).length ? { extra: context } : undefined);
+    c.captureException(error, context && Object.keys(context).length ? { extra: context } : undefined);
   } catch {
     /* ignore */
   }
@@ -114,9 +136,10 @@ export interface RequestFailureContext {
  * (no scrub, breadcrumb URLs not stripped), so consent is the real gate.
  */
 export function captureRequestFailure(error: unknown, ctx: RequestFailureContext): void {
-  if (!enabled()) return;
+  const c = active();
+  if (!c) return;
   try {
-    Sentry.captureException(error, {
+    c.captureException(error, {
       tags: { request_failed: "true", request_id: ctx.requestId },
       extra: {
         requestId: ctx.requestId,
@@ -144,15 +167,16 @@ export interface Vital {
  *  perf integration also samples vitals via tracing; this captures 100% of
  *  sessions as logs, independent of the trace sample rate. */
 export function reportVital(metric: Vital): void {
-  if (!enabled()) return;
+  const c = active();
+  if (!c) return;
   const data = { metric: metric.name, value: Math.round(metric.value), rating: metric.rating ?? null };
   try {
-    Sentry.logger.info("web_vital", data);
+    c.logger.info("web_vital", data);
   } catch {
     /* ignore */
   }
   try {
-    Sentry.addBreadcrumb({ category: "web-vital", message: metric.name, data, level: "info" });
+    c.addBreadcrumb({ category: "web-vital", message: metric.name, data, level: "info" });
   } catch {
     /* ignore */
   }

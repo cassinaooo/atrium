@@ -1,25 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
-// The telemetry seam is the ONLY module app code imports for instrumentation —
-// it wraps ONE vendor (Sentry: errors via captureException, breadcrumbs via
-// addBreadcrumb, product events + vitals via Structured Logs / logger.info)
-// behind a typed surface so call sites never touch the SDK directly. These tests
-// mock Sentry and assert the seam forwards payloads as-is and no-ops when there's
-// no window (SSR / unconfigured), which is what keeps it safe to import anywhere.
-
-// Hoisted so the (hoisted) vi.mock factory below can reference them.
-const { loggerInfo, addBreadcrumb, captureException } = vi.hoisted(() => ({
-  loggerInfo: vi.fn(),
-  addBreadcrumb: vi.fn(),
-  captureException: vi.fn(),
-}));
-
-vi.mock("@sentry/nextjs", () => ({
-  addBreadcrumb,
-  captureException,
-  logger: { info: loggerInfo },
-  init: vi.fn(),
-}));
+// The telemetry seam is the ONLY module app code imports for instrumentation. It
+// imports NO vendor SDK: the active client is INJECTED (setSentryClient) by
+// instrumentation-client.ts once it has lazily loaded Sentry. These tests inject a
+// plain mock client and assert the seam forwards payloads as-is, and no-ops when
+// there's no window (SSR) or no client registered (before the lazy load / disabled).
 
 import {
   trackEvent,
@@ -27,17 +12,25 @@ import {
   breadcrumb,
   reportVital,
   captureRequestFailure,
+  setSentryClient,
 } from "@/lib/telemetry";
+
+const loggerInfo = vi.fn();
+const addBreadcrumb = vi.fn();
+const captureException = vi.fn();
+const mockClient = { captureException, addBreadcrumb, logger: { info: loggerInfo } };
 
 beforeEach(() => {
   vi.clearAllMocks();
   // The seam is gated on `window` so importing it server-side is a no-op. A bare
   // object is enough — it never touches window members.
   vi.stubGlobal("window", {});
+  setSentryClient(mockClient);
 });
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  setSentryClient(null);
 });
 
 describe("trackEvent", () => {
@@ -55,6 +48,13 @@ describe("trackEvent", () => {
 
   it("no-ops without a window (SSR / unconfigured)", () => {
     vi.unstubAllGlobals();
+    trackEvent("snippet.saved");
+    expect(loggerInfo).not.toHaveBeenCalled();
+    expect(addBreadcrumb).not.toHaveBeenCalled();
+  });
+
+  it("no-ops when no vendor client is registered (disabled build / before lazy load)", () => {
+    setSentryClient(null);
     trackEvent("snippet.saved");
     expect(loggerInfo).not.toHaveBeenCalled();
     expect(addBreadcrumb).not.toHaveBeenCalled();

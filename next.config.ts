@@ -40,6 +40,23 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // Hard-exclude the Sentry SDK from the CLIENT bundle when telemetry is off
+  // (NEXT_PUBLIC_SENTRY_DISABLED=1 — the Playwright test build). The lazy `import()`
+  // in instrumentation-client.ts is gated so the SDK never *loads*, but webpack still
+  // EMITS the async chunk for a dead `import()`; aliasing the packages to `false`
+  // resolves them to an empty module so they're truly gone from disk + runtime. Safe
+  // because the gated code never executes. Client-only (`!isServer`) — the server
+  // bundle keeps Sentry (it's runtime-gated and doesn't affect client page-load).
+  webpack(config, { isServer }) {
+    if (!isServer && process.env.NEXT_PUBLIC_SENTRY_DISABLED === "1") {
+      config.resolve.alias = {
+        ...config.resolve.alias,
+        "@sentry/nextjs": false,
+        "@sentry/browser": false,
+      };
+    }
+    return config;
+  },
 };
 
 // Source-map upload (so prod/preview stack traces de-minify in Sentry). Gated on
