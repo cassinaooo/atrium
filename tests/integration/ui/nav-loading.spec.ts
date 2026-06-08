@@ -39,18 +39,20 @@ test.describe("Top bar + loading states (PR3)", () => {
     await expect(page).toHaveURL(/\/snippets$/, { timeout: 10_000 });
   });
 
-  test("the list shows a skeleton while data is loading", async ({ page }) => {
-    // Delay the items fetch so the loading skeleton is observable.
+  test("the home list is server-rendered — no skeleton or client refetch on first paint", async ({ page }) => {
+    // The list is now SSR'd (page.tsx fetches the items and seeds the provider), so
+    // the home screen must render the seeded card WITHOUT ever calling /api/items.
+    // Block that endpoint to prove there's no first-paint client refetch.
+    let itemsFetched = false;
     await page.route("**/api/items**", async (route) => {
-      await new Promise((r) => setTimeout(r, 1500));
-      await route.continue();
+      itemsFetched = true;
+      await route.abort();
     });
 
     await page.goto("/");
-    // Skeleton appears before the data resolves…
-    await expect(page.getByTestId("list-skeleton")).toBeVisible({ timeout: 20_000 });
-    // …then the real card replaces it.
+    // The SSR'd card is present; no loading skeleton, no /api/items round trip.
     await expect(page.getByTestId("item-card").first()).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("list-skeleton")).toHaveCount(0);
+    expect(itemsFetched).toBe(false);
   });
 });

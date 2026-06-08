@@ -6,6 +6,7 @@ import React, {
   useEffect,
   useState,
   useCallback,
+  useRef,
 } from "react";
 import type { Item } from "@/lib/db";
 import { trackEvent } from "@/lib/telemetry";
@@ -31,15 +32,26 @@ const ItemsContext = createContext<ItemsContextValue | null>(null);
 export function ItemsProvider({
   children,
   initialView = "active",
+  initialItems,
 }: {
   children: React.ReactNode;
   initialView?: ItemsView;
+  // SSR'd data for `initialView`. When present, the list renders from it on first
+  // paint and the mount fetch is skipped (no /api/items round trip after hydration).
+  initialItems?: Item[];
 }) {
-  const [items, setItems] = useState<Item[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [items, setItems] = useState<Item[]>(initialItems ?? []);
+  const [loading, setLoading] = useState(initialItems == null);
   const [view, setViewState] = useState<ItemsView>(initialView);
+  // Skip the FIRST client fetch when the server already provided this view's data.
+  // Later view switches (and explicit reloads) still fetch.
+  const skipInitialFetch = useRef(initialItems != null);
 
   useEffect(() => {
+    if (skipInitialFetch.current) {
+      skipInitialFetch.current = false;
+      return;
+    }
     let cancelled = false;
 
     async function loadOnce() {
