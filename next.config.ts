@@ -22,6 +22,9 @@ const CSP = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // Off by default; the /perf-profile `bundle` skill sets ANALYZE_SM=1 to emit client
+  // source maps so it can attribute bundle bytes to packages. Never on in real builds.
+  productionBrowserSourceMaps: process.env.ANALYZE_SM === "1",
   images: {
     // Restrict to HTTPS only; no wildcard — images are proxied through Next.js optimizer
     remotePatterns: [{ protocol: "https", hostname: "**" }],
