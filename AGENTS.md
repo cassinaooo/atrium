@@ -98,6 +98,7 @@ wrapper is build-time only.
 | `/upload-to-transfer` | Push a file to `gs://vps-transfer-area` and return a 1-hour signed URL. |
 | `/interpret-screenshot-with-gemini` | Send an image to Vertex AI Gemini 2.5 Flash, return the text answer. Avoid Claude vision tokens. |
 | `/attach-debugger` | Connect to the V8 inspector, set a breakpoint, evaluate an expression, optionally verify against a log file. Needs `/run-with-logs INSPECT=1`. |
+| `/perf-profile` | Measure/maintain performance against a prod build: `suite` (worker-count sweep, CPU-bound vs I/O-bound, slowest tests), `bundle` (client JS by package), `page-load` (server SSR vs client CPU per route). Needs a test Supabase stack. |
 
 Each `SKILL.md` lists its typical chain at the bottom — read those before invoking.
 
