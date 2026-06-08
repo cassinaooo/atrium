@@ -13,6 +13,7 @@
     "test:unit": "vitest run tests/unit",
     "test:api": "vitest run tests/integration/api",
     "test:ui": "playwright test",
+    "test:ui:full": "NEXT_PUBLIC_SENTRY_DISABLED=1 next build --webpack && PROD=1 playwright test",
     "test:ui:headed": "playwright test --headed",
     "test:ui:debug": "PWDEBUG=1 playwright test",
     "test:coverage": "vitest run --coverage",

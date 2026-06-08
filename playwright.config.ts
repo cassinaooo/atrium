@@ -2,19 +2,36 @@ import { defineConfig, devices } from "@playwright/test";
 import os from "node:os";
 
 // Per-worker DB isolation (tests/.../_fixtures.ts) lets the suite run in parallel.
-// Each UI test is CPU-bound at ~1.6 cores (server SSR + Chromium hydration —
-// profiled with /perf-profile), so locally we size workers to ~fully use the
-// machine WITHOUT oversubscribing (which regresses a CPU-bound suite). On a 2-core
-// box that's 1; an 8-core dev machine gets ~5. CI pins 4 (the runner's cores).
-// seed.sql seeds users w0..w15 to cover it. Override anytime with `--workers=N`.
-const localWorkers = Math.max(1, Math.floor(os.cpus().length / 1.6));
+// Two run modes, keyed on the BUILD the app is served from — not on local-vs-CI:
+//
+//   • dev mode (iteration): `next dev`. Each UI test is CPU-bound at ~1.6 cores
+//     (SWC compiles each route on first hit + SSR, while Chromium hydrates), so
+//     we size workers to ~fully use the box WITHOUT oversubscribing (which
+//     regresses a CPU-bound suite). 2-core box → 1, 4-core → 2, 8-core → 5.
+//     Fast startup + HMR; the trade-off is cold-compile timeout flakiness under
+//     parallelism, fine while hand-debugging a spec.
+//
+//   • prod mode (full-suite verification): a production build served via
+//     `npm run start`. No on-demand compile → ~1 core/test → 1 worker/core, and
+//     it's deterministic (no cold-compile races) AND exercises the optimized,
+//     minified, tree-shaken artifact users actually get (CSP, prod React, …).
+//     Pay the upfront `next build`; in return it's faster end-to-end AND green.
+//
+// CI is always prod mode (workers pinned to 4, the runner's cores). Locally, opt
+// in with PROD=1 — use `npm run test:ui:full`, which builds first. Default local
+// stays dev mode for the fast iteration loop. seed.sql seeds users w0..w15 to
+// cover up to 16 workers. Override anytime with `--workers=N`.
+const cores = os.cpus().length;
+const prodMode = !!(process.env.CI || process.env.PROD);
+const localDevWorkers = Math.max(1, Math.floor(cores / 1.6));
+const workers = process.env.CI ? 4 : prodMode ? cores : localDevWorkers;
 
 export default defineConfig({
   testDir: "./tests/integration/ui",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 4 : localWorkers,
+  workers,
   reporter: process.env.CI ? "dot" : "html",
   use: {
     baseURL: process.env.BASE_URL ?? "http://localhost:3000",
@@ -29,11 +46,13 @@ export default defineConfig({
   // Start the app automatically when BASE_URL is not set (local dev).
   // In Docker, BASE_URL points to the app service so this is skipped.
   //
-  // CI runs a PRODUCTION build (`npm run start`, built in a prior CI step), NOT
-  // `next dev`: dev compiles each route on first hit (multi-second), which throttles
-  // parallel workers and causes cold-compile timeouts. A prod build has no on-demand
-  // compile, so the suite scales across workers (≈3× faster end-to-end). Local keeps
-  // `next dev` for fast single-test iteration (no build needed).
+  // prod mode (CI, or local PROD=1) serves a PRODUCTION build (`npm run start`,
+  // built in a prior step), NOT `next dev`: dev compiles each route on first hit
+  // (multi-second), which throttles parallel workers and causes cold-compile
+  // timeouts. A prod build has no on-demand compile, so the suite scales across
+  // workers (≈3× faster end-to-end). Default local keeps `next dev` for fast
+  // single-test iteration (no build needed). `reuseExistingServer` is off in prod
+  // mode so a stale dev server on :3000 is never silently reused for a full run.
   //
   // DISABLE_AUTH=true is forwarded so authenticated-flow tests work out of
   // the box. login.spec.ts auto-skips in this mode — to exercise the real
@@ -42,9 +61,9 @@ export default defineConfig({
   webServer: process.env.BASE_URL
     ? undefined
     : {
-        command: process.env.CI ? "npm run start" : "npm run dev",
+        command: prodMode ? "npm run start" : "npm run dev",
         url: "http://localhost:3000",
-        reuseExistingServer: !process.env.CI,
+        reuseExistingServer: !prodMode,
         timeout: 120_000,
         // In CI, fully silence the Next dev server's "[WebServer] …" output — a
         // failure is reproduced and debugged LOCALLY (where the full logs show), and
