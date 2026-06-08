@@ -83,6 +83,20 @@ jobs:
       - name: Install Playwright browser
         run: npx playwright install --with-deps chromium
 
+      # Persist Next's compiler cache (.next/cache: SWC/webpack module cache) across
+      # runs so the build is INCREMENTAL instead of cold (~59s cold). Exact key hit
+      # (deps+source unchanged) reuses everything; the restore-keys prefix falls back
+      # to the latest cache for the same deps, so a source change still rebuilds
+      # incrementally. PR runs restore from the base branch's cache. This is the
+      # "configure build caching" the build log asks for.
+      - name: Cache Next.js build
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.next/cache
+          key: ${{ runner.os }}-nextjs-${{ hashFiles('package-lock.json') }}-${{ hashFiles('src/**', 'next.config.ts', 'tsconfig.json') }}
+          restore-keys: |
+            ${{ runner.os }}-nextjs-${{ hashFiles('package-lock.json') }}-
+
       # Build a PRODUCTION bundle for the test server. The Playwright webServer runs
       # `npm run start` (not `next dev`) in CI so there's no per-route on-demand
       # compile to throttle parallel workers — the suite runs across 4 workers, each
