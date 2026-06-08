@@ -40,6 +40,16 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  // TEST_BUILD=1 (CI Playwright build only) skips JS minification: those bundles are
+  // never shipped — the prod test server just needs working code — and minify is a big
+  // chunk of the non-cacheable build time. NEVER set in a deployed build (Vercel),
+  // where minification stays on.
+  webpack(config) {
+    if (process.env.TEST_BUILD === "1") {
+      config.optimization = { ...config.optimization, minimize: false };
+    }
+    return config;
+  },
 };
 
 // Source-map upload (so prod/preview stack traces de-minify in Sentry). Gated on

@@ -110,6 +110,9 @@ jobs:
           export SUPABASE_SECRET_KEY="$SERVICE_ROLE_KEY" # env.ts requires it at import-time
           npm run build
         env:
+          # Skip JS minification — these bundles are only served to the in-CI test
+          # server, never shipped (see next.config.ts). Cuts non-cacheable build time.
+          TEST_BUILD: "1"
           # Kill-switch: never wire source-map upload / telemetry into a test build
           # (no SENTRY_CI_AUTH_TOKEN here anyway → plain config).
           NEXT_PUBLIC_SENTRY_DISABLED: "1"
