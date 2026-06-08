@@ -24,6 +24,11 @@ Backend telemetry is covered by `logger`/`withLogging` (→ Vercel logs) + Supab
 **Client** telemetry goes through ONE seam: **`src/lib/telemetry.ts`**, backed by ONE
 vendor: **Sentry** (`@sentry/nextjs`). App code must import the seam, never the SDK
 directly — that keeps the vendor swappable and PII-handling decisions in one place.
+The seam itself imports NO SDK: it holds an injected client (`setSentryClient`) that
+`instrumentation-client.ts` registers after it **lazily** `import()`s + inits Sentry —
+so the SDK (the biggest third-party in the client bundle) lands in its own async chunk
+off the hydration critical path. Until that resolves (and always during SSR), every
+seam call is a safe no-op.
 
 - `trackEvent(name, props)` — typed product events (`link.saved`, `snippet.saved`,
   `snippet.played`, `share.*`, `app.*`) → **`Sentry.logger.info`** (Structured Logs:
@@ -51,8 +56,9 @@ directly — that keeps the vendor swappable and PII-handling decisions in one p
   (the TTS `audio/mp4` stream); audio is recovered from the content-addressed cache instead.
   PII capture is gated by login **consent**; excessive signal gets pruned as the app matures.
 
-Wiring: `src/instrumentation-client.ts` (gated `Sentry.init` with `enableLogs` + offline
-transport + `registerLifecycle()` + nav breadcrumbs), `src/instrumentation.ts`
+Wiring: `src/instrumentation-client.ts` (gated, **lazily-imported** `Sentry.init` with
+`enableLogs` + offline transport, then `setSentryClient` into the seam +
+`registerLifecycle()` + nav breadcrumbs), `src/instrumentation.ts`
 (server/edge Sentry + `onRequestError`), `src/app/{error,global-error}.tsx` (capture
 render errors — Next 16 passes **`unstable_retry`**, not `reset`), `src/lib/lifecycle.ts`
 (foreground/background, Page Lifecycle freeze/resume, online/offline, PWA install).
@@ -69,7 +75,14 @@ from `VERCEL_ENV`/`NEXT_PUBLIC_VERCEL_ENV` on Vercel, `development` under local 
 (Vitest never loads the instrumentation entry points, so it's already inert).
 
 **Everything is gated on a real `window` + a DSN** (and the kill-switch), so with no DSN
-it's a complete no-op. Egress is direct-to-Sentry, so `next.config.ts` CSP
+it's a complete no-op. The on/off decision is also a **build-time constant**
+(`NEXT_PUBLIC_SENTRY_DISABLED`/`_DSN` are inlined): when off — the Playwright test build
+(`NEXT_PUBLIC_SENTRY_DISABLED=1`) and any DSN-less build — Sentry is **tree-shaken out of
+the client bundle entirely** (the gated `import()` is dead-coded, and `next.config.ts`
+aliases `@sentry/*` to `false` on the client to drop the orphaned chunk too — webpack
+emits a chunk for a dead dynamic import otherwise). The gate keys on DSN-PRESENCE, not
+environment, so **preview AND prod both keep Sentry** (DSN wired to terraform
+`prod_preview`); do not narrow it to `production`. Egress is direct-to-Sentry, so `next.config.ts` CSP
 `connect-src` must keep the `*.sentry.io` grant — same class of silent-failure as the
 `media-src blob:` gotcha; guarded by `tests/unit/csp-telemetry.test.ts`. `/dev/crash`
 is a diagnostic route (404s in prod) that exercises the error boundary. Sentry is the
