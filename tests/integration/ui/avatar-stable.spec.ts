@@ -1,19 +1,4 @@
-import { test, expect } from "@playwright/test";
-import * as fs from "fs";
-import * as path from "path";
-
-// Load .env.test so we can seed the test user's avatar over the REST API.
-const envPath = path.resolve(process.cwd(), ".env.test");
-if (fs.existsSync(envPath)) {
-  for (const line of fs.readFileSync(envPath, "utf8").split("\n")) {
-    const m = line.match(/^([^#=]+)=(.*)$/);
-    if (m) process.env[m[1].trim()] = m[2].trim();
-  }
-}
-
-const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
-const SUPA_KEY = process.env.SUPABASE_SECRET_KEY ?? "";
-const headers = { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, "Content-Type": "application/json" };
+import { test, expect, supaPatch } from "./_fixtures";
 
 // A sentinel avatar URL we can intercept + count requests for.
 const AVATAR_URL = "https://avatar.example.test/me.png";
@@ -23,22 +8,14 @@ const PNG = Buffer.from(
   "base64"
 );
 
-async function setAvatar(url: string | null) {
-  await fetch(`${SUPA_URL}/rest/v1/users?google_id=eq.test-user`, {
-    method: "PATCH",
-    headers: { ...headers, Prefer: "return=minimal" },
-    body: JSON.stringify({ avatar_url: url }),
-  });
-}
-
-test.describe.configure({ mode: "serial" });
-
+// Per-worker isolation (see _fixtures.ts): set THIS worker's avatar; the request
+// counting is per-page so the shared sentinel URL is fine across parallel workers.
 test.describe("Avatar is stable across tab navigation (no shell remount)", () => {
-  test.beforeAll(async () => {
-    await setAvatar(AVATAR_URL);
+  test.beforeEach(async ({ uid }) => {
+    await supaPatch("users", `id=eq.${uid}`, { avatar_url: AVATAR_URL });
   });
-  test.afterAll(async () => {
-    await setAvatar(null);
+  test.afterEach(async ({ uid }) => {
+    await supaPatch("users", `id=eq.${uid}`, { avatar_url: null });
   });
 
   test("the top-bar avatar never remounts or re-fetches when switching tabs", async ({ page }) => {

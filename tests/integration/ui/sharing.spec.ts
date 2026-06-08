@@ -1,49 +1,21 @@
-import { test, expect, type Locator } from "@playwright/test";
-import * as fs from "fs";
-import * as path from "path";
+import { test, expect, supaInsert, supaGet } from "./_fixtures";
+import type { Locator } from "@playwright/test";
 
-// Load .env.test so the test process can reach the local Supabase REST API
-const envPath = path.resolve(process.cwd(), ".env.test");
-if (fs.existsSync(envPath)) {
-  for (const line of fs.readFileSync(envPath, "utf8").split("\n")) {
-    const m = line.match(/^([^#=]+)=(.*)$/);
-    if (m) process.env[m[1].trim()] = m[2].trim();
-  }
-}
-
-const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
-const SUPA_KEY = process.env.SUPABASE_SECRET_KEY ?? "";
-
-function supaHeaders() {
-  return { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, "Content-Type": "application/json" };
-}
-async function supaGet(table: string, qs: string) {
-  const r = await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, { headers: supaHeaders() });
-  return r.json();
-}
-async function supaDelete(table: string, qs: string) {
-  await fetch(`${SUPA_URL}/rest/v1/${table}?${qs}`, { method: "DELETE", headers: supaHeaders() });
-}
-async function supaInsert(table: string, rows: object[]) {
-  await fetch(`${SUPA_URL}/rest/v1/${table}`, {
-    method: "POST",
-    headers: { ...supaHeaders(), Prefer: "return=minimal" },
-    body: JSON.stringify(rows),
-  });
-}
-
-async function testUserId(): Promise<string> {
-  const users = await supaGet("users", "google_id=eq.test-user&select=id");
-  if (!users?.[0]?.id) throw new Error("test-user not found in DB");
-  return users[0].id;
-}
-
-async function senderId(): Promise<string> {
-  await supaInsert("users", [
-    { google_id: "sender-alice", email: "alice@example.com", name: "Alice Smith" },
-  ]).catch(() => {});
-  const rows = await supaGet("users", "google_id=eq.sender-alice&select=id");
-  return rows[0].id;
+// Per-worker isolation (see _fixtures.ts): the `uid` fixture gives each test its own
+// SENDER user with a clean slate — its sent + received shares, snippets and items are
+// wiped before/after. "Alice" is a shared RECIPIENT account every worker can send to;
+// all assertions are scoped to the worker's own uid (as sender or recipient), so
+// workers never collide. getReceivedShares matches by recipient_user_id (not email),
+// so a worker's own uid is what surfaces a received share, regardless of email.
+let _aliceId: Promise<string> | undefined;
+function aliceUserId(): Promise<string> {
+  return (_aliceId ??= (async () => {
+    await supaInsert("users", [
+      { google_id: "sender-alice", email: "alice@example.com", name: "Alice Smith" },
+    ]).catch(() => {});
+    const rows = await supaGet<{ id: string }>("users", "google_id=eq.sender-alice&select=id");
+    return rows[0].id;
+  })());
 }
 
 // Open the share sheet via the card's 3-dots overflow menu (long-press-to-share
@@ -60,27 +32,16 @@ async function cardMenu(card: Locator, itemTestId: string) {
   await card.getByTestId(itemTestId).click();
 }
 
-test.describe.configure({ mode: "serial" });
-
 test.describe("Sharing — send flow (3-dots menu)", () => {
-  let uid: string;
-
-  test.beforeAll(async () => {
-    uid = await testUserId();
-    await senderId(); // ensures the recipient account (alice@example.com) exists
-  });
-
-  test.beforeEach(async () => {
-    // A snippet the test user owns and can share.
-    await supaDelete("snippets", `user_id=eq.${uid}`);
+  test.beforeEach(async ({ uid }) => {
+    await aliceUserId(); // ensures the recipient account (alice@example.com) exists
+    // A snippet the worker user owns and can share.
     await supaInsert("snippets", [
       { user_id: uid, title: "Shareable Snippet", body_markdown: "share me", position: 1 },
     ]);
-    // Clear shares the test user sent, so assertions are clean.
-    await supaDelete("shares", `sender_user_id=eq.${uid}`);
   });
 
-  test("menu → Share → confirm shows the recipient name → share creates a row", async ({ page }) => {
+  test("menu → Share → confirm shows the recipient name → share creates a row", async ({ page, uid }) => {
     await page.goto("/snippets");
     const card = page.locator('[data-testid="snippet-card"]').first();
     await expect(card).toBeVisible({ timeout: 10_000 });
@@ -131,16 +92,8 @@ test.describe("Sharing — send flow (3-dots menu)", () => {
 });
 
 test.describe("Shared with me — tab + accept/reject routing", () => {
-  let uid: string;
-  let sid: string;
-
-  test.beforeAll(async () => {
-    uid = await testUserId();
-    sid = await senderId();
-  });
-
-  test.beforeEach(async () => {
-    await supaDelete("shares", `recipient_user_id=eq.${uid}`);
+  test.beforeEach(async ({ uid }) => {
+    const sid = await aliceUserId();
     await supaInsert("shares", [
       {
         sender_user_id: sid,
@@ -211,9 +164,8 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
   });
 
   test("the ⋯ menu → Move to Snippets accepts and moves it into the native tab", async ({ page }) => {
-    // Start from a clean snippets list so we can detect the materialized copy.
-    await supaDelete("snippets", `user_id=eq.${uid}`);
-
+    // The fixture already starts this worker with an empty snippets list, so the
+    // materialized copy is unambiguous.
     await page.goto("/shared");
     const cards = page.locator('[data-testid="shared-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
@@ -236,21 +188,12 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
 });
 
 test.describe("Sharing — recent recipients + skip-confirm (PR5)", () => {
-  let uid: string;
-  let aliceId: string;
-
-  test.beforeAll(async () => {
-    uid = await testUserId();
-    aliceId = await senderId(); // alice@example.com, name "Alice Smith"
-  });
-
-  test.beforeEach(async () => {
-    await supaDelete("snippets", `user_id=eq.${uid}`);
+  test.beforeEach(async ({ uid }) => {
+    const aliceId = await aliceUserId(); // alice@example.com, name "Alice Smith"
     await supaInsert("snippets", [
       { user_id: uid, title: "Recents Snippet", body_markdown: "share me", position: 1 },
     ]);
-    // One past share test-user -> alice, so alice is a recent recipient.
-    await supaDelete("shares", `sender_user_id=eq.${uid}`);
+    // One past share worker-user -> alice, so alice is a recent recipient.
     await supaInsert("shares", [
       {
         sender_user_id: uid,
@@ -264,7 +207,7 @@ test.describe("Sharing — recent recipients + skip-confirm (PR5)", () => {
     ]);
   });
 
-  test("the share sheet shows recent recipients; tapping one shares directly (skips confirm)", async ({ page }) => {
+  test("the share sheet shows recent recipients; tapping one shares directly (skips confirm)", async ({ page, uid }) => {
     await page.goto("/snippets");
     const card = page.locator('[data-testid="snippet-card"]').first();
     await expect(card).toBeVisible({ timeout: 20_000 });

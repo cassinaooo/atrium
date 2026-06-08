@@ -1,42 +1,19 @@
-import { test, expect } from "@playwright/test";
-import * as fs from "fs";
-import * as path from "path";
+import { test, expect, supaInsert } from "./_fixtures";
 
-const envPath = path.resolve(process.cwd(), ".env.test");
-if (fs.existsSync(envPath)) {
-  for (const line of fs.readFileSync(envPath, "utf8").split("\n")) {
-    const m = line.match(/^([^#=]+)=(.*)$/);
-    if (m) process.env[m[1].trim()] = m[2].trim();
-  }
-}
-
-const SUPA_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "http://127.0.0.1:54321";
-const SUPA_KEY = process.env.SUPABASE_SECRET_KEY ?? "";
-const headers = { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}`, "Content-Type": "application/json" };
-
-async function userId(): Promise<string> {
-  const r = await fetch(`${SUPA_URL}/rest/v1/users?google_id=eq.test-user&select=id`, { headers });
-  return (await r.json())[0].id;
-}
+// Per-worker isolation (see _fixtures.ts): `uid` is this worker's own user with a
+// clean slate per test, so no delete-all and no serial mode are needed.
 async function seedSnippet(uid: string): Promise<string> {
-  await fetch(`${SUPA_URL}/rest/v1/snippets?user_id=eq.${uid}`, { method: "DELETE", headers });
-  const r = await fetch(`${SUPA_URL}/rest/v1/snippets`, {
-    method: "POST",
-    headers: { ...headers, Prefer: "return=representation" },
-    body: JSON.stringify([
-      { user_id: uid, title: "Polish Test Snippet", body_markdown: "Para one.\n\nPara two.", position: 1 },
-    ]),
-  });
-  return (await r.json())[0].id;
+  const rows = (await supaInsert("snippets", [
+    { user_id: uid, title: "Polish Test Snippet", body_markdown: "Para one.\n\nPara two.", position: 1 },
+  ])) as { id: string }[];
+  return rows[0].id;
 }
-
-test.describe.configure({ mode: "serial" });
 
 test.describe("Snippet screen polish (PR4)", () => {
   let id: string;
 
-  test.beforeAll(async () => {
-    id = await seedSnippet(await userId());
+  test.beforeEach(async ({ uid }) => {
+    id = await seedSnippet(uid);
   });
 
   test("no type badge; Play/Edit are icon-only, in a row below the title (Edit left, Play right)", async ({ page }) => {

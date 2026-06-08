@@ -5,7 +5,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  // Per-worker DB isolation (tests/.../_fixtures.ts) lets the suite run in parallel.
+  // 4 matches the GitHub runner's cores; seed.sql seeds users w0..w15 to cover it.
+  workers: process.env.CI ? 4 : undefined,
   reporter: process.env.CI ? "dot" : "html",
   use: {
     baseURL: process.env.BASE_URL ?? "http://localhost:3000",
@@ -17,8 +19,14 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"] },
     },
   ],
-  // Start the dev server automatically when BASE_URL is not set (local dev).
+  // Start the app automatically when BASE_URL is not set (local dev).
   // In Docker, BASE_URL points to the app service so this is skipped.
+  //
+  // CI runs a PRODUCTION build (`npm run start`, built in a prior CI step), NOT
+  // `next dev`: dev compiles each route on first hit (multi-second), which throttles
+  // parallel workers and causes cold-compile timeouts. A prod build has no on-demand
+  // compile, so the suite scales across workers (≈3× faster end-to-end). Local keeps
+  // `next dev` for fast single-test iteration (no build needed).
   //
   // DISABLE_AUTH=true is forwarded so authenticated-flow tests work out of
   // the box. login.spec.ts auto-skips in this mode — to exercise the real
@@ -27,9 +35,9 @@ export default defineConfig({
   webServer: process.env.BASE_URL
     ? undefined
     : {
-        command: "npm run dev",
+        command: process.env.CI ? "npm run start" : "npm run dev",
         url: "http://localhost:3000",
-        reuseExistingServer: true,
+        reuseExistingServer: !process.env.CI,
         timeout: 120_000,
         // In CI, fully silence the Next dev server's "[WebServer] …" output — a
         // failure is reproduced and debugged LOCALLY (where the full logs show), and
