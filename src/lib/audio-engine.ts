@@ -39,6 +39,12 @@ export interface EngineCallbacks {
   // still works — but surfaced (breadcrumb, not exception) so a real engine
   // incompatibility shows up instead of hiding behind the swallowed setter error.
   onModeUnsupported?(detail: { requested: string; actual: string }): void;
+  // A clip-fetch hit a transient network failure (offline blip, DNS, reset, a
+  // mid-stream interruption) — best-effort streaming, not an actionable bug.
+  // Surfaced as a breadcrumb (not a captured exception) so the audio path stops
+  // minting low-signal Sentry issues for ordinary mobile-network flakiness;
+  // genuine HTTP failures still go through onError.
+  onNetworkError?(err: unknown): void;
 }
 
 export interface AudioEngine {
@@ -131,6 +137,19 @@ const WARM_AHEAD = 3;
 // long snippet.
 const EVICT_MARGIN = 120;
 
+// Cap on how many seconds of NOT-YET-PLAYED audio the serial append may run ahead
+// of the playhead. The whole queue feeds ONE 'sequence' SourceBuffer, so without
+// a cap the pump buffers the entire snippet up front; on a memory-tight device
+// that fills the browser's per-SourceBuffer quota with unplayed audio and then
+// quota-throws with nothing behind the playhead to evict — a permanent stall
+// (READER-APP-2: 228 events). With this cap the append pauses once it's this far
+// ahead and the playing element's `timeupdate` re-drives the pump as the buffer
+// drains, so unplayed audio never piles up faster than it's consumed. 90s keeps a
+// large underrun-proof lead for background playback while bounding memory (total
+// buffered ≈ EVICT_MARGIN behind + this ahead); the quota+evict path stays as a
+// backstop for the rare case the playhead has a long played history behind it.
+const MAX_BUFFER_AHEAD = 90;
+
 class Engine implements AudioEngine {
   private el: HTMLAudioElement | null = null;
   private cb: EngineCallbacks | null = null;
@@ -176,6 +195,10 @@ class Engine implements AudioEngine {
       }
       const start = this.gap.clipStarts[k];
       this.cb?.onTime(Math.max(0, t - start), this.clipDuration(k));
+      // Re-drive the append pump as playback drains the buffer: when forward-buffer
+      // back-pressure has paused appends, no updateend fires, so timeupdate is the
+      // only thing that resumes feeding once we're back under MAX_BUFFER_AHEAD.
+      this.pump();
       return;
     }
     this.cb?.onTime(this.el.currentTime, this.el.duration);
@@ -366,7 +389,17 @@ class Engine implements AudioEngine {
         g.streamDone = true;
         this.pump();
       } catch (e) {
-        if ((e as { name?: string })?.name !== "AbortError") this.cb?.onError(e);
+        // We aborted the fetch (teardown / stall) — expected, not an error.
+        if ((e as { name?: string })?.name === "AbortError") return;
+        // A transient network failure (offline blip, reset, mid-stream drop) is
+        // ordinary mobile flakiness, not an actionable bug — surface it as a
+        // breadcrumb instead of a captured exception (READER-APP-5). Genuine HTTP
+        // failures throw our own Error above and still report via onError.
+        if (isNetworkError(e)) {
+          this.cb?.onNetworkError?.(e);
+          return;
+        }
+        this.cb?.onError(e);
       }
     })();
   }
@@ -380,6 +413,13 @@ class Engine implements AudioEngine {
     // The element has fatally errored — appending now throws InvalidStateError.
     if (this.el?.error) return;
     if (g.pending.length) {
+      // Forward-buffer back-pressure: hold off appending once we're already
+      // MAX_BUFFER_AHEAD seconds ahead of the playhead, so the single gapless
+      // SourceBuffer never fills with unplayed audio and quota-throws with nothing
+      // behind the playhead to evict (READER-APP-2). The chunk stays in `pending`
+      // (at most one clip's worth, since we don't advance to the next clip until
+      // this one drains) and onTime re-drives the pump as playback catches up.
+      if (this.bufferedAhead() > MAX_BUFFER_AHEAD) return;
       // Peek, don't shift: if appendBuffer throws we must NOT lose the chunk —
       // dropping a fragment corrupts the fMP4 byte stream and the element later
       // fails to decode (MEDIA_ERR_DECODE).
@@ -446,6 +486,15 @@ class Engine implements AudioEngine {
     }
     this.cb?.onEvict?.({ start, end });
     return true;
+  }
+
+  // Seconds of buffered audio still ahead of the playhead (timeline end minus
+  // currentTime). Drives forward-buffer back-pressure in pump(). Negative/zero
+  // when the playhead has caught up to or passed the buffered end.
+  private bufferedAhead(): number {
+    const g = this.gap;
+    if (!g?.sb || !this.el) return 0;
+    return bufferedEnd(g.sb) - this.el.currentTime;
   }
 
   // Local clip index (0-based from baseIndex) the timeline playhead `t` sits in.
@@ -564,6 +613,15 @@ class Engine implements AudioEngine {
 // work inside it, or the name match could start catching the wrong thing.
 function isQuotaError(e: unknown): boolean {
   return !!e && typeof e === "object" && (e as { name?: string }).name === "QuotaExceededError";
+}
+
+// A fetch() rejection for a network failure (offline, DNS, connection reset, a
+// mid-stream body interruption) is always a TypeError per the fetch spec —
+// distinct from our own `new Error('TTS fetch failed: <status>')` thrown for an
+// HTTP non-2xx, which stays a reported error. Lets streamClip downgrade transient
+// network blips to a breadcrumb without masking real failures.
+function isNetworkError(e: unknown): boolean {
+  return e instanceof TypeError;
 }
 
 function bufferedEnd(sb: SourceBuffer): number {
