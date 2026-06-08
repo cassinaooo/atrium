@@ -107,6 +107,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // Breadcrumb (not an error) so a real engine incompatibility is visible.
       onModeUnsupported: ({ requested, actual }) =>
         breadcrumb("audio", "sourcebuffer.mode_unsupported", { requested, actual }),
+      // A clip fetch hit a transient network failure — ordinary mobile flakiness,
+      // not an actionable bug. Breadcrumb (not captureError) so the audio path
+      // stays observable without minting low-signal issues (READER-APP-5).
+      onNetworkError: (err) =>
+        breadcrumb("audio", "clip.network_error", {
+          message: err instanceof Error ? err.message : String(err),
+        }),
     });
     return () => {
       engine.destroy();
