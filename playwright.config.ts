@@ -1,13 +1,20 @@
 import { defineConfig, devices } from "@playwright/test";
+import os from "node:os";
+
+// Per-worker DB isolation (tests/.../_fixtures.ts) lets the suite run in parallel.
+// Each UI test is CPU-bound at ~1.6 cores (server SSR + Chromium hydration —
+// profiled with /perf-profile), so locally we size workers to ~fully use the
+// machine WITHOUT oversubscribing (which regresses a CPU-bound suite). On a 2-core
+// box that's 1; an 8-core dev machine gets ~5. CI pins 4 (the runner's cores).
+// seed.sql seeds users w0..w15 to cover it. Override anytime with `--workers=N`.
+const localWorkers = Math.max(1, Math.floor(os.cpus().length / 1.6));
 
 export default defineConfig({
   testDir: "./tests/integration/ui",
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
-  // Per-worker DB isolation (tests/.../_fixtures.ts) lets the suite run in parallel.
-  // 4 matches the GitHub runner's cores; seed.sql seeds users w0..w15 to cover it.
-  workers: process.env.CI ? 4 : undefined,
+  workers: process.env.CI ? 4 : localWorkers,
   reporter: process.env.CI ? "dot" : "html",
   use: {
     baseURL: process.env.BASE_URL ?? "http://localhost:3000",
