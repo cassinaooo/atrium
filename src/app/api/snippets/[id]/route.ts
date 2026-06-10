@@ -45,6 +45,21 @@ export const PATCH = withLogging(async (req, ctx) => {
     if (body.speech_text === null) patch.speech_text = null;
     else if (typeof body.speech_text === "string") patch.speech_text = body.speech_text;
   }
+  // refined_markdown ("Refine with LLM"): a string ACCEPTS a refinement (the
+  // server stamps refined_at; the client sends the prompt version it previewed);
+  // explicit null REVERTS to the original (body_markdown is untouched either way).
+  if ("refined_markdown" in body) {
+    if (body.refined_markdown === null) {
+      patch.refined_markdown = null;
+      patch.refined_at = null;
+      patch.refine_prompt_version = null;
+    } else if (typeof body.refined_markdown === "string") {
+      patch.refined_markdown = body.refined_markdown;
+      patch.refined_at = new Date().toISOString();
+      patch.refine_prompt_version =
+        typeof body.refine_prompt_version === "string" ? body.refine_prompt_version : null;
+    }
+  }
   // raw_html may be re-edited via the editor's raw-HTML escape hatch. It stays
   // the immutable-archive column; it is still never rendered.
   if (typeof body.raw_html === "string") patch.raw_html = body.raw_html;
@@ -55,6 +70,22 @@ export const PATCH = withLogging(async (req, ctx) => {
 
   if (Object.keys(patch).length === 0) {
     return NextResponse.json({ error: "No valid fields to update" }, { status: 400 });
+  }
+
+  // A refinement describes ONE exact body. If this PATCH changes body_markdown
+  // (and isn't itself setting a refinement), clear any stored refinement so a
+  // stale TTS-prep of the OLD text can't keep driving display/audio. Costs one
+  // read on the save path (not the hot TTS path).
+  if (typeof patch.body_markdown === "string" && !("refined_markdown" in patch)) {
+    const existing = await getSnippet(session.user.id, id);
+    if (
+      existing?.refined_markdown &&
+      existing.body_markdown !== patch.body_markdown
+    ) {
+      patch.refined_markdown = null;
+      patch.refined_at = null;
+      patch.refine_prompt_version = null;
+    }
   }
 
   logger.info("snippet.patch", { fields: Object.keys(patch) });
