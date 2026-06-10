@@ -100,6 +100,27 @@ describe("htmlToMarkdown — drop-cap first-letter rejoin (FM1)", () => {
     expect(htmlToMarkdown("<p>End.</p><p>Next</p>")).toBe("End.\n\nNext");
   });
 
+  it("FM2: drops <style> blocks and bare leaked CSS-rule text", () => {
+    // gwern's clipboard processor serializes an injected banner's <style> as
+    // text — CSS rules then land in body_markdown and TTS reads them aloud.
+    const md = htmlToMarkdown(
+      "<style>#banner { border: 6px solid red; }</style><p>Real prose.</p>" +
+        "<p>#banner { border: 6px solid var(--GW-x); padding: 20px; } #banner #left { font-weight: bold; }</p>" +
+        "<p>After.</p>"
+    );
+    expect(md).toContain("Real prose.");
+    expect(md).toContain("After.");
+    expect(md).not.toContain("border: 6px");
+    expect(md).not.toContain("#banner");
+  });
+
+  it("FM2 guard never drops prose that merely mentions braces or selectors", () => {
+    const md = htmlToMarkdown(
+      "<p>In CSS, #banner selects an id and { } wrap declarations.</p>"
+    );
+    expect(md).toContain("#banner selects an id");
+  });
+
   it("regression: real gwern excerpt has no orphan letters and intact headings", () => {
     const fixture = fileURLToPath(
       new URL("./fixtures/gwern-dropcap-excerpt.html", import.meta.url)

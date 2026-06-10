@@ -8,31 +8,8 @@ import "prismjs/components/prism-markdown";
 import { htmlToMarkdown } from "@/lib/html-to-markdown";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { suggestTitleFromBody } from "@/lib/snippet-stats";
-import { trackEvent, breadcrumb } from "@/lib/telemetry";
+import { trackEvent } from "@/lib/telemetry";
 import { apiFetch } from "@/lib/api-fetch";
-
-// ⚠️ TEMPORARY — bug-discovery diagnostics only (paired with /api/diag/log).
-// Leaves a Sentry breadcrumb AND beacons the action to the server log so an
-// editor action trail (esp. a paste's HTML shape) is reconstructable while we
-// chase the paste-pipeline bug. Best-effort: never blocks or breaks the editor.
-// Remove this + its call sites once the bug is understood.
-function logAction(event: string, data?: Record<string, string | number | boolean>) {
-  try {
-    breadcrumb("editor", event, data);
-  } catch {
-    /* ignore */
-  }
-  try {
-    void apiFetch("/api/diag/log", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ event, data }),
-      keepalive: true,
-    }).catch(() => {});
-  } catch {
-    /* ignore */
-  }
-}
 
 export interface EditorInitial {
   id: string;
@@ -78,13 +55,6 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
 
   const bodyRef = useRef<HTMLTextAreaElement>(null);
 
-  // ⚠️ TEMPORARY diagnostics: breadcrumb the editor opening so the action trail
-  // has a clear starting point for the paste-pipeline repro. Once per mount.
-  useEffect(() => {
-    logAction("editor_open", { isEdit, initialBodyLength: initial?.body_markdown?.length ?? 0 });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-
   // Prefill from a share-target draft (new snippets only).
   const draftId = !isEdit ? searchParams.get("draft") : null;
   useEffect(() => {
@@ -95,10 +65,6 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       if (!res.ok || cancelled) return;
       const { draft } = await res.json();
       if (cancelled) return;
-      logAction("draft_loaded", {
-        hasRawHtml: !!draft.raw_html,
-        bodyLength: (draft.body_markdown ?? "").length,
-      });
       setBody(draft.body_markdown ?? "");
       if (draft.raw_html) setRawHtml(draft.raw_html);
       if (draft.source_url) setSourceUrl(draft.source_url);
@@ -131,25 +97,9 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
   // stash the original HTML as the immutable archive.
   function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
     const html = e.clipboardData.getData("text/html");
-    const plain = e.clipboardData.getData("text/plain");
-    if (!html || !html.trim()) {
-      // Plain-text paste -> default behaviour, raw_html stays null. Still log the
-      // shape so a "no HTML flavour" paste (e.g. a share/PDF copy) is visible.
-      logAction("paste", { hasHtml: false, plainLength: plain?.length ?? 0 });
-      return;
-    }
+    if (!html || !html.trim()) return; // plain text -> default paste, raw_html stays null
     e.preventDefault();
     const md = htmlToMarkdown(html);
-    // ⚠️ TEMPORARY diagnostics: length + a short preview of the HTML the paste
-    // pipeline received, and of the markdown it produced. The FULL html is saved
-    // verbatim to raw_html on Save (no cap) — that's the artifact to inspect.
-    logAction("paste", {
-      hasHtml: true,
-      htmlLength: html.length,
-      mdLength: md.length,
-      htmlHead: html.slice(0, 600),
-      htmlTail: html.slice(-300),
-    });
     const el = bodyRef.current;
     const start = el?.selectionStart ?? body.length;
     const end = el?.selectionEnd ?? body.length;
@@ -160,14 +110,12 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
 
   function switchMode(next: Mode) {
     if (next === mode) return;
-    logAction("mode_switch", { from: mode, to: next });
     setMode(next);
   }
 
   async function handleSave() {
     setSaving(true);
     setError(null);
-    logAction("save_start", { isEdit, hasRawHtml: !!rawHtml, bodyLength: body.length });
     try {
       const bodyMarkdown = body;
 
@@ -211,10 +159,8 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       }
       // Metadata only: create vs edit. Never the title/body/source.
       trackEvent("snippet.saved", { mode: isEdit ? "edit" : "create" });
-      logAction("save_ok", { isEdit });
       router.refresh();
     } catch {
-      logAction("save_fail", { isEdit });
       setError("Couldn't save. Try again.");
       setSaving(false);
     }

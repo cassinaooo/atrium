@@ -7,7 +7,7 @@
 // The transforms live HERE, in the prompt — Gemini applies them. The output
 // is forced through structured JSON output (see refine.ts) so the model
 // can't wrap the markdown in chat prose.
-export const REFINE_PROMPT_VERSION = "v2";
+export const REFINE_PROMPT_VERSION = "v3";
 
 const RULES = `You are a text-preparation assistant for a text-to-speech (TTS) reader app. The user saved an article as markdown and will LISTEN to it. Your job is to make the markdown read aloud naturally — WITHOUT changing the author's words.
 
@@ -38,6 +38,7 @@ Apply exactly these transforms:
    - A stray single letter on its own line belongs to the START of the FOLLOWING fragment, never appended to the previous word or heading. ("W" + "hat is to be done?" -> "What is to be done?")
    - Fragments may be scattered across SEVERAL blocks and emphasis spans. Example of real damage: "Soverei**gntyA GA mu**" followed by "st be aligned…" is actually the term "Sovereignty" followed by the sentence "A GA must be aligned…". Likewise "Self A" + "c" + "tuali**zationA GA sh**" + "ould help…" is the term "Self-Actualization" followed by "A GA should help…". Reassemble the words, restore the term/sentence boundary, and keep each on its proper line.
    - After reassembly every word must be a real, complete word of the author's text — same letters, correct order, nothing invented and nothing dropped.
+   - MID-SENTENCE PARAGRAPH BREAKS: when a paragraph break interrupts a sentence — the block ends without terminal punctuation and the next block continues the sentence (often starting lowercase, sometimes even mid-word: "Once we f" + "igure out…") — MERGE the blocks back into one paragraph. The author's paragraphing was damaged in transport; restore sentence-complete paragraphs.
 
 7. PAGE CHROME AND NON-PROSE LEAKS — remove entirely (they are not the author's text). EXCEPTION: the in-document table of contents is NOT chrome — rule 4 applies to it (leave the "Table of contents." marker):
    - leaked CSS rules or <style> content (e.g. "#banner { border: 6px ... }")

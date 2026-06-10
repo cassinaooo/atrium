@@ -50,7 +50,24 @@ export function normalizeDetachedDropcaps(html: string): string {
   return html.replace(DETACHED_DROPCAP, ">$2$1");
 }
 
+// FM2 — leaked CSS. Some paste sources (gwern's clipboard processor) serialize
+// an injected <style> element's CSS as TEXT, so raw rules land in the markdown
+// and TTS reads them aloud ("#banner { border: 6px solid … }"). Two layers:
+// strip literal <style> elements pre-turndown, and drop any output block that
+// is PURE CSS rules (selector { decl: value; … } sequences — nothing else).
+// Prose that merely mentions braces or selectors doesn't match.
+const STYLE_ELEMENT = /<style\b[^>]*>[\s\S]*?<\/style>/gi;
+const CSS_RULE_BLOCK = /^\s*(?:[^{}\n]{1,200}\{[^{}]*[\w-]+\s*:[^{}]*\}\s*)+$/;
+
+function dropCssRuleBlocks(markdown: string): string {
+  return markdown
+    .split(/\n{2,}/)
+    .filter((block) => !CSS_RULE_BLOCK.test(block))
+    .join("\n\n");
+}
+
 export function htmlToMarkdown(html: string): string {
   if (!html || !html.trim()) return "";
-  return service.turndown(normalizeDetachedDropcaps(html)).trim();
+  const cleaned = normalizeDetachedDropcaps(html.replace(STYLE_ELEMENT, ""));
+  return dropCssRuleBlocks(service.turndown(cleaned)).trim();
 }
