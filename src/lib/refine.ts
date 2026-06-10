@@ -7,14 +7,18 @@ import { buildRefinePrompt, cleanupRefined, REFINE_PROMPT_VERSION } from "./refi
 
 // "Refine with LLM" — server-only (pulls google-auth-library via vertex-auth).
 // Sends the snippet's CANONICAL markdown to Gemini with the versioned
-// refinement prompt and returns a TTS-friendly refined version. The caller
-// (refine route) returns it as a PREVIEW; nothing is persisted until the user
-// accepts (PATCH refined_markdown).
+// refinement prompt and returns a TTS-friendly refined version. Nothing is
+// persisted by either variant; the user accepts via PATCH refined_markdown.
 //
-// Structured output is FORCED via responseSchema so the model returns exactly
-// {"refined_markdown": "..."} — it can't wrap the document in chat prose or
-// commentary, which is the main mechanical guard against prose drift. The
-// prompt's hard constraint (verbatim prose) covers the semantic side.
+// Two variants:
+//  - streamRefineMarkdown — what the refine ROUTE serves (progressive text
+//    for the Refine tab's live render + section playback).
+//  - refineMarkdown (buffered) — structured-output variant kept for
+//    non-streaming callers (batch warmers, scripted iteration). Output is
+//    FORCED via responseSchema so the model returns exactly
+//    {"refined_markdown": "..."} — it can't wrap the document in chat prose.
+//    The streaming variant relies on the prompt's "text" format instruction +
+//    cleanupRefined instead.
 
 const REFINE_MODEL = "gemini-2.5-flash";
 
