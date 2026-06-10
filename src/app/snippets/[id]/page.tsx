@@ -2,6 +2,7 @@ import { auth } from "@/auth";
 import { redirect, notFound } from "next/navigation";
 import { getSnippet } from "@/lib/snippets-db";
 import { renderMarkdownToSafeHtml } from "@/lib/render-markdown";
+import { readingMarkdown } from "@/lib/reading-markdown";
 import { audioVersionForSnippet, audioCacheKey } from "@/lib/audio-cache";
 import { segmentMarkdown } from "@/lib/markdown-segments";
 import { DEFAULT_VOICE, TTS_MODEL } from "@/lib/tts-config";
@@ -21,17 +22,23 @@ export default async function SnippetPage({
   if (!snippet) notFound();
 
   // Markdown -> sanitized HTML happens here, on the server. raw_html is never
-  // rendered — only body_markdown drives display.
-  const renderedHtml = renderMarkdownToSafeHtml(snippet.body_markdown);
+  // rendered. Display derives from the ACTIVELY-READ markdown — the LLM
+  // refinement when one exists, else the canonical body — so what the user
+  // sees, the paragraph highlight and the audio all come from one text (see
+  // reading-markdown.ts). Revert (refined_markdown = null) restores the
+  // original everywhere.
+  const activeMarkdown = readingMarkdown(snippet);
+  const renderedHtml = renderMarkdownToSafeHtml(activeMarkdown);
 
   // Content hash of what TTS will speak — the Play URL uses it (?v=) so the
-  // browser caches the audio immutably and an edit busts it automatically.
+  // browser caches the audio immutably; an edit OR a refinement busts it
+  // automatically (and reverting restores the original, still-cached hash).
   const audioVersion = audioVersionForSnippet(snippet);
 
   // Per-paragraph segments: each rendered (for highlightable display) with its
   // own audio version (?v= hash of that paragraph's spoken text). The segmenter
   // is shared with the TTS route so seg N's ?v= matches the route's cache key.
-  const segments = segmentMarkdown(snippet.body_markdown).map((s) => ({
+  const segments = segmentMarkdown(activeMarkdown).map((s) => ({
     html: renderMarkdownToSafeHtml(s.raw),
     audioVersion: audioCacheKey(s.spoken, DEFAULT_VOICE, TTS_MODEL),
   }));

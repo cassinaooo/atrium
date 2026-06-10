@@ -49,6 +49,9 @@ const MOCK_SNIPPET: Snippet = {
   title: "T",
   body_markdown: "# Heading\n\nSome **bold** body text.",
   speech_text: null,
+  refined_markdown: null,
+  refined_at: null,
+  refine_prompt_version: null,
   raw_html: null,
   source_url: null,
   position: 0,
@@ -160,6 +163,9 @@ describe("GET /api/snippets/[id]/tts", () => {
     vi.mocked(getSnippet).mockResolvedValueOnce({
       ...MOCK_SNIPPET,
       speech_text: "A hand-tuned spoken script.",
+      refined_markdown: null,
+      refined_at: null,
+      refine_prompt_version: null,
     } as never);
     await GET(ttsReq(), CTX);
     expect(streamSpeechFmp4).toHaveBeenCalledWith("A hand-tuned spoken script.", expect.anything());
