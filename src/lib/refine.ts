@@ -107,5 +107,20 @@ export async function refineMarkdown(
     marks.tokenMs = tToken - tStart;
     marks.modelMs = performance.now() - tToken;
   }
-  return { refinedMarkdown: refined, promptVersion: REFINE_PROMPT_VERSION };
+  return { refinedMarkdown: cleanupRefined(refined), promptVersion: REFINE_PROMPT_VERSION };
+}
+
+// Mechanical post-pass for artifacts the model occasionally lets through on
+// very long documents. Deliberately tiny: only transforms that are ALWAYS
+// junk, never legitimate markdown.
+export function cleanupRefined(md: string): string {
+  return (
+    md
+      // Intraword ** is illegal in CommonMark (can't open/close inside a word
+      // with letters on both sides) — it's always scramble debris. Dropping
+      // the markers rejoins the word; the letters are untouched.
+      .replace(/([a-z])\*\*([a-z])/g, "$1$2")
+      // Collapse 3+ blank lines left behind by removed chrome blocks.
+      .replace(/\n{4,}/g, "\n\n\n")
+  );
 }
