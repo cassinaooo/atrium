@@ -33,6 +33,9 @@ const SNIPPET: Snippet = {
   title: "A Snippet",
   body_markdown: "Hello **world**",
   speech_text: "Hello world spoken",
+  refined_markdown: null,
+  refined_at: null,
+  refine_prompt_version: null,
   raw_html: "<p>Hello <strong>world</strong></p>",
   source_url: "https://example.com/src",
   position: -1,
@@ -98,6 +101,9 @@ describe("buildSnippetPayload", () => {
     });
     expect(p).not.toHaveProperty("id");
     expect(p).not.toHaveProperty("user_id");
+    // Refinement is personal TTS prep, not content — a share copies the
+    // CANONICAL body only; the recipient can refine their own copy.
+    expect(p).not.toHaveProperty("refined_markdown");
   });
 
   it("yields the same TTS audio version as the original (cache hits, not regen)", () => {

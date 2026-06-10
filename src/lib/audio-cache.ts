@@ -2,6 +2,7 @@ import { createHash } from "crypto";
 import { createServiceClient } from "./supabase";
 import { logger } from "./logger";
 import { markdownToSpeakableText } from "./speakable-text";
+import { readingMarkdown } from "./reading-markdown";
 import { TTS_MODEL, DEFAULT_VOICE } from "./tts-config";
 
 // Content-addressed cache for generated TTS audio, backed by a private Supabase
@@ -20,18 +21,31 @@ export function audioCacheKey(text: string, voice: string, model: string): strin
 }
 
 // The exact text the TTS route will speak for a snippet: the hand-tuned
-// speech_text override if present, else derived from the markdown. Shared so the
-// route and the view page agree (the page uses it to build the cache URL).
-export function spokenTextForSnippet(snippet: { speech_text: string | null; body_markdown: string }): string {
+// speech_text override if present, else derived from the ACTIVELY-READ markdown
+// (the LLM refinement when one exists, else the original body — see
+// reading-markdown.ts). Shared so the route and the view page agree (the page
+// uses it to build the cache URL). Accepting a refinement therefore changes the
+// cache key (fresh TTS for the refined text); reverting restores the original
+// key, so the original audio is still a cache hit.
+export function spokenTextForSnippet(snippet: {
+  speech_text: string | null;
+  body_markdown: string;
+  refined_markdown?: string | null;
+}): string {
   return snippet.speech_text && snippet.speech_text.trim()
     ? snippet.speech_text
-    : markdownToSpeakableText(snippet.body_markdown);
+    : markdownToSpeakableText(readingMarkdown(snippet));
 }
 
 // Content-addressed version token for a snippet's audio. The view page puts this
 // in the TTS URL (?v=…) so the browser can cache the audio `immutable`; editing
-// the snippet changes the spoken text => new token => new URL => cache bust.
-export function audioVersionForSnippet(snippet: { speech_text: string | null; body_markdown: string }): string {
+// or refining the snippet changes the spoken text => new token => new URL =>
+// cache bust.
+export function audioVersionForSnippet(snippet: {
+  speech_text: string | null;
+  body_markdown: string;
+  refined_markdown?: string | null;
+}): string {
   return audioCacheKey(spokenTextForSnippet(snippet), DEFAULT_VOICE, TTS_MODEL);
 }
 

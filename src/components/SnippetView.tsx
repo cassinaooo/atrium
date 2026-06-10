@@ -1,21 +1,36 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
 import { usePlayer } from "@/context/PlayerProvider";
 import { snippetAudioUrl, segmentTracks } from "@/lib/snippet-audio";
+import { segmentMarkdown } from "@/lib/markdown-segments";
+import { renderMarkdownClient } from "@/lib/render-markdown-client";
+import { cleanupRefined } from "@/lib/refine-prompt";
+import { apiFetch } from "@/lib/api-fetch";
+import { trackEvent } from "@/lib/telemetry";
 
 interface Segment {
   html: string; // server-rendered + sanitized HTML for this paragraph
   audioVersion: string; // content hash of this paragraph's spoken text
 }
 
-// The snippet reading view. Always shows the RENDERED snippet — the Markdown /
-// Raw HTML representations live only in the editor now. `renderedHtml` is
-// produced and sanitized on the server (renderMarkdownToSafeHtml); raw_html is
-// never injected.
+// The snippet reading view, with "Refine with LLM" DISSOLVED INTO IT (no
+// separate tab): tapping ✨ Refine streams the TTS-prepped markdown inline in
+// the same reading layout, and on completion it AUTO-APPLIES (persists
+// refined_markdown) — from then on the standard, polished paragraph
+// queue/highlight/tap interaction takes over by construction. Review-before-
+// commit is replaced by instant lossless Revert (body_markdown is never
+// touched), plus "Refine further" to iterate with new instructions.
+//
+// While streaming, completed sections are tappable via the preview TTS route,
+// which synthesizes into the SAME content-addressed cache the applied
+// snippet's paragraph queue will hit — preview listening pre-warms playback.
+
+type RefinePhase = "idle" | "panel" | "streaming" | "applying" | "error";
+
 export default function SnippetView({
   snippet,
   renderedHtml,
@@ -43,11 +58,56 @@ export default function SnippetView({
 
   const tracks = segmentTracks(snippet.id, title, segments);
 
-  // Which paragraph is playing right now (only if the active queue is THIS
-  // snippet's paragraphs) — drives the highlight + auto-scroll.
+  // ----- Refine state ------------------------------------------------------
+  const [phase, setPhase] = useState<RefinePhase>("idle");
+  const [instructions, setInstructions] = useState("");
+  // When iterating ("Refine further"), the run's base is the CURRENT refined
+  // text instead of the canonical body.
+  const [iterate, setIterate] = useState(false);
+  const [streamText, setStreamText] = useState("");
+  const [refineError, setRefineError] = useState<string | null>(null);
+  const [loadingSeg, setLoadingSeg] = useState<number | null>(null);
+  const promptVersionRef = useRef<string>("unknown");
+  const appliedTextRef = useRef<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+
+  const refining = phase === "streaming" || phase === "applying" || phase === "error";
+
+  // Streamed sections (re-segmented per chunk). While streaming, the LAST one
+  // is usually mid-generation — only the ones before it are complete/playable.
+  const streamSegments = useMemo(
+    () => (streamText ? segmentMarkdown(streamText) : []),
+    [streamText]
+  );
+  const completeCount =
+    phase === "streaming" ? Math.max(0, streamSegments.length - 1) : streamSegments.length;
+
+  // Once router.refresh() delivers the snippet with OUR applied text, hand
+  // over to the standard server-rendered view (no flicker in between).
+  useEffect(() => {
+    // appliedTextRef must be NON-NULL: before the PATCH resolves it's null,
+    // and on an unrefined snippet refined_markdown is null too — comparing
+    // null === null would hand over to the (stale) server view mid-apply.
+    if (
+      phase === "applying" &&
+      appliedTextRef.current != null &&
+      appliedTextRef.current === snippet.refined_markdown
+    ) {
+      appliedTextRef.current = null;
+      setStreamText("");
+      setPhase("idle");
+    }
+  }, [phase, snippet.refined_markdown]);
+
+  // Which paragraph is playing right now — drives highlight + auto-scroll.
+  // Reading mode keys on the snippet's track group; streamed preview sections
+  // key on their own group (same mechanism, so the highlight persists).
+  const previewGroup = `refine-preview:${snippet.id}`;
   const currentTrack = state.tracks[state.currentIndex];
   const activeSegment =
     currentTrack?.groupId === snippet.id ? currentTrack.segmentIndex ?? null : null;
+  const activeStreamSeg =
+    currentTrack?.groupId === previewGroup ? currentTrack.segmentIndex ?? null : null;
 
   // Follow playback: scroll the playing paragraph into view as it advances.
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -73,6 +133,138 @@ export default function SnippetView({
     else if (tracks.length) playQueue(tracks, i);
   }
 
+  // ----- Refine actions ----------------------------------------------------
+
+  async function runRefine() {
+    setRefineError(null);
+    setStreamText("");
+    setPhase("streaming");
+    const abort = new AbortController();
+    abortRef.current = abort;
+    // Accumulated OUTSIDE state so error paths see real progress.
+    let acc = "";
+    try {
+      const res = await apiFetch(`/api/snippets/${snippet.id}/refine`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          instructions: instructions.trim() || undefined,
+          // Iterating builds on the current refined text; a fresh run always
+          // starts from the canonical body (no compounding drift by default).
+          base_text: iterate ? snippet.refined_markdown ?? undefined : undefined,
+        }),
+        signal: abort.signal,
+      });
+      if (!res.ok || !res.body) throw new Error("refine failed");
+      promptVersionRef.current = res.headers.get("x-refine-prompt-version") ?? "unknown";
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        acc += decoder.decode(value, { stream: true });
+        setStreamText(acc);
+      }
+      if (!acc.trim()) throw new Error("empty refinement");
+      await apply(cleanupRefined(acc));
+    } catch {
+      if (abort.signal.aborted) {
+        // User cancelled: clean exit, nothing persisted.
+        setStreamText("");
+        setPhase("idle");
+        return;
+      }
+      setRefineError(
+        acc.trim()
+          ? "Refinement failed partway — nothing was saved."
+          : "Refinement failed. Try again."
+      );
+      setPhase(acc.trim() ? "error" : "idle");
+    } finally {
+      abortRef.current = null;
+    }
+  }
+
+  // Auto-apply: persist the finished refinement, then let router.refresh()
+  // swap in the server-rendered version (the streamed sections stay on screen
+  // until the refreshed props arrive, so there's no flash of stale content).
+  async function apply(cleaned: string) {
+    setPhase("applying");
+    const res = await apiFetch(`/api/snippets/${snippet.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        refined_markdown: cleaned,
+        refine_prompt_version: promptVersionRef.current,
+      }),
+    });
+    if (!res.ok) {
+      setRefineError("Couldn't save the refinement — your original is untouched.");
+      setPhase("error");
+      return;
+    }
+    appliedTextRef.current = cleaned;
+    trackEvent("snippet.refined", {
+      promptVersion: promptVersionRef.current,
+      customInstructions: !!instructions.trim(),
+      iteration: iterate,
+    });
+    setInstructions("");
+    setIterate(false);
+    router.refresh();
+  }
+
+  async function revert() {
+    setBusy(true);
+    try {
+      const res = await apiFetch(`/api/snippets/${snippet.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refined_markdown: null }),
+      });
+      if (!res.ok) throw new Error("revert failed");
+      router.refresh();
+    } catch {
+      setRefineError("Couldn't revert. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Play one STREAMED section now (before the refinement is applied):
+  // synthesize into the content-addressed cache, then enqueue the GET url.
+  async function playStreamSegment(i: number) {
+    const seg = streamSegments[i];
+    if (!seg?.spoken.trim()) return;
+    setLoadingSeg(i);
+    try {
+      const res = await apiFetch("/api/tts/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: seg.spoken }),
+      });
+      if (!res.ok) throw new Error("preview failed");
+      const { v } = await res.json();
+      playQueue(
+        [
+          {
+            id: `${snippet.id}#preview-${i}`,
+            title,
+            url: `/api/tts/preview?v=${v}`,
+            groupId: previewGroup,
+            segmentIndex: i,
+          },
+        ],
+        0
+      );
+    } catch {
+      setRefineError("Couldn't play that section. Try again.");
+    } finally {
+      setLoadingSeg(null);
+    }
+  }
+
   async function archive() {
     setBusy(true);
     await fetch(`/api/snippets/${snippet.id}`, {
@@ -96,10 +288,6 @@ export default function SnippetView({
 
   return (
     <div className="mx-auto w-full max-w-2xl flex-1 py-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
-      {/* Title, then a button row below it: Edit (icon-only) aligned LEFT,
-          Play (icon-only) aligned RIGHT. The horizontal padding tracks the
-          safe-area insets so the Play button never tucks under the iOS
-          rounded corner / notch. */}
       <div className="min-w-0">
         <h1 className="text-xl font-bold leading-snug text-gray-900 break-words">
           {title}
@@ -108,16 +296,36 @@ export default function SnippetView({
           <p className="mt-1 truncate text-xs text-gray-400">Source: {snippet.source_url}</p>
         )}
       </div>
+
+      {/* Action row: Edit + Refine on the left, Play on the right. */}
       <div className="mt-3 flex items-center justify-between">
-        <Link
-          href={`/snippets/${snippet.id}/edit`}
-          data-testid="snippet-edit-button"
-          aria-label="Edit snippet"
-          title="Edit"
-          className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 text-lg text-gray-700 hover:bg-gray-50"
-        >
-          ✏️
-        </Link>
+        <div className="flex items-center gap-2">
+          <Link
+            href={`/snippets/${snippet.id}/edit`}
+            data-testid="snippet-edit-button"
+            aria-label="Edit snippet"
+            title="Edit"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 text-lg text-gray-700 hover:bg-gray-50"
+          >
+            ✏️
+          </Link>
+          {!refining && phase !== "panel" && (
+            <button
+              type="button"
+              onClick={() => {
+                setIterate(false);
+                setRefineError(null);
+                setPhase("panel");
+              }}
+              data-testid="snippet-refine"
+              aria-label="Refine for listening"
+              title="Refine for listening"
+              className="flex h-10 w-10 items-center justify-center rounded-full border border-violet-300 text-lg text-violet-700 hover:bg-violet-50"
+            >
+              ✨
+            </button>
+          )}
+        </div>
         <button
           type="button"
           onClick={play}
@@ -130,9 +338,163 @@ export default function SnippetView({
         </button>
       </div>
 
-      {/* Rendered snippet (the only representation shown in the viewer). */}
+      {/* Refined-active banner: instant lossless revert + iterate. */}
+      {snippet.refined_markdown && phase === "idle" && (
+        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-violet-200 bg-violet-50 p-2">
+          <p className="text-xs text-gray-700">✨ Refined for listening</p>
+          <span className="flex shrink-0 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setIterate(true);
+                setRefineError(null);
+                setPhase("panel");
+              }}
+              data-testid="refine-iterate-open"
+              className="rounded-lg border border-violet-300 bg-white px-3 py-1 text-xs font-medium text-violet-700 hover:bg-violet-50"
+            >
+              ↻ Refine further
+            </button>
+            <button
+              type="button"
+              onClick={revert}
+              disabled={busy}
+              data-testid="refine-revert"
+              className="rounded-lg border border-gray-300 bg-white px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+            >
+              Revert to original
+            </button>
+          </span>
+        </div>
+      )}
+
+      {/* Instructions panel (fresh run or iterate). */}
+      {phase === "panel" && (
+        <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3">
+          <p className="text-xs text-gray-500">
+            {iterate
+              ? "Run another pass on the current refined text, guided by new instructions."
+              : "Prepare this snippet for listening: header cues, code-block summaries, repaired formatting, page chrome removed. Your words are never changed — and you can revert anytime."}
+          </p>
+          <textarea
+            value={instructions}
+            onChange={(e) => setInstructions(e.target.value)}
+            placeholder="Extra instructions (optional)… e.g. Skip the footnotes section."
+            data-testid="refine-instructions"
+            className="mt-2 h-16 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+          />
+          <div className="mt-2 flex justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setPhase("idle")}
+              data-testid="refine-cancel"
+              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={runRefine}
+              data-testid="refine-run"
+              className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700"
+            >
+              {iterate ? "↻ Refine further" : "✨ Refine"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Waiting card: the model reads the whole document before emitting, so
+          there's a real multi-second gap before the first section. */}
+      {phase === "streaming" && !streamText && (
+        <div
+          data-testid="refine-waiting"
+          className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white p-3"
+        >
+          <div className="flex items-center gap-2">
+            <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-violet-600 border-t-transparent" />
+            <p className="text-xs text-gray-500">
+              Refining… the first sections appear once the model has read the
+              whole snippet (10–20s for long ones).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => abortRef.current?.abort()}
+            data-testid="refine-stop"
+            className="shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {/* Streaming progress header. */}
+      {refining && streamText && (
+        <div className="mt-3 flex items-center justify-between gap-2">
+          <p className="text-xs text-gray-500">
+            {phase === "streaming"
+              ? `Refining… ${completeCount} section${completeCount === 1 ? "" : "s"} ready — tap one to listen`
+              : phase === "applying"
+                ? "Saving the refined version…"
+                : "Refinement not saved"}
+          </p>
+          {phase === "streaming" && (
+            <span className="flex shrink-0 items-center gap-2">
+              <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-violet-600 border-t-transparent" />
+              <button
+                type="button"
+                onClick={() => abortRef.current?.abort()}
+                data-testid="refine-stop"
+                className="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+            </span>
+          )}
+          {phase === "error" && (
+            <button
+              type="button"
+              onClick={() => {
+                setStreamText("");
+                setRefineError(null);
+                setPhase("idle");
+              }}
+              data-testid="refine-dismiss"
+              className="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+            >
+              Dismiss
+            </button>
+          )}
+        </div>
+      )}
+
+      {refineError && <p className="mt-2 text-sm text-red-600">{refineError}</p>}
+
+      {/* Body: streamed refined sections while refining (same reading layout,
+          tappable as they complete); otherwise the standard server-rendered
+          paragraphs with the full queue/highlight interaction. */}
       <div ref={bodyRef} className="mt-5">
-        {segments.length ? (
+        {refining && streamText ? (
+          <div data-testid="refine-stream" className={proseClass}>
+            {streamSegments.map((seg, i) => {
+              const complete = i < completeCount;
+              return (
+                <div
+                  key={i}
+                  data-testid={`refine-seg-${i}`}
+                  onClick={complete ? () => playStreamSegment(i) : undefined}
+                  title={complete ? "Tap to play this section" : undefined}
+                  data-active={activeStreamSeg === i ? "true" : undefined}
+                  className={`-mx-2 rounded-md px-2 transition-colors ${
+                    complete ? "cursor-pointer hover:bg-violet-50" : "opacity-60"
+                  } ${activeStreamSeg === i ? "bg-amber-100" : loadingSeg === i ? "bg-violet-100" : ""}`}
+                  dangerouslySetInnerHTML={{ __html: renderMarkdownClient(seg.raw) }}
+                />
+              );
+            })}
+          </div>
+        ) : segments.length ? (
           <div data-testid="snippet-rendered" className={proseClass}>
             {segments.map((seg, i) => (
               <div

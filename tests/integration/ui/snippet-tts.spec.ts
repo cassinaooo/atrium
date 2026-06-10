@@ -63,48 +63,34 @@ test.describe("Snippet text-to-speech", () => {
     expect(Number.isFinite(dur)).toBe(true);
   });
 
-  test("Edit screen shows the speakable text, lets you edit and regenerate it", async ({ page, uid }) => {
+  test("editor save preserves an existing speech_text override (Speech tab removed)", async ({ page, uid }) => {
+    // The editor no longer has a Speech tab; speech_text stays a DB/API-level
+    // override and an editor save must NOT clobber it (the save payload simply
+    // omits the field).
     const [snip] = (await supaInsert("snippets", [
-      { user_id: uid, title: "Tune me", body_markdown: "# Title\n\nThe **body** text.", position: 1 },
+      {
+        user_id: uid,
+        title: "Tune me",
+        body_markdown: "# Title\n\nThe **body** text.",
+        speech_text: "A hand tuned spoken version.",
+        position: 1,
+      },
     ])) as { id: string }[];
 
     await page.goto(`/snippets/${snip.id}/edit`);
-    await page.getByTestId("format-speech").click();
+    // Only Markdown + Preview remain.
+    await expect(page.getByTestId("format-markdown")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("format-preview")).toBeVisible();
+    await expect(page.getByTestId("format-speech")).toHaveCount(0);
+    await expect(page.getByTestId("format-html")).toHaveCount(0);
 
-    // Derived plain text — no markdown markers read aloud.
-    const speech = page.getByTestId("snippet-speech-input");
-    await expect(speech).toBeVisible({ timeout: 20_000 });
-    await expect(speech).toHaveValue(/Title/);
-    await expect(speech).toHaveValue(/body/);
-    expect(await speech.inputValue()).not.toContain("#");
-    expect(await speech.inputValue()).not.toContain("*");
-
-    // Edit the override and save.
-    await speech.fill("A hand tuned spoken version.");
+    await page.getByTestId("snippet-title-input").fill("Tune me (edited)");
     await page.getByTestId("snippet-save").click();
     await expect(page).toHaveURL(new RegExp(`/snippets/${snip.id}$`), { timeout: 20_000 });
 
-    // The override persisted.
-    const rows = await supaGet("snippets", `id=eq.${snip.id}&select=speech_text`);
+    const rows = await supaGet("snippets", `id=eq.${snip.id}&select=speech_text,title`);
+    expect(rows[0].title).toBe("Tune me (edited)");
     expect(rows[0].speech_text).toBe("A hand tuned spoken version.");
-
-    // Regenerate pulls fresh text back from the markdown.
-    await page.goto(`/snippets/${snip.id}/edit`);
-    await page.getByTestId("format-speech").click();
-    await expect(page.getByTestId("snippet-speech-input")).toHaveValue(
-      "A hand tuned spoken version.",
-      { timeout: 20_000 }
-    );
-    await page.getByTestId("snippet-speech-regenerate").click();
-    await expect(page.getByTestId("snippet-speech-input")).toHaveValue(/body/);
-
-    // Saving after Regenerate must CLEAR the override (speech_text -> null) so TTS
-    // keeps deriving from the body on future edits — Regenerate reverts to the
-    // markdown-derived text, it does not freeze a new override.
-    await page.getByTestId("snippet-save").click();
-    await expect(page).toHaveURL(new RegExp(`/snippets/${snip.id}$`), { timeout: 20_000 });
-    const afterRegen = await supaGet("snippets", `id=eq.${snip.id}&select=speech_text`);
-    expect(afterRegen[0].speech_text).toBeNull();
   });
 
   test("Play button surfaces an error when synthesis fails", async ({ page, uid }) => {
