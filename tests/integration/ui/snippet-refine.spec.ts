@@ -137,6 +137,39 @@ test("a refine failure shows an error and persists nothing", async ({ page, uid 
   expect(row.refined_markdown).toBeNull();
 });
 
+test("a waiting indicator shows immediately (no dead air) and Cancel aborts cleanly", async ({ page, uid }) => {
+  const id = await seedSnippet(uid);
+  // Delay the fulfill to simulate the real gap before Gemini's first chunk
+  // (the model reads the whole document before emitting anything).
+  await page.route(`**/api/snippets/${id}/refine`, async (route) => {
+    await new Promise((r) => setTimeout(r, 3000));
+    await route.fulfill({
+      status: 200,
+      contentType: "text/plain; charset=utf-8",
+      headers: { "x-refine-prompt-version": "v2" },
+      body: REFINED,
+    });
+  });
+
+  await page.goto(`/snippets/${id}`);
+  await page.getByTestId("view-tab-refine").click();
+  await page.getByTestId("refine-run").click();
+
+  // Previously the button vanished into nothing here. Now: spinner + message.
+  await expect(page.getByTestId("refine-waiting")).toBeVisible();
+
+  // Cancel during the gap -> back to the start, no error, nothing persisted.
+  await page.getByTestId("refine-stop").click();
+  await expect(page.getByTestId("refine-run")).toBeVisible();
+  await expect(page.getByText("Refinement failed")).not.toBeVisible();
+
+  const [row] = await supaGet<{ refined_markdown: string | null }>(
+    "snippets",
+    `id=eq.${id}&select=refined_markdown`
+  );
+  expect(row.refined_markdown).toBeNull();
+});
+
 test("the Read tab renders the refined version when one is active", async ({ page, uid }) => {
   const [row] = await supaInsert<{ id: string }>("snippets", [
     {
