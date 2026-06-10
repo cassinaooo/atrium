@@ -251,3 +251,104 @@ test.describe("Sharing — recent recipients + skip-confirm (PR5)", () => {
     await expect(page.locator('[data-testid="share-confirm-name"]')).toContainText("Alice");
   });
 });
+
+test.describe("Sharing — self-share + accept dedupe + refined propagation", () => {
+  test("share to yourself; accept is a no-op while the original exists; accept after deletion materializes the refined copy", async ({ page, uid }) => {
+    // The worker user's own email (test-user-w<N>@test.com, see seed.sql).
+    const [me] = await supaGet<{ email: string }>("users", `id=eq.${uid}&select=email`);
+
+    // A snippet WITH an active refinement — both should ride the share.
+    await supaInsert("snippets", [
+      {
+        user_id: uid,
+        title: "Self Share",
+        body_markdown: "self share body",
+        refined_markdown: "Title: Self Share\n\nself share body",
+        refine_prompt_version: "v3",
+        position: 1,
+      },
+    ]);
+
+    // Send it to YOURSELF through the real share sheet — no guard blocks it.
+    await page.goto("/snippets");
+    const card = page.locator('[data-testid="snippet-card"]').first();
+    await expect(card).toBeVisible({ timeout: 10_000 });
+    await openShareMenu(card);
+    await page.fill('[data-testid="share-email-input"]', me.email);
+    await page.click('[data-testid="share-continue"]');
+    const created = page.waitForResponse(
+      (r) => r.url().endsWith("/api/shares") && r.request().method() === "POST" && r.ok(),
+      { timeout: 20_000 }
+    );
+    await page.click('[data-testid="share-submit"]');
+    await created;
+
+    // The payload carries the refinement verbatim.
+    const [share] = await supaGet<{ id: string; payload: { refined_markdown: string | null } }>(
+      "shares",
+      `sender_user_id=eq.${uid}&recipient_user_id=eq.${uid}&select=id,payload`
+    );
+    expect(share.payload.refined_markdown).toBe("Title: Self Share\n\nself share body");
+
+    // It lands in your OWN "Shared with me" tab.
+    await page.goto("/shared");
+    const sharedCard = page.locator('[data-testid="shared-card"]', { hasText: "Self Share" });
+    await expect(sharedCard).toBeVisible({ timeout: 10_000 });
+
+    // Accept while the original is still in the list -> NO duplicate.
+    const accepted = page.waitForResponse(
+      (r) => r.url().includes("/api/shares/") && r.request().method() === "PATCH" && r.ok(),
+      { timeout: 10_000 }
+    );
+    await cardMenu(sharedCard, "card-menu-accept");
+    await accepted;
+    const afterDedupe = await supaGet<{ id: string }>(
+      "snippets",
+      `user_id=eq.${uid}&archival_status=eq.active&select=id`
+    );
+    expect(afterDedupe.length).toBe(1); // still just the original
+
+    // Second self-share (seeded directly — the send flow is covered above),
+    // then DELETE the original: accepting must now materialize the copy,
+    // refinement included.
+    await supaInsert("shares", [
+      {
+        sender_user_id: uid,
+        sender_name: "Me",
+        recipient_email: me.email,
+        recipient_user_id: uid,
+        item_type: "snippet",
+        payload: {
+          title: "Self Share",
+          body_markdown: "self share body",
+          speech_text: null,
+          refined_markdown: "Title: Self Share\n\nself share body",
+          refine_prompt_version: "v3",
+          raw_html: null,
+          source_url: null,
+        },
+        status: "received",
+      },
+    ]);
+    const [orig] = afterDedupe;
+    await page.request.delete(`/api/snippets/${orig.id}`);
+
+    await page.goto("/shared");
+    const second = page.locator('[data-testid="shared-card"]', { hasText: "Self Share" });
+    await expect(second).toBeVisible({ timeout: 10_000 });
+    const accepted2 = page.waitForResponse(
+      (r) => r.url().includes("/api/shares/") && r.request().method() === "PATCH" && r.ok(),
+      { timeout: 10_000 }
+    );
+    await cardMenu(second, "card-menu-accept");
+    await accepted2;
+
+    const materialized = await supaGet<{ refined_markdown: string | null; refine_prompt_version: string | null }>(
+      "snippets",
+      `user_id=eq.${uid}&archival_status=eq.active&select=refined_markdown,refine_prompt_version`
+    );
+    expect(materialized.length).toBe(1);
+    expect(materialized[0].refined_markdown).toBe("Title: Self Share\n\nself share body");
+    expect(materialized[0].refine_prompt_version).toBe("v3");
+  });
+});
