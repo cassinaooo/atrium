@@ -9,8 +9,31 @@ import { htmlToMarkdown } from "@/lib/html-to-markdown";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { markdownToSpeakableText } from "@/lib/speakable-text";
 import { suggestTitleFromBody } from "@/lib/snippet-stats";
-import { trackEvent } from "@/lib/telemetry";
+import { trackEvent, breadcrumb } from "@/lib/telemetry";
 import { apiFetch } from "@/lib/api-fetch";
+
+// ⚠️ TEMPORARY — bug-discovery diagnostics only (paired with /api/diag/log).
+// Leaves a Sentry breadcrumb AND beacons the action to the server log so an
+// editor action trail (esp. a paste's HTML shape) is reconstructable while we
+// chase the paste-pipeline bug. Best-effort: never blocks or breaks the editor.
+// Remove this + its call sites once the bug is understood.
+function logAction(event: string, data?: Record<string, string | number | boolean>) {
+  try {
+    breadcrumb("editor", event, data);
+  } catch {
+    /* ignore */
+  }
+  try {
+    void apiFetch("/api/diag/log", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ event, data }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    /* ignore */
+  }
+}
 
 export interface EditorInitial {
   id: string;
@@ -101,9 +124,25 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
   // stash the original HTML as the immutable archive.
   function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
     const html = e.clipboardData.getData("text/html");
-    if (!html || !html.trim()) return; // plain text -> default paste, raw_html stays null
+    const plain = e.clipboardData.getData("text/plain");
+    if (!html || !html.trim()) {
+      // Plain-text paste -> default behaviour, raw_html stays null. Still log the
+      // shape so a "no HTML flavour" paste (e.g. a share/PDF copy) is visible.
+      logAction("paste", { hasHtml: false, plainLength: plain?.length ?? 0 });
+      return;
+    }
     e.preventDefault();
     const md = htmlToMarkdown(html);
+    // ⚠️ TEMPORARY diagnostics: length + a short preview of the HTML the paste
+    // pipeline received, and of the markdown it produced. The FULL html is saved
+    // verbatim to raw_html on Save (no cap) — that's the artifact to inspect.
+    logAction("paste", {
+      hasHtml: true,
+      htmlLength: html.length,
+      mdLength: md.length,
+      htmlHead: html.slice(0, 600),
+      htmlTail: html.slice(-300),
+    });
     const el = bodyRef.current;
     const start = el?.selectionStart ?? body.length;
     const end = el?.selectionEnd ?? body.length;
@@ -114,6 +153,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
 
   function switchMode(next: Mode) {
     if (next === mode) return;
+    logAction("mode_switch", { from: mode, to: next });
     // Leaving the HTML escape hatch after edits: re-derive canonical markdown
     // so both the editor and the preview reflect the HTML changes.
     if ((next === "markdown" || next === "preview") && rawEdited && rawHtml != null) {
@@ -125,6 +165,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
   async function handleSave() {
     setSaving(true);
     setError(null);
+    logAction("save_start", { isEdit, hasRawHtml: !!rawHtml, bodyLength: body.length });
     try {
       // If the user last edited the HTML escape hatch, the markdown is derived
       // from it so markdown stays canonical.
@@ -177,8 +218,10 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       // Metadata only: create vs edit, and whether the user hand-tuned the spoken
       // text. Never the title/body/source.
       trackEvent("snippet.saved", { mode: isEdit ? "edit" : "create", customSpeech: speechDirty });
+      logAction("save_ok", { isEdit });
       router.refresh();
     } catch {
+      logAction("save_fail", { isEdit });
       setError("Couldn't save. Try again.");
       setSaving(false);
     }
@@ -198,6 +241,31 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
 
   return (
     <div className="flex-1 max-w-2xl w-full mx-auto p-4">
+      {/* Sticky action bar. Save/Cancel live up here (not at the bottom) so the
+          fixed MiniPlayer can never cover them — the bottom buttons were
+          unreachable whenever audio was playing. */}
+      <div className="sticky top-0 z-30 -mx-4 mb-3 flex items-center justify-between gap-2 border-b border-gray-200 bg-gray-50/95 px-4 py-2 backdrop-blur">
+        <button
+          type="button"
+          onClick={handleCancel}
+          disabled={saving}
+          data-testid="snippet-cancel"
+          className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={saving}
+          data-testid="snippet-save"
+          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 hover:bg-blue-700"
+        >
+          {saving ? "Saving…" : "Save"}
+        </button>
+      </div>
+      {error && <p className="mb-2 text-sm text-red-600">{error}</p>}
+
       <input
         type="text"
         value={displayTitle}
@@ -312,28 +380,6 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
         />
       )}
 
-      {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
-
-      <div className="mt-4 flex gap-2">
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          data-testid="snippet-save"
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 hover:bg-blue-700"
-        >
-          {saving ? "Saving…" : "Save"}
-        </button>
-        <button
-          type="button"
-          onClick={handleCancel}
-          disabled={saving}
-          data-testid="snippet-cancel"
-          className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-        >
-          Cancel
-        </button>
-      </div>
     </div>
   );
 }
