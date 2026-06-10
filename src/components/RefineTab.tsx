@@ -35,13 +35,16 @@ export default function RefineTab({
   refinedActive: boolean;
 }) {
   const router = useRouter();
-  const { playQueue } = usePlayer();
+  const { state, playQueue } = usePlayer();
 
   const [phase, setPhase] = useState<Phase>("idle");
   const [instructions, setInstructions] = useState("");
   const [text, setText] = useState(""); // streamed refined markdown
   const [error, setError] = useState<string | null>(null);
-  const [playingSeg, setPlayingSeg] = useState<number | null>(null);
+  // Which preview section is loading audio (POST in flight) — playback
+  // highlight itself is derived from the PLAYER state below, exactly like the
+  // reading screen, so it persists while the section actually plays.
+  const [loadingSeg, setLoadingSeg] = useState<number | null>(null);
   const promptVersionRef = useRef<string>("unknown");
   const abortRef = useRef<AbortController | null>(null);
 
@@ -51,7 +54,15 @@ export default function RefineTab({
   const segments = useMemo(() => (text ? segmentMarkdown(text) : []), [text]);
   const completeCount = phase === "streaming" ? Math.max(0, segments.length - 1) : segments.length;
 
-  async function run() {
+  // Same highlight mechanism as the reading screen: the playing track carries
+  // groupId + segmentIndex, and the active section is derived from the global
+  // player state — so it stays highlighted for the whole playback.
+  const previewGroup = `refine-preview:${snippetId}`;
+  const currentTrack = state.tracks[state.currentIndex];
+  const activeSeg =
+    currentTrack?.groupId === previewGroup ? currentTrack.segmentIndex ?? null : null;
+
+  async function run(baseText?: string) {
     setError(null);
     setText("");
     setPhase("streaming");
@@ -64,7 +75,13 @@ export default function RefineTab({
       const res = await apiFetch(`/api/snippets/${snippetId}/refine`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ instructions: instructions.trim() || undefined }),
+        body: JSON.stringify({
+          instructions: instructions.trim() || undefined,
+          // "Refine further": iterate on the previous output instead of the
+          // canonical body, so follow-up instructions build on what the user
+          // just reviewed.
+          base_text: baseText,
+        }),
         signal: abort.signal,
       });
       if (!res.ok || !res.body) throw new Error("refine failed");
@@ -105,7 +122,7 @@ export default function RefineTab({
   async function playSegment(i: number) {
     const seg = segments[i];
     if (!seg?.spoken.trim()) return;
-    setPlayingSeg(i);
+    setLoadingSeg(i);
     setError(null);
     try {
       const res = await apiFetch("/api/tts/preview", {
@@ -116,13 +133,21 @@ export default function RefineTab({
       if (!res.ok) throw new Error("preview failed");
       const { v } = await res.json();
       playQueue(
-        [{ id: `${snippetId}#preview-${i}`, title, url: `/api/tts/preview?v=${v}` }],
+        [
+          {
+            id: `${snippetId}#preview-${i}`,
+            title,
+            url: `/api/tts/preview?v=${v}`,
+            groupId: previewGroup,
+            segmentIndex: i,
+          },
+        ],
         0
       );
     } catch {
       setError("Couldn't play that section. Try again.");
     } finally {
-      setPlayingSeg(null);
+      setLoadingSeg(null);
     }
   }
 
@@ -220,7 +245,7 @@ export default function RefineTab({
           <div className="mt-2 flex justify-end">
             <button
               type="button"
-              onClick={run}
+              onClick={() => run()}
               disabled={phase === "busy"}
               data-testid="refine-run"
               className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 hover:bg-violet-700"
@@ -293,32 +318,54 @@ export default function RefineTab({
                   data-testid={`refine-seg-${i}`}
                   onClick={complete ? () => playSegment(i) : undefined}
                   title={complete ? "Tap to play this section" : undefined}
+                  data-active={activeSeg === i ? "true" : undefined}
                   className={`-mx-2 rounded-md px-2 transition-colors ${
                     complete ? "cursor-pointer hover:bg-violet-50" : "opacity-60"
-                  } ${playingSeg === i ? "bg-violet-100" : ""}`}
+                  } ${activeSeg === i ? "bg-amber-100" : loadingSeg === i ? "bg-violet-100" : ""}`}
                   dangerouslySetInnerHTML={{ __html: renderMarkdownClient(seg.raw) }}
                 />
               );
             })}
           </div>
           {phase === "done" && (
-            <div className="sticky bottom-16 mt-4 flex justify-end gap-2 rounded-lg border border-gray-200 bg-white/95 p-2 backdrop-blur">
-              <button
-                type="button"
-                onClick={discard}
-                data-testid="refine-discard"
-                className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-              >
-                Discard
-              </button>
-              <button
-                type="button"
-                onClick={accept}
-                data-testid="refine-accept"
-                className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700"
-              >
-                Accept
-              </button>
+            <div className="sticky bottom-16 mt-4 rounded-lg border border-gray-200 bg-white/95 p-2 backdrop-blur">
+              {/* Iterate: run ANOTHER refinement pass on the text above (not
+                  the original body), guided by fresh instructions. */}
+              <div className="flex items-end gap-2">
+                <textarea
+                  value={instructions}
+                  onChange={(e) => setInstructions(e.target.value)}
+                  placeholder="Further instructions… e.g. Also spell out acronyms."
+                  data-testid="refine-iterate-instructions"
+                  className="h-12 min-w-0 flex-1 rounded-lg border border-gray-300 px-3 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-violet-500"
+                />
+                <button
+                  type="button"
+                  onClick={() => run(text)}
+                  data-testid="refine-iterate"
+                  className="shrink-0 rounded-lg border border-violet-300 px-3 py-2 text-sm font-medium text-violet-700 hover:bg-violet-50"
+                >
+                  ↻ Refine further
+                </button>
+              </div>
+              <div className="mt-2 flex justify-end gap-2 border-t border-gray-100 pt-2">
+                <button
+                  type="button"
+                  onClick={discard}
+                  data-testid="refine-discard"
+                  className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                >
+                  Discard
+                </button>
+                <button
+                  type="button"
+                  onClick={accept}
+                  data-testid="refine-accept"
+                  className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700"
+                >
+                  Accept
+                </button>
+              </div>
             </div>
           )}
           {phase === "busy" && <p className="mt-3 text-sm text-gray-500">Saving…</p>}

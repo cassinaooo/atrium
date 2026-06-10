@@ -89,7 +89,10 @@ describe("POST /api/snippets/[id]/refine (streaming)", () => {
   it("streams the refined markdown as plain text with the prompt version in a header", async () => {
     const res = await refinePOST(post({}), CTX);
     expect(res.status).toBe(200);
-    expect(res.headers.get("content-type")).toContain("text/plain");
+    // octet-stream, NOT text/plain — Vercel gzips text/* and the compressor
+    // buffers the whole stream (user saw the text arrive all at once).
+    expect(res.headers.get("content-type")).toContain("application/octet-stream");
+    expect(res.headers.get("cache-control")).toContain("no-transform");
     expect(res.headers.get("x-refine-prompt-version")).toBe(REFINE_PROMPT_VERSION);
     expect(await res.text()).toBe("Title: Hello\n\nBody.");
     // Preview-only: persisting happens via PATCH on Accept.
@@ -103,6 +106,14 @@ describe("POST /api/snippets/[id]/refine (streaming)", () => {
     expect(streamRefineMarkdown).toHaveBeenCalledWith(
       SNIPPET.body_markdown,
       expect.objectContaining({ instructions: "Expand acronyms." })
+    );
+  });
+
+  it("iterates on a previous refinement when base_text is supplied", async () => {
+    await refinePOST(post({ base_text: "Title: Hello\n\nBody.", instructions: "Spell out acronyms." }), CTX);
+    expect(streamRefineMarkdown).toHaveBeenCalledWith(
+      "Title: Hello\n\nBody.",
+      expect.objectContaining({ instructions: "Spell out acronyms." })
     );
   });
 

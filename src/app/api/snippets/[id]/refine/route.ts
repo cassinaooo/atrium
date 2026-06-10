@@ -41,22 +41,33 @@ export const POST = withLogging(async (req, ctx) => {
     typeof body.instructions === "string" && body.instructions.trim()
       ? body.instructions.slice(0, 4000)
       : null;
+  // Optional ITERATION base: "refine further" re-runs on the PREVIOUS refined
+  // text (user-supplied from the streaming preview) instead of the canonical
+  // body — so follow-up instructions build on what the user just reviewed.
+  // The canonical body_markdown is still never touched. Capped at 2x the
+  // body's size as a sanity bound.
+  const baseText =
+    typeof body.base_text === "string" && body.base_text.trim()
+      ? body.base_text.slice(0, Math.max(snippet.body_markdown.length * 2, 20_000))
+      : null;
 
   try {
-    // Always refine the CANONICAL body (not a previous refinement) so repeated
-    // refinements never compound drift. Auth/token resolve inside BEFORE the
-    // stream returns, so a credential failure lands in the catch -> 502.
-    // A failure MID-stream can't change the sent 200 — it aborts the body and
-    // the client keeps the partial text + offers retry.
-    const stream = await streamRefineMarkdown(snippet.body_markdown, {
+    // Default: refine the CANONICAL body (a fresh run never compounds drift);
+    // with base_text the user explicitly iterates on the previous output.
+    // Auth/token resolve inside BEFORE the stream returns, so a credential
+    // failure lands in the catch -> 502. A failure MID-stream can't change
+    // the sent 200 — it aborts the body and the client keeps the partial
+    // text + offers retry.
+    const stream = await streamRefineMarkdown(baseText ?? snippet.body_markdown, {
       instructions,
       onComplete: (fullText) => {
         logger.info("snippet.refine", {
           id,
-          chars_in: snippet.body_markdown.length,
+          chars_in: (baseText ?? snippet.body_markdown).length,
           chars_out: fullText.length,
           prompt_version: REFINE_PROMPT_VERSION,
           custom_instructions: !!instructions,
+          iteration: !!baseText,
           streamed: true,
           ms_total: Math.round(performance.now() - t0),
         });
@@ -65,8 +76,16 @@ export const POST = withLogging(async (req, ctx) => {
     return new NextResponse(stream, {
       status: 200,
       headers: {
-        "Content-Type": "text/plain; charset=utf-8",
-        "Cache-Control": "no-store",
+        // octet-stream, NOT text/plain: Vercel's edge gzips text/* responses
+        // and the compressor buffers the whole body — the stream "worked" but
+        // arrived all at once after ~1 min (user-observed on the preview
+        // deploy; the TTS stream never hit this because audio/mp4 is not a
+        // compressible MIME). The body is still UTF-8 markdown; the client
+        // reads it with fetch + TextDecoder and never relies on the type.
+        "Content-Type": "application/octet-stream",
+        "Cache-Control": "no-store, no-transform",
+        // Belt-and-braces for any buffering proxy in front.
+        "X-Accel-Buffering": "no",
         "x-refine-prompt-version": REFINE_PROMPT_VERSION,
       },
     });
