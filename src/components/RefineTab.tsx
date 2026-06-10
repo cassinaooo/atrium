@@ -43,6 +43,7 @@ export default function RefineTab({
   const [error, setError] = useState<string | null>(null);
   const [playingSeg, setPlayingSeg] = useState<number | null>(null);
   const promptVersionRef = useRef<string>("unknown");
+  const abortRef = useRef<AbortController | null>(null);
 
   // Re-segment on every streamed chunk so blocks appear as they complete.
   // While streaming, the LAST segment is usually mid-generation — only the
@@ -54,18 +55,23 @@ export default function RefineTab({
     setError(null);
     setText("");
     setPhase("streaming");
+    const abort = new AbortController();
+    abortRef.current = abort;
+    // Accumulated OUTSIDE the try so the catch sees the real progress — the
+    // `text` state var would be the stale "" captured at run() start.
+    let acc = "";
     try {
       const res = await apiFetch(`/api/snippets/${snippetId}/refine`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ instructions: instructions.trim() || undefined }),
+        signal: abort.signal,
       });
       if (!res.ok || !res.body) throw new Error("refine failed");
       promptVersionRef.current = res.headers.get("x-refine-prompt-version") ?? "unknown";
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
-      let acc = "";
       for (;;) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -76,10 +82,22 @@ export default function RefineTab({
       setText(cleanupRefined(acc));
       setPhase("done");
     } catch {
+      if (abort.signal.aborted) {
+        // User cancelled: back to the start, no error banner.
+        setText("");
+        setPhase("idle");
+        return;
+      }
       // Keep any partial text visible so the user sees how far it got.
       setError("Refinement failed. Try again.");
-      setPhase(text.trim() ? "done" : "idle");
+      setPhase(acc.trim() ? "done" : "idle");
+    } finally {
+      abortRef.current = null;
     }
+  }
+
+  function cancel() {
+    abortRef.current?.abort();
   }
 
   // Play one refined block NOW (before accepting): synthesize it into the
@@ -215,18 +233,55 @@ export default function RefineTab({
 
       {error && <p className="mt-2 text-sm text-red-600">{error}</p>}
 
+      {/* Immediately after tapping Refine, before the first chunk lands: the
+          model is reading the whole document, so there's a real multi-second
+          gap with no text — show that something is happening (previously the
+          button just vanished into dead air here). */}
+      {phase === "streaming" && !text && (
+        <div
+          data-testid="refine-waiting"
+          className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white p-3"
+        >
+          <div className="flex items-center gap-2">
+            <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-violet-600 border-t-transparent" />
+            <p className="text-xs text-gray-500">
+              Sending to the model… the first sections appear once it has read
+              the whole snippet (10–20s for long ones).
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={cancel}
+            data-testid="refine-stop"
+            className="shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
+
       {/* Streaming / result: blocks appear as they complete; completed blocks
           are tappable to play right away. */}
       {text && (
         <div className="mt-3">
-          <div className="mb-2 flex items-center justify-between">
+          <div className="mb-2 flex items-center justify-between gap-2">
             <p className="text-xs text-gray-500">
               {phase === "streaming"
                 ? `Refining… ${completeCount} section${completeCount === 1 ? "" : "s"} ready — tap one to listen`
                 : "Review the refined version — tap a section to listen"}
             </p>
             {phase === "streaming" && (
-              <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-violet-600 border-t-transparent" />
+              <span className="flex shrink-0 items-center gap-2">
+                <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-violet-600 border-t-transparent" />
+                <button
+                  type="button"
+                  onClick={cancel}
+                  data-testid="refine-stop"
+                  className="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+                >
+                  Cancel
+                </button>
+              </span>
             )}
           </div>
           <div data-testid="refine-stream" className={proseClass}>
