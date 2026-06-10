@@ -227,12 +227,16 @@ export async function getShareForRecipient(
 
 // Swipe-left: materialize a received share into the recipient's own library
 // (snippet -> Snippets, link -> Links) and mark the share accepted. The copy is
-// a normal owned row; for snippets the verbatim body/speech text means the TTS
-// cache hits the sender's audio. Returns null if the share isn't claimable.
+// a normal owned row; for snippets the verbatim body/speech/refined text means
+// the TTS cache hits the sender's audio. DEDUPED: if an identical item is
+// already in the recipient's active library (same body_markdown for snippets,
+// same url for links — e.g. a share-to-self, or the same share sent twice),
+// accepting is a NO-OP insert-wise; the share is still marked accepted.
+// Returns null if the share isn't claimable.
 export async function acceptShare(
   googleId: string,
   shareId: string
-): Promise<{ itemType: ShareItemType } | null> {
+): Promise<{ itemType: ShareItemType; deduped: boolean } | null> {
   const db = createServiceClient();
   const userId = await getUserId(googleId);
   if (!userId) return null;
@@ -247,29 +251,58 @@ export async function acceptShare(
   if (!share) return null;
 
   const s = share as Share;
+  let deduped = false;
   if (s.item_type === "link") {
     const p = s.payload as LinkPayload;
-    const position = await getTopPosition(googleId);
-    await createItem(googleId, {
-      type: "link",
-      title: p.title || "Shared link",
-      url: p.url,
-      cover_url: p.cover_url,
-      excerpt: p.excerpt,
-      content_html: p.content_html,
-      position,
-      is_read: false,
-      archival_status: "active",
-    });
+    if (p.url) {
+      const { data: existing } = await db
+        .from("items")
+        .select("id")
+        .eq("user_id", userId)
+        .eq("url", p.url)
+        .eq("archival_status", "active")
+        .limit(1)
+        .maybeSingle();
+      deduped = !!existing;
+    }
+    if (!deduped) {
+      const position = await getTopPosition(googleId);
+      await createItem(googleId, {
+        type: "link",
+        title: p.title || "Shared link",
+        url: p.url,
+        cover_url: p.cover_url,
+        excerpt: p.excerpt,
+        content_html: p.content_html,
+        position,
+        is_read: false,
+        archival_status: "active",
+      });
+    }
   } else {
     const p = s.payload as SnippetPayload;
-    await createSnippet(googleId, {
-      title: p.title || "Shared snippet",
-      body_markdown: p.body_markdown,
-      speech_text: p.speech_text,
-      raw_html: p.raw_html,
-      source_url: p.source_url,
-    });
+    // Content equality on the canonical body — titles can drift (auto-suggest,
+    // edits) but the body IS the snippet.
+    const { data: existing } = await db
+      .from("snippets")
+      .select("id")
+      .eq("user_id", userId)
+      .eq("body_markdown", p.body_markdown)
+      .eq("archival_status", "active")
+      .limit(1)
+      .maybeSingle();
+    deduped = !!existing;
+    if (!deduped) {
+      await createSnippet(googleId, {
+        title: p.title || "Shared snippet",
+        body_markdown: p.body_markdown,
+        speech_text: p.speech_text,
+        refined_markdown: p.refined_markdown ?? null,
+        refine_prompt_version: p.refine_prompt_version ?? null,
+        raw_html: p.raw_html,
+        source_url: p.source_url,
+      });
+    }
   }
 
   await db
@@ -278,8 +311,8 @@ export async function acceptShare(
     .eq("id", shareId)
     .eq("recipient_user_id", userId);
 
-  logger.info("db.accept_share", { item_type: s.item_type });
-  return { itemType: s.item_type };
+  logger.info("db.accept_share", { item_type: s.item_type, deduped });
+  return { itemType: s.item_type, deduped };
 }
 
 // Swipe-right: drop a received share from the recipient's account. The sender's

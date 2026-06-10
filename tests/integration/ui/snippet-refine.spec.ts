@@ -92,7 +92,7 @@ test("refine streams inline, auto-applies, and revert restores the original", as
 
   // …and the standard reading view takes over with the refined text + banner.
   await expect(page.getByTestId("snippet-rendered")).toContainText("Title: Hello", {
-    timeout: 15_000,
+    timeout: 30_000, // auto-apply PATCH + router.refresh under parallel-worker load
   });
   await expect(page.getByTestId("refine-revert")).toBeVisible();
 
@@ -132,7 +132,7 @@ test("Refine further iterates on the current refined text", async ({ page, uid }
   await page.getByTestId("refine-run").click();
 
   await expect(page.getByTestId("snippet-rendered")).toContainText("Heading: Hello", {
-    timeout: 15_000,
+    timeout: 30_000, // auto-apply PATCH + router.refresh under parallel-worker load
   });
   expect(bodies[0].base_text).toBe(REFINED); // iterated on the refined text
   expect(bodies[0].instructions).toBe("Use 'Heading' instead.");

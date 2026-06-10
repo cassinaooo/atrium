@@ -96,14 +96,26 @@ describe("buildSnippetPayload", () => {
       title: "A Snippet",
       body_markdown: "Hello **world**",
       speech_text: "Hello world spoken",
+      refined_markdown: null,
+      refine_prompt_version: null,
       raw_html: "<p>Hello <strong>world</strong></p>",
       source_url: "https://example.com/src",
     });
     expect(p).not.toHaveProperty("id");
     expect(p).not.toHaveProperty("user_id");
-    // Refinement is personal TTS prep, not content — a share copies the
-    // CANONICAL body only; the recipient can refine their own copy.
-    expect(p).not.toHaveProperty("refined_markdown");
+  });
+
+  it("copies an active refinement verbatim — the recipient hears the SENDER's refined audio", () => {
+    // The sender's TTS cache is keyed on the REFINED text; copying it verbatim
+    // means the recipient's in-tab playback (and their accepted copy) hit the
+    // sender's already-generated audio AND get the TTS-prepped version.
+    const p = buildSnippetPayload({
+      ...SNIPPET,
+      refined_markdown: "Title: A Snippet\n\nHello world",
+      refine_prompt_version: "v3",
+    });
+    expect(p.refined_markdown).toBe("Title: A Snippet\n\nHello world");
+    expect(p.refine_prompt_version).toBe("v3");
   });
 
   it("yields the same TTS audio version as the original (cache hits, not regen)", () => {

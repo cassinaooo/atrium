@@ -41,11 +41,16 @@ export interface SnippetDraft {
   created_at: string;
 }
 
-// Fields a client is allowed to write when creating a snippet.
+// Fields a client is allowed to write when creating a snippet. The refined
+// fields are only set server-side (materializing an accepted share that
+// carries the sender's refinement) — the snippets POST route doesn't forward
+// them from clients.
 export type NewSnippet = {
   title: string;
   body_markdown: string;
   speech_text?: string | null;
+  refined_markdown?: string | null;
+  refine_prompt_version?: string | null;
   raw_html?: string | null;
   source_url?: string | null;
 };
@@ -141,6 +146,11 @@ export async function createSnippet(
       title: snippet.title,
       body_markdown: snippet.body_markdown,
       speech_text: snippet.speech_text ?? null,
+      refined_markdown: snippet.refined_markdown ?? null,
+      refined_at: snippet.refined_markdown ? new Date().toISOString() : null,
+      refine_prompt_version: snippet.refined_markdown
+        ? snippet.refine_prompt_version ?? null
+        : null,
       raw_html: snippet.raw_html ?? null,
       source_url: snippet.source_url ?? null,
       position,
