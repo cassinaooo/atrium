@@ -170,6 +170,34 @@ test("a waiting indicator shows immediately (no dead air) and Cancel aborts clea
   expect(row.refined_markdown).toBeNull();
 });
 
+test("Refine further re-runs on the previous output with new instructions", async ({ page, uid }) => {
+  const id = await seedSnippet(uid);
+  const bodies: { base_text?: string; instructions?: string }[] = [];
+  await page.route(`**/api/snippets/${id}/refine`, async (route) => {
+    bodies.push(route.request().postDataJSON() as { base_text?: string });
+    await route.fulfill({
+      status: 200,
+      contentType: "application/octet-stream",
+      headers: { "x-refine-prompt-version": "v2" },
+      body: bodies.length === 1 ? REFINED : REFINED.replace("Title:", "Heading:"),
+    });
+  });
+
+  await page.goto(`/snippets/${id}`);
+  await page.getByTestId("view-tab-refine").click();
+  await page.getByTestId("refine-run").click();
+  await expect(page.getByTestId("refine-seg-0")).toContainText("Title: Hello");
+
+  // Iterate: new instructions, re-run on the PREVIOUS output.
+  await page.getByTestId("refine-iterate-instructions").fill("Use 'Heading' instead.");
+  await page.getByTestId("refine-iterate").click();
+  await expect(page.getByTestId("refine-seg-0")).toContainText("Heading: Hello");
+
+  expect(bodies[0].base_text).toBeUndefined(); // first run: canonical body
+  expect(bodies[1].base_text).toBe(REFINED);   // iteration: previous output
+  expect(bodies[1].instructions).toBe("Use 'Heading' instead.");
+});
+
 test("the Read tab renders the refined version when one is active", async ({ page, uid }) => {
   const [row] = await supaInsert<{ id: string }>("snippets", [
     {
