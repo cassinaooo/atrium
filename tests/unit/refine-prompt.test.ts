@@ -50,3 +50,30 @@ describe("buildRefinePrompt", () => {
     expect(buildRefinePrompt("SNIPPET_BODY_HERE")).toMatchSnapshot();
   });
 });
+
+describe("buildRefinePrompt — output formats", () => {
+  it("text format instructs plain markdown output (for streaming)", () => {
+    const p = buildRefinePrompt("# Hi", null, "text");
+    expect(p).toContain("Output ONLY the refined markdown");
+    expect(p).not.toContain('{"refined_markdown"');
+  });
+
+  it("json format (default) keeps the structured-output instruction", () => {
+    expect(buildRefinePrompt("# Hi")).toContain('{"refined_markdown"');
+  });
+});
+
+describe("cleanupRefined", () => {
+  it("drops intraword ** (always scramble debris) and rejoins the word", async () => {
+    const { cleanupRefined } = await import("@/lib/refine-prompt");
+    expect(cleanupRefined("tuali**zation is")).toBe("tualization is");
+    // Legitimate emphasis at word boundaries is untouched.
+    expect(cleanupRefined("this is **bold** text")).toBe("this is **bold** text");
+  });
+
+  it("strips a whole-document code fence and collapses blank-line runs", async () => {
+    const { cleanupRefined } = await import("@/lib/refine-prompt");
+    expect(cleanupRefined("```markdown\nTitle: Hi\n```")).toBe("Title: Hi");
+    expect(cleanupRefined("a\n\n\n\n\n\nb")).toBe("a\n\n\nb");
+  });
+});

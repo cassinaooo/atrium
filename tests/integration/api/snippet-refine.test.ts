@@ -7,14 +7,15 @@ vi.mock("@/lib/snippets-db", () => ({
   updateSnippet: vi.fn(),
   deleteSnippet: vi.fn(),
 }));
-vi.mock("@/lib/refine", () => ({ refineMarkdown: vi.fn() }));
+vi.mock("@/lib/refine", () => ({ streamRefineMarkdown: vi.fn() }));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }));
 
 import { auth } from "@/auth";
 import { getSnippet, updateSnippet } from "@/lib/snippets-db";
-import { refineMarkdown } from "@/lib/refine";
+import { streamRefineMarkdown } from "@/lib/refine";
+import { REFINE_PROMPT_VERSION } from "@/lib/refine-prompt";
 import { POST as refinePOST } from "@/app/api/snippets/[id]/refine/route";
 import { PATCH } from "@/app/api/snippets/[id]/route";
 
@@ -39,6 +40,16 @@ const SNIPPET: Snippet = {
 
 const CTX = { params: Promise.resolve({ id: SNIPPET.id }) };
 
+function textStream(...chunks: string[]): ReadableStream<Uint8Array> {
+  const enc = new TextEncoder();
+  return new ReadableStream({
+    start(controller) {
+      for (const c of chunks) controller.enqueue(enc.encode(c));
+      controller.close();
+    },
+  });
+}
+
 function post(body: unknown): Request {
   return new Request(`http://localhost:3000/api/snippets/${SNIPPET.id}/refine`, {
     method: "POST",
@@ -59,13 +70,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(auth).mockResolvedValue(MOCK_SESSION as never);
   vi.mocked(getSnippet).mockResolvedValue(SNIPPET);
-  vi.mocked(refineMarkdown).mockResolvedValue({
-    refinedMarkdown: "Title: Hello\n\nBody.",
-    promptVersion: "v1",
-  });
+  vi.mocked(streamRefineMarkdown).mockResolvedValue(textStream("Title: Hello\n\n", "Body."));
 });
 
-describe("POST /api/snippets/[id]/refine", () => {
+describe("POST /api/snippets/[id]/refine (streaming)", () => {
   it("401s without a session", async () => {
     vi.mocked(auth).mockResolvedValue(null as never);
     const res = await refinePOST(post({}), CTX);
@@ -78,22 +86,21 @@ describe("POST /api/snippets/[id]/refine", () => {
     expect(res.status).toBe(404);
   });
 
-  it("returns a PREVIEW (refined markdown + version) without persisting anything", async () => {
+  it("streams the refined markdown as plain text with the prompt version in a header", async () => {
     const res = await refinePOST(post({}), CTX);
     expect(res.status).toBe(200);
-    const json = await res.json();
-    expect(json.refined_markdown).toBe("Title: Hello\n\nBody.");
-    expect(json.prompt_version).toBe("v1");
-    // Preview-only: persisting happens via PATCH on Accept, so a discarded
-    // refinement leaves no trace.
+    expect(res.headers.get("content-type")).toContain("text/plain");
+    expect(res.headers.get("x-refine-prompt-version")).toBe(REFINE_PROMPT_VERSION);
+    expect(await res.text()).toBe("Title: Hello\n\nBody.");
+    // Preview-only: persisting happens via PATCH on Accept.
     expect(updateSnippet).not.toHaveBeenCalled();
     // The model refines the CANONICAL body.
-    expect(refineMarkdown).toHaveBeenCalledWith(SNIPPET.body_markdown, expect.anything());
+    expect(streamRefineMarkdown).toHaveBeenCalledWith(SNIPPET.body_markdown, expect.anything());
   });
 
   it("forwards optional custom instructions", async () => {
     await refinePOST(post({ instructions: "Expand acronyms." }), CTX);
-    expect(refineMarkdown).toHaveBeenCalledWith(
+    expect(streamRefineMarkdown).toHaveBeenCalledWith(
       SNIPPET.body_markdown,
       expect.objectContaining({ instructions: "Expand acronyms." })
     );
@@ -105,8 +112,8 @@ describe("POST /api/snippets/[id]/refine", () => {
     expect(res.status).toBe(400);
   });
 
-  it("502s when the model call fails (with no body leaked)", async () => {
-    vi.mocked(refineMarkdown).mockRejectedValue(new Error("Vertex exploded"));
+  it("502s when the stream can't even start (auth/model setup failure)", async () => {
+    vi.mocked(streamRefineMarkdown).mockRejectedValue(new Error("Vertex exploded"));
     const res = await refinePOST(post({}), CTX);
     expect(res.status).toBe(502);
     const json = await res.json();
@@ -117,13 +124,13 @@ describe("POST /api/snippets/[id]/refine", () => {
 describe("PATCH /api/snippets/[id] — refined_markdown lifecycle", () => {
   it("accepts a refinement (string) and stamps version + refined_at", async () => {
     const res = await PATCH(
-      patch({ refined_markdown: "Title: Hello\n\nBody.", refine_prompt_version: "v1" }),
+      patch({ refined_markdown: "Title: Hello\n\nBody.", refine_prompt_version: "v2" }),
       CTX
     );
     expect(res.status).toBe(200);
     const sent = vi.mocked(updateSnippet).mock.calls[0][2];
     expect(sent.refined_markdown).toBe("Title: Hello\n\nBody.");
-    expect(sent.refine_prompt_version).toBe("v1");
+    expect(sent.refine_prompt_version).toBe("v2");
     expect(typeof sent.refined_at).toBe("string");
   });
 

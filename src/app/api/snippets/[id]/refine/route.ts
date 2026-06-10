@@ -1,19 +1,24 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getSnippet } from "@/lib/snippets-db";
-import { refineMarkdown, type RefineMarks } from "@/lib/refine";
+import { streamRefineMarkdown } from "@/lib/refine";
+import { REFINE_PROMPT_VERSION } from "@/lib/refine-prompt";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
 
 export const runtime = "nodejs";
-// Long snippets (~90 KB markdown) take Gemini a while to rewrite in full;
+// Long snippets (~90 KB markdown) take Gemini ~1 min to rewrite in full;
 // same Pro-plan budget as the TTS route (Hobby caps at 60s).
 export const maxDuration = 300;
 
-// "Refine with LLM" — returns a PREVIEW of the TTS-friendly refined markdown.
-// Nothing is persisted here: the client shows the preview and, on Accept,
-// PATCHes refined_markdown (so a discarded refinement leaves no trace, and the
-// canonical body_markdown is never touched at all).
+// "Refine with LLM" — STREAMS the refined markdown as plain UTF-8 text while
+// Gemini generates it, so the Refine tab renders (and plays) sections
+// progressively. Nothing is persisted here: the client shows the stream and,
+// on Accept, PATCHes refined_markdown — so a discarded refinement leaves no
+// trace and the canonical body_markdown is never touched at all.
+//
+// The prompt version the client must persist on Accept rides in the
+// `x-refine-prompt-version` response header (the body is the raw document).
 export const POST = withLogging(async (req, ctx) => {
   const t0 = performance.now();
   const session = await auth();
@@ -38,23 +43,32 @@ export const POST = withLogging(async (req, ctx) => {
       : null;
 
   try {
-    const marks: RefineMarks = {};
     // Always refine the CANONICAL body (not a previous refinement) so repeated
-    // refinements never compound drift.
-    const result = await refineMarkdown(snippet.body_markdown, { instructions, marks });
-    logger.info("snippet.refine", {
-      id,
-      chars_in: snippet.body_markdown.length,
-      chars_out: result.refinedMarkdown.length,
-      prompt_version: result.promptVersion,
-      custom_instructions: !!instructions,
-      ms_token: Math.round(marks.tokenMs ?? 0),
-      ms_model: Math.round(marks.modelMs ?? 0),
-      ms_total: Math.round(performance.now() - t0),
+    // refinements never compound drift. Auth/token resolve inside BEFORE the
+    // stream returns, so a credential failure lands in the catch -> 502.
+    // A failure MID-stream can't change the sent 200 — it aborts the body and
+    // the client keeps the partial text + offers retry.
+    const stream = await streamRefineMarkdown(snippet.body_markdown, {
+      instructions,
+      onComplete: (fullText) => {
+        logger.info("snippet.refine", {
+          id,
+          chars_in: snippet.body_markdown.length,
+          chars_out: fullText.length,
+          prompt_version: REFINE_PROMPT_VERSION,
+          custom_instructions: !!instructions,
+          streamed: true,
+          ms_total: Math.round(performance.now() - t0),
+        });
+      },
     });
-    return NextResponse.json({
-      refined_markdown: result.refinedMarkdown,
-      prompt_version: result.promptVersion,
+    return new NextResponse(stream, {
+      status: 200,
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+        "x-refine-prompt-version": REFINE_PROMPT_VERSION,
+      },
     });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
