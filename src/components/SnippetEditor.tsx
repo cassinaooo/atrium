@@ -79,6 +79,13 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
 
   const bodyRef = useRef<HTMLTextAreaElement>(null);
 
+  // ⚠️ TEMPORARY diagnostics: breadcrumb the editor opening so the action trail
+  // has a clear starting point for the paste-pipeline repro. Once per mount.
+  useEffect(() => {
+    logAction("editor_open", { isEdit, initialBodyLength: initial?.body_markdown?.length ?? 0 });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   // Prefill from a share-target draft (new snippets only).
   const draftId = !isEdit ? searchParams.get("draft") : null;
   useEffect(() => {
@@ -89,6 +96,10 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       if (!res.ok || cancelled) return;
       const { draft } = await res.json();
       if (cancelled) return;
+      logAction("draft_loaded", {
+        hasRawHtml: !!draft.raw_html,
+        bodyLength: (draft.body_markdown ?? "").length,
+      });
       setBody(draft.body_markdown ?? "");
       if (draft.raw_html) setRawHtml(draft.raw_html);
       if (draft.source_url) setSourceUrl(draft.source_url);
