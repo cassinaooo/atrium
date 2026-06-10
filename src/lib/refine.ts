@@ -55,8 +55,12 @@ export async function refineMarkdown(
         // Low temperature: this is a mechanical transform, not creative work.
         temperature: 0.1,
         // Long documents in => comparable length out; give the model headroom
-        // (gemini-2.5-flash caps at 65k output tokens).
+        // (gemini-2.5-flash caps at 65k output tokens). Thinking is DISABLED:
+        // 2.5-flash thinks by default and the thoughts count against
+        // maxOutputTokens — with an ~87 KB document that alone blew the budget
+        // (finishReason MAX_TOKENS before the document was re-emitted).
         maxOutputTokens: 65535,
+        thinkingConfig: { thinkingBudget: 0 },
         responseMimeType: "application/json",
         responseSchema: {
           type: "OBJECT",
@@ -73,10 +77,23 @@ export async function refineMarkdown(
   }
 
   const json = (await res.json()) as {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
+    candidates?: {
+      content?: { parts?: { text?: string; thought?: boolean }[] };
+      finishReason?: string;
+    }[];
   };
-  const text = json.candidates?.[0]?.content?.parts?.[0]?.text;
+  const candidate = json.candidates?.[0];
+  // Long outputs come back split across MULTIPLE parts — they must be
+  // concatenated, or the JSON is truncated mid-string (real failure seen with
+  // an ~87 KB document). Thought parts (thinking models) are excluded.
+  const text = (candidate?.content?.parts ?? [])
+    .filter((p) => !p.thought && typeof p.text === "string")
+    .map((p) => p.text)
+    .join("");
   if (!text) throw new Error("Vertex refine returned no candidates");
+  if (candidate?.finishReason && candidate.finishReason !== "STOP") {
+    throw new Error(`Vertex refine stopped early: ${candidate.finishReason}`);
+  }
 
   // responseSchema makes this valid JSON by contract; a parse failure means the
   // model violated it (e.g. output-token truncation) — surface it as an error.

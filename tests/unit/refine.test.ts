@@ -63,6 +63,9 @@ describe("refineMarkdown — Gemini call shape + post-processing", () => {
     expect(body.contents[0].parts[0].text).toContain("# Hi");
     expect(body.generationConfig.responseMimeType).toBe("application/json");
     expect(body.generationConfig.responseSchema.required).toContain("refined_markdown");
+    // Thinking must stay disabled: thoughts count against maxOutputTokens and
+    // starve long documents (observed MAX_TOKENS on an ~87 KB snippet).
+    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 0 });
   });
 
   it("returns the refined markdown + prompt version", async () => {
@@ -89,6 +92,43 @@ describe("refineMarkdown — Gemini call shape + post-processing", () => {
   it("throws when the model returns no usable refined_markdown", async () => {
     fetchSpy.mockResolvedValue(geminiJsonResponse({ refined_markdown: "" }));
     await expect(refineMarkdown("# Hi")).rejects.toThrow(/empty|no refined/i);
+  });
+
+  it("concatenates multi-part responses (long outputs arrive split)", async () => {
+    const full = JSON.stringify({ refined_markdown: "Title: Long\n\n" + "x".repeat(50) });
+    const mid = Math.floor(full.length / 2);
+    fetchSpy.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: { parts: [{ text: full.slice(0, mid) }, { text: full.slice(mid) }] },
+              finishReason: "STOP",
+            },
+          ],
+        }),
+        { status: 200 }
+      )
+    );
+    const out = await refineMarkdown("# Long");
+    expect(out.refinedMarkdown).toContain("Title: Long");
+  });
+
+  it("surfaces an early finishReason (e.g. MAX_TOKENS) as an error", async () => {
+    fetchSpy.mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: { parts: [{ text: '{"refined_markdown": "truncat' }] },
+              finishReason: "MAX_TOKENS",
+            },
+          ],
+        }),
+        { status: 200 }
+      )
+    );
+    await expect(refineMarkdown("# Hi")).rejects.toThrow(/MAX_TOKENS/);
   });
 
   it("throws when the model output is not valid JSON", async () => {
