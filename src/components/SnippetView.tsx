@@ -6,6 +6,7 @@ import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
 import { usePlayer } from "@/context/PlayerProvider";
 import { snippetAudioUrl, segmentTracks } from "@/lib/snippet-audio";
+import RefineTab from "./RefineTab";
 
 interface Segment {
   html: string; // server-rendered + sanitized HTML for this paragraph
@@ -33,6 +34,9 @@ export default function SnippetView({
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
+  // Read = the rendered snippet (refined version when one is active);
+  // Refine = the LLM TTS-prep flow (stream, preview-play, accept/revert).
+  const [tab, setTab] = useState<"read" | "refine">("read");
   const title = snippet.title || "Untitled snippet";
 
   // Playback is owned by the global PlayerProvider (one shared <audio> + the
@@ -130,8 +134,34 @@ export default function SnippetView({
         </button>
       </div>
 
-      {/* Rendered snippet (the only representation shown in the viewer). */}
-      <div ref={bodyRef} className="mt-5">
+      {/* Read | Refine tabs. Read shows the rendered snippet (the refined
+          version when one is active); Refine hosts the LLM TTS-prep flow. */}
+      <div className="mt-4 inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-xs">
+        {(["read", "refine"] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            data-testid={`view-tab-${t}`}
+            onClick={() => setTab(t)}
+            className={`rounded-md px-3 py-1 font-medium transition-colors ${
+              tab === t ? "bg-white text-gray-900 shadow-sm" : "text-gray-500"
+            }`}
+          >
+            {t === "read" ? "Read" : "✨ Refine"}
+          </button>
+        ))}
+      </div>
+
+      {tab === "refine" && (
+        <RefineTab
+          snippetId={snippet.id}
+          title={title}
+          refinedActive={!!snippet.refined_markdown}
+        />
+      )}
+
+      {/* Rendered snippet (the Read tab). */}
+      <div ref={bodyRef} className="mt-5" hidden={tab !== "read"}>
         {segments.length ? (
           <div data-testid="snippet-rendered" className={proseClass}>
             {segments.map((seg, i) => (

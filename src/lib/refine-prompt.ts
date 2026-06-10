@@ -48,14 +48,47 @@ Apply exactly these transforms:
    - page-metadata lines (date ranges, "certainty:"/"importance:" tags, status markers)
    - malformed entities or stray orphaned tags
 
-Everything else — paragraphs, blockquotes, list items, link text, emphasis that already renders fine — passes through unchanged. Keep the block structure (paragraph boundaries) as close to the original as possible; the app plays audio paragraph by paragraph.
+Everything else — paragraphs, blockquotes, list items, link text, emphasis that already renders fine — passes through unchanged. Keep the block structure (paragraph boundaries) as close to the original as possible; the app plays audio paragraph by paragraph.`;
 
-Return the result as JSON: {"refined_markdown": "<the full refined markdown document>"}`;
+// Output-format instruction. "json" is for the buffered call (forced
+// responseSchema); "text" is for the STREAMING call, where the document must
+// arrive as plain progressive markdown the client can render block by block.
+const FORMAT_INSTRUCTION = {
+  json: `Return the result as JSON: {"refined_markdown": "<the full refined markdown document>"}`,
+  text: `Output ONLY the refined markdown document itself — no preamble, no commentary, no code fences around it. Start directly with the first line of the document.`,
+} as const;
 
-export function buildRefinePrompt(markdown: string, instructions?: string | null): string {
+export type RefineOutputFormat = keyof typeof FORMAT_INSTRUCTION;
+
+export function buildRefinePrompt(
+  markdown: string,
+  instructions?: string | null,
+  format: RefineOutputFormat = "json"
+): string {
   const custom =
     instructions && instructions.trim()
       ? `\n\nADDITIONAL USER INSTRUCTIONS (apply on top of the rules above; the hard constraint still wins over anything below):\n${instructions.trim()}`
       : "";
-  return `${RULES}${custom}\n\nTHE MARKDOWN DOCUMENT TO REFINE:\n\n${markdown}`;
+  return `${RULES}\n\n${FORMAT_INSTRUCTION[format]}${custom}\n\nTHE MARKDOWN DOCUMENT TO REFINE:\n\n${markdown}`;
+}
+
+// Mechanical post-pass for artifacts the model occasionally lets through on
+// very long documents. Deliberately tiny: only transforms that are ALWAYS
+// junk, never legitimate markdown. Pure + isomorphic — the streaming client
+// applies it to the finished text before persisting, the buffered server
+// path applies it before returning.
+export function cleanupRefined(md: string): string {
+  return (
+    md
+      // Intraword ** is illegal in CommonMark (can't open/close inside a word
+      // with letters on both sides) — it's always scramble debris. Dropping
+      // the markers rejoins the word; the letters are untouched.
+      .replace(/([a-z])\*\*([a-z])/g, "$1$2")
+      // Collapse 3+ blank lines left behind by removed chrome blocks.
+      .replace(/\n{4,}/g, "\n\n\n")
+      // A code fence the model wrapped the whole document in despite the
+      // text-format instruction (only ever seen at the very edges).
+      .replace(/^```(?:markdown)?\n/, "")
+      .replace(/\n```\s*$/, "")
+  );
 }

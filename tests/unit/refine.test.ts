@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { refineMarkdown, resetRefineAuthCache } from "@/lib/refine";
+import { refineMarkdown, streamRefineMarkdown, resetRefineAuthCache } from "@/lib/refine";
 import { REFINE_PROMPT_VERSION } from "@/lib/refine-prompt";
 import { GoogleAuth } from "google-auth-library";
 
@@ -139,5 +139,100 @@ describe("refineMarkdown — Gemini call shape + post-processing", () => {
       )
     );
     await expect(refineMarkdown("# Hi")).rejects.toThrow();
+  });
+});
+
+describe("streamRefineMarkdown — SSE streaming", () => {
+  const fetchSpy = vi.fn();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    resetRefineAuthCache();
+    vi.mocked(GoogleAuth).mockImplementation(function () {
+      return {
+        getClient: vi.fn().mockResolvedValue({
+          getAccessToken: vi.fn().mockResolvedValue({ token: "tok-123" }),
+        }),
+        getProjectId: vi.fn().mockResolvedValue("proj-test"),
+      } as unknown as GoogleAuth;
+    });
+    vi.stubGlobal("fetch", fetchSpy);
+    vi.stubEnv("GOOGLE_APPLICATION_CREDENTIALS_JSON", "");
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  function sseBody(events: object[]): ReadableStream<Uint8Array> {
+    const enc = new TextEncoder();
+    return new ReadableStream({
+      start(controller) {
+        for (const e of events) controller.enqueue(enc.encode(`data: ${JSON.stringify(e)}\n\n`));
+        controller.close();
+      },
+    });
+  }
+
+  async function readAll(stream: ReadableStream<Uint8Array>): Promise<string> {
+    const reader = stream.getReader();
+    const dec = new TextDecoder();
+    let out = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      out += dec.decode(value, { stream: true });
+    }
+    return out;
+  }
+
+  it("hits streamGenerateContent with the TEXT-format prompt (no responseSchema) and thinking off", async () => {
+    fetchSpy.mockResolvedValue(
+      new Response(sseBody([
+        { candidates: [{ content: { parts: [{ text: "Title: Hi\n\n" }] } }] },
+        { candidates: [{ content: { parts: [{ text: "Body." }] }, finishReason: "STOP" }] },
+      ]), { status: 200 })
+    );
+
+    const text = await readAll(await streamRefineMarkdown("# Hi"));
+    expect(text).toBe("Title: Hi\n\nBody.");
+
+    const [url, init] = fetchSpy.mock.calls[0];
+    expect(String(url)).toContain("streamGenerateContent?alt=sse");
+    const body = JSON.parse(init.body);
+    expect(body.generationConfig.responseSchema).toBeUndefined();
+    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 0 });
+    expect(body.contents[0].parts[0].text).toContain("Output ONLY the refined markdown");
+  });
+
+  it("calls onComplete with the full text before closing", async () => {
+    fetchSpy.mockResolvedValue(
+      new Response(sseBody([
+        { candidates: [{ content: { parts: [{ text: "A" }] } }] },
+        { candidates: [{ content: { parts: [{ text: "B" }] }, finishReason: "STOP" }] },
+      ]), { status: 200 })
+    );
+    const onComplete = vi.fn();
+    await readAll(await streamRefineMarkdown("# Hi", { onComplete }));
+    expect(onComplete).toHaveBeenCalledWith("AB");
+  });
+
+  it("errors the stream on a non-STOP finishReason", async () => {
+    fetchSpy.mockResolvedValue(
+      new Response(sseBody([
+        { candidates: [{ content: { parts: [{ text: "trunc" }] }, finishReason: "MAX_TOKENS" }] },
+      ]), { status: 200 })
+    );
+    await expect(readAll(await streamRefineMarkdown("# Hi"))).rejects.toThrow(/MAX_TOKENS/);
+  });
+
+  it("skips thought parts", async () => {
+    fetchSpy.mockResolvedValue(
+      new Response(sseBody([
+        { candidates: [{ content: { parts: [{ text: "thinking…", thought: true }, { text: "Real" }] }, finishReason: "STOP" }] },
+      ]), { status: 200 })
+    );
+    expect(await readAll(await streamRefineMarkdown("# Hi"))).toBe("Real");
   });
 });
