@@ -49,6 +49,7 @@ export type TelemetryEvent =
   | "link.saved"
   | "snippet.saved"
   | "snippet.played"
+  | "snippet.refined"
   | "share.sent"
   | "share.accepted"
   | "share.rejected"

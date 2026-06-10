@@ -8,6 +8,8 @@ import "prismjs/components/prism-markdown";
 import { htmlToMarkdown } from "@/lib/html-to-markdown";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { markdownToSpeakableText } from "@/lib/speakable-text";
+import { readingMarkdown } from "@/lib/reading-markdown";
+import { REFINE_PROMPT_VERSION } from "@/lib/refine-prompt";
 import { suggestTitleFromBody } from "@/lib/snippet-stats";
 import { trackEvent, breadcrumb } from "@/lib/telemetry";
 import { apiFetch } from "@/lib/api-fetch";
@@ -40,6 +42,9 @@ export interface EditorInitial {
   title: string;
   body_markdown: string;
   speech_text: string | null;
+  // LLM-refined TTS-friendly markdown (null = unrefined). body_markdown stays
+  // canonical; when present this drives display + speech (reading-markdown.ts).
+  refined_markdown: string | null;
   raw_html: string | null;
 }
 
@@ -76,6 +81,18 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
   const [sourceUrl, setSourceUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // "Refine with LLM" (Speech tab). The accepted refinement is persisted
+  // immediately on Accept (its own PATCH — independent of Save), so the modal
+  // flow is self-contained: refine -> preview -> accept/discard.
+  const [refinedMarkdown, setRefinedMarkdown] = useState<string | null>(
+    initial?.refined_markdown ?? null
+  );
+  const [refineOpen, setRefineOpen] = useState(false);
+  const [refineBusy, setRefineBusy] = useState(false);
+  const [refineError, setRefineError] = useState<string | null>(null);
+  const [refineInstructions, setRefineInstructions] = useState("");
+  const [refinePreview, setRefinePreview] = useState<string | null>(null);
 
   const bodyRef = useRef<HTMLTextAreaElement>(null);
 
@@ -128,8 +145,12 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
   const displayTitle = titleDirty ? title : suggestTitleFromBody(body);
 
   // What the Speech panel shows: the explicit override once edited, otherwise
-  // text derived live from the current markdown.
-  const displaySpeech = speechDirty ? speechText : markdownToSpeakableText(body);
+  // text derived live from the ACTIVELY-READ markdown — the accepted LLM
+  // refinement when one exists, else the current body (same rule as playback,
+  // see reading-markdown.ts).
+  const displaySpeech = speechDirty
+    ? speechText
+    : markdownToSpeakableText(readingMarkdown({ body_markdown: body, refined_markdown: refinedMarkdown }));
 
   // Capture pasted rich content: convert HTML -> Markdown for the editor and
   // stash the original HTML as the immutable archive.
@@ -171,6 +192,84 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       setBody(htmlToMarkdown(rawHtml));
     }
     setMode(next);
+  }
+
+  // Ask the server for a TTS-friendly refinement of the CANONICAL body.
+  // Preview-only: nothing persists until Accept.
+  async function handleRefineRun() {
+    setRefineBusy(true);
+    setRefineError(null);
+    logAction("refine_start", { customInstructions: !!refineInstructions.trim() });
+    try {
+      const res = await apiFetch(`/api/snippets/${initial!.id}/refine`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ instructions: refineInstructions.trim() || undefined }),
+      });
+      if (!res.ok) throw new Error("refine failed");
+      const json = await res.json();
+      setRefinePreview(json.refined_markdown);
+      logAction("refine_preview", { chars: json.refined_markdown.length });
+    } catch {
+      logAction("refine_fail", {});
+      setRefineError("Refinement failed. Try again.");
+    } finally {
+      setRefineBusy(false);
+    }
+  }
+
+  // Accept = persist the refinement right away (its own PATCH; body_markdown is
+  // untouched). Playback + the view page pick it up immediately.
+  async function handleRefineAccept() {
+    if (refinePreview == null) return;
+    setRefineBusy(true);
+    setRefineError(null);
+    try {
+      const res = await apiFetch(`/api/snippets/${initial!.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          refined_markdown: refinePreview,
+          refine_prompt_version: REFINE_PROMPT_VERSION,
+        }),
+      });
+      if (!res.ok) throw new Error("accept failed");
+      setRefinedMarkdown(refinePreview);
+      setRefinePreview(null);
+      setRefineOpen(false);
+      // Metadata only — never the content.
+      trackEvent("snippet.refined", {
+        promptVersion: REFINE_PROMPT_VERSION,
+        customInstructions: !!refineInstructions.trim(),
+      });
+      // No router.refresh(): client state is authoritative on this screen, and
+      // the view page does a fresh server read on navigation anyway. A refresh
+      // here races (and aborts) an immediate navigation.
+    } catch {
+      setRefineError("Couldn't save the refinement. Try again.");
+    } finally {
+      setRefineBusy(false);
+    }
+  }
+
+  // Revert = clear the stored refinement; the original body drives display +
+  // audio again (and its previously generated audio is still cached).
+  async function handleRefineRevert() {
+    setRefineBusy(true);
+    try {
+      const res = await apiFetch(`/api/snippets/${initial!.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refined_markdown: null }),
+      });
+      if (!res.ok) throw new Error("revert failed");
+      setRefinedMarkdown(null);
+      logAction("refine_revert", {});
+    } catch {
+      setRefineError("Couldn't revert. Try again.");
+    } finally {
+      setRefineBusy(false);
+    }
   }
 
   async function handleSave() {
@@ -375,6 +474,53 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
           >
             ↻ Regenerate from Markdown
           </button>
+
+          {/* Refine with LLM — only for saved snippets (the server refines the
+              persisted canonical body). */}
+          {isEdit && (
+            <div className="mt-4 rounded-lg border border-gray-200 bg-white p-3">
+              {refinedMarkdown ? (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs text-gray-600">
+                    ✓ Refined version active — playback and the reading view use
+                    it. The original text is untouched.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleRefineRevert}
+                    disabled={refineBusy}
+                    data-testid="refine-revert"
+                    className="shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                  >
+                    Revert to original
+                  </button>
+                </div>
+              ) : (
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs text-gray-500">
+                    Let an LLM prep this snippet for listening — headers become
+                    “Title: …”, code blocks get summarized, broken formatting is
+                    repaired. Your words are never changed.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setRefineOpen(true);
+                      setRefineError(null);
+                      setRefinePreview(null);
+                    }}
+                    data-testid="snippet-refine"
+                    className="shrink-0 rounded-lg bg-violet-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-violet-700"
+                  >
+                    ✨ Refine with LLM
+                  </button>
+                </div>
+              )}
+              {refineError && !refineOpen && (
+                <p className="mt-2 text-xs text-red-600">{refineError}</p>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -391,6 +537,95 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
         />
       )}
 
+      {/* Refine-with-LLM modal: optional custom instructions -> preview ->
+          accept/discard. z-50 sits above the MiniPlayer (z-40). */}
+      {refineOpen && (
+        <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-4 sm:items-center">
+          <div
+            data-testid="refine-modal"
+            className="max-h-[85vh] w-full max-w-lg overflow-y-auto rounded-2xl bg-white p-4 shadow-xl"
+          >
+            <h2 className="text-base font-semibold text-gray-900">Refine for listening</h2>
+
+            {refinePreview == null ? (
+              <>
+                <p className="mt-1 text-xs text-gray-500">
+                  The LLM prepares the snippet for text-to-speech: header cues,
+                  code-block summaries, identifier shorthands, formatting repair.
+                  Your prose is preserved verbatim. You’ll review the result
+                  before anything is saved.
+                </p>
+                <label className="mt-3 block text-xs font-medium text-gray-700">
+                  Extra instructions for this snippet (optional)
+                </label>
+                <textarea
+                  value={refineInstructions}
+                  onChange={(e) => setRefineInstructions(e.target.value)}
+                  placeholder="e.g. Skip the footnotes section entirely."
+                  data-testid="refine-instructions"
+                  className="mt-1 h-20 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+                />
+                {refineError && <p className="mt-2 text-sm text-red-600">{refineError}</p>}
+                <div className="mt-3 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRefineOpen(false)}
+                    disabled={refineBusy}
+                    data-testid="refine-cancel"
+                    className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRefineRun}
+                    disabled={refineBusy}
+                    data-testid="refine-run"
+                    className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 hover:bg-violet-700"
+                  >
+                    {refineBusy ? "Refining…" : "Refine"}
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="mt-1 text-xs text-gray-500">
+                  Review the refined version. Accept to use it for playback and
+                  reading (your original text stays intact and you can revert
+                  anytime), or discard to keep things as they are.
+                </p>
+                <pre
+                  data-testid="refine-preview"
+                  className="mt-3 max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-gray-200 bg-gray-50 p-3 font-mono text-xs leading-5 text-gray-800"
+                >
+                  {refinePreview}
+                </pre>
+                {refineError && <p className="mt-2 text-sm text-red-600">{refineError}</p>}
+                <div className="mt-3 flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setRefinePreview(null)}
+                    disabled={refineBusy}
+                    data-testid="refine-discard"
+                    className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                  >
+                    Discard
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleRefineAccept}
+                    disabled={refineBusy}
+                    data-testid="refine-accept"
+                    className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 hover:bg-violet-700"
+                  >
+                    {refineBusy ? "Saving…" : "Accept"}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
