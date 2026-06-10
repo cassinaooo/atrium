@@ -27,6 +27,7 @@ export default async function EditSnippetPage({
             title: snippet.title,
             body_markdown: snippet.body_markdown,
             speech_text: snippet.speech_text,
+            refined_markdown: snippet.refined_markdown,
             raw_html: snippet.raw_html,
           }}
         />

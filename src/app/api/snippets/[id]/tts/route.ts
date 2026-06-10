@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { getSnippet } from "@/lib/snippets-db";
 import { streamSpeechFmp4, synthesizeSpeech, DEFAULT_VOICE, TTS_MODEL, type StreamMarks } from "@/lib/tts";
 import { audioCacheKey, getCachedAudio, putCachedAudio, spokenTextForSnippet } from "@/lib/audio-cache";
+import { readingMarkdown } from "@/lib/reading-markdown";
 import { bufferedAudioResponse, wantsBufferedAudio, streamAudioHeaders } from "@/lib/tts-http";
 import { segmentMarkdown } from "@/lib/markdown-segments";
 import { logger } from "@/lib/logger";
@@ -41,12 +42,13 @@ export const GET = withLogging(async (req, ctx) => {
 
   // ?seg=N → speak only paragraph N (for paragraph-by-paragraph playback). The
   // segmenter is shared with the view page so its ?v= cache token matches this
-  // key. Otherwise speak the whole snippet (override-aware).
+  // key — both segment the ACTIVELY-READ markdown (refined when present, see
+  // reading-markdown.ts). Otherwise speak the whole snippet (override-aware).
   const segParam = new URL(req.url).searchParams.get("seg");
   let text: string;
   if (segParam !== null) {
     const i = Number(segParam);
-    const segments = segmentMarkdown(snippet.body_markdown);
+    const segments = segmentMarkdown(readingMarkdown(snippet));
     if (!Number.isInteger(i) || i < 0 || i >= segments.length) {
       return NextResponse.json({ error: "No such segment" }, { status: 400 });
     }

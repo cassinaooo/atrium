@@ -1,7 +1,11 @@
-import { GoogleAuth } from "google-auth-library";
 import { markdownToSpeakableText } from "./speakable-text";
 import { TTS_MODEL, DEFAULT_VOICE } from "./tts-config";
 import { pcmToFmp4, createFmp4Streamer } from "./fmp4";
+import {
+  resolveProjectAndToken,
+  vertexModelEndpoint,
+  resetVertexAuthCache,
+} from "./vertex-auth";
 
 // Re-export so server callers (the TTS route) have one import surface. The
 // browser editor imports markdownToSpeakableText from "./speakable-text"
@@ -12,11 +16,6 @@ export { TTS_MODEL, DEFAULT_VOICE };
 
 // --- Configuration -------------------------------------------------------
 
-const LOCATION = process.env.VERTEX_LOCATION ?? "us-central1";
-const FALLBACK_PROJECT = "reader-app-496702";
-
-const SCOPE = "https://www.googleapis.com/auth/cloud-platform";
-
 // Audio output. The model returns raw PCM; we encode to AAC-LC in a FRAGMENTED
 // MP4 (vendored vo-aacenc WASM, see fmp4.ts). This is the one format that
 // streams on iOS (ManagedMediaSource) AND Android (MSE) AND plays in a native
@@ -24,63 +23,14 @@ const SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 
 // --- Auth ----------------------------------------------------------------
 
-// Two credential paths:
-//  - Deployed (Vercel): GOOGLE_APPLICATION_CREDENTIALS_JSON = the raw
-//    service-account JSON key (wired in from Secret Manager via terraform).
-//  - Local dev: Application Default Credentials (the VM's `gcloud` identity).
-//
-// Memoized at module scope: google-auth-library caches the minted access token
-// ON the auth/client instance (auto-refreshing ~5 min before expiry), so reusing
-// one GoogleAuth across warm invocations skips a ~100-300ms token mint per call.
-// Lazy (not warmed at import) so it never does network I/O at module load. Resets
-// on cold start, as you'd expect on serverless.
-let cachedAuth: { auth: GoogleAuth; projectFromKey?: string } | undefined;
-
-function resolveAuth(): { auth: GoogleAuth; projectFromKey?: string } {
-  if (cachedAuth) return cachedAuth;
-  const raw = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
-  if (raw && raw.trim()) {
-    const credentials = JSON.parse(raw);
-    cachedAuth = {
-      auth: new GoogleAuth({ credentials, scopes: SCOPE }),
-      projectFromKey: credentials.project_id,
-    };
-  } else {
-    cachedAuth = { auth: new GoogleAuth({ scopes: SCOPE }) };
-  }
-  return cachedAuth;
-}
-
-// Test-only: drop the memoized auth so each case starts clean.
+// Auth/endpoint plumbing lives in vertex-auth.ts (shared with refine.ts).
+// Test-only alias kept so existing tests keep their import surface.
 export function resetTtsAuthCache(): void {
-  cachedAuth = undefined;
-}
-
-async function getAccessToken(auth: GoogleAuth): Promise<string> {
-  const client = await auth.getClient();
-  const { token } = await client.getAccessToken();
-  if (!token) throw new Error("Failed to obtain a Google access token for TTS");
-  return token;
-}
-
-// --- Shared Vertex call building -----------------------------------------
-
-async function resolveProjectAndToken(): Promise<{ project: string; token: string }> {
-  const { auth, projectFromKey } = resolveAuth();
-  const project =
-    process.env.VERTEX_PROJECT_ID ||
-    projectFromKey ||
-    (await auth.getProjectId().catch(() => undefined)) ||
-    FALLBACK_PROJECT;
-  const token = await getAccessToken(auth);
-  return { project, token };
+  resetVertexAuthCache();
 }
 
 function vertexEndpoint(project: string, op: string): string {
-  return (
-    `https://${LOCATION}-aiplatform.googleapis.com/v1/projects/${project}` +
-    `/locations/${LOCATION}/publishers/google/models/${TTS_MODEL}:${op}`
-  );
+  return vertexModelEndpoint(project, TTS_MODEL, op);
 }
 
 function ttsRequestBody(text: string, voice: string) {

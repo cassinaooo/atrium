@@ -10,8 +10,15 @@ export interface Snippet {
   title: string;
   body_markdown: string;
   // Optional plain-text override of what TTS reads aloud. NULL = derive from
-  // body_markdown at play time. Edited on the snippet's Edit screen.
+  // the actively-read markdown at play time. Edited on the snippet's Edit screen.
   speech_text: string | null;
+  // Optional LLM-refined TTS-friendly markdown ("Refine with LLM"). NULL =
+  // unrefined. body_markdown stays canonical; when present this drives display
+  // AND speech (see reading-markdown.ts). Revert = null. Cleared automatically
+  // when body_markdown is edited (the refinement described the old body).
+  refined_markdown: string | null;
+  refined_at: string | null;
+  refine_prompt_version: string | null;
   // Immutable archive of the originally-pasted HTML. UNTRUSTED — never render.
   raw_html: string | null;
   source_url: string | null;
@@ -154,7 +161,20 @@ export async function createSnippet(
 export async function updateSnippet(
   googleId: string,
   id: string,
-  patch: Partial<Pick<Snippet, "title" | "body_markdown" | "speech_text" | "raw_html" | "archival_status" | "position">>
+  patch: Partial<
+    Pick<
+      Snippet,
+      | "title"
+      | "body_markdown"
+      | "speech_text"
+      | "refined_markdown"
+      | "refined_at"
+      | "refine_prompt_version"
+      | "raw_html"
+      | "archival_status"
+      | "position"
+    >
+  >
 ): Promise<void> {
   const db = createServiceClient();
   const start = Date.now();
