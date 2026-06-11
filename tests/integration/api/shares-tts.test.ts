@@ -43,7 +43,7 @@ const SNIPPET_SHARE: Share = {
   recipient_email: "test@test.com",
   recipient_user_id: "u1",
   item_type: "snippet",
-  payload: { title: "T", body_markdown: "Hello **world**", speech_text: null, raw_html: null, source_url: null },
+  payload: { title: "T", body_markdown: "Hello **world**", speech_text: null, refined_markdown: null, refine_prompt_version: null, raw_html: null, source_url: null },
   status: "received",
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
@@ -85,6 +85,25 @@ describe("GET /api/shares/[id]/tts", () => {
     expect(putCachedAudio).toHaveBeenCalledTimes(1);
   });
 
+  it("speaks the SENDER'S REFINED text when the payload carries one (cache hit with sender)", async () => {
+    vi.mocked(getShareForRecipient).mockResolvedValueOnce({
+      ...SNIPPET_SHARE,
+      payload: {
+        ...SNIPPET_SHARE.payload,
+        refined_markdown: "Title: T\n\nHello world refined",
+        refine_prompt_version: "v3",
+      },
+    });
+    const res = await GET(req(), CTX);
+    expect(res.status).toBe(200);
+    await res.arrayBuffer();
+    // The spoken text derives from the refined markdown (reading-markdown.ts),
+    // so the cache key matches the sender's refined audio.
+    const spoken = vi.mocked(streamSpeechFmp4).mock.calls[0][0];
+    expect(spoken).toContain("Hello world refined");
+    expect(spoken).toContain("Title: T");
+  });
+
   it("synthesizes buffered (iOS/Range) on a miss via synthesizeSpeech, then caches", async () => {
     const res = await GET(new Request(`http://localhost:3000/api/shares/${ID}/tts?buffered=1`), CTX);
     expect(res.status).toBe(200);
@@ -98,7 +117,7 @@ describe("GET /api/shares/[id]/tts", () => {
   it("400 when the snippet has no spoken text", async () => {
     vi.mocked(getShareForRecipient).mockResolvedValueOnce({
       ...SNIPPET_SHARE,
-      payload: { title: "Empty", body_markdown: "", speech_text: null, raw_html: null, source_url: null },
+      payload: { title: "Empty", body_markdown: "", speech_text: null, refined_markdown: null, refine_prompt_version: null, raw_html: null, source_url: null },
     });
     const res = await GET(req(), CTX);
     expect(res.status).toBe(400);

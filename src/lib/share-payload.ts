@@ -25,6 +25,13 @@ export interface SnippetPayload {
   // Copied verbatim so the content-addressed TTS cache (sha256 of
   // model+voice+spoken-text) hits the sender's already-generated audio.
   speech_text: string | null;
+  // The sender's LLM refinement rides along: the spoken text — and therefore
+  // the cache key — derives from the refined text when present (see
+  // reading-markdown.ts), so the recipient hears the sender's TTS-prepped
+  // audio as a cache hit instead of the raw paste. They can revert/re-refine
+  // their own copy after accepting.
+  refined_markdown: string | null;
+  refine_prompt_version: string | null;
   raw_html: string | null;
   source_url: string | null;
 }
@@ -67,6 +74,8 @@ export function buildSnippetPayload(snippet: Snippet): SnippetPayload {
     title: snippet.title,
     body_markdown: snippet.body_markdown,
     speech_text: snippet.speech_text,
+    refined_markdown: snippet.refined_markdown,
+    refine_prompt_version: snippet.refine_prompt_version,
     raw_html: snippet.raw_html,
     source_url: snippet.source_url,
   };
