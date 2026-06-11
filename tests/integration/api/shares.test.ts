@@ -48,7 +48,7 @@ beforeEach(() => {
   vi.mocked(createShare).mockResolvedValue({ ok: true, status: "received", recipientName: "Bob" });
   vi.mocked(getReceivedShares).mockResolvedValue([]);
   vi.mocked(lookupRecipient).mockResolvedValue({ exists: true, name: "Bob", avatarUrl: null });
-  vi.mocked(acceptShare).mockResolvedValue({ itemType: "snippet" });
+  vi.mocked(acceptShare).mockResolvedValue({ itemType: "snippet", deduped: false });
   vi.mocked(rejectShare).mockResolvedValue(true);
 });
 
