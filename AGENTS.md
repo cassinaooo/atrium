@@ -275,10 +275,14 @@ items).
 (`createShare` → `received`), `POST /api/shares` fires a **Web Push** to the
 recipient's registered browsers — text **verbatim**: `"{name} shared a
 {snippet|link} with you: {title}"` (`formatShareNotification`; `{name}` is the
-sender's first name). `PushRegistrar` (root layout) subscribes the browser
-(permission → `pushManager.subscribe` → `POST /api/push/subscribe`) using the
-public key from `GET /api/push/vapid`; `public/sw.js`'s `push` handler calls
-`showNotification(title)`. Push is **best-effort and never fails the share**:
+sender's first name). The browser subscribes via the **`src/lib/push-client.ts`**
+seam (`pushManager.subscribe` → `POST /api/push/subscribe`, public key from
+`GET /api/push/vapid`); `public/sw.js`'s `push` handler calls
+`showNotification(title)`. **Permission is requested explicitly** — from the
+pre-permission explainer ("Allow") or Settings → Save, **never on load**;
+`PushRegistrar` (root layout) only RE-SYNCS an already-granted subscription. See
+the **Notification settings + explainer** section below. Push is **best-effort
+and never fails the share**:
 no VAPID keys → `push.ts` no-ops; a `404/410` from the push service prunes the
 dead subscription. **Pending shares don't push** (no account/subscription yet —
 they surface in the tab on claim-at-signin). Keys are `VAPID_PUBLIC_KEY` /
@@ -288,6 +292,25 @@ absent locally = no-op). Real OS-notification delivery is **device-only** (no
 FCM/autopush in CI, like background audio); Vitest covers the exact text + send
 + prune, and `notifications.spec.ts` stubs `pushManager.subscribe` to assert the
 subscribe→DB wiring.
+
+**Notification settings + explainer.** Settings has a **data-driven** Notifications
+section (`src/lib/notification-types.ts` `NOTIFICATION_TYPES`, today one entry:
+"Shared with me" / "Content sent by friends") — a toggle per type; the OS prompt
+fires **only on Save**, never on toggle. A pre-permission **"Enable notifications?"**
+modal (`NotificationExplainer`) shows BEFORE the OS API is ever called: **Allow**
+→ real OS request + subscribe, **Deny** → dismiss without asking. It surfaces once
+on **Home** (while `Notification.permission==='default'`) and once more in the
+**Shared** tab if not-granted **and** ≥1 share received — gated by `localStorage`
+flags (`NotificationExplainerGate` + pure `shouldShowExplainer`/`decideSaveAction`
+in `src/lib/notification-gating.ts`). **OS-denied is a dead end by design** — once
+denied, `requestPermission()` no-ops and there's no web API to deep-link into
+browser/OS settings (Android Chrome tab AND installed PWA), so we show generic
+recovery guidance (`NotificationDeniedGuidance`) instead of a broken toggle. Prefs
+are **client-only** (localStorage, subscribe-gated): the single type maps 1:1 to
+the only push, so off→`unsubscribeFromPush`, on+Save→subscribe. A second type would
+need server-side per-type send-gating. Tested in
+`tests/integration/ui/notification-prompt.spec.ts` (stub `Notification.permission`
++ `requestPermission` via `addInitScript`) + Vitest for the pure gating/storage.
 
 **Audio player (client):** a global `PlayerProvider` in the root layout
 (`src/app/layout.tsx`) owns one shared `<audio>` + an imperative MSE/native
