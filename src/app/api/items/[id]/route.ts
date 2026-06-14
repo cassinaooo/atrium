@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { updateItem, deleteItem, type ArchivalStatus } from "@/lib/db";
+import { updateItem, deleteItem, getTopPosition, type ArchivalStatus } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
 
@@ -29,6 +29,14 @@ export const PATCH = withLogging(async (req, ctx) => {
 
   if (Object.keys(patch).length === 0) {
     return NextResponse.json({ error: "No valid fields to update" }, { status: 400 });
+  }
+
+  // Restoring from the archive (status -> active) should drop the item at the
+  // TOP of the active list — exactly where a freshly-saved link lands — rather
+  // than wherever its stale pre-archive position would bury it. Reuse the same
+  // getTopPosition mechanism; skip it if the caller set an explicit position.
+  if (patch.archival_status === "active" && typeof patch.position !== "number") {
+    patch.position = await getTopPosition(session.user.id);
   }
 
   logger.info("item.patch", { fields: Object.keys(patch) });

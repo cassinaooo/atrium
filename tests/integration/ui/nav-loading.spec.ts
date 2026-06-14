@@ -48,9 +48,25 @@ test.describe("Top bar + loading states (PR3)", () => {
 
     await page.goto("/");
     // Skeleton appears before the data resolves…
-    await expect(page.getByTestId("list-skeleton")).toBeVisible({ timeout: 20_000 });
+    const skeleton = page.getByTestId("list-skeleton");
+    await expect(skeleton).toBeVisible({ timeout: 20_000 });
+    // …driven by the dialed-up `skeleton-pulse` animation, not Tailwind's stock
+    // `animate-pulse` (verifies the custom CSS actually compiled + applied), and
+    // anchored to the document-timeline origin (startTime 0) by SkeletonPulseSync
+    // so the loading.tsx → client-list handoff doesn't restart the pulse.
+    const pulse = await skeleton
+      .locator(":scope > div")
+      .first()
+      .evaluate((el) => {
+        const a = el.getAnimations().find(
+          (x) => (x as CSSAnimation).animationName === "skeleton-pulse",
+        );
+        return { name: (a as CSSAnimation)?.animationName, startTime: a?.startTime };
+      });
+    expect(pulse.name).toBe("skeleton-pulse");
+    expect(pulse.startTime).toBe(0);
     // …then the real card replaces it.
     await expect(page.getByTestId("item-card").first()).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId("list-skeleton")).toHaveCount(0);
+    await expect(skeleton).toHaveCount(0);
   });
 });

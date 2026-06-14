@@ -3,8 +3,10 @@ import { Geist } from "next/font/google";
 import "./globals.css";
 import { PlayerProvider } from "@/context/PlayerProvider";
 import { ShareProvider } from "@/context/ShareProvider";
+import { ConfirmProvider } from "@/context/ConfirmProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
 import PushRegistrar from "@/components/PushRegistrar";
+import SkeletonPulseSync from "@/components/SkeletonPulseSync";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
 
@@ -39,15 +41,21 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${geist.variable} h-full overflow-x-hidden`}>
       <body className="h-full font-sans antialiased overflow-x-hidden">
-        <PlayerProvider>
-          <ShareProvider>{children}</ShareProvider>
-        </PlayerProvider>
+        <ConfirmProvider>
+          <PlayerProvider>
+            <ShareProvider>{children}</ShareProvider>
+          </PlayerProvider>
+        </ConfirmProvider>
         {/* Client instrumentation: forward Web Vitals through the telemetry seam
             (→ Sentry logs). No-op without a Sentry DSN. */}
         <WebVitalsReporter />
         {/* Registers this browser for Web Push (incoming-share notifications).
             No-op without push support / a configured VAPID key / permission. */}
         <PushRegistrar />
+        {/* Anchor every skeleton pulse to the document timeline so the
+            loading.tsx → client-list skeleton handoff doesn't restart (flash)
+            the animation on remount. */}
+        <SkeletonPulseSync />
         <script dangerouslySetInnerHTML={{ __html: `
           if ('serviceWorker' in navigator) {
             navigator.serviceWorker.register('/sw.js');

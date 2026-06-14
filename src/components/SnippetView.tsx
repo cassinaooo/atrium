@@ -6,12 +6,13 @@ import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
 import { usePlayer } from "@/context/PlayerProvider";
 import { useShare } from "@/context/ShareProvider";
+import { useConfirm } from "@/context/ConfirmProvider";
 import { snippetAudioUrl, segmentTracks } from "@/lib/snippet-audio";
 import { segmentMarkdown } from "@/lib/markdown-segments";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
 import { apiFetch } from "@/lib/api-fetch";
-import { trackEvent } from "@/lib/telemetry";
+import { trackEvent, captureError } from "@/lib/telemetry";
 
 interface Segment {
   html: string; // server-rendered + sanitized HTML for this paragraph
@@ -57,6 +58,7 @@ export default function SnippetView({
   // below (current track index === highlighted paragraph).
   const { state, playQueue, playSnippet, goTo } = usePlayer();
   const { openShare } = useShare();
+  const confirm = useConfirm();
 
   const tracks = segmentTracks(snippet.id, title, segments);
 
@@ -170,13 +172,26 @@ export default function SnippetView({
       }
       if (!acc.trim()) throw new Error("empty refinement");
       await apply(cleanupRefined(acc));
-    } catch {
+    } catch (err) {
       if (abort.signal.aborted) {
         // User cancelled: clean exit, nothing persisted.
         setStreamText("");
         setPhase("idle");
         return;
       }
+      // The refine STREAM dropped mid-download (a flaky mobile connection is
+      // the reported trigger). This is a Sentry blind spot by construction:
+      // apiFetch only saw the 200 (the break happens while reading the body),
+      // and the server's onRequestError can't see a post-200 failure. Capture
+      // it explicitly — this is the "failed partway" the report was about.
+      // (A PATCH failure inside apply() is handled there and never reaches here.)
+      captureError(err, {
+        context: "snippet.refine.stream",
+        snippetId: snippet.id,
+        partial: !!acc.trim(),
+        chars: acc.length,
+        iteration: iterate,
+      });
       setRefineError(
         acc.trim()
           ? "Refinement failed partway — nothing was saved."
@@ -193,28 +208,54 @@ export default function SnippetView({
   // until the refreshed props arrive, so there's no flash of stale content).
   async function apply(cleaned: string) {
     setPhase("applying");
-    const res = await apiFetch(`/api/snippets/${snippet.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        refined_markdown: cleaned,
-        refine_prompt_version: promptVersionRef.current,
-      }),
-    });
-    if (!res.ok) {
-      setRefineError("Couldn't save the refinement — your original is untouched.");
-      setPhase("error");
-      return;
+    // The refinement is already produced; the only thing between here and a
+    // saved result is this PATCH. A single attempt can drop on a flaky mobile
+    // connection — the silent loss the report was about — so retry a few times
+    // with a short backoff before giving up. (The server ALSO persists on
+    // stream completion, so this is the client-side confirmation/fallback; the
+    // write is idempotent.) A 4xx won't improve on retry, so stop on those.
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 400 * attempt));
+      try {
+        const res = await apiFetch(`/api/snippets/${snippet.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            refined_markdown: cleaned,
+            refine_prompt_version: promptVersionRef.current,
+          }),
+        });
+        if (res.ok) {
+          appliedTextRef.current = cleaned;
+          trackEvent("snippet.refined", {
+            promptVersion: promptVersionRef.current,
+            customInstructions: !!instructions.trim(),
+            iteration: iterate,
+          });
+          setInstructions("");
+          setIterate(false);
+          router.refresh();
+          return;
+        }
+        lastErr = new Error(`HTTP ${res.status} PATCH /api/snippets/[id]`);
+        if (res.status < 500) break; // client error: retrying won't help
+      } catch (err) {
+        lastErr = err; // network-level failure — worth another attempt
+      }
     }
-    appliedTextRef.current = cleaned;
-    trackEvent("snippet.refined", {
+    // Every attempt failed. The server-side persist (onComplete) has very
+    // likely already saved this exact text, so the original is untouched and a
+    // reload will show the refined version — but the client save itself failed,
+    // which is the reported blind spot, so capture it.
+    captureError(lastErr, {
+      context: "snippet.refine.apply",
+      snippetId: snippet.id,
       promptVersion: promptVersionRef.current,
-      customInstructions: !!instructions.trim(),
       iteration: iterate,
     });
-    setInstructions("");
-    setIterate(false);
-    router.refresh();
+    setRefineError("Couldn't save the refinement — your original is untouched.");
+    setPhase("error");
   }
 
   async function revert() {
@@ -279,6 +320,12 @@ export default function SnippetView({
   }
 
   async function remove() {
+    const ok = await confirm({
+      title: "Delete this snippet?",
+      message: "This permanently removes it from your list and can't be undone.",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     setBusy(true);
     await fetch(`/api/snippets/${snippet.id}`, { method: "DELETE" });
     router.push("/snippets");

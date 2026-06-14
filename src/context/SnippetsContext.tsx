@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import type { Snippet } from "@/lib/snippets-db";
 import { apiFetch } from "@/lib/api-fetch";
+import { useConfirm } from "@/context/ConfirmProvider";
 
 export type SnippetsView = "active" | "archived";
 
@@ -38,6 +39,7 @@ export function SnippetsProvider({
   const [snippets, setSnippets] = useState<Snippet[]>([]);
   const [loading, setLoading] = useState(true);
   const view = initialView;
+  const confirm = useConfirm();
 
   useEffect(() => {
     let cancelled = false;
@@ -74,9 +76,15 @@ export function SnippetsProvider({
   );
 
   const removeSnippet = useCallback(async (id: string) => {
+    const ok = await confirm({
+      title: "Delete this snippet?",
+      message: "This permanently removes it from your list and can't be undone.",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     setSnippets((prev) => prev.filter((s) => s.id !== id));
     await apiFetch(`/api/snippets/${id}`, { method: "DELETE" });
-  }, []);
+  }, [confirm]);
 
   const archiveSnippet = useCallback(
     (id: string) => patchStatus(id, "archived"),

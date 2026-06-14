@@ -10,7 +10,7 @@ export default async function NewSnippetPage() {
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col overflow-x-hidden">
-      <AppHeader />
+      <AppHeader back />
       {/* SnippetEditor uses useSearchParams (?draft=…) so it needs a Suspense
           boundary. */}
       <Suspense>
