@@ -119,8 +119,11 @@ export async function refineMarkdown(
 export interface StreamRefineOptions {
   instructions?: string | null;
   // Called with the COMPLETE raw text after the final chunk, before the stream
-  // closes — the route uses it for logging within the function lifecycle.
-  onComplete?: (fullText: string) => void;
+  // closes — within the function lifecycle. The route uses it both to log AND
+  // to DURABLY PERSIST the finished refinement server-side (so a completed
+  // refinement isn't lost when the client's follow-up PATCH dies on a flaky
+  // mobile connection). Awaited, so the save finishes before the stream closes.
+  onComplete?: (fullText: string) => void | Promise<void>;
 }
 
 // Streams the refined markdown as Gemini generates it (streamGenerateContent
@@ -212,9 +215,10 @@ export async function streamRefineMarkdown(
           throw new Error("Vertex refine stream produced no text");
         }
         try {
-          onComplete?.(full);
+          await onComplete?.(full);
         } catch {
-          /* logging must never error the stream */
+          /* logging / persistence must never error the stream — the client
+             still has the full text and falls back to its own PATCH. */
         }
         controller.close();
       } catch (err) {
