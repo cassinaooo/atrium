@@ -148,7 +148,23 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
     await expect(card.getByTestId("card-menu-button")).toBeVisible();
   });
 
-  test("the ⋯ menu → Remove rejects (removes from my account)", async ({ page }) => {
+  test("the ⋯ menu → Remove asks for confirmation; Cancel keeps the share", async ({ page }) => {
+    await page.goto("/shared");
+    const cards = page.locator('[data-testid="shared-card"]');
+    await expect(cards.first()).toBeVisible({ timeout: 10_000 });
+    const before = await cards.count();
+
+    // Reject discards a one-time shared copy (not recoverable by the recipient),
+    // so it is confirmation-gated like a delete.
+    await cardMenu(cards.first(), "card-menu-reject");
+    await expect(page.getByTestId("confirm-dialog")).toBeVisible({ timeout: 5_000 });
+
+    await page.getByTestId("confirm-dialog-cancel").click();
+    await expect(page.getByTestId("confirm-dialog")).toHaveCount(0);
+    await expect(cards).toHaveCount(before);
+  });
+
+  test("the ⋯ menu → Remove → Confirm rejects (removes from my account)", async ({ page }) => {
     await page.goto("/shared");
     const cards = page.locator('[data-testid="shared-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
@@ -159,6 +175,7 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
       { timeout: 10_000 }
     );
     await cardMenu(cards.first(), "card-menu-reject");
+    await page.getByTestId("confirm-dialog-confirm").click();
     await done;
     await expect(cards).toHaveCount(before - 1, { timeout: 3_000 });
   });
