@@ -66,6 +66,28 @@
 
 .prose li { margin-bottom: 0.25em; }
 
+/* Spoken-sentence highlight (see useSpokenScroll + wrap-sentences). Each spoken
+   sentence is a .ssh-sentence span; during playback the active one is lifted and
+   its paragraph-mates are dimmed for focus. Colour/opacity transition so the
+   "follow the voice" handoff reads as a glide, not a flash. */
+.ssh-sentence {
+  border-radius: 4px;
+  transition: background-color 0.25s ease, color 0.25s ease, opacity 0.25s ease;
+}
+.ssh-sentence.ssh-dim {
+  opacity: 0.4;
+}
+.ssh-sentence[data-active-sentence="true"] {
+  background-color: #fde68a; /* amber-200 */
+  opacity: 1;
+  box-shadow: 0 0 0 2px #fde68a; /* pad the tint slightly past the glyphs */
+}
+@media (prefers-reduced-motion: reduce) {
+  .ssh-sentence {
+    transition: none;
+  }
+}
+
 .line-clamp-2 {
   display: -webkit-box;
   -webkit-line-clamp: 2;
