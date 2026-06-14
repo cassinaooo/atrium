@@ -117,7 +117,7 @@ export async function getSnippet(
 
 // Smallest position among the user's snippets minus one, so new snippets land
 // at the top of the list (same convention as items.getTopPosition).
-async function getTopSnippetPosition(userId: string): Promise<number> {
+async function topSnippetPositionForUser(userId: string): Promise<number> {
   const db = createServiceClient();
   const { data } = await db
     .from("snippets")
@@ -129,6 +129,15 @@ async function getTopSnippetPosition(userId: string): Promise<number> {
   return data ? data.position - 1 : 0;
 }
 
+// googleId-keyed wrapper (mirrors db.getTopPosition) so route handlers can drop
+// a restored snippet at the top of the active list without resolving the user
+// id themselves.
+export async function getTopSnippetPosition(googleId: string): Promise<number> {
+  const userId = await getUserId(googleId);
+  if (!userId) return 0;
+  return topSnippetPositionForUser(userId);
+}
+
 export async function createSnippet(
   googleId: string,
   snippet: NewSnippet
@@ -138,7 +147,7 @@ export async function createSnippet(
   const userId = await getUserId(googleId);
   if (!userId) throw new Error("User not found");
 
-  const position = await getTopSnippetPosition(userId);
+  const position = await topSnippetPositionForUser(userId);
   const { data, error } = await db
     .from("snippets")
     .insert({
@@ -214,7 +223,10 @@ export async function archiveSnippet(googleId: string, id: string): Promise<void
 }
 
 export async function unarchiveSnippet(googleId: string, id: string): Promise<void> {
-  await updateSnippet(googleId, id, { archival_status: "active" });
+  // Restore lands the snippet at the top of the active list (smallest position),
+  // the same place a freshly-created snippet goes — see PATCH /api/snippets/[id].
+  const position = await getTopSnippetPosition(googleId);
+  await updateSnippet(googleId, id, { archival_status: "active", position });
 }
 
 // ----------------------------------------------------------------
