@@ -22,6 +22,22 @@ export function followTarget({ activeTop, nextTop, fraction, anchorPx }: FollowT
   return top - anchorPx;
 }
 
+// Fallback speaking rate. Streamed (cache-miss) clips have NO known duration
+// until fully buffered (per-clip duration is NaN), which would freeze the
+// sentence estimate at sentence 0; estimating the paragraph's length in seconds
+// from its character count keeps the highlight advancing, and the real duration
+// takes over the instant it's known.
+const CHARS_PER_SEC = 15;
+
+// Real per-clip duration when the audio reports a finite one; otherwise estimate
+// from the paragraph's character count (sum of its sentence weights) so a
+// length-less streamed clip still advances. Returns 0 only for empty input.
+export function effectiveDuration(realDuration: number, weights: number[]): number {
+  if (realDuration > 0 && Number.isFinite(realDuration)) return realDuration;
+  const chars = weights.reduce((a, b) => a + b, 0);
+  return chars > 0 ? chars / CHARS_PER_SEC : 0;
+}
+
 // Frame-rate-independent exponential approach toward `target`. `tauMs` is the
 // time constant: larger = lazier/smoother, smaller = snappier. dt<=0 is a no-op;
 // tau<=0 snaps (used for prefers-reduced-motion).
