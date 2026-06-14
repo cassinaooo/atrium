@@ -66,6 +66,35 @@ test.describe("Snippet quick-actions block (Edit / Refine / Archive / Share / De
     await expect(page.getByTestId("share-sheet")).toBeVisible();
   });
 
+  test("Delete asks for confirmation; Cancel keeps the snippet, Confirm deletes it", async ({ page }) => {
+    await page.goto(`/snippets/${id}`);
+    await expect(page.getByTestId("snippet-delete")).toBeVisible({ timeout: 20_000 });
+
+    // Tapping Delete opens the confirmation dialog instead of deleting.
+    await page.getByTestId("snippet-delete").click();
+    await expect(page.getByTestId("confirm-dialog")).toBeVisible({ timeout: 5_000 });
+
+    // Cancel: stay on the page, snippet untouched (still active).
+    await page.getByTestId("confirm-dialog-cancel").click();
+    await expect(page.getByTestId("confirm-dialog")).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`/snippets/${id}$`));
+    let rows = await supaGet<{ archival_status: string }>(
+      "snippets",
+      `id=eq.${id}&select=archival_status`
+    );
+    expect(rows[0]?.archival_status).toBe("active");
+
+    // Confirm: deletes (soft-delete → archival_status "deleted") and returns to the list.
+    await page.getByTestId("snippet-delete").click();
+    await page.getByTestId("confirm-dialog-confirm").click();
+    await page.waitForURL("**/snippets");
+    rows = await supaGet<{ archival_status: string }>(
+      "snippets",
+      `id=eq.${id}&select=archival_status`
+    );
+    expect(rows[0]?.archival_status).toBe("deleted");
+  });
+
   test("Archive archives the snippet and returns to the list", async ({ page }) => {
     await page.goto(`/snippets/${id}`);
     await expect(page.getByTestId("snippet-archive")).toBeVisible({ timeout: 20_000 });
