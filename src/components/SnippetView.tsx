@@ -13,6 +13,8 @@ import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
 import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent, captureError } from "@/lib/telemetry";
+import { useSpokenScroll } from "@/hooks/useSpokenScroll";
+import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 
 interface Segment {
   html: string; // server-rendered + sanitized HTML for this paragraph
@@ -113,13 +115,36 @@ export default function SnippetView({
   const activeStreamSeg =
     currentTrack?.groupId === previewGroup ? currentTrack.segmentIndex ?? null : null;
 
-  // Follow playback: scroll the playing paragraph into view as it advances.
+  // Follow playback at SENTENCE granularity: highlight the spoken sentence within
+  // its paragraph (dimming its mates) and smoothly track it down the page. The
+  // active sentence is estimated from per-paragraph playback time — the TTS engine
+  // returns no word timestamps (see useSpokenScroll / sentence-split).
+  //
+  // Sentences are wrapped in <span data-sentence=k> CLIENT-side (DOMParser) after
+  // mount: rendering the original HTML first keeps SSR/hydration in sync, then we
+  // swap in the wrapped HTML so the spans live in React's tree and survive
+  // re-renders (mutating dangerouslySetInnerHTML directly gets clobbered).
   const bodyRef = useRef<HTMLDivElement>(null);
+  const contentKey = useMemo(() => segments.map((s) => s.audioVersion).join("|"), [segments]);
+  const [wrapped, setWrapped] = useState<{ html: string; weights: number[] }[] | null>(null);
   useEffect(() => {
-    if (activeSegment == null) return;
-    const el = bodyRef.current?.querySelector(`[data-testid="seg-${activeSegment}"]`);
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
-  }, [activeSegment]);
+    // Client-only by necessity: DOMParser is browser-only AND the wrapped markup
+    // must differ from the SSR HTML, so computing it during render would cause a
+    // hydration mismatch — deferring to a post-mount setState is the correct shape.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setWrapped(segments.length ? segments.map((s) => wrapSentencesHtml(s.html)) : null);
+    // contentKey already captures the only relevant change in `segments`.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [contentKey]);
+
+  useSpokenScroll({
+    bodyRef,
+    activeSegment,
+    currentTime: state.currentTime,
+    duration: state.duration,
+    isPlaying: state.isPlaying,
+    weights: wrapped?.map((w) => w.weights) ?? [],
+  });
 
   function play() {
     if (tracks.length) playQueue(tracks, 0);
@@ -586,9 +611,9 @@ export default function SnippetView({
                 onClick={() => jumpToSegment(i)}
                 title="Tap to play from here"
                 className={`-mx-2 cursor-pointer rounded-md px-2 transition-colors ${
-                  activeSegment === i ? "bg-amber-100" : "hover:bg-gray-50"
+                  activeSegment === i ? "" : "hover:bg-gray-50"
                 }`}
-                dangerouslySetInnerHTML={{ __html: seg.html }}
+                dangerouslySetInnerHTML={{ __html: wrapped?.[i]?.html ?? seg.html }}
               />
             ))}
           </div>

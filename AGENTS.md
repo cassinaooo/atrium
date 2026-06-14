@@ -277,7 +277,21 @@ wiring (metadata + play/pause/next/prev/seek handlers + position state) lives in
 **MSE needs `media-src 'self' blob:` in the `next.config.ts` CSP** (blob: media
 URLs) — otherwise playback silently fails. Paragraph playback = one track per
 paragraph (`segmentMarkdown` → `?seg=N`), so the playing track index drives the
-highlight.
+paragraph-level highlight.
+
+**Spoken-SENTENCE highlight + follow-scroll (reading view).** Within the playing
+paragraph, the sentence currently being spoken is highlighted (its paragraph
+mates dimmed) and the view continuously scrolls to keep it ~1/4 down the screen.
+The TTS engine returns **no word timestamps** (verified: Gemini `generateContent`
+audio parts carry only PCM — see `src/lib/tts.ts`), so the active sentence is
+**estimated** from per-paragraph playback progress, weighted by sentence length
+(`src/lib/sentence-split.ts`). Sentences are wrapped in `<span data-sentence=k>`
+client-side via `DOMParser` (`src/lib/wrap-sentences.ts` — browser global, NOT the
+jsdom package, so the no-jsdom rule is unaffected) and baked into the HTML React
+renders so the spans survive re-renders. `src/hooks/useSpokenScroll.ts` runs a rAF
+loop that extrapolates time between `timeupdate`s, toggles the highlight, and eases
+the scroll toward the anchored target (`src/lib/smooth-follow.ts`); it honors
+`prefers-reduced-motion` with discrete instant jumps.
 
 **Gapless queue playback (background-audio fix).** For the **whole MediaSource
 family** — real `MediaSource` (Android/desktop Chrome) **and** iOS 17.1+
