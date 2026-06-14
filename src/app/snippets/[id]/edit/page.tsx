@@ -19,7 +19,7 @@ export default async function EditSnippetPage({
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col overflow-x-hidden">
-      <AppHeader />
+      <AppHeader back />
       <Suspense>
         <SnippetEditor
           initial={{
