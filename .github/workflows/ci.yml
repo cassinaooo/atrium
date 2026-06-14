@@ -113,9 +113,13 @@ jobs:
       - name: Build app (production)
         run: |
           eval "$(supabase status -o env)"
+          # A fresh Supabase stack (CLI v2.106.0+) defaults to the new API-key
+          # system and REJECTS the legacy anon/service_role JWTs, so prefer the
+          # new sb_publishable_/sb_secret_ keys; fall back to the JWTs for older
+          # CLIs that don't emit the new ones.
           export NEXT_PUBLIC_SUPABASE_URL="${API_URL:-http://127.0.0.1:54321}"
-          export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$ANON_KEY"
-          export SUPABASE_SECRET_KEY="$SERVICE_ROLE_KEY" # env.ts requires it at import-time
+          export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="${PUBLISHABLE_KEY:-$ANON_KEY}"
+          export SUPABASE_SECRET_KEY="${SECRET_KEY:-$SERVICE_ROLE_KEY}" # env.ts requires it at import-time
           npm run build
         env:
           # Kill-switch: never wire source-map upload / telemetry into a test build
@@ -127,14 +131,16 @@ jobs:
 
       - name: Run UI tests
         run: |
-          # Map the local stack's credentials into the app's env vars. supabase-js
-          # accepts the local anon/service_role JWTs in place of the prod-style
-          # sb_publishable_/sb_secret_ keys, and service_role bypasses RLS for the
-          # specs' REST seeding.
+          # Map the local stack's credentials into the app's env vars. A fresh
+          # Supabase stack (CLI v2.106.0+) defaults to the new API-key system and
+          # REJECTS the legacy anon/service_role JWTs, so use the new
+          # sb_publishable_/sb_secret_ keys (the sb_secret_ key has service-role
+          # access → bypasses RLS for the specs' REST seeding); fall back to the
+          # JWTs for older CLIs that don't emit the new ones.
           eval "$(supabase status -o env)"
           export NEXT_PUBLIC_SUPABASE_URL="${API_URL:-http://127.0.0.1:54321}"
-          export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$ANON_KEY"
-          export SUPABASE_SECRET_KEY="$SERVICE_ROLE_KEY"
+          export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="${PUBLISHABLE_KEY:-$ANON_KEY}"
+          export SUPABASE_SECRET_KEY="${SECRET_KEY:-$SERVICE_ROLE_KEY}"
           npm run test:ui
         env:
           CI: "true"
