@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { followTarget, easeStep } from "@/lib/smooth-follow";
+import { followTarget, easeStep, effectiveDuration } from "@/lib/smooth-follow";
 
 describe("followTarget", () => {
   it("interpolates between the active and next sentence tops, then subtracts the anchor", () => {
@@ -43,5 +43,26 @@ describe("easeStep", () => {
 
   it("snaps to the target when tau <= 0", () => {
     expect(easeStep(42, 100, 16, 0)).toBe(100);
+  });
+});
+
+describe("effectiveDuration", () => {
+  it("uses the real duration when finite and positive", () => {
+    expect(effectiveDuration(12.5, [10, 20])).toBe(12.5);
+  });
+
+  it("estimates from character count when the duration is unknown (streaming)", () => {
+    // NaN / 0 / Infinity duration -> fall back to chars / rate.
+    expect(effectiveDuration(NaN, [150])).toBeGreaterThan(0);
+    expect(effectiveDuration(0, [150])).toBe(effectiveDuration(NaN, [150]));
+    expect(effectiveDuration(Infinity, [150])).toBe(effectiveDuration(NaN, [150]));
+  });
+
+  it("a longer paragraph estimates a longer duration", () => {
+    expect(effectiveDuration(0, [600])).toBeGreaterThan(effectiveDuration(0, [60]));
+  });
+
+  it("returns 0 for empty input with no real duration", () => {
+    expect(effectiveDuration(NaN, [])).toBe(0);
   });
 });

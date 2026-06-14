@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { activeSentence } from "@/lib/sentence-split";
-import { followTarget, easeStep } from "@/lib/smooth-follow";
+import { followTarget, easeStep, effectiveDuration } from "@/lib/smooth-follow";
 
 // Drives spoken-SENTENCE highlighting + continuous follow-scroll over the
 // paragraph blocks rendered by SnippetView. The sentence <span data-sentence=k>
@@ -14,8 +14,16 @@ import { followTarget, easeStep } from "@/lib/smooth-follow";
 // and eases the scroll so the spoken line stays anchored ~1/3 down the viewport —
 // a glide, not a per-sentence jump.
 
-const ANCHOR_RATIO = 0.33; // spoken line sits ~1/3 from the top
+const ANCHOR_RATIO = 0.25; // spoken line sits ~1/4 from the top
 const TAU_MS = 220; // scroll easing time constant (smaller = snappier)
+// After a manual scroll, hand control to the user for this long before resuming
+// the auto-follow (so you can read ahead without being yanked back).
+const USER_SCROLL_GRACE_MS = 4000;
+// Cap how far we extrapolate time past the last `timeupdate`. timeupdate fires
+// ~4Hz, so a small cap smooths the gaps; without it, a streaming stall (updates
+// stop while still "playing") would let the estimate race to the paragraph's end
+// and snap back when playback resumes.
+const MAX_EXTRAPOLATION_S = 1;
 
 interface Options {
   bodyRef: RefObject<HTMLElement | null>;
@@ -72,18 +80,29 @@ export function useSpokenScroll({
     let lastFrame = 0;
     let eased: number | null = null;
     let lastScrolledIdx = -1;
+    let shownSeg = -1;
     let scroller: Scroller | null = null;
+    let userScrollAt = -Infinity;
+
+    // Manual scroll hands control to the user for a grace window. Our own
+    // programmatic scrolling fires "scroll" (not listened to) — never these — so
+    // there are no false positives.
+    const onUserScroll = () => {
+      userScrollAt = now();
+    };
+    window.addEventListener("wheel", onUserScroll, { passive: true });
+    window.addEventListener("touchstart", onUserScroll, { passive: true });
+    window.addEventListener("touchmove", onUserScroll, { passive: true });
 
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
-      const { activeSegment: seg, duration: dur, isPlaying: playing, weights: w } = live.current;
+      const { activeSegment: seg, duration: rawDur, isPlaying: playing, weights: w } = live.current;
       if (seg == null) return;
 
       const sw = w[seg] ?? [];
-      const est =
-        playing && clock.current.at
-          ? clock.current.time + (t - clock.current.at) / 1000
-          : clock.current.time;
+      const dur = effectiveDuration(rawDur, sw);
+      const elapsed = playing && clock.current.at ? (t - clock.current.at) / 1000 : 0;
+      const est = clock.current.time + Math.min(Math.max(0, elapsed), MAX_EXTRAPOLATION_S);
       const progress = dur > 0 ? Math.min(1, Math.max(0, est / dur)) : 0;
       const { index, fraction } = activeSentence(sw, progress);
 
@@ -91,12 +110,28 @@ export function useSpokenScroll({
       // HTML (and drops our classes) self-heals on the next tick.
       applyHighlight(body, seg, index);
 
+      scroller ??= makeScroller(body);
+      // Re-baseline the eased position when the paragraph changes (tap / advance)
+      // so the glide always starts from where the view actually is.
+      if (seg !== shownSeg) {
+        eased = scroller.get();
+        shownSeg = seg;
+      }
+
       if (!playing) {
         lastFrame = t;
         return;
       }
 
-      scroller ??= makeScroller(body);
+      // User is scrolling (or just did) — don't fight them; track their position
+      // so we resume from there once the grace window lapses.
+      if (t - userScrollAt < USER_SCROLL_GRACE_MS) {
+        eased = scroller.get();
+        lastScrolledIdx = index;
+        lastFrame = t;
+        return;
+      }
+
       const el = sentenceEl(body, seg, index);
       if (!el) {
         lastFrame = t;
@@ -140,6 +175,9 @@ export function useSpokenScroll({
     raf = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(raf);
+      window.removeEventListener("wheel", onUserScroll);
+      window.removeEventListener("touchstart", onUserScroll);
+      window.removeEventListener("touchmove", onUserScroll);
       applyHighlight(body, null, 0);
     };
   }, [bodyRef, following]);
