@@ -11,7 +11,9 @@ vi.mock("@/lib/refine", () => ({ streamRefineMarkdown: vi.fn() }));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
+import * as Sentry from "@sentry/nextjs";
 import { auth } from "@/auth";
 import { getSnippet, updateSnippet } from "@/lib/snippets-db";
 import { streamRefineMarkdown } from "@/lib/refine";
@@ -125,12 +127,15 @@ describe("POST /api/snippets/[id]/refine (streaming)", () => {
     );
   });
 
-  it("does not break the stream if the server-side persist fails", async () => {
+  it("does not break the stream if the server-side persist fails, but reports it to Sentry", async () => {
     vi.mocked(updateSnippet).mockRejectedValueOnce(new Error("db down"));
     const res = await refinePOST(post({}), CTX);
     // The client still gets its 200 + full text and can fall back to its PATCH.
     expect(res.status).toBe(200);
     expect(await res.text()).toBe("Title: Hello\n\nBody.");
+    // The silent save-loss is exactly what was invisible before — capture it
+    // (onRequestError can't see a failure after the 200 is sent).
+    expect(Sentry.captureException).toHaveBeenCalled();
   });
 
   it("forwards optional custom instructions", async () => {
