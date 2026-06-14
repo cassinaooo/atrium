@@ -124,7 +124,12 @@ export default function SnippetView({
   const contentKey = useMemo(() => segments.map((s) => s.audioVersion).join("|"), [segments]);
   const [wrapped, setWrapped] = useState<{ html: string; weights: number[] }[] | null>(null);
   useEffect(() => {
+    // Client-only by necessity: DOMParser is browser-only AND the wrapped markup
+    // must differ from the SSR HTML, so computing it during render would cause a
+    // hydration mismatch — deferring to a post-mount setState is the correct shape.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setWrapped(segments.length ? segments.map((s) => wrapSentencesHtml(s.html)) : null);
+    // contentKey already captures the only relevant change in `segments`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contentKey]);
 
