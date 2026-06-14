@@ -48,9 +48,17 @@ test.describe("Top bar + loading states (PR3)", () => {
 
     await page.goto("/");
     // Skeleton appears before the data resolves…
-    await expect(page.getByTestId("list-skeleton")).toBeVisible({ timeout: 20_000 });
+    const skeleton = page.getByTestId("list-skeleton");
+    await expect(skeleton).toBeVisible({ timeout: 20_000 });
+    // …driven by the dialed-up `skeleton-pulse` animation, not Tailwind's stock
+    // `animate-pulse` (verifies the custom CSS actually compiled + applied).
+    const animationName = await skeleton
+      .locator(":scope > div")
+      .first()
+      .evaluate((el) => getComputedStyle(el).animationName);
+    expect(animationName).toBe("skeleton-pulse");
     // …then the real card replaces it.
     await expect(page.getByTestId("item-card").first()).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId("list-skeleton")).toHaveCount(0);
+    await expect(skeleton).toHaveCount(0);
   });
 });
