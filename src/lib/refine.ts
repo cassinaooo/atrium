@@ -7,8 +7,9 @@ import { buildRefinePrompt, cleanupRefined, REFINE_PROMPT_VERSION } from "./refi
 
 // "Refine with LLM" — server-only (pulls google-auth-library via vertex-auth).
 // Sends the snippet's CANONICAL markdown to Gemini with the versioned
-// refinement prompt and returns a TTS-friendly refined version. Nothing is
-// persisted by either variant; the user accepts via PATCH refined_markdown.
+// refinement prompt and returns a TTS-friendly refined version. Neither variant
+// persists directly; the streaming variant exposes an onComplete hook the route
+// uses to durably save the finished refinement (see the route).
 //
 // Two variants:
 //  - streamRefineMarkdown — what the refine ROUTE serves (progressive text
@@ -119,8 +120,11 @@ export async function refineMarkdown(
 export interface StreamRefineOptions {
   instructions?: string | null;
   // Called with the COMPLETE raw text after the final chunk, before the stream
-  // closes — the route uses it for logging within the function lifecycle.
-  onComplete?: (fullText: string) => void;
+  // closes — within the function lifecycle. The route uses it both to log AND
+  // to DURABLY PERSIST the finished refinement server-side (so a completed
+  // refinement isn't lost when the client's follow-up PATCH dies on a flaky
+  // mobile connection). Awaited, so the save finishes before the stream closes.
+  onComplete?: (fullText: string) => void | Promise<void>;
 }
 
 // Streams the refined markdown as Gemini generates it (streamGenerateContent
@@ -212,9 +216,10 @@ export async function streamRefineMarkdown(
           throw new Error("Vertex refine stream produced no text");
         }
         try {
-          onComplete?.(full);
+          await onComplete?.(full);
         } catch {
-          /* logging must never error the stream */
+          /* logging / persistence must never error the stream — the client
+             still has the full text and falls back to its own PATCH. */
         }
         controller.close();
       } catch (err) {

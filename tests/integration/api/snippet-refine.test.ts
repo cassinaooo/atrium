@@ -11,7 +11,9 @@ vi.mock("@/lib/refine", () => ({ streamRefineMarkdown: vi.fn() }));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }));
+vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
+import * as Sentry from "@sentry/nextjs";
 import { auth } from "@/auth";
 import { getSnippet, updateSnippet } from "@/lib/snippets-db";
 import { streamRefineMarkdown } from "@/lib/refine";
@@ -70,7 +72,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(auth).mockResolvedValue(MOCK_SESSION as never);
   vi.mocked(getSnippet).mockResolvedValue(SNIPPET);
-  vi.mocked(streamRefineMarkdown).mockResolvedValue(textStream("Title: Hello\n\n", "Body."));
+  // Simulate the real engine: onComplete fires with the FULL text when
+  // generation finishes — which is what now triggers the durable server-side
+  // save (so a completed refinement survives a lost client PATCH).
+  vi.mocked(streamRefineMarkdown).mockImplementation(async (_markdown, opts) => {
+    await opts?.onComplete?.("Title: Hello\n\nBody.");
+    return textStream("Title: Hello\n\n", "Body.");
+  });
 });
 
 describe("POST /api/snippets/[id]/refine (streaming)", () => {
@@ -95,10 +103,39 @@ describe("POST /api/snippets/[id]/refine (streaming)", () => {
     expect(res.headers.get("cache-control")).toContain("no-transform");
     expect(res.headers.get("x-refine-prompt-version")).toBe(REFINE_PROMPT_VERSION);
     expect(await res.text()).toBe("Title: Hello\n\nBody.");
-    // Preview-only: persisting happens via PATCH on Accept.
-    expect(updateSnippet).not.toHaveBeenCalled();
     // The model refines the CANONICAL body.
     expect(streamRefineMarkdown).toHaveBeenCalledWith(SNIPPET.body_markdown, expect.anything());
+  });
+
+  it("PERSISTS the completed refinement server-side (durable against a lost client PATCH)", async () => {
+    // The reported "failed partway — nothing was saved" bug: the stream
+    // completes but the follow-up client PATCH dies on a mobile network drop,
+    // losing the refinement. The server now persists on completion (onComplete),
+    // independent of the client.
+    const res = await refinePOST(post({}), CTX);
+    expect(res.status).toBe(200);
+    await res.text(); // drain the stream
+
+    expect(updateSnippet).toHaveBeenCalledWith(
+      MOCK_SESSION.user.id,
+      SNIPPET.id,
+      expect.objectContaining({
+        refined_markdown: "Title: Hello\n\nBody.",
+        refine_prompt_version: REFINE_PROMPT_VERSION,
+        refined_at: expect.any(String),
+      })
+    );
+  });
+
+  it("does not break the stream if the server-side persist fails, but reports it to Sentry", async () => {
+    vi.mocked(updateSnippet).mockRejectedValueOnce(new Error("db down"));
+    const res = await refinePOST(post({}), CTX);
+    // The client still gets its 200 + full text and can fall back to its PATCH.
+    expect(res.status).toBe(200);
+    expect(await res.text()).toBe("Title: Hello\n\nBody.");
+    // The silent save-loss is exactly what was invisible before — capture it
+    // (onRequestError can't see a failure after the 200 is sent).
+    expect(Sentry.captureException).toHaveBeenCalled();
   });
 
   it("forwards optional custom instructions", async () => {

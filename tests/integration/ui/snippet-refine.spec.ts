@@ -112,6 +112,44 @@ test("refine streams inline, auto-applies, and revert restores the original", as
   });
 });
 
+test("auto-apply retries a transient PATCH failure and still persists", async ({ page, uid }) => {
+  // The reported bug: the refinement is produced but the follow-up save drops
+  // on a flaky mobile connection, losing it ("failed partway — nothing was
+  // saved"). The client now retries the PATCH; a one-off transient failure
+  // must not lose the refinement.
+  const id = await seedSnippet(uid);
+  await interceptRefine(page, id);
+
+  let patchAttempts = 0;
+  await page.route(`**/api/snippets/${id}`, async (route) => {
+    if (route.request().method() === "PATCH" && ++patchAttempts === 1) {
+      await route.fulfill({
+        status: 503,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "transient" }),
+      });
+      return;
+    }
+    await route.fallback();
+  });
+
+  await page.goto(`/snippets/${id}`);
+  await page.getByTestId("snippet-refine").click();
+  await page.getByTestId("refine-run").click();
+
+  await expect
+    .poll(
+      async () =>
+        (await supaGet<{ refined_markdown: string | null }>(
+          "snippets",
+          `id=eq.${id}&select=refined_markdown`
+        ))[0]?.refined_markdown,
+      { timeout: 15_000 }
+    )
+    .toBe(REFINED);
+  expect(patchAttempts).toBeGreaterThanOrEqual(2); // first failed, retry saved it
+});
+
 test("Refine further iterates on the current refined text", async ({ page, uid }) => {
   const id = await seedSnippet(uid, { refined_markdown: REFINED, refine_prompt_version: "v2" });
   const bodies: { base_text?: string; instructions?: string }[] = [];

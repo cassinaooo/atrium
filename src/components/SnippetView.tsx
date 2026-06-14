@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
 import { usePlayer } from "@/context/PlayerProvider";
+import { useShare } from "@/context/ShareProvider";
 import { snippetAudioUrl, segmentTracks } from "@/lib/snippet-audio";
 import { segmentMarkdown } from "@/lib/markdown-segments";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
 import { apiFetch } from "@/lib/api-fetch";
-import { trackEvent } from "@/lib/telemetry";
+import { trackEvent, captureError } from "@/lib/telemetry";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 
@@ -57,6 +58,7 @@ export default function SnippetView({
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
   const { state, playQueue, playSnippet, goTo } = usePlayer();
+  const { openShare } = useShare();
 
   const tracks = segmentTracks(snippet.id, title, segments);
 
@@ -193,13 +195,26 @@ export default function SnippetView({
       }
       if (!acc.trim()) throw new Error("empty refinement");
       await apply(cleanupRefined(acc));
-    } catch {
+    } catch (err) {
       if (abort.signal.aborted) {
         // User cancelled: clean exit, nothing persisted.
         setStreamText("");
         setPhase("idle");
         return;
       }
+      // The refine STREAM dropped mid-download (a flaky mobile connection is
+      // the reported trigger). This is a Sentry blind spot by construction:
+      // apiFetch only saw the 200 (the break happens while reading the body),
+      // and the server's onRequestError can't see a post-200 failure. Capture
+      // it explicitly — this is the "failed partway" the report was about.
+      // (A PATCH failure inside apply() is handled there and never reaches here.)
+      captureError(err, {
+        context: "snippet.refine.stream",
+        snippetId: snippet.id,
+        partial: !!acc.trim(),
+        chars: acc.length,
+        iteration: iterate,
+      });
       setRefineError(
         acc.trim()
           ? "Refinement failed partway — nothing was saved."
@@ -216,28 +231,54 @@ export default function SnippetView({
   // until the refreshed props arrive, so there's no flash of stale content).
   async function apply(cleaned: string) {
     setPhase("applying");
-    const res = await apiFetch(`/api/snippets/${snippet.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        refined_markdown: cleaned,
-        refine_prompt_version: promptVersionRef.current,
-      }),
-    });
-    if (!res.ok) {
-      setRefineError("Couldn't save the refinement — your original is untouched.");
-      setPhase("error");
-      return;
+    // The refinement is already produced; the only thing between here and a
+    // saved result is this PATCH. A single attempt can drop on a flaky mobile
+    // connection — the silent loss the report was about — so retry a few times
+    // with a short backoff before giving up. (The server ALSO persists on
+    // stream completion, so this is the client-side confirmation/fallback; the
+    // write is idempotent.) A 4xx won't improve on retry, so stop on those.
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, 400 * attempt));
+      try {
+        const res = await apiFetch(`/api/snippets/${snippet.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            refined_markdown: cleaned,
+            refine_prompt_version: promptVersionRef.current,
+          }),
+        });
+        if (res.ok) {
+          appliedTextRef.current = cleaned;
+          trackEvent("snippet.refined", {
+            promptVersion: promptVersionRef.current,
+            customInstructions: !!instructions.trim(),
+            iteration: iterate,
+          });
+          setInstructions("");
+          setIterate(false);
+          router.refresh();
+          return;
+        }
+        lastErr = new Error(`HTTP ${res.status} PATCH /api/snippets/[id]`);
+        if (res.status < 500) break; // client error: retrying won't help
+      } catch (err) {
+        lastErr = err; // network-level failure — worth another attempt
+      }
     }
-    appliedTextRef.current = cleaned;
-    trackEvent("snippet.refined", {
+    // Every attempt failed. The server-side persist (onComplete) has very
+    // likely already saved this exact text, so the original is untouched and a
+    // reload will show the refined version — but the client save itself failed,
+    // which is the reported blind spot, so capture it.
+    captureError(lastErr, {
+      context: "snippet.refine.apply",
+      snippetId: snippet.id,
       promptVersion: promptVersionRef.current,
-      customInstructions: !!instructions.trim(),
       iteration: iterate,
     });
-    setInstructions("");
-    setIterate(false);
-    router.refresh();
+    setRefineError("Couldn't save the refinement — your original is untouched.");
+    setPhase("error");
   }
 
   async function revert() {
@@ -322,7 +363,8 @@ export default function SnippetView({
         )}
       </div>
 
-      {/* Action row: Edit + Refine on the left, Play on the right. */}
+      {/* Quick-actions block: Edit + Refine + Archive + Share + Delete on the
+          left (icon-only, circular), Play on the right. */}
       <div className="mt-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Link
@@ -350,6 +392,38 @@ export default function SnippetView({
               ✨
             </button>
           )}
+          <button
+            type="button"
+            onClick={archive}
+            disabled={busy}
+            data-testid="snippet-archive"
+            aria-label="Archive snippet"
+            title="Archive"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 text-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >
+            📦
+          </button>
+          <button
+            type="button"
+            onClick={() => openShare({ type: "snippet", id: snippet.id, title })}
+            data-testid="snippet-share"
+            aria-label="Share snippet"
+            title="Share"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 text-lg text-gray-700 hover:bg-gray-50"
+          >
+            🔗
+          </button>
+          <button
+            type="button"
+            onClick={remove}
+            disabled={busy}
+            data-testid="snippet-delete"
+            aria-label="Delete snippet"
+            title="Delete"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-red-200 text-lg text-red-600 hover:bg-red-50 disabled:opacity-50"
+          >
+            🗑
+          </button>
         </div>
         <button
           type="button"
@@ -544,26 +618,6 @@ export default function SnippetView({
         )}
       </div>
 
-      <div className="mt-8 flex gap-2 border-t border-gray-100 pt-4">
-        <button
-          type="button"
-          onClick={archive}
-          disabled={busy}
-          data-testid="snippet-archive"
-          className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-        >
-          📦 Archive
-        </button>
-        <button
-          type="button"
-          onClick={remove}
-          disabled={busy}
-          data-testid="snippet-delete"
-          className="rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
-        >
-          🗑 Delete
-        </button>
-      </div>
     </div>
   );
 }
