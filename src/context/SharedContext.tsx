@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import type { Share } from "@/lib/shares-db";
 import { trackEvent } from "@/lib/telemetry";
+import { useConfirm } from "@/context/ConfirmProvider";
 
 interface SharedContextValue {
   shares: Share[];
@@ -24,6 +25,7 @@ const SharedContext = createContext<SharedContextValue | null>(null);
 export function SharedProvider({ children }: { children: React.ReactNode }) {
   const [shares, setShares] = useState<Share[]>([]);
   const [loading, setLoading] = useState(true);
+  const confirm = useConfirm();
 
   useEffect(() => {
     let cancelled = false;
@@ -56,7 +58,20 @@ export function SharedProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const acceptShare = useCallback((id: string) => act(id, "accept"), [act]);
-  const rejectShare = useCallback((id: string) => act(id, "reject"), [act]);
+  const rejectShare = useCallback(
+    async (id: string) => {
+      // Reject discards this one-time shared copy — the recipient can't get it
+      // back — so gate it behind a confirmation like a delete.
+      const ok = await confirm({
+        title: "Remove this share?",
+        message: "It will be removed from your account. The sender isn't affected.",
+        confirmLabel: "Remove",
+      });
+      if (!ok) return;
+      await act(id, "reject");
+    },
+    [act, confirm]
+  );
 
   return (
     <SharedContext.Provider value={{ shares, loading, acceptShare, rejectShare }}>

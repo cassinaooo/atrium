@@ -51,15 +51,49 @@ test.describe("Card actions (3-dots menu)", () => {
     await expect(cards).toHaveCount(initial - 1, { timeout: 5_000 });
   });
 
-  test("menu → Delete removes the item from the active list", async ({ page }) => {
+  // Delete is destructive and irreversible, so it must never fire from a single
+  // accidental tap — a confirmation dialog stands between the menu item and the
+  // actual delete. (Archive, above, stays one-tap because it's reversible.)
+  test("menu → Delete asks for confirmation and does NOT remove the item until confirmed", async ({ page }) => {
+    const cards = page.locator('[data-testid="item-card"]');
+    const initial = await cards.count();
+    expect(initial).toBeGreaterThan(0);
+
+    const first = cards.first();
+    await first.getByTestId("card-menu-button").click();
+    await first.getByTestId("card-menu-delete").click();
+
+    // A confirmation dialog appears; the item is still in the list.
+    await expect(page.getByTestId("confirm-dialog")).toBeVisible({ timeout: 5_000 });
+    await expect(cards).toHaveCount(initial);
+  });
+
+  test("menu → Delete → Confirm removes the item from the active list", async ({ page }) => {
     const cards = page.locator('[data-testid="item-card"]');
     const initial = await cards.count();
 
     const first = cards.first();
     await first.getByTestId("card-menu-button").click();
     await first.getByTestId("card-menu-delete").click();
+    await page.getByTestId("confirm-dialog-confirm").click();
 
     await expect(cards).toHaveCount(initial - 1, { timeout: 5_000 });
+  });
+
+  test("menu → Delete → Cancel leaves the item untouched", async ({ page }) => {
+    const cards = page.locator('[data-testid="item-card"]');
+    const initial = await cards.count();
+
+    const first = cards.first();
+    await first.getByTestId("card-menu-button").click();
+    await first.getByTestId("card-menu-delete").click();
+    await expect(page.getByTestId("confirm-dialog")).toBeVisible({ timeout: 5_000 });
+
+    await page.getByTestId("confirm-dialog-cancel").click();
+
+    // Dialog dismissed, nothing deleted.
+    await expect(page.getByTestId("confirm-dialog")).toHaveCount(0);
+    await expect(cards).toHaveCount(initial);
   });
 
   test("menu → Share opens the share sheet", async ({ page }) => {
