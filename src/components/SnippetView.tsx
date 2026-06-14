@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
 import { usePlayer } from "@/context/PlayerProvider";
+import { useShare } from "@/context/ShareProvider";
 import { snippetAudioUrl, segmentTracks } from "@/lib/snippet-audio";
 import { segmentMarkdown } from "@/lib/markdown-segments";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
@@ -55,6 +56,7 @@ export default function SnippetView({
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
   const { state, playQueue, playSnippet, goTo } = usePlayer();
+  const { openShare } = useShare();
 
   const tracks = segmentTracks(snippet.id, title, segments);
 
@@ -336,7 +338,8 @@ export default function SnippetView({
         )}
       </div>
 
-      {/* Action row: Edit + Refine on the left, Play on the right. */}
+      {/* Quick-actions block: Edit + Refine + Archive + Share + Delete on the
+          left (icon-only, circular), Play on the right. */}
       <div className="mt-3 flex items-center justify-between">
         <div className="flex items-center gap-2">
           <Link
@@ -364,6 +367,38 @@ export default function SnippetView({
               ✨
             </button>
           )}
+          <button
+            type="button"
+            onClick={archive}
+            disabled={busy}
+            data-testid="snippet-archive"
+            aria-label="Archive snippet"
+            title="Archive"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 text-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+          >
+            📦
+          </button>
+          <button
+            type="button"
+            onClick={() => openShare({ type: "snippet", id: snippet.id, title })}
+            data-testid="snippet-share"
+            aria-label="Share snippet"
+            title="Share"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 text-lg text-gray-700 hover:bg-gray-50"
+          >
+            🔗
+          </button>
+          <button
+            type="button"
+            onClick={remove}
+            disabled={busy}
+            data-testid="snippet-delete"
+            aria-label="Delete snippet"
+            title="Delete"
+            className="flex h-10 w-10 items-center justify-center rounded-full border border-red-200 text-lg text-red-600 hover:bg-red-50 disabled:opacity-50"
+          >
+            🗑
+          </button>
         </div>
         <button
           type="button"
@@ -558,26 +593,6 @@ export default function SnippetView({
         )}
       </div>
 
-      <div className="mt-8 flex gap-2 border-t border-gray-100 pt-4">
-        <button
-          type="button"
-          onClick={archive}
-          disabled={busy}
-          data-testid="snippet-archive"
-          className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-        >
-          📦 Archive
-        </button>
-        <button
-          type="button"
-          onClick={remove}
-          disabled={busy}
-          data-testid="snippet-delete"
-          className="rounded-lg border border-red-200 px-4 py-2 text-sm font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
-        >
-          🗑 Delete
-        </button>
-      </div>
     </div>
   );
 }
