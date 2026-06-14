@@ -282,7 +282,8 @@ public key from `GET /api/push/vapid`; `public/sw.js`'s `push` handler calls
 no VAPID keys → `push.ts` no-ops; a `404/410` from the push service prunes the
 dead subscription. **Pending shares don't push** (no account/subscription yet —
 they surface in the tab on claim-at-signin). Keys are `VAPID_PUBLIC_KEY` /
-`VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` (Secret Manager → Vercel via terraform;
+`VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` (Secret Manager → Vercel via terraform,
+**gated by `var.enable_push`** so `plan` stays green until the secrets exist;
 absent locally = no-op). Real OS-notification delivery is **device-only** (no
 FCM/autopush in CI, like background audio); Vitest covers the exact text + send
 + prune, and `notifications.spec.ts` stubs `pushManager.subscribe` to assert the
