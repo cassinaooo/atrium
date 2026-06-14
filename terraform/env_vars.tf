@@ -163,3 +163,35 @@ resource "vercel_project_environment_variable" "sentry_project" {
   target     = local.prod_preview
   sensitive  = true
 }
+
+# ── Web Push (VAPID) — incoming-share notifications ───────────────────────────
+# All sourced from Secret Manager (source of truth), same pattern as Sentry/TTS.
+# Data sources are in main.tf. Consumed at runtime by src/lib/push.ts (send) and
+# src/app/api/push/vapid (public key served to the client registrar).
+
+resource "vercel_project_environment_variable" "vapid_public_key" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "VAPID_PUBLIC_KEY"
+  value      = data.google_secret_manager_secret_version.vapid_public_key.secret_data
+  target     = local.prod_preview
+  sensitive  = true
+}
+
+resource "vercel_project_environment_variable" "vapid_private_key" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "VAPID_PRIVATE_KEY"
+  value      = data.google_secret_manager_secret_version.vapid_private_key.secret_data
+  target     = local.prod_preview
+  sensitive  = true
+}
+
+resource "vercel_project_environment_variable" "vapid_subject" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "VAPID_SUBJECT"
+  value      = data.google_secret_manager_secret_version.vapid_subject.secret_data
+  target     = local.prod_preview
+  sensitive  = true
+}

@@ -249,6 +249,9 @@ The jsdom-free building blocks:
 | `src/lib/markdown-segments.ts` | **No** (marked + regex) | TTS route (`?seg=N`) + view page (server) + paragraph queue | split markdown into paragraph blocks (`segmentMarkdown`) for paragraph playback/highlight |
 | `src/lib/share-payload.ts` | **No** (pure) | shares-db + shares API + ShareSheet | snapshot an item/snippet into a share copy; email normalize/validate |
 | `src/lib/shares-db.ts` | **No** (supabase-js) | shares API (server **only**) | create/claim/accept/reject user-to-user shares |
+| `src/lib/share-notification.ts` | **No** (pure) | shares API + push | `formatShareNotification` → the verbatim notification text |
+| `src/lib/push-db.ts` | **No** (supabase-js) | push API + push.ts (server **only**) | store/list/delete Web Push subscriptions |
+| `src/lib/push.ts` | **No** (`web-push`, server **only**) | shares API | send a VAPID Web Push to a recipient's browsers |
 | `src/lib/display-name.ts` | **No** (pure) | UserMenu + SharedCard | avatar initial + first-name attribution |
 
 **Sharing (user-to-user).** A `shares` table holds a one-time COPY (`payload`
@@ -267,6 +270,23 @@ menu** (`CardActionsMenu` → Share). Holding a card is **reorder-only** now
 (dnd-kit); the old long-press-to-share was removed to fix an iOS gesture
 conflict. Snippets have drag-reorder too (`/api/snippets/reorder`, mirroring
 items).
+
+**Share notifications (Web Push).** When a share lands in an existing account
+(`createShare` → `received`), `POST /api/shares` fires a **Web Push** to the
+recipient's registered browsers — text **verbatim**: `"{name} shared a
+{snippet|link} with you: {title}"` (`formatShareNotification`; `{name}` is the
+sender's first name). `PushRegistrar` (root layout) subscribes the browser
+(permission → `pushManager.subscribe` → `POST /api/push/subscribe`) using the
+public key from `GET /api/push/vapid`; `public/sw.js`'s `push` handler calls
+`showNotification(title)`. Push is **best-effort and never fails the share**:
+no VAPID keys → `push.ts` no-ops; a `404/410` from the push service prunes the
+dead subscription. **Pending shares don't push** (no account/subscription yet —
+they surface in the tab on claim-at-signin). Keys are `VAPID_PUBLIC_KEY` /
+`VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` (Secret Manager → Vercel via terraform;
+absent locally = no-op). Real OS-notification delivery is **device-only** (no
+FCM/autopush in CI, like background audio); Vitest covers the exact text + send
++ prune, and `notifications.spec.ts` stubs `pushManager.subscribe` to assert the
+subscribe→DB wiring.
 
 **Audio player (client):** a global `PlayerProvider` in the root layout
 (`src/app/layout.tsx`) owns one shared `<audio>` + an imperative MSE/native

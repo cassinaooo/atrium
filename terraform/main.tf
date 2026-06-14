@@ -61,6 +61,27 @@ data "google_secret_manager_secret_version" "sentry_project" {
   project = var.gcp_project_id
 }
 
+# Web Push (VAPID) keys for incoming-share notifications. Secret Manager is the
+# source of truth; values are wired into Vercel env vars in env_vars.tf. The
+# public key is also public-by-design (served via /api/push/vapid), but we keep
+# all three together in SM for one rotation surface. "latest" version by default.
+# NOTE: create these SM secrets once (the keypair from `npx web-push
+# generate-vapid-keys`): VAPID_PUBLIC_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT.
+data "google_secret_manager_secret_version" "vapid_public_key" {
+  secret  = "VAPID_PUBLIC_KEY"
+  project = var.gcp_project_id
+}
+
+data "google_secret_manager_secret_version" "vapid_private_key" {
+  secret  = "VAPID_PRIVATE_KEY"
+  project = var.gcp_project_id
+}
+
+data "google_secret_manager_secret_version" "vapid_subject" {
+  secret  = "VAPID_SUBJECT"
+  project = var.gcp_project_id
+}
+
 # Import existing project: terraform import vercel_project.reader_app <vercel-team-id>/<vercel-project-id>
 resource "vercel_project" "reader_app" {
   name      = "reader-app"
