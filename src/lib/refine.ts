@@ -7,8 +7,9 @@ import { buildRefinePrompt, cleanupRefined, REFINE_PROMPT_VERSION } from "./refi
 
 // "Refine with LLM" — server-only (pulls google-auth-library via vertex-auth).
 // Sends the snippet's CANONICAL markdown to Gemini with the versioned
-// refinement prompt and returns a TTS-friendly refined version. Nothing is
-// persisted by either variant; the user accepts via PATCH refined_markdown.
+// refinement prompt and returns a TTS-friendly refined version. Neither variant
+// persists directly; the streaming variant exposes an onComplete hook the route
+// uses to durably save the finished refinement (see the route).
 //
 // Two variants:
 //  - streamRefineMarkdown — what the refine ROUTE serves (progressive text

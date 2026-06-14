@@ -13,12 +13,13 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 // "Refine with LLM" — STREAMS the refined markdown as plain UTF-8 text while
-// Gemini generates it, so the Refine tab renders (and plays) sections
-// progressively. Nothing is persisted here: the client shows the stream and,
-// on Accept, PATCHes refined_markdown — so a discarded refinement leaves no
-// trace and the canonical body_markdown is never touched at all.
-//
-// The prompt version the client must persist on Accept rides in the
+// Gemini generates it, so the reading view renders (and plays) sections
+// progressively. Refine AUTO-APPLIES, so on completion the route PERSISTS
+// refined_markdown server-side (in the stream's onComplete) — this makes a
+// finished refinement durable even if the client's follow-up PATCH dies on a
+// flaky connection (the reported "failed partway — nothing was saved"). The
+// canonical body_markdown is never touched. The client still PATCHes as an
+// idempotent confirmation; the prompt version it sends rides in the
 // `x-refine-prompt-version` response header (the body is the raw document).
 export const POST = withLogging(async (req, ctx) => {
   const t0 = performance.now();
