@@ -9,7 +9,7 @@ export default function Loading() {
     <div className="min-h-screen bg-gray-50 flex flex-col overflow-x-hidden">
       <nav className="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-3">
         <BackButton />
-        <div className="h-8 w-8 animate-pulse rounded-full bg-gray-200" />
+        <div className="h-8 w-8 skeleton rounded-full bg-gray-300" />
       </nav>
       <SnippetViewSkeleton />
     </div>
