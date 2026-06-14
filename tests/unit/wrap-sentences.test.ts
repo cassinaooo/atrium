@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach } from "vitest";
-import { wrapSentencesInElement } from "@/lib/wrap-sentences";
+import { wrapSentencesInElement, wrapSentencesHtml } from "@/lib/wrap-sentences";
 
 function build(html: string): HTMLElement {
   const el = document.createElement("div");
@@ -53,6 +53,15 @@ describe("wrapSentencesInElement", () => {
     const second = wrapSentencesInElement(el);
     expect(second).toEqual(first);
     expect(el.querySelectorAll("[data-sentence]")).toHaveLength(2);
+  });
+
+  it("wrapSentencesHtml returns wrapped markup + weights from an HTML string", () => {
+    const { html, weights } = wrapSentencesHtml("<p>One here. Two here. Three.</p>");
+    expect(weights).toHaveLength(3);
+    const probe = document.createElement("div");
+    probe.innerHTML = html;
+    expect(probe.querySelectorAll("[data-sentence]")).toHaveLength(3);
+    expect(probe.textContent).toBe("One here. Two here. Three.");
   });
 
   it("handles bare text with no block element", () => {

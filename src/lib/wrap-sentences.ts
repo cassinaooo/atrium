@@ -14,6 +14,18 @@ const WRAPPED_ATTR = "data-ssh-wrapped";
 // these (so a list item / heading is its own sentence stream).
 const BLOCK_SELECTOR = "p,li,blockquote,h1,h2,h3,h4,h5,h6,dd,dt,figcaption,td,th";
 
+// String form: parse rendered paragraph HTML, wrap its sentences, and return the
+// wrapped HTML + weights. SnippetView renders this wrapped HTML directly (so the
+// spans live in React's managed tree and survive re-renders) and feeds the
+// weights to useSpokenScroll. Browser/jsdom only (DOMParser).
+export function wrapSentencesHtml(html: string): { html: string; weights: number[] } {
+  const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
+  const root = doc.body.firstElementChild as HTMLElement | null;
+  if (!root) return { html, weights: [] };
+  const weights = wrapSentencesInElement(root);
+  return { html: root.innerHTML, weights };
+}
+
 export function wrapSentencesInElement(root: HTMLElement): number[] {
   // Idempotent: re-derive weights from existing spans instead of double-wrapping.
   if (root.hasAttribute(WRAPPED_ATTR)) {
