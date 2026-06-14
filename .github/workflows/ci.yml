@@ -72,6 +72,14 @@ jobs:
       - name: Start Supabase
         run: supabase start
 
+      # A recent Supabase CLI release (setup-cli pulls `latest`) stopped applying
+      # supabase/seed.sql on a fresh `supabase start`, so the per-worker test
+      # users (test-user-w0..w15) were missing and every DB-backed UI spec failed
+      # with "test-user-wN not found". `db reset` deterministically re-applies
+      # migrations + seed.sql (config.toml [db.seed]) regardless of CLI version.
+      - name: Apply migrations + seed
+        run: supabase db reset
+
       # Cache the Playwright browser download (~150 MB Chromium) so it isn't
       # re-fetched every run; keyed on the lockfile (i.e. the Playwright version).
       - name: Cache Playwright browsers
