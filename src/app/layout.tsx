@@ -4,6 +4,7 @@ import "./globals.css";
 import { PlayerProvider } from "@/context/PlayerProvider";
 import { ShareProvider } from "@/context/ShareProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
+import SkeletonPulseSync from "@/components/SkeletonPulseSync";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
 
@@ -44,6 +45,10 @@ export default function RootLayout({
         {/* Client instrumentation: forward Web Vitals through the telemetry seam
             (→ Sentry logs). No-op without a Sentry DSN. */}
         <WebVitalsReporter />
+        {/* Anchor every skeleton pulse to the document timeline so the
+            loading.tsx → client-list skeleton handoff doesn't restart (flash)
+            the animation on remount. */}
+        <SkeletonPulseSync />
         <script dangerouslySetInnerHTML={{ __html: `
           if ('serviceWorker' in navigator) {
             navigator.serviceWorker.register('/sw.js');

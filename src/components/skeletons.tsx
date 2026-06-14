@@ -23,6 +23,17 @@ export function ListSkeleton({ count = 4 }: { count?: number }) {
   );
 }
 
+// Full content-area fallback for a tab list route (the bare list, no top bar).
+// Shared by the per-tab loading.tsx files so they don't drift; the Links tab
+// wraps this below its AddItemBar placeholder.
+export function ListPageSkeleton() {
+  return (
+    <div className="flex-1 max-w-2xl w-full mx-auto">
+      <ListSkeleton />
+    </div>
+  );
+}
+
 // Static top-bar placeholder (matches AppHeader's height/border) for route
 // loading fallbacks, which can't await the real async AppHeader.
 export function HeaderSkeleton() {
