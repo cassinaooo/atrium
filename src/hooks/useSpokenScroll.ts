@@ -11,7 +11,7 @@ import { followTarget, easeStep, effectiveDuration } from "@/lib/smooth-follow";
 // active sentence is ESTIMATED: each paragraph's playback progress is mapped onto
 // its length-weighted sentences. A rAF loop extrapolates time between the ~4Hz
 // timeupdate events, moves the highlight (dimming the spoken sentence's mates),
-// and eases the scroll so the spoken line stays anchored ~1/3 down the viewport —
+// and eases the scroll so the spoken line stays anchored ~1/4 down the viewport —
 // a glide, not a per-sentence jump.
 
 const ANCHOR_RATIO = 0.25; // spoken line sits ~1/4 from the top

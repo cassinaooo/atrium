@@ -281,7 +281,7 @@ paragraph-level highlight.
 
 **Spoken-SENTENCE highlight + follow-scroll (reading view).** Within the playing
 paragraph, the sentence currently being spoken is highlighted (its paragraph
-mates dimmed) and the view continuously scrolls to keep it ~1/3 down the screen.
+mates dimmed) and the view continuously scrolls to keep it ~1/4 down the screen.
 The TTS engine returns **no word timestamps** (verified: Gemini `generateContent`
 audio parts carry only PCM — see `src/lib/tts.ts`), so the active sentence is
 **estimated** from per-paragraph playback progress, weighted by sentence length
