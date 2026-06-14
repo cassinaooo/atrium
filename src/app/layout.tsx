@@ -5,6 +5,7 @@ import { PlayerProvider } from "@/context/PlayerProvider";
 import { ShareProvider } from "@/context/ShareProvider";
 import { ConfirmProvider } from "@/context/ConfirmProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
+import PushRegistrar from "@/components/PushRegistrar";
 import SkeletonPulseSync from "@/components/SkeletonPulseSync";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
@@ -48,6 +49,9 @@ export default function RootLayout({
         {/* Client instrumentation: forward Web Vitals through the telemetry seam
             (→ Sentry logs). No-op without a Sentry DSN. */}
         <WebVitalsReporter />
+        {/* Registers this browser for Web Push (incoming-share notifications).
+            No-op without push support / a configured VAPID key / permission. */}
+        <PushRegistrar />
         {/* Anchor every skeleton pulse to the document timeline so the
             loading.tsx → client-list skeleton handoff doesn't restart (flash)
             the animation on remount. */}

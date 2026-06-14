@@ -76,6 +76,19 @@ export default defineConfig({
         // sends telemetry even if a DSN is set in .env.local — keeps automated
         // runs out of the dev/preview/prod Sentry streams. A real env var beats
         // .env.local in Next, so this wins.
-        env: { DISABLE_AUTH: "true", NEXT_PUBLIC_SENTRY_DISABLED: "1" },
+        // VAPID_*: throwaway test keypair so the Web Push registrar is enabled
+        // under test (so /api/push/vapid serves a key and notifications.spec can
+        // exercise the subscribe wiring). Read at RUNTIME by the server, so this
+        // covers dev mode AND the prod-mode `npm run start` (CI + PROD=1) — no
+        // build-time inlining needed. NOT real secrets; prod keys come from
+        // Secret Manager via terraform.
+        env: {
+          DISABLE_AUTH: "true",
+          NEXT_PUBLIC_SENTRY_DISABLED: "1",
+          VAPID_PUBLIC_KEY:
+            "BE9HhsYS3tAHtbcr72fyO8CM6zES-J-ssPRTj-Uqm2DrqrNEEsSwub5Hh257sriMGj6gnOr5mkx-p0hQX7ZArJc",
+          VAPID_PRIVATE_KEY: "UAn00UmC5Lwmcvt5bwHQQDQQTePcfa6dGERw1c3Bdmc",
+          VAPID_SUBJECT: "mailto:test@test.com",
+        },
       },
 });

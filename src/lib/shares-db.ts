@@ -37,7 +37,16 @@ export interface CreateShareInput {
 }
 
 export type CreateShareResult =
-  | { ok: true; status: ShareStatus; recipientName: string | null }
+  | {
+      ok: true;
+      status: ShareStatus;
+      recipientName: string | null;
+      // For the notification path: who to push to (null until the recipient has
+      // an account) + the snapshot fields the message is built from.
+      recipientUserId: string | null;
+      senderName: string | null;
+      title: string;
+    }
   | { ok: false; error: "not_found" };
 
 // A recipient the sender has shared with before (or just looked up).
@@ -185,7 +194,14 @@ export async function createShare(
   }
 
   logger.info("db.create_share", { item_type: input.itemType, status, ms: Date.now() - start });
-  return { ok: true, status, recipientName: recipient?.name ?? null };
+  return {
+    ok: true,
+    status,
+    recipientName: recipient?.name ?? null,
+    recipientUserId: recipient?.id ?? null,
+    senderName,
+    title: payload.title ?? "",
+  };
 }
 
 // The recipient's "Shared with me" tab: shares addressed to me, not yet
