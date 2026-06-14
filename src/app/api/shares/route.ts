@@ -3,6 +3,8 @@ import { auth } from "@/auth";
 import { createShare, getReceivedShares } from "@/lib/shares-db";
 import { audioVersionForSnippet } from "@/lib/audio-cache";
 import { isValidEmail, type ShareItemType, type SnippetPayload } from "@/lib/share-payload";
+import { formatShareNotification } from "@/lib/share-notification";
+import { sendShareNotificationToUser } from "@/lib/push";
 import { rateLimit } from "@/lib/rate-limit";
 import { withLogging } from "@/lib/with-logging";
 
@@ -62,6 +64,23 @@ export const POST = withLogging(async (req) => {
 
   if (!result.ok) {
     return NextResponse.json({ error: "Item not found" }, { status: 404 });
+  }
+
+  // Notify the recipient if the share landed in an existing account. A pending
+  // share (recipient hasn't signed up) has nobody to push to yet — they'll see
+  // it in their "Shared with me" tab when they claim it on sign-in. Push is
+  // best-effort: a notification failure must never fail the share itself.
+  if (result.status === "received" && result.recipientUserId) {
+    try {
+      const text = formatShareNotification({
+        sender_name: result.senderName,
+        item_type: itemType as ShareItemType,
+        payload: { title: result.title },
+      });
+      await sendShareNotificationToUser(result.recipientUserId, text);
+    } catch {
+      /* swallow — push is best-effort */
+    }
   }
 
   return NextResponse.json({
