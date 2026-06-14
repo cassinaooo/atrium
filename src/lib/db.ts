@@ -156,7 +156,10 @@ export async function unarchiveItem(
   googleId: string,
   id: string
 ): Promise<void> {
-  await updateItem(googleId, id, { archival_status: "active" });
+  // Restore lands the item at the top of the active list (smallest position),
+  // the same place a freshly-saved link goes — see PATCH /api/items/[id].
+  const position = await getTopPosition(googleId);
+  await updateItem(googleId, id, { archival_status: "active", position });
 }
 
 export async function getArchivedItems(googleId: string): Promise<Item[]> {

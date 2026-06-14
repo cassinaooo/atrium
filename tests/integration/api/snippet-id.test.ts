@@ -6,13 +6,19 @@ vi.mock("@/lib/snippets-db", () => ({
   getSnippet: vi.fn(),
   updateSnippet: vi.fn(),
   deleteSnippet: vi.fn(),
+  getTopSnippetPosition: vi.fn(),
 }));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }));
 
 import { auth } from "@/auth";
-import { getSnippet, updateSnippet, deleteSnippet } from "@/lib/snippets-db";
+import {
+  getSnippet,
+  updateSnippet,
+  deleteSnippet,
+  getTopSnippetPosition,
+} from "@/lib/snippets-db";
 import { GET, PATCH, DELETE } from "@/app/api/snippets/[id]/route";
 
 const MOCK_SESSION = { user: { id: "google-uid-abc" } };
@@ -50,6 +56,7 @@ beforeEach(() => {
   vi.mocked(getSnippet).mockResolvedValue(MOCK_SNIPPET);
   vi.mocked(updateSnippet).mockResolvedValue();
   vi.mocked(deleteSnippet).mockResolvedValue();
+  vi.mocked(getTopSnippetPosition).mockResolvedValue(-7);
 });
 
 describe("GET /api/snippets/[id]", () => {
@@ -93,6 +100,19 @@ describe("PATCH /api/snippets/[id]", () => {
     await PATCH(patchReq({ archival_status: "archived" }), CTX);
     const patch = vi.mocked(updateSnippet).mock.calls[0][2];
     expect(patch.archival_status).toBe("archived");
+    // Archiving must not reposition.
+    expect("position" in patch).toBe(false);
+    expect(getTopSnippetPosition).not.toHaveBeenCalled();
+  });
+
+  // Restoring a snippet from the archive must land it at the TOP of the active
+  // list — same convention a freshly-created snippet uses (getTopSnippetPosition).
+  it("restoring (status -> active) moves the snippet to the top of the list", async () => {
+    await PATCH(patchReq({ archival_status: "active" }), CTX);
+    expect(getTopSnippetPosition).toHaveBeenCalledWith("google-uid-abc");
+    const patch = vi.mocked(updateSnippet).mock.calls[0][2];
+    expect(patch.archival_status).toBe("active");
+    expect(patch.position).toBe(-7);
   });
 
   it("sets speech_text from a string override", async () => {
