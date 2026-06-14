@@ -3,6 +3,7 @@
 import { useSharedItems } from "@/context/SharedContext";
 import SharedCard from "./SharedCard";
 import { ListSkeleton } from "./skeletons";
+import NotificationExplainerGate from "./NotificationExplainerGate";
 
 // "Shared with me": items other users sent to this account. Visually similar to
 // Archive — a flat list of received cards, most-recent first (server order).
@@ -31,6 +32,9 @@ export default function SharedList() {
 
   return (
     <div className="flex flex-col gap-3 p-4">
+      {/* Second, conditional pre-permission surface: only fires when the client
+          saw the Home explainer, isn't granted, and has ≥1 received share. */}
+      <NotificationExplainerGate surface="shared" hasReceivedShares={shares.length > 0} />
       {shares.map((s) => (
         <SharedCard key={s.id} share={s} />
       ))}
