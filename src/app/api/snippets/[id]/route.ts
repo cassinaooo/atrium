@@ -4,6 +4,7 @@ import {
   getSnippet,
   updateSnippet,
   deleteSnippet,
+  getTopSnippetPosition,
   type ArchivalStatus,
 } from "@/lib/snippets-db";
 import { logger } from "@/lib/logger";
@@ -86,6 +87,13 @@ export const PATCH = withLogging(async (req, ctx) => {
       patch.refined_at = null;
       patch.refine_prompt_version = null;
     }
+  }
+
+  // Restoring from the archive (status -> active) drops the snippet at the TOP
+  // of the active list — same convention a freshly-created snippet uses —
+  // instead of leaving it buried at its stale pre-archive position.
+  if (patch.archival_status === "active" && typeof patch.position !== "number") {
+    patch.position = await getTopSnippetPosition(session.user.id);
   }
 
   logger.info("snippet.patch", { fields: Object.keys(patch) });
