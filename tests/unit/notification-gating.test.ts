@@ -1,0 +1,120 @@
+import { describe, it, expect } from "vitest";
+import {
+  shouldShowExplainer,
+  decideSaveAction,
+  type ExplainerGateInput,
+} from "@/lib/notification-gating";
+
+// Base "fresh client" input; each test overrides what it cares about.
+const base: ExplainerGateInput = {
+  surface: "home",
+  permission: "default",
+  homeSeen: false,
+  sharedSeen: false,
+  hasReceivedShares: false,
+};
+
+describe("shouldShowExplainer — home surface", () => {
+  it("shows once on a fresh, undecided client", () => {
+    expect(shouldShowExplainer({ ...base, surface: "home" })).toBe(true);
+  });
+
+  it("does not show again once the home opportunity was used", () => {
+    expect(shouldShowExplainer({ ...base, surface: "home", homeSeen: true })).toBe(false);
+  });
+
+  it("never shows when permission is already granted", () => {
+    expect(shouldShowExplainer({ ...base, surface: "home", permission: "granted" })).toBe(false);
+  });
+
+  it("never shows when notifications are unsupported", () => {
+    expect(shouldShowExplainer({ ...base, surface: "home", permission: "unsupported" })).toBe(false);
+  });
+
+  it("does not show on home once the OS already decided (denied) — that is the shared-tab recovery surface", () => {
+    expect(shouldShowExplainer({ ...base, surface: "home", permission: "denied" })).toBe(false);
+  });
+});
+
+describe("shouldShowExplainer — shared surface (second, conditional opportunity)", () => {
+  const shared: ExplainerGateInput = {
+    surface: "shared",
+    permission: "denied",
+    homeSeen: true,
+    sharedSeen: false,
+    hasReceivedShares: true,
+  };
+
+  it("shows once when home was seen, permission is not granted, and there is ≥1 received share", () => {
+    expect(shouldShowExplainer(shared)).toBe(true);
+  });
+
+  it("does not show before the home opportunity was used", () => {
+    expect(shouldShowExplainer({ ...shared, homeSeen: false })).toBe(false);
+  });
+
+  it("does not show without at least one received share", () => {
+    expect(shouldShowExplainer({ ...shared, hasReceivedShares: false })).toBe(false);
+  });
+
+  it("does not show a second time", () => {
+    expect(shouldShowExplainer({ ...shared, sharedSeen: true })).toBe(false);
+  });
+
+  it("does not show when permission was granted in the meantime", () => {
+    expect(shouldShowExplainer({ ...shared, permission: "granted" })).toBe(false);
+  });
+
+  it("also surfaces for an undecided client that has shares", () => {
+    expect(shouldShowExplainer({ ...shared, permission: "default" })).toBe(true);
+  });
+});
+
+describe("decideSaveAction — the OS prompt fires only on Save/Allow", () => {
+  it("requests permission only when undecided and at least one type is enabled", () => {
+    expect(decideSaveAction({ permission: "default", anyEnabled: true })).toEqual({
+      requestPermission: true,
+      subscribe: false,
+      unsubscribe: false,
+      showDeniedGuidance: false,
+    });
+  });
+
+  it("subscribes (no prompt) when permission is already granted", () => {
+    expect(decideSaveAction({ permission: "granted", anyEnabled: true })).toEqual({
+      requestPermission: false,
+      subscribe: true,
+      unsubscribe: false,
+      showDeniedGuidance: false,
+    });
+  });
+
+  it("shows denied guidance (never re-prompts the OS) when permission is denied", () => {
+    expect(decideSaveAction({ permission: "denied", anyEnabled: true })).toEqual({
+      requestPermission: false,
+      subscribe: false,
+      unsubscribe: false,
+      showDeniedGuidance: true,
+    });
+  });
+
+  it("unsubscribes and never prompts when every type is disabled", () => {
+    expect(decideSaveAction({ permission: "default", anyEnabled: false })).toEqual({
+      requestPermission: false,
+      subscribe: false,
+      unsubscribe: true,
+      showDeniedGuidance: false,
+    });
+    // even when granted, turning everything off means unsubscribe, not subscribe
+    expect(decideSaveAction({ permission: "granted", anyEnabled: false }).unsubscribe).toBe(true);
+  });
+
+  it("is a no-op when notifications are unsupported", () => {
+    expect(decideSaveAction({ permission: "unsupported", anyEnabled: true })).toEqual({
+      requestPermission: false,
+      subscribe: false,
+      unsubscribe: false,
+      showDeniedGuidance: false,
+    });
+  });
+});
