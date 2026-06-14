@@ -15,7 +15,7 @@ export default async function SettingsPage() {
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col overflow-x-hidden">
-      <AppHeader />
+      <AppHeader back />
       <MainNav />
       <div className="flex-1 max-w-2xl w-full mx-auto p-4">
         <h2 data-testid="settings-title" className="mb-4 text-xl font-bold text-gray-900">

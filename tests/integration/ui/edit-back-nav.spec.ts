@@ -1,0 +1,77 @@
+import { test, expect, supaInsert } from "./_fixtures";
+
+// Regression: after tapping the pencil/edit icon the user could no longer get
+// back to a previous screen. On an installed iOS PWA (standalone, no browser
+// chrome) the header `‹` is the ONLY back affordance, so detail pages that
+// render <AppHeader/> without the `back` prop trap the user. The view page had
+// the button; the edit / new / settings pages did not. See AppHeader.tsx +
+// (tabs)/layout.tsx ("…render their own <AppHeader back/> with no MainNav").
+
+async function seedSnippet(uid: string): Promise<string> {
+  const rows = (await supaInsert("snippets", [
+    {
+      user_id: uid,
+      title: "Back Nav Snippet",
+      body_markdown: "Para one.\n\nPara two.",
+      position: 1,
+    },
+  ])) as { id: string }[];
+  return rows[0].id;
+}
+
+test.describe("Back navigation from detail screens", () => {
+  test("back works after entering edit mode via the pencil icon", async ({
+    page,
+    uid,
+  }) => {
+    const id = await seedSnippet(uid);
+
+    // Real flow: list → snippet view → edit, so history mirrors the user's.
+    await page.goto("/snippets");
+    await page.getByText("Back Nav Snippet").click();
+    await expect(page).toHaveURL(new RegExp(`/snippets/${id}$`), {
+      timeout: 20_000,
+    });
+
+    // View has a working back button.
+    await expect(page.getByTestId("back-button")).toBeVisible();
+
+    // Enter edit mode via the pencil. (Generous timeout: in dev the edit route
+    // compiles on first hit — a known cold-compile delay, not the bug.)
+    await page.getByTestId("snippet-edit-button").click();
+    await expect(page).toHaveURL(new RegExp(`/snippets/${id}/edit$`), {
+      timeout: 20_000,
+    });
+    await expect(page.getByTestId("snippet-body-input")).toBeVisible();
+
+    // THE BUG: the edit screen must still offer a back affordance.
+    await expect(page.getByTestId("back-button")).toBeVisible();
+
+    // And it must actually navigate back to the snippet view.
+    await page.getByTestId("back-button").click();
+    await expect(page).toHaveURL(new RegExp(`/snippets/${id}$`), {
+      timeout: 20_000,
+    });
+
+    // From the view, back again returns to the main list — the user's goal.
+    await page.getByTestId("back-button").click();
+    await expect(page).toHaveURL(/\/snippets$/, { timeout: 20_000 });
+  });
+
+  test("new-snippet screen has a back affordance", async ({ page }) => {
+    await page.goto("/snippets");
+    await page.goto("/snippets/new");
+    await expect(page.getByTestId("snippet-body-input")).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(page.getByTestId("back-button")).toBeVisible();
+  });
+
+  test("settings screen has a back affordance", async ({ page }) => {
+    await page.goto("/snippets");
+    await page.goto("/settings");
+    await expect(page.getByTestId("back-button")).toBeVisible({
+      timeout: 20_000,
+    });
+  });
+});
