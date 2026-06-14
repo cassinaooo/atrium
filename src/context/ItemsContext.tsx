@@ -10,6 +10,7 @@ import React, {
 import type { Item } from "@/lib/db";
 import { trackEvent } from "@/lib/telemetry";
 import { apiFetch } from "@/lib/api-fetch";
+import { useConfirm } from "@/context/ConfirmProvider";
 
 export type ItemsView = "active" | "archived";
 
@@ -38,6 +39,7 @@ export function ItemsProvider({
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
   const [view, setViewState] = useState<ItemsView>(initialView);
+  const confirm = useConfirm();
 
   useEffect(() => {
     let cancelled = false;
@@ -79,9 +81,15 @@ export function ItemsProvider({
   }, []);
 
   const removeItem = useCallback(async (id: string) => {
+    const ok = await confirm({
+      title: "Delete this link?",
+      message: "This permanently removes it from your list and can't be undone.",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     setItems((prev) => prev.filter((i) => i.id !== id));
     await apiFetch(`/api/items/${id}`, { method: "DELETE" });
-  }, []);
+  }, [confirm]);
 
   const archiveItem = useCallback(async (id: string) => {
     setItems((prev) => prev.filter((i) => i.id !== id));

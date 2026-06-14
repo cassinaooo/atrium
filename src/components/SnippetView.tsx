@@ -6,6 +6,7 @@ import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
 import { usePlayer } from "@/context/PlayerProvider";
 import { useShare } from "@/context/ShareProvider";
+import { useConfirm } from "@/context/ConfirmProvider";
 import { snippetAudioUrl, segmentTracks } from "@/lib/snippet-audio";
 import { segmentMarkdown } from "@/lib/markdown-segments";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
@@ -57,6 +58,7 @@ export default function SnippetView({
   // below (current track index === highlighted paragraph).
   const { state, playQueue, playSnippet, goTo } = usePlayer();
   const { openShare } = useShare();
+  const confirm = useConfirm();
 
   const tracks = segmentTracks(snippet.id, title, segments);
 
@@ -318,6 +320,12 @@ export default function SnippetView({
   }
 
   async function remove() {
+    const ok = await confirm({
+      title: "Delete this snippet?",
+      message: "This permanently removes it from your list and can't be undone.",
+      confirmLabel: "Delete",
+    });
+    if (!ok) return;
     setBusy(true);
     await fetch(`/api/snippets/${snippet.id}`, { method: "DELETE" });
     router.push("/snippets");
