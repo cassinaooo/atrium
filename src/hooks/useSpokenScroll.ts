@@ -42,9 +42,11 @@ export function useSpokenScroll({
   weights,
 }: Options): void {
   // Live state mirrored into a ref so the rAF loop reads fresh values without
-  // re-subscribing every render.
+  // re-subscribing every render. (Mirrored in an effect, not during render.)
   const live = useRef({ activeSegment, duration, isPlaying, weights });
-  live.current = { activeSegment, duration, isPlaying, weights };
+  useEffect(() => {
+    live.current = { activeSegment, duration, isPlaying, weights };
+  });
 
   // Last known time + the timestamp we learned it, for extrapolation.
   const clock = useRef({ time: 0, at: 0 });
@@ -140,7 +142,6 @@ export function useSpokenScroll({
       cancelAnimationFrame(raf);
       applyHighlight(body, null, 0);
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bodyRef, following]);
 }
 

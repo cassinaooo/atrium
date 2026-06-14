@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect } from "vitest";
 import { wrapSentencesInElement, wrapSentencesHtml } from "@/lib/wrap-sentences";
 
 function build(html: string): HTMLElement {

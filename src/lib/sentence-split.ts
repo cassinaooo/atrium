@@ -20,7 +20,7 @@ export interface SentenceRange {
 export function sentenceRanges(text: string): SentenceRange[] {
   if (!text || !text.trim()) return [];
 
-  let raw: SentenceRange[] = [];
+  const raw: SentenceRange[] = [];
   const Seg = (Intl as unknown as { Segmenter?: typeof Intl.Segmenter }).Segmenter;
   if (Seg) {
     const seg = new Seg(undefined, { granularity: "sentence" });
