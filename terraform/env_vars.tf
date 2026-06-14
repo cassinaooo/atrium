@@ -169,29 +169,34 @@ resource "vercel_project_environment_variable" "sentry_project" {
 # Data sources are in main.tf. Consumed at runtime by src/lib/push.ts (send) and
 # src/app/api/push/vapid (public key served to the client registrar).
 
+# Gated on var.enable_push (default off) — see variables.tf. Until the SM secrets
+# exist + the flag flips, these aren't created and the app no-ops push.
 resource "vercel_project_environment_variable" "vapid_public_key" {
+  count      = var.enable_push ? 1 : 0
   project_id = local.project_id
   team_id    = local.team_id
   key        = "VAPID_PUBLIC_KEY"
-  value      = data.google_secret_manager_secret_version.vapid_public_key.secret_data
+  value      = data.google_secret_manager_secret_version.vapid_public_key[0].secret_data
   target     = local.prod_preview
   sensitive  = true
 }
 
 resource "vercel_project_environment_variable" "vapid_private_key" {
+  count      = var.enable_push ? 1 : 0
   project_id = local.project_id
   team_id    = local.team_id
   key        = "VAPID_PRIVATE_KEY"
-  value      = data.google_secret_manager_secret_version.vapid_private_key.secret_data
+  value      = data.google_secret_manager_secret_version.vapid_private_key[0].secret_data
   target     = local.prod_preview
   sensitive  = true
 }
 
 resource "vercel_project_environment_variable" "vapid_subject" {
+  count      = var.enable_push ? 1 : 0
   project_id = local.project_id
   team_id    = local.team_id
   key        = "VAPID_SUBJECT"
-  value      = data.google_secret_manager_secret_version.vapid_subject.secret_data
+  value      = data.google_secret_manager_secret_version.vapid_subject[0].secret_data
   target     = local.prod_preview
   sensitive  = true
 }
