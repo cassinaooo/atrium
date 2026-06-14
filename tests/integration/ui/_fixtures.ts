@@ -105,6 +105,7 @@ export const workerUserId = (workerIndex: number) => userIdFor(workerGoogleId(wo
 export async function wipeUser(uid: string): Promise<void> {
   await Promise.all(
     [
+      supaDelete("push_subscriptions", `user_id=eq.${uid}`),
       supaDelete("shares", `sender_user_id=eq.${uid}`),
       supaDelete("shares", `recipient_user_id=eq.${uid}`),
       supaDelete("snippet_drafts", `user_id=eq.${uid}`),
