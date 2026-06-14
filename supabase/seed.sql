@@ -2,6 +2,19 @@
 -- reset` (config: [db.seed] sql_paths = ["./seed.sql"]). It is NEVER run by
 -- `supabase db push` (the prod migration path), so it can't touch production.
 --
+-- API-role grants on the public schema. Hosted Supabase pre-grants the API
+-- roles (anon / authenticated / service_role) on public tables via managed
+-- default privileges; older local CLI images did the same, but a newer image
+-- (CLI v2.106.0) stopped, so a fresh stack left service_role with no privileges
+-- and EVERY REST call 500'd with "permission denied for table" (42501) — which
+-- surfaced in CI as "test-user-wN not found" (the fixtures' users lookup failed).
+-- Re-grant them here (local/CI only; prod keeps its managed grants). RLS still
+-- guards anon/authenticated; service_role bypasses RLS as before.
+grant usage on schema public to anon, authenticated, service_role;
+grant all on all tables in schema public to anon, authenticated, service_role;
+grant all on all sequences in schema public to anon, authenticated, service_role;
+grant all on all routines in schema public to anon, authenticated, service_role;
+--
 -- Seeds the DISABLE_AUTH stub user (google_id 'test-user') that the Playwright UI
 -- tests reseed their items/snippets/shares under — previously a manual step
 -- documented in AGENTS.md, now automatic for local dev and CI alike.
