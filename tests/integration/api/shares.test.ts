@@ -13,8 +13,10 @@ vi.mock("@/lib/rate-limit", () => ({ rateLimit: vi.fn().mockReturnValue(true) })
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }));
+vi.mock("@/lib/push", () => ({ sendShareNotificationToUser: vi.fn() }));
 
 import { auth } from "@/auth";
+import { sendShareNotificationToUser } from "@/lib/push";
 import {
   createShare,
   getReceivedShares,
@@ -45,7 +47,14 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(auth).mockResolvedValue(MOCK_SESSION as never);
   vi.mocked(rateLimit).mockReturnValue(true);
-  vi.mocked(createShare).mockResolvedValue({ ok: true, status: "received", recipientName: "Bob" });
+  vi.mocked(createShare).mockResolvedValue({
+    ok: true,
+    status: "received",
+    recipientName: "Bob",
+    recipientUserId: "recipient-uuid",
+    senderName: "Ana",
+    title: "The Bitter Lesson",
+  });
   vi.mocked(getReceivedShares).mockResolvedValue([]);
   vi.mocked(lookupRecipient).mockResolvedValue({ exists: true, name: "Bob", avatarUrl: null });
   vi.mocked(acceptShare).mockResolvedValue({ itemType: "snippet", deduped: false });
@@ -68,10 +77,46 @@ describe("POST /api/shares", () => {
   });
 
   it("succeeds for a pending (no-account) recipient with no error", async () => {
-    vi.mocked(createShare).mockResolvedValueOnce({ ok: true, status: "pending", recipientName: null });
+    vi.mocked(createShare).mockResolvedValueOnce({
+      ok: true,
+      status: "pending",
+      recipientName: null,
+      recipientUserId: null,
+      senderName: "Ana",
+      title: "The Bitter Lesson",
+    });
     const res = await createPOST(jsonReq({ ...good, recipient_email: "future@example.com" }), NO_CTX);
     expect(res.status).toBe(200);
     expect((await res.json()).status).toBe("pending");
+  });
+
+  it("pushes a notification to the recipient when the share lands 'received'", async () => {
+    const res = await createPOST(jsonReq(good), NO_CTX);
+    expect(res.status).toBe(200);
+    expect(sendShareNotificationToUser).toHaveBeenCalledWith(
+      "recipient-uuid",
+      "Ana shared a snippet with you: The Bitter Lesson"
+    );
+  });
+
+  it("does NOT push for a pending share (recipient has no account yet)", async () => {
+    vi.mocked(createShare).mockResolvedValueOnce({
+      ok: true,
+      status: "pending",
+      recipientName: null,
+      recipientUserId: null,
+      senderName: "Ana",
+      title: "The Bitter Lesson",
+    });
+    const res = await createPOST(jsonReq({ ...good, recipient_email: "future@example.com" }), NO_CTX);
+    expect(res.status).toBe(200);
+    expect(sendShareNotificationToUser).not.toHaveBeenCalled();
+  });
+
+  it("still returns 200 if delivering the push notification fails", async () => {
+    vi.mocked(sendShareNotificationToUser).mockRejectedValueOnce(new Error("push down"));
+    const res = await createPOST(jsonReq(good), NO_CTX);
+    expect(res.status).toBe(200);
   });
 
   it("404 when the item isn't found / not owned by the sender", async () => {

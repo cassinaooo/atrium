@@ -33,6 +33,10 @@ jobs:
       TF_VAR_supabase_url: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       TF_VAR_supabase_publishable_key: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
       TF_VAR_supabase_secret_key: ${{ secrets.SUPABASE_SECRET_KEY }}
+      # Web Push enabled now that the VAPID_* secrets exist in Secret Manager
+      # (and the TF CI service account has secretAccessor on them). Flips the
+      # gate in variables.tf so plan/apply wires the VAPID Vercel env vars.
+      TF_VAR_enable_push: "true"
 
     steps:
       - uses: actions/checkout@v4

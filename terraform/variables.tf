@@ -49,3 +49,16 @@ variable "supabase_secret_key" {
   type        = string
   sensitive   = true
 }
+
+# Web Push (incoming-share notifications). OFF by default so `terraform plan`
+# stays green BEFORE the VAPID secrets exist in Secret Manager. To enable push
+# in prod/preview: (1) create the SM secrets VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY
+# / VAPID_SUBJECT (keypair from `npx web-push generate-vapid-keys`) and grant the
+# terraform CI service account secretAccessor on them, then (2) set
+# `TF_VAR_enable_push=true` in the Terraform workflow. Until then the app simply
+# no-ops push (no keys → src/lib/push.ts is inert).
+variable "enable_push" {
+  description = "Wire VAPID Web Push env vars from Secret Manager (requires the secrets to exist)"
+  type        = bool
+  default     = false
+}
