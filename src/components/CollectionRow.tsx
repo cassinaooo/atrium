@@ -11,8 +11,6 @@ import type { CollectionEntry } from "@/lib/collection";
 import CardActionsMenu from "./CardActionsMenu";
 import { Play } from "./atrium-icons";
 
-const GLYPH = "/app-glyph.svg";
-
 function hostOf(url: string | null): string | null {
   if (!url) return null;
   try {
@@ -105,11 +103,10 @@ export default function CollectionRow({ entry }: { entry: CollectionEntry }) {
       {favicon && !faviconFailed ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img className="thumb" src={favicon} alt="" referrerPolicy="no-referrer" onError={() => setFaviconFailed(true)} />
-      ) : isArticle ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img className="thumb" src={GLYPH} alt="" />
       ) : (
-        <div className="thumb-glyph">¶</div>
+        // No site logo (or it failed): a minimal gallery glyph tile, on-brand —
+        // ▢ for an article, ¶ for a passage. (Avoids the off-brand app-glyph.)
+        <div className="thumb-glyph">{isArticle ? "▢" : "¶"}</div>
       )}
 
       <div
