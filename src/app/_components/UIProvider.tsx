@@ -4,7 +4,6 @@ import React, { createContext, useContext, useState, useCallback, useEffect } fr
 import type { LibraryItem } from "@/proto/mock/types";
 import { ShareSheet } from "./ShareSheet";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { MiniPlayer } from "./MiniPlayer";
 
 interface ConfirmOpts {
   title: string;
@@ -42,7 +41,6 @@ export function UIProvider({ children }: { children: React.ReactNode }) {
   return (
     <UIContext.Provider value={{ openShare, confirm }}>
       {children}
-      <MiniPlayer />
       {shareItem && <ShareSheet item={shareItem} onClose={() => setShareItem(null)} />}
       {confirmState && (
         <ConfirmDialog

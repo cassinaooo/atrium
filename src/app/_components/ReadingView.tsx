@@ -12,6 +12,7 @@ import { useUI } from "./UIProvider";
 import { Back, Dots, Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Check, Clock } from "./icons";
 import { fmtListen } from "./util";
 import { brand } from "./brand";
+import { MiniPlayer } from "./MiniPlayer";
 
 export function ReadingView({ id }: { id: string }) {
   const store = useStore();
@@ -151,7 +152,7 @@ export function ReadingView({ id }: { id: string }) {
 
   return (
     <div className="screen">
-      <header className="masthead">
+      <header className="masthead read-head">
         <button className="icon-btn" onClick={() => router.back()} aria-label="Back">
           <Back className="" />
         </button>
@@ -280,6 +281,7 @@ export function ReadingView({ id }: { id: string }) {
 
         <div className="prose" ref={proseRef} />
       </main>
+      <MiniPlayer />
     </div>
   );
 }

@@ -16,7 +16,7 @@ export default function Landing() {
           Or be read to.
         </h1>
         <p style={{ color: "var(--ink-soft)", fontSize: 16, lineHeight: 1.6, maxWidth: 360 }}>
-          A calm gallery for the articles and pieces you mean to get to — each one
+          A calm gallery for the articles and passages you mean to get to — each one
           ready to be read aloud, the words lit as they’re spoken.
         </p>
 
@@ -31,9 +31,9 @@ export default function Landing() {
 
         <div style={{ display: "flex", gap: 22, marginTop: 44, flexWrap: "wrap" }}>
           {[
-            ["Listen-first", "Every link and piece becomes audio with the words lit as they’re spoken."],
+            ["Listen-first", "Every link and passage becomes audio with the words lit as they’re spoken."],
             ["Faithful refine", "Cleans pasted text for the ear without changing the author’s words."],
-            ["Quietly shared", "Send a piece to a friend; it waits 30 days in their collection."],
+            ["Quietly shared", "Send a passage to a friend; it waits 30 days in their collection."],
           ].map(([h, b]) => (
             <div key={h} style={{ flex: "1 1 140px", minWidth: 140 }}>
               <div style={{ fontFamily: "var(--font-display)", fontWeight: 600, color: "var(--accent)", fontSize: 14 }}>{h}</div>
