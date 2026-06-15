@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import {
   shouldShowExplainer,
   decideSaveAction,
+  notificationStatus,
   type ExplainerGateInput,
 } from "@/lib/notification-gating";
 
@@ -116,5 +117,31 @@ describe("decideSaveAction — the OS prompt fires only on Save/Allow", () => {
       unsubscribe: false,
       showDeniedGuidance: false,
     });
+  });
+});
+
+describe("notificationStatus — the effective, user-facing state", () => {
+  it("is 'on' only when granted and a type is wanted", () => {
+    expect(notificationStatus({ permission: "granted", enabled: true })).toBe("on");
+  });
+
+  it("is 'off' when granted but every type is disabled (muted, not blocked)", () => {
+    expect(notificationStatus({ permission: "granted", enabled: false })).toBe("off");
+  });
+
+  it("is 'blocked' when denied while a type is still wanted", () => {
+    expect(notificationStatus({ permission: "denied", enabled: true })).toBe("blocked");
+  });
+
+  it("is 'off' when denied but no type is wanted (no nagging)", () => {
+    expect(notificationStatus({ permission: "denied", enabled: false })).toBe("off");
+  });
+
+  it("is 'off' for an undecided client (never asked)", () => {
+    expect(notificationStatus({ permission: "default", enabled: true })).toBe("off");
+  });
+
+  it("is 'unsupported' regardless of intent when there's no Notification API", () => {
+    expect(notificationStatus({ permission: "unsupported", enabled: true })).toBe("unsupported");
   });
 });

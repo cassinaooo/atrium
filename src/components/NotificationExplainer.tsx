@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import NotificationToggleList from "./NotificationToggleList";
 import NotificationDeniedGuidance from "./NotificationDeniedGuidance";
 import { anyEnabled, type NotificationPrefs } from "@/lib/notification-types";
-import { decideSaveAction } from "@/lib/notification-gating";
+import { decideSaveAction, type ExplainerSurface } from "@/lib/notification-gating";
 import { getPrefs, setPrefs } from "@/lib/notification-storage";
 import {
   permissionState,
@@ -12,13 +12,20 @@ import {
   subscribeForPush,
   unsubscribeFromPush,
 } from "@/lib/push-client";
+import { trackEvent } from "@/lib/telemetry";
 
 // Our own pre-permission prompt, shown BEFORE the browser/OS permission API is
 // ever called, so the user understands what they're granting. "Allow" proceeds
 // to the real OS request (and subscribes); "Deny" dismisses without asking the
 // OS. Per-type toggles mirror Settings. Centered modal (z-[70]), matching
 // ConfirmDialog. Gating/when-to-show lives in NotificationExplainerGate.
-export default function NotificationExplainer({ onClose }: { onClose: () => void }) {
+export default function NotificationExplainer({
+  surface,
+  onClose,
+}: {
+  surface: ExplainerSurface;
+  onClose: () => void;
+}) {
   const [prefs, setLocalPrefs] = useState<NotificationPrefs>(getPrefs);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
@@ -41,11 +48,14 @@ export default function NotificationExplainer({ onClose }: { onClose: () => void
     setPrefs(prefs);
 
     const enabled = anyEnabled(prefs);
-    let action = decideSaveAction({ permission: permissionState(), anyEnabled: enabled });
+    let resultPermission = permissionState();
+    let action = decideSaveAction({ permission: resultPermission, anyEnabled: enabled });
     if (action.requestPermission) {
-      const result = await requestPermission();
-      action = decideSaveAction({ permission: result, anyEnabled: enabled });
+      resultPermission = await requestPermission();
+      action = decideSaveAction({ permission: resultPermission, anyEnabled: enabled });
     }
+
+    trackEvent("notif.explainer.allowed", { surface, permission: resultPermission, enabled });
 
     if (action.showDeniedGuidance) {
       // Already blocked at the OS — keep the dialog open and explain, rather than
@@ -71,6 +81,7 @@ export default function NotificationExplainer({ onClose }: { onClose: () => void
   function deny() {
     // Remember the user's toggle choices, but never touch the OS prompt.
     setPrefs(prefs);
+    trackEvent("notif.explainer.denied", { surface });
     onClose();
   }
 

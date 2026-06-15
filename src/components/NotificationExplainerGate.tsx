@@ -13,6 +13,7 @@ import {
   markSharedSeen,
 } from "@/lib/notification-storage";
 import { permissionState } from "@/lib/push-client";
+import { trackEvent } from "@/lib/telemetry";
 
 /**
  * Decides whether to surface the pre-permission explainer on a given screen and,
@@ -44,11 +45,12 @@ export default function NotificationExplainerGate({
       if (!show) return;
       if (surface === "home") markHomeSeen();
       else markSharedSeen();
+      trackEvent("notif.explainer.shown", { surface });
       setOpen(true);
     };
     evaluate();
   }, [surface, hasReceivedShares]);
 
   if (!open) return null;
-  return <NotificationExplainer onClose={() => setOpen(false)} />;
+  return <NotificationExplainer surface={surface} onClose={() => setOpen(false)} />;
 }
