@@ -1,49 +1,121 @@
-import { auth } from "@/auth";
-import { redirect } from "next/navigation";
-import { getUserProfile } from "@/lib/db";
-import AppHeader from "@/components/AppHeader";
-import MainNav from "@/components/MainNav";
-import ProfileSettings from "@/components/ProfileSettings";
-import NotificationSettings from "@/components/NotificationSettings";
+"use client";
 
-export default async function SettingsPage() {
-  const session = await auth();
-  if (!session?.user) redirect("/login");
+import React, { useState } from "react";
+import { Shell } from "@/app/_components/Shell";
+import { useStore } from "@/proto/mock/store";
+import { NOTIFICATION_TYPES } from "@/proto/mock/seed";
+import { Check } from "@/app/_components/icons";
 
-  const profile = session.user.id ? await getUserProfile(session.user.id) : null;
-  const name = profile?.name ?? session.user.name ?? "";
-  const email = profile?.email ?? session.user.email ?? "";
+type Perm = "default" | "granted" | "denied";
+
+export default function SettingsPage() {
+  const store = useStore();
+  const [name, setName] = useState(store.profile.name);
+  const [savingName, setSavingName] = useState(false);
+  const [savedName, setSavedName] = useState(false);
+
+  const [perm, setPerm] = useState<Perm>("default");
+  const [prefs, setPrefs] = useState<Record<string, boolean>>({ shared: true });
+  const [lastSaved, setLastSaved] = useState<Record<string, boolean>>({});
+  const [savingNotif, setSavingNotif] = useState(false);
+
+  const saveName = async () => {
+    setSavingName(true);
+    await store.setProfileName(name);
+    setSavingName(false);
+    setSavedName(true);
+    setTimeout(() => setSavedName(false), 1600);
+  };
+
+  const anyOn = Object.values(prefs).some(Boolean);
+  const notifDirty =
+    JSON.stringify(prefs) !== JSON.stringify(lastSaved) || (anyOn && perm === "default");
+
+  const saveNotif = async () => {
+    setSavingNotif(true);
+    // OS prompt fires only on Save (never on toggle), like the real app.
+    if (anyOn && perm === "default") {
+      await new Promise((r) => setTimeout(r, 700));
+      setPerm("granted"); // simulate the user allowing
+    }
+    await new Promise((r) => setTimeout(r, 400));
+    setLastSaved({ ...prefs });
+    setSavingNotif(false);
+  };
+
+  const status =
+    perm === "denied"
+      ? { label: "Blocked", note: "Turn notifications back on in your device settings." }
+      : anyOn && perm === "granted"
+        ? { label: "On", note: "You’ll hear when something arrives." }
+        : anyOn
+          ? { label: "Off", note: "Save to ask your device for permission." }
+          : { label: "Muted", note: "All notification types are off." };
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col overflow-x-hidden">
-      <AppHeader back />
-      <MainNav />
-      <div className="flex-1 max-w-2xl w-full mx-auto p-4">
-        <h2 data-testid="settings-title" className="mb-4 text-xl font-bold text-gray-900">
-          Settings
-        </h2>
+    <Shell>
+      <div className="rule-flourish">Your study</div>
 
-        {/* Settings is split into sections; Profile is the first. */}
-        <section
-          data-testid="settings-section-profile"
-          className="mb-4 rounded-xl border border-gray-200 bg-white p-4"
-        >
-          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
-            Profile
-          </h3>
-          <ProfileSettings initialName={name} email={email} />
-        </section>
-
-        <section
-          data-testid="settings-section-notifications"
-          className="mb-4 rounded-xl border border-gray-200 bg-white p-4"
-        >
-          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
-            Notifications
-          </h3>
-          <NotificationSettings />
-        </section>
+      <div className="label" style={{ margin: "6px 2px 8px" }}>Profile</div>
+      <div className="setting-card">
+        <div className="setting-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+          <span className="label">Display name</span>
+          <div style={{ display: "flex", gap: 8 }}>
+            <input className="field" value={name} onChange={(e) => setName(e.target.value)} />
+            <button className="btn btn-brass" onClick={saveName} disabled={savingName || name === store.profile.name}>
+              {savingName ? "…" : savedName ? <Check className="" /> : "Save"}
+            </button>
+          </div>
+        </div>
+        <div className="setting-row">
+          <span className="label" style={{ flex: 1 }}>Email</span>
+          <span style={{ color: "var(--ink-soft)", fontSize: 14 }}>{store.profile.email}</span>
+        </div>
       </div>
-    </div>
+
+      <div className="label" style={{ margin: "20px 2px 8px" }}>Notifications</div>
+      <div className="setting-card">
+        <div className="setting-row">
+          <span className="label" style={{ flex: 1 }}>Status</span>
+          <span className="status-pill" style={status.label === "Blocked" ? { color: "var(--oxblood)", borderColor: "var(--oxblood)" } : undefined}>
+            {status.label}
+          </span>
+        </div>
+        {NOTIFICATION_TYPES.map((t) => (
+          <div className="setting-row" key={t.key}>
+            <div style={{ flex: 1 }}>
+              <div style={{ fontSize: 15, fontFamily: "var(--font-display)" }}>{t.label}</div>
+              <div style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>{t.description}</div>
+            </div>
+            <button
+              className="toggle"
+              data-on={prefs[t.key]}
+              onClick={() => setPrefs((p) => ({ ...p, [t.key]: !p[t.key] }))}
+              aria-label={t.label}
+            >
+              <span />
+            </button>
+          </div>
+        ))}
+        <div className="setting-row" style={{ justifyContent: "space-between" }}>
+          <span style={{ fontSize: 12.5, color: "var(--muted)", flex: 1 }}>{status.note}</span>
+          <button className="btn btn-brass" onClick={saveNotif} disabled={savingNotif || !notifDirty}>
+            {savingNotif ? "Saving…" : "Save"}
+          </button>
+        </div>
+      </div>
+
+      <div className="label" style={{ margin: "20px 2px 8px" }}>About</div>
+      <div className="setting-card">
+        <div className="setting-row">
+          <span style={{ flex: 1, fontSize: 14, color: "var(--ink-soft)" }}>Lectern</span>
+          <span style={{ fontSize: 13, color: "var(--muted)" }}>prototype · v0</span>
+        </div>
+      </div>
+
+      <p style={{ textAlign: "center", color: "var(--muted)", fontSize: 12, marginTop: 24 }}>
+        A reading room that reads to you.
+      </p>
+    </Shell>
   );
 }
