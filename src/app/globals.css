@@ -92,6 +92,17 @@
    "follow the voice" handoff reads as a glide, not a flash. */
 .ssh-sentence {
   border-radius: 4px;
+  /* Constant geometry on every span (transparent until active) so toggling the
+     highlight only changes colour — never layout — and so the tint pads slightly
+     past the glyphs without a separate box-shadow ring. box-decoration-break:
+     clone keeps the fill continuous when a sentence wraps lines or spans inline
+     markup. The ONLY animated properties are colour/opacity (both below), so the
+     active look resolves to a single filled state — no instant-ring-vs-fading-
+     fill split that flickered as an outline. */
+  padding: 0 0.08em;
+  margin: 0 -0.08em;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   transition: background-color 0.25s ease, color 0.25s ease, opacity 0.25s ease;
 }
 .ssh-sentence.ssh-dim {
@@ -100,7 +111,6 @@
 .ssh-sentence[data-active-sentence="true"] {
   background-color: #fde68a; /* amber-200 */
   opacity: 1;
-  box-shadow: 0 0 0 2px #fde68a; /* pad the tint slightly past the glyphs */
 }
 @media (prefers-reduced-motion: reduce) {
   .ssh-sentence {
