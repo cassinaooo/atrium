@@ -59,13 +59,20 @@ test.describe("Audio queue player", () => {
     await page.getByTestId("seg-0").click();
     await expect(page.getByTestId("mini-status")).toContainText("1/2");
 
-    // The player persists across client-side navigation (it lives in the root
-    // layout). Back to the list (the snippet screen has no tabs), then a tab.
+    // The docked player is reading-screen only: it HIDES on the Collection and
+    // the other tabs (so it can't cover the FAB), but the queue state persists in
+    // the root PlayerProvider. Back to the Collection → the bar is gone…
     await page.getByTestId("back-button").click();
-    await expect(page).toHaveURL(/\/snippets$/, { timeout: 20_000 });
-    await expect(page.getByTestId("mini-player")).toBeVisible();
+    await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
+    await expect(page.getByTestId("mini-player")).toBeHidden();
     await page.getByTestId("tab-archive").click();
     await expect(page).toHaveURL(/\/archive$/, { timeout: 20_000 });
+    await expect(page.getByTestId("mini-player")).toBeHidden();
+
+    // …and re-opening the passage brings it back with the same queue still cued.
+    await page.getByTestId("tab-active").click();
+    await page.getByTestId("snippet-card-link").first().click();
+    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 20_000 });
     await expect(page.getByTestId("mini-player")).toBeVisible();
     await expect(page.getByTestId("mini-status")).toContainText("Queue Test");
   });

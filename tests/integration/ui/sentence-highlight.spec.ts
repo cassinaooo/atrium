@@ -67,14 +67,14 @@ test.describe("Spoken-sentence highlight", () => {
     await expect.poll(activeIndex).toBe(0);
     await expect(active).toHaveCount(1);
 
-    // The active sentence resolves to the SINGLE correct style — a FILLED amber
-    // highlight, never the outline/bounding-box state (a 2px ring around
-    // un-filled text) that the decoupled box-shadow used to produce.
+    // The active sentence resolves to the SINGLE correct style — a FILLED soft
+    // accent wash (--lamp), never the outline/bounding-box state (a 2px ring
+    // around un-filled text) that the decoupled box-shadow used to produce.
     await expect
       .poll(() =>
         active.first().evaluate((el) => getComputedStyle(el).backgroundColor)
       )
-      .toBe("rgb(253, 230, 138)"); // amber-200, filled
+      .toBe("rgba(140, 99, 28, 0.2)"); // --lamp, filled
     const style = await active.first().evaluate((el) => ({
       shadow: getComputedStyle(el).boxShadow,
       text: el.textContent ?? "",

@@ -11,10 +11,12 @@ import { test, expect, supaInsert } from "./_fixtures";
 // (1.5) sits in the MIDDLE — so a naive restore would drop it third, not on top.
 async function seed(uid: string) {
   await supaInsert("items", [
-    { user_id: uid, type: "link", title: "Active A", url: "https://example.com/a", position: 0, archival_status: "active" },
-    { user_id: uid, type: "link", title: "Active B", url: "https://example.com/b", position: 1, archival_status: "active" },
-    { user_id: uid, type: "link", title: "Active C", url: "https://example.com/c", position: 2, archival_status: "active" },
-    { user_id: uid, type: "link", title: "Restored Z", url: "https://example.com/z", position: 1.5, archival_status: "archived" },
+    // collection_position mirrors position so the merged Collection order is
+    // deterministic (A,B,C) — restore must drop Z above all of them.
+    { user_id: uid, type: "link", title: "Active A", url: "https://example.com/a", position: 0, collection_position: 0, archival_status: "active" },
+    { user_id: uid, type: "link", title: "Active B", url: "https://example.com/b", position: 1, collection_position: 1, archival_status: "active" },
+    { user_id: uid, type: "link", title: "Active C", url: "https://example.com/c", position: 2, collection_position: 2, archival_status: "active" },
+    { user_id: uid, type: "link", title: "Restored Z", url: "https://example.com/z", position: 1.5, collection_position: 1.5, archival_status: "archived" },
   ]);
 }
 

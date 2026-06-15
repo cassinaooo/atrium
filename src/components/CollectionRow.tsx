@@ -107,7 +107,7 @@ export default function CollectionRow({
     meta = hostOf(entry.item.url);
   } else {
     const minutes = listenMinutes(countWords(entry.snippet.body_markdown));
-    meta = `${minutes} min`;
+    meta = `${minutes} min listen`;
   }
 
   const favicon = isArticle ? entry.item.favicon_url : null;

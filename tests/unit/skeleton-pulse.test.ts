@@ -59,7 +59,9 @@ describe("skeleton components adopt the stronger pulse + darker fills", () => {
 
   it("apply the custom `skeleton` class on the placeholder boxes", () => {
     expect(SKELETONS).toMatch(/className="[^"]*\bskeleton\b[^"]*"/);
-    expect(SNIPPET_LOADING).toMatch(/className="[^"]*\bskeleton\b[^"]*"/);
+    // The snippet loading screen shows the strong-pulse skeleton via the shared
+    // SnippetViewSkeleton component (which carries the `skeleton` class).
+    expect(SNIPPET_LOADING).toMatch(/SnippetViewSkeleton|className="[^"]*\bskeleton\b[^"]*"/);
   });
 
   it("use darker fills than the near-invisible gray-100", () => {

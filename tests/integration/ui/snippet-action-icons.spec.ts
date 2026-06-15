@@ -21,40 +21,44 @@ test.describe("Snippet quick-actions block (Edit / Refine / Archive / Share / De
     id = await seedSnippet(uid);
   });
 
-  test("all five actions are icon-only buttons in one row below the title", async ({ page }) => {
+  test("Listen + Refine are the primary actions; edit/share/archive/delete are an icon toolbar below the title", async ({ page }) => {
     await page.goto(`/snippets/${id}`);
     const title = page.locator("h1", { hasText: "Action Icons Snippet" });
     await expect(title).toBeVisible({ timeout: 20_000 });
 
-    const edit = page.getByTestId("snippet-edit-button");
+    const listen = page.getByTestId("snippet-play");
     const refine = page.getByTestId("snippet-refine");
+    const edit = page.getByTestId("snippet-edit-button");
     const archive = page.getByTestId("snippet-archive");
     const share = page.getByTestId("snippet-share");
     const del = page.getByTestId("snippet-delete");
 
     // Every action is present.
-    for (const b of [edit, refine, archive, share, del]) {
+    for (const b of [listen, refine, edit, archive, share, del]) {
       await expect(b).toBeVisible();
     }
 
-    // Icon-only: no text labels leak through.
+    // The secondary actions are icon-only — no text labels leak through.
+    await expect(edit).not.toContainText("Edit");
     await expect(archive).not.toContainText("Archive");
     await expect(share).not.toContainText("Share");
     await expect(del).not.toContainText("Delete");
 
-    // The whole block sits in one row, below the title.
-    const tb = await title.boundingBox();
-    const boxes = await Promise.all(
-      [edit, refine, archive, share, del].map((b) => b.boundingBox())
-    );
-    expect(tb).toBeTruthy();
-    for (const box of boxes) {
+    // The primary actions carry their labels.
+    await expect(listen).toContainText("Listen");
+    await expect(refine).toContainText("Refine");
+
+    // Everything sits below the title; the icon toolbar (edit/share/archive/delete)
+    // is one row.
+    const tb = (await title.boundingBox())!;
+    const iconBoxes = await Promise.all([edit, share, archive, del].map((b) => b.boundingBox()));
+    for (const box of iconBoxes) {
       expect(box).toBeTruthy();
-      expect(box!.y).toBeGreaterThan(tb!.y + tb!.height - 1); // below title
-      expect(Math.abs(box!.y - boxes[0]!.y)).toBeLessThan(8); // same row as Edit
+      expect(box!.y).toBeGreaterThan(tb.y + tb.height - 1);
+      expect(Math.abs(box!.y - iconBoxes[0]!.y)).toBeLessThan(8);
     }
 
-    // The old bottom-of-page pill row is gone — each action exists exactly once.
+    // Each action exists exactly once (no duplicate bottom pill row).
     await expect(archive).toHaveCount(1);
     await expect(del).toHaveCount(1);
   });
@@ -87,7 +91,7 @@ test.describe("Snippet quick-actions block (Edit / Refine / Archive / Share / De
     // Confirm: deletes (soft-delete → archival_status "deleted") and returns to the list.
     await page.getByTestId("snippet-delete").click();
     await page.getByTestId("confirm-dialog-confirm").click();
-    await page.waitForURL("**/snippets");
+    await page.waitForURL((u) => new URL(u).pathname === "/");
     rows = await supaGet<{ archival_status: string }>(
       "snippets",
       `id=eq.${id}&select=archival_status`
@@ -99,7 +103,7 @@ test.describe("Snippet quick-actions block (Edit / Refine / Archive / Share / De
     await page.goto(`/snippets/${id}`);
     await expect(page.getByTestId("snippet-archive")).toBeVisible({ timeout: 20_000 });
     await page.getByTestId("snippet-archive").click();
-    await page.waitForURL("**/snippets");
+    await page.waitForURL((u) => new URL(u).pathname === "/");
 
     const rows = await supaGet<{ archival_status: string }>(
       "snippets",

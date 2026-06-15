@@ -744,10 +744,12 @@ textarea.field {
 .ssh-sentence.ssh-dim {
   opacity: 0.5;
 }
+/* Single atomic fill — no separate box-shadow ring (the padding/margin above
+   already extends the wash slightly past the glyphs). A decoupled ring would
+   reintroduce the outline-vs-fill flicker guarded by sentence-highlight.spec. */
 .ssh-sentence[data-active-sentence="true"] {
   opacity: 1;
   background: var(--lamp);
-  box-shadow: 0 0 0 2px var(--lamp);
 }
 @media (prefers-reduced-motion: reduce) {
   .ssh-sentence {

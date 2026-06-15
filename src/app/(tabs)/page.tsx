@@ -20,7 +20,7 @@ export default function Home() {
         </div>
         <CollectionList />
 
-        <Link href="/snippets/new" aria-label="Write a passage" className="fab">
+        <Link href="/snippets/new" aria-label="Write a passage" className="fab" data-testid="new-snippet-fab">
           <Pencil />
         </Link>
 
