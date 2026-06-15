@@ -4,7 +4,6 @@ import {
   splitSentences,
   sentenceWeights,
   activeSentence,
-  dampIndex,
 } from "@/lib/sentence-split";
 
 describe("sentenceRanges", () => {
@@ -96,33 +95,5 @@ describe("activeSentence", () => {
 
   it("empty weights -> safe default", () => {
     expect(activeSentence([], 0.5)).toEqual({ index: 0, fraction: 0 });
-  });
-});
-
-describe("dampIndex", () => {
-  // Hysteresis that keeps the estimated active sentence from bouncing backward
-  // on small, jittery time estimates (the flicker root cause). A larger backward
-  // jump is a real seek and is honored.
-  it("advances forward freely", () => {
-    expect(dampIndex(2, 3)).toBe(3);
-    expect(dampIndex(2, 5)).toBe(5);
-  });
-
-  it("treats an uninitialized floor (-1) as no constraint", () => {
-    expect(dampIndex(-1, 0)).toBe(0);
-    expect(dampIndex(-1, 4)).toBe(4);
-  });
-
-  it("ignores single-step backward jitter (holds the current sentence)", () => {
-    expect(dampIndex(5, 4)).toBe(5);
-  });
-
-  it("follows a real backward seek (jump greater than one)", () => {
-    expect(dampIndex(5, 3)).toBe(3);
-    expect(dampIndex(5, 0)).toBe(0);
-  });
-
-  it("holds when the estimate is unchanged", () => {
-    expect(dampIndex(5, 5)).toBe(5);
   });
 });

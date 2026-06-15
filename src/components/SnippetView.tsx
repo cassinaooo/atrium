@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
@@ -62,7 +62,12 @@ export default function SnippetView({
   const { openShare } = useShare();
   const confirm = useConfirm();
 
-  const tracks = segmentTracks(snippet.id, title, segments);
+  // Stable across player-state (timeupdate) re-renders so the memoized reading
+  // body below isn't invalidated four times a second.
+  const tracks = useMemo(
+    () => segmentTracks(snippet.id, title, segments),
+    [snippet.id, title, segments]
+  );
 
   // ----- Refine state ------------------------------------------------------
   const [phase, setPhase] = useState<RefinePhase>("idle");
@@ -156,11 +161,18 @@ export default function SnippetView({
       });
   }
 
-  // Tap a paragraph: jump within this snippet's queue, or start it there.
-  function jumpToSegment(i: number) {
+  // Tap a paragraph: jump within this snippet's queue, or start it there. The
+  // body list is memoized so it survives the ~4Hz timeupdate re-renders (else
+  // React re-commits the paragraph HTML and wipes the imperatively-applied
+  // sentence highlight every frame — the flicker). That means its onClick must
+  // be REFERENTIALLY STABLE, so route through a ref that always holds the latest
+  // closure (player context callbacks aren't guaranteed stable).
+  const jumpRef = useRef<(i: number) => void>(() => {});
+  jumpRef.current = (i: number) => {
     if (currentTrack?.groupId === snippet.id) goTo(i);
     else if (tracks.length) playQueue(tracks, i);
-  }
+  };
+  const onJump = useCallback((i: number) => jumpRef.current(i), []);
 
   // ----- Refine actions ----------------------------------------------------
 
@@ -359,6 +371,35 @@ export default function SnippetView({
 
   const proseClass =
     "prose prose-sm max-w-none text-gray-800 [&_a]:text-blue-600 [&_blockquote]:border-l-4 [&_blockquote]:border-gray-200 [&_blockquote]:pl-3 [&_blockquote]:text-gray-500 [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-semibold [&_li]:ml-5 [&_li]:list-disc [&_p]:my-2";
+
+  // The reading paragraphs, MEMOIZED so this subtree is referentially stable
+  // across the ~4Hz timeupdate re-renders (currentTime/duration/isPlaying drive
+  // only the imperative useSpokenScroll highlight, never this markup). Without
+  // this, every timeupdate re-commits the dangerouslySetInnerHTML and recreates
+  // the sentence spans, wiping the highlight a frame before the rAF re-applies it
+  // — that wipe/re-apply at ~250ms, against the 0.25s colour transition, is the
+  // flicker. Deps are only what actually changes the markup (paragraph-level
+  // active state included; the sentence-level highlight is applied imperatively).
+  const readingList = useMemo(
+    () => (
+      <div data-testid="snippet-rendered" className={proseClass}>
+        {segments.map((seg, i) => (
+          <div
+            key={i}
+            data-testid={`seg-${i}`}
+            data-active={activeSegment === i ? "true" : undefined}
+            onClick={() => onJump(i)}
+            title="Tap to play from here"
+            className={`-mx-2 cursor-pointer rounded-md px-2 transition-colors ${
+              activeSegment === i ? "" : "hover:bg-gray-50"
+            }`}
+            dangerouslySetInnerHTML={{ __html: wrapped?.[i]?.html ?? seg.html }}
+          />
+        ))}
+      </div>
+    ),
+    [segments, wrapped, activeSegment, onJump, proseClass]
+  );
 
   return (
     <div className="mx-auto w-full max-w-2xl flex-1 py-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
@@ -602,21 +643,7 @@ export default function SnippetView({
             })}
           </div>
         ) : segments.length ? (
-          <div data-testid="snippet-rendered" className={proseClass}>
-            {segments.map((seg, i) => (
-              <div
-                key={i}
-                data-testid={`seg-${i}`}
-                data-active={activeSegment === i ? "true" : undefined}
-                onClick={() => jumpToSegment(i)}
-                title="Tap to play from here"
-                className={`-mx-2 cursor-pointer rounded-md px-2 transition-colors ${
-                  activeSegment === i ? "" : "hover:bg-gray-50"
-                }`}
-                dangerouslySetInnerHTML={{ __html: wrapped?.[i]?.html ?? seg.html }}
-              />
-            ))}
-          </div>
+          readingList
         ) : (
           <div
             data-testid="snippet-rendered"

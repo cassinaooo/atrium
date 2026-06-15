@@ -85,6 +85,21 @@ test.describe("Spoken-sentence highlight", () => {
     expect(style.text).toBe(style.text.trimEnd());
     expect(style.text).toBe(style.text.trimStart());
 
+    // The highlight must SURVIVE the ~4Hz timeupdate re-renders (the flicker
+    // bug: each timeupdate re-committed the paragraph's dangerouslySetInnerHTML,
+    // recreating the spans and wiping the imperatively-applied highlight a frame
+    // before the rAF re-applied it). Stamp the active span with a marker React
+    // doesn't know about; if the node is recreated the marker is lost. Drive
+    // several timeupdate re-renders (staying within sentence 0) and assert it
+    // persists — i.e. the same DOM node carries the highlight throughout.
+    await active.first().evaluate((el) => el.setAttribute("data-flicker-probe", "1"));
+    for (const f of [0.06, 0.08, 0.1, 0.12]) await seekTo(f);
+    await page.waitForTimeout(300); // let any stray re-renders flush
+    const probe = page.locator('[data-testid="seg-0"] [data-flicker-probe="1"]');
+    await expect(probe).toHaveCount(1);
+    await expect(probe).toHaveAttribute("data-active-sentence", "true");
+    await expect(probe).toHaveAttribute("data-sentence", "0");
+
     // Near the end -> a later sentence is the spoken one (still exactly one).
     await seekTo(0.97);
     await expect.poll(activeIndex).toBeGreaterThan(0);
