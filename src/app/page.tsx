@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
+import React, { Suspense } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Shell } from "./_components/Shell";
@@ -10,30 +10,16 @@ import { ListSkeleton } from "./_components/Skeletons";
 import { Pencil } from "./_components/icons";
 import { useStore, activeItems } from "@/proto/mock/store";
 
-const FILTERS = [
-  { key: "all", label: "All" },
-  { key: "link", label: "Articles" },
-  { key: "text", label: "Passages" },
-] as const;
-
 function Library() {
   const store = useStore();
   const sp = useSearchParams();
   const loading = sp.get("demo") === "loading";
-  const [filter, setFilter] = useState<(typeof FILTERS)[number]["key"]>("all");
-
-  const items = activeItems(store.items).filter((i) => filter === "all" || i.type === filter);
+  const items = activeItems(store.items);
 
   return (
     <Shell>
       <AddBar />
-      <div className="filter">
-        {FILTERS.map((f) => (
-          <button key={f.key} data-active={filter === f.key} onClick={() => setFilter(f.key)}>
-            {f.label}
-          </button>
-        ))}
-      </div>
+      <div className="rule-flourish" style={{ marginTop: 14 }}>The Shelf</div>
 
       {loading ? (
         <ListSkeleton />

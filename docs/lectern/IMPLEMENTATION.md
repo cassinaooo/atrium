@@ -43,8 +43,9 @@ Study) with the **player docked just above it**.
 The merged shelf. **Links and pasted Passages live together**, told apart by a
 small `ARTICLE` / `PASSAGE` tag and by their thumbnail: links show the article's
 image; **items without a thumbnail fall back to a brass monogram glyph** (❦ for
-an article, ¶ for a passage) so the column never looks broken. The filter row
-(All / Articles / Passages) is a quiet text tab with a brass underline.
+an article, ¶ for a passage) so the column never looks broken. It's a single
+unbroken shelf — no type filter and no top tabs, keeping all navigation at the
+bottom for one-handed reach.
 
 Note the **brass play ring on every card** — this is the listening-first move:
 you can start *being read to* straight from the shelf without opening anything.
