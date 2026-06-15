@@ -14,6 +14,7 @@ vi.mock("@/lib/logger", () => ({
 }));
 
 import { auth } from "@/auth";
+import { logger } from "@/lib/logger";
 import webpush from "web-push";
 import {
   savePushSubscription,
@@ -80,6 +81,34 @@ describe("sendShareNotificationToUser", () => {
     vi.mocked(getPushSubscriptionsByUserId).mockResolvedValueOnce([]);
     await expect(sendShareNotificationToUser("recipient-uuid", "hi")).resolves.toBeUndefined();
     expect(webpush.sendNotification).not.toHaveBeenCalled();
+    // The "shares delivered but no notification" case is now LOGGED, not silent —
+    // this is the signal that would have surfaced the prod incident.
+    expect(logger.info).toHaveBeenCalledWith("push.skip", {
+      reason: "no_subscription",
+      recipientUserId: "recipient-uuid",
+    });
+  });
+
+  it("logs a delivery summary (attempted/delivered/pruned/failed)", async () => {
+    vi.mocked(getPushSubscriptionsByUserId).mockResolvedValueOnce([SUB_A, SUB_B] as never);
+    vi.mocked(webpush.sendNotification)
+      .mockResolvedValueOnce({} as never)
+      .mockRejectedValueOnce({ statusCode: 500, message: "boom" } as never);
+
+    await sendShareNotificationToUser("recipient-uuid", "hi");
+
+    expect(logger.info).toHaveBeenCalledWith("push.send_done", {
+      recipientUserId: "recipient-uuid",
+      attempted: 2,
+      delivered: 1,
+      pruned: 0,
+      failed: 1,
+    });
+    // A genuine (non-404/410) failure is surfaced as an error log, not swallowed.
+    expect(logger.error).toHaveBeenCalledWith(
+      "push.send_failed",
+      expect.objectContaining({ status: 500 })
+    );
   });
 
   it("no-ops when VAPID keys are not configured", async () => {
@@ -148,5 +177,26 @@ describe("GET /api/push/vapid", () => {
     const res = await vapidGET(new Request("http://localhost:3000/api/push/vapid"), NO_CTX);
     expect(res.status).toBe(200);
     expect((await res.json()).publicKey).toBe(process.env.VAPID_PUBLIC_KEY);
+  });
+
+  // The exact prod failure: the env var was wired to a literal placeholder. Serve
+  // null (so the client cleanly no-ops) AND log it loudly so the deploy misconfig
+  // is obvious in Vercel logs — instead of shipping a key that throws downstream.
+  it("serves null and logs when the configured key is a placeholder/malformed", async () => {
+    process.env.VAPID_PUBLIC_KEY = "<PUBLIC_KEY>";
+    const res = await vapidGET(new Request("http://localhost:3000/api/push/vapid"), NO_CTX);
+    expect(res.status).toBe(200);
+    expect((await res.json()).publicKey).toBeNull();
+    expect(logger.error).toHaveBeenCalledWith(
+      "push.vapid_key_invalid",
+      expect.objectContaining({ length: "<PUBLIC_KEY>".length })
+    );
+  });
+
+  it("serves null (no error log) when no key is configured at all", async () => {
+    delete process.env.VAPID_PUBLIC_KEY;
+    const res = await vapidGET(new Request("http://localhost:3000/api/push/vapid"), NO_CTX);
+    expect((await res.json()).publicKey).toBeNull();
+    expect(logger.error).not.toHaveBeenCalledWith("push.vapid_key_invalid", expect.anything());
   });
 });
