@@ -3,6 +3,7 @@ import {
   NOTIFICATION_TYPES,
   defaultPrefs,
   anyEnabled,
+  prefsEqual,
 } from "@/lib/notification-types";
 
 describe("notification type registry", () => {
@@ -36,5 +37,20 @@ describe("prefs helpers", () => {
 
   it("treats a missing key as on (default-on)", () => {
     expect(anyEnabled({})).toBe(true);
+  });
+});
+
+describe("prefsEqual", () => {
+  it("is true for identical pref sets", () => {
+    expect(prefsEqual(defaultPrefs(), defaultPrefs())).toBe(true);
+  });
+
+  it("is false when a type flips", () => {
+    expect(prefsEqual({ shared: true }, { shared: false })).toBe(false);
+  });
+
+  it("treats a missing key the same as on (default-on)", () => {
+    expect(prefsEqual({}, { shared: true })).toBe(true);
+    expect(prefsEqual({}, { shared: false })).toBe(false);
   });
 });

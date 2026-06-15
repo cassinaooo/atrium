@@ -26,3 +26,9 @@ export function defaultPrefs(): NotificationPrefs {
 export function anyEnabled(prefs: NotificationPrefs): boolean {
   return NOTIFICATION_TYPES.some((t) => prefs[t.key] !== false);
 }
+
+// Compare two pref sets by their effective on/off per known type (missing key =
+// on). Used to disable Save when the toggles match the last-saved state.
+export function prefsEqual(a: NotificationPrefs, b: NotificationPrefs): boolean {
+  return NOTIFICATION_TYPES.every((t) => (a[t.key] !== false) === (b[t.key] !== false));
+}

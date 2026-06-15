@@ -3,8 +3,13 @@
 import { useEffect, useState } from "react";
 import NotificationToggleList from "./NotificationToggleList";
 import NotificationDeniedGuidance from "./NotificationDeniedGuidance";
-import { anyEnabled, defaultPrefs, type NotificationPrefs } from "@/lib/notification-types";
-import { decideSaveAction } from "@/lib/notification-gating";
+import {
+  anyEnabled,
+  defaultPrefs,
+  prefsEqual,
+  type NotificationPrefs,
+} from "@/lib/notification-types";
+import { decideSaveAction, type PermissionState } from "@/lib/notification-gating";
 import { getPrefs, setPrefs } from "@/lib/notification-storage";
 import {
   permissionState,
@@ -19,19 +24,36 @@ import {
 // / shows recovery guidance (when already denied).
 export default function NotificationSettings() {
   const [prefs, setLocalPrefs] = useState<NotificationPrefs>(defaultPrefs);
+  // The last-saved prefs, so Save can disable when nothing changed (like the
+  // display-name field). Seeded from storage on mount, advanced on each save.
+  const [savedPrefs, setSavedPrefs] = useState<NotificationPrefs>(defaultPrefs);
+  const [permission, setPermission] = useState<PermissionState>("default");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [denied, setDenied] = useState(false);
 
-  // Load persisted prefs on mount (localStorage + Notification.permission are
-  // client-only, so they can't be read during render).
+  // Load persisted prefs + current permission on mount (localStorage +
+  // Notification.permission are client-only, so they can't be read during render).
   useEffect(() => {
     const load = () => {
-      setLocalPrefs(getPrefs());
-      if (permissionState() === "denied") setDenied(true);
+      const stored = getPrefs();
+      setLocalPrefs(stored);
+      setSavedPrefs(stored);
+      setPermission(permissionState());
     };
     load();
   }, []);
+
+  // Already blocked at the OS while the user still wants notifications: surface
+  // the recovery guidance (we can't re-prompt). Derived, so it reacts to toggles.
+  const showDeniedGuidance = permission === "denied" && anyEnabled(prefs);
+
+  // Save is enabled only when committing would actually do something:
+  //  • the toggles differ from the last-saved state, OR
+  //  • a type is on but the OS was never asked (permission "default") — without
+  //    this, a client that dismissed the explainer could never enable from here.
+  const prefsChanged = !prefsEqual(prefs, savedPrefs);
+  const pendingAsk = anyEnabled(prefs) && permission === "default";
+  const dirty = prefsChanged || pendingAsk;
 
   function change(key: string, next: boolean) {
     setLocalPrefs((p) => ({ ...p, [key]: next }));
@@ -40,14 +62,17 @@ export default function NotificationSettings() {
   }
 
   async function save() {
+    if (saving || !dirty) return;
     setSaving(true);
     setSaved(false);
     setPrefs(prefs);
+    setSavedPrefs(prefs);
 
     const enabled = anyEnabled(prefs);
-    let action = decideSaveAction({ permission: permissionState(), anyEnabled: enabled });
+    let action = decideSaveAction({ permission, anyEnabled: enabled });
     if (action.requestPermission) {
       const result = await requestPermission();
+      setPermission(result);
       action = decideSaveAction({ permission: result, anyEnabled: enabled });
     }
 
@@ -59,7 +84,6 @@ export default function NotificationSettings() {
     if (action.subscribe) {
       void subscribeForPush();
     }
-    setDenied(action.showDeniedGuidance);
 
     setSaving(false);
     setSaved(true);
@@ -69,19 +93,19 @@ export default function NotificationSettings() {
     <div data-testid="notification-settings" className="flex flex-col gap-4">
       <NotificationToggleList prefs={prefs} onChange={change} />
 
-      {denied && <NotificationDeniedGuidance />}
+      {showDeniedGuidance && <NotificationDeniedGuidance />}
 
       <div className="flex items-center gap-3">
         <button
           type="button"
           data-testid="notif-save"
           onClick={save}
-          disabled={saving}
+          disabled={saving || !dirty}
           className="self-start rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-40"
         >
           {saving ? "Saving…" : "Save"}
         </button>
-        {saved && !denied && (
+        {saved && !showDeniedGuidance && (
           <span data-testid="notif-saved" className="text-sm text-green-600">
             Saved
           </span>
