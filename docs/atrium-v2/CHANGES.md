@@ -14,8 +14,8 @@
   accent instead of a solid tan).
 - **Inbox:** "Dismiss" is now **icon-only** (✕); the accept button reads
   **"To collection"** for context.
-- **Collection icon:** candidates rendered for review →
-  [collection-icon-options.md](./collection-icon-options.md) (pick a letter).
+- **Collection icon:** picked **D — Bookmark** (candidates remain in
+  [collection-icon-options.md](./collection-icon-options.md)).
 
 ## Round 2
 

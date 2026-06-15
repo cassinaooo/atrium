@@ -42,6 +42,11 @@ const L = ({ className, children }: P & { children: React.ReactNode }) => (
   </S>
 );
 
+export const Bookmark = ({ className }: P) => (
+  <L className={className}>
+    <path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z" />
+  </L>
+);
 export const Shelf = ({ className }: P) => (
   <L className={className}>
     <path d="M4 5h6.5a1.5 1.5 0 0 1 1.5 1.5V19" />
