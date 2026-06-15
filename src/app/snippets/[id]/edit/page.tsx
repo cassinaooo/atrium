@@ -18,20 +18,22 @@ export default async function EditSnippetPage({
   if (!snippet) notFound();
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col overflow-x-hidden">
-      <AppHeader back />
-      <Suspense>
-        <SnippetEditor
-          initial={{
-            id: snippet.id,
-            title: snippet.title,
-            body_markdown: snippet.body_markdown,
-            speech_text: snippet.speech_text,
-            refined_markdown: snippet.refined_markdown,
-            raw_html: snippet.raw_html,
-          }}
-        />
-      </Suspense>
+    <div className="screen">
+      <AppHeader back center="Edit passage" />
+      <main className="content">
+        <Suspense>
+          <SnippetEditor
+            initial={{
+              id: snippet.id,
+              title: snippet.title,
+              body_markdown: snippet.body_markdown,
+              speech_text: snippet.speech_text,
+              refined_markdown: snippet.refined_markdown,
+              raw_html: snippet.raw_html,
+            }}
+          />
+        </Suspense>
+      </main>
     </div>
   );
 }
