@@ -22,10 +22,14 @@ reverse-engineering the CSS. Screenshots: `docs/shots/atrium-v2/`. Rationale:
 | A saved link | shown as **Article** |
 | A saved text (was "snippet") | **Passage** |
 
-The functional rename **snippet → passage** is handled by the *first* refactor
-agent (DB/API/app). This UI worker applies the **labels** above and the merged
-Collection list. **No TTL on shares/Inbox** — earlier "expires in 30 days" copy
-was removed (it was a misread of a GCS-signed-URL note, tracked separately).
+**These are display labels only — there is NO functional rename.** The production
+code/DB/API keep their current names: a "Passage" is the existing *snippet*
+(`snippets` table, `/api/snippets`, `Snippet*` components), an "Article" is the
+existing *link/item*, "Collection" is the merged home over both, and "Inbox" is
+the existing *shared-with-me* (`shares`, `/shared`). Apply the vocabulary at the
+**view layer**; do not rename tables, routes, types, or components. **No TTL on
+shares/Inbox** — earlier "expires in 30 days" copy was removed (it was a misread
+of a GCS-signed-URL note, tracked separately).
 
 ## Design tokens (from `:root` in globals.css)
 
