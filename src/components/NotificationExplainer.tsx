@@ -3,10 +3,12 @@
 import { useEffect, useState } from "react";
 import NotificationToggleList from "./NotificationToggleList";
 import NotificationDeniedGuidance from "./NotificationDeniedGuidance";
+import NotificationInstallGuidance from "./NotificationInstallGuidance";
 import { anyEnabled, type NotificationPrefs } from "@/lib/notification-types";
 import { decideSaveAction, type ExplainerSurface } from "@/lib/notification-gating";
 import { getPrefs, setPrefs } from "@/lib/notification-storage";
 import {
+  detectPushPlatform,
   permissionState,
   requestPermission,
   subscribeForPush,
@@ -29,6 +31,7 @@ export default function NotificationExplainer({
   const [prefs, setLocalPrefs] = useState<NotificationPrefs>(getPrefs);
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
+  const [needsInstall, setNeedsInstall] = useState(false);
 
   // Escape dismisses (same "nothing happens" affordance as ConfirmDialog).
   useEffect(() => {
@@ -46,6 +49,16 @@ export default function NotificationExplainer({
   async function allow() {
     setBusy(true);
     setPrefs(prefs);
+
+    // iOS Safari tab: the Push API only exists in an installed PWA, so the OS
+    // prompt would never appear. Guide to Add-to-Home-Screen instead of closing
+    // as if it worked.
+    if (detectPushPlatform() === "needs-install") {
+      trackEvent("notif.explainer.allowed", { surface, permission: "unsupported", enabled: anyEnabled(prefs) });
+      setNeedsInstall(true);
+      setBusy(false);
+      return;
+    }
 
     const enabled = anyEnabled(prefs);
     let resultPermission = permissionState();
@@ -119,6 +132,12 @@ export default function NotificationExplainer({
           </div>
         )}
 
+        {needsInstall && (
+          <div className="mt-4">
+            <NotificationInstallGuidance />
+          </div>
+        )}
+
         <div className="mt-5 flex justify-end gap-2">
           <button
             type="button"
@@ -133,7 +152,7 @@ export default function NotificationExplainer({
             type="button"
             data-testid="notif-explainer-allow"
             onClick={allow}
-            disabled={busy || denied}
+            disabled={busy || denied || needsInstall}
             className="min-h-11 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-40"
           >
             Allow
