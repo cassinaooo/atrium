@@ -14,16 +14,16 @@ export default function NotificationToggleList({
   onChange: (key: string, next: boolean) => void;
 }) {
   return (
-    <ul className="flex flex-col gap-4">
+    <ul style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       {NOTIFICATION_TYPES.map((t) => (
         <li
           key={t.key}
           data-testid={`notif-type-${t.key}`}
-          className="flex items-start justify-between gap-3"
+          style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}
         >
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-gray-900">{t.title}</p>
-            <p className="text-xs text-gray-500">{t.description}</p>
+          <div style={{ minWidth: 0 }}>
+            <p style={{ fontSize: 15, fontFamily: "var(--font-display)", color: "var(--ink)" }}>{t.title}</p>
+            <p style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>{t.description}</p>
           </div>
           <Toggle
             checked={prefs[t.key] !== false}

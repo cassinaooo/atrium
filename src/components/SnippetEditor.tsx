@@ -168,7 +168,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
 
   function handleCancel() {
     if (isEdit) router.push(`/snippets/${initial!.id}`);
-    else router.push("/snippets");
+    else router.push("/");
   }
 
   const MODES: { key: Mode; label: string }[] = [
@@ -177,31 +177,18 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
   ];
 
   return (
-    <div className="flex-1 max-w-2xl w-full mx-auto p-4">
-      {/* Sticky action bar. Save/Cancel live up here (not at the bottom) so the
-          fixed MiniPlayer can never cover them — the bottom buttons were
-          unreachable whenever audio was playing. */}
-      <div className="sticky top-0 z-30 -mx-4 mb-3 flex items-center justify-between gap-2 border-b border-gray-200 bg-gray-50/95 px-4 py-2 backdrop-blur">
-        <button
-          type="button"
-          onClick={handleCancel}
-          disabled={saving}
-          data-testid="snippet-cancel"
-          className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-        >
+    <>
+      {/* Action bar (Save/Cancel) at the top of the editor. The docked player is
+          reading-screen only, so nothing covers these. */}
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
+        <button type="button" onClick={handleCancel} disabled={saving} data-testid="snippet-cancel" className="btn btn-ghost">
           Cancel
         </button>
-        <button
-          type="button"
-          onClick={handleSave}
-          disabled={saving}
-          data-testid="snippet-save"
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 hover:bg-blue-700"
-        >
+        <button type="button" onClick={handleSave} disabled={saving} data-testid="snippet-save" className="btn btn-brass">
           {saving ? "Saving…" : "Save"}
         </button>
       </div>
-      {error && <p className="mb-2 text-sm text-red-600">{error}</p>}
+      {error && <p style={{ marginBottom: 8, fontSize: 14, color: "var(--danger)" }}>{error}</p>}
 
       <input
         type="text"
@@ -212,24 +199,32 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
         }}
         placeholder="Title"
         data-testid="snippet-title-input"
-        className="w-full rounded-lg border border-gray-300 px-3 py-2 text-base font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+        className="field"
+        style={{ fontSize: 19, fontWeight: 600 }}
       />
 
       {sourceUrl && (
-        <p className="mt-2 truncate text-xs text-gray-400">Source: {sourceUrl}</p>
+        <p style={{ marginTop: 8, fontSize: 12, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          Source: {sourceUrl}
+        </p>
       )}
 
-      {/* Markdown editor / live preview / raw-HTML escape hatch */}
-      <div className="mt-4 inline-flex rounded-lg border border-gray-200 bg-gray-50 p-0.5 text-xs">
+      {/* Markdown editor / live preview */}
+      <div style={{ display: "inline-flex", gap: 2, marginTop: 16, marginBottom: 8, border: "1px solid var(--rule)", borderRadius: 2, padding: 2 }}>
         {MODES.map((m) => (
           <button
             key={m.key}
             type="button"
             data-testid={`format-${m.key}`}
             onClick={() => switchMode(m.key)}
-            className={`rounded-md px-3 py-1 font-medium transition-colors ${
-              mode === m.key ? "bg-white text-gray-900 shadow-sm" : "text-gray-500"
-            }`}
+            style={{
+              borderRadius: 1,
+              padding: "5px 12px",
+              fontSize: 13,
+              fontWeight: 500,
+              background: mode === m.key ? "var(--accent)" : "transparent",
+              color: mode === m.key ? "#f7f1e5" : "var(--ink-soft)",
+            }}
           >
             {m.label}
           </button>
@@ -240,11 +235,12 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
         // Highlight overlay: a Prism-coloured <pre> sits behind a transparent
         // <textarea>. The textarea keeps all real editing behaviour (caret,
         // selection, paste); the <pre> just paints the syntax colours.
-        <div className="relative mt-2">
+        <div className="relative">
           <pre
             aria-hidden="true"
             data-testid="snippet-md-highlight"
-            className="snippet-md-highlight pointer-events-none absolute inset-0 m-0 overflow-hidden whitespace-pre-wrap break-words rounded-lg border border-transparent px-3 py-2 font-mono text-sm leading-5 text-gray-800"
+            className="snippet-md-highlight pointer-events-none absolute inset-0 m-0 overflow-hidden whitespace-pre-wrap break-words px-3 py-2 font-mono text-sm leading-5"
+            style={{ borderRadius: 2, border: "1px solid transparent", color: "var(--ink)" }}
             dangerouslySetInnerHTML={{ __html: highlightMarkdown(body) }}
           />
           <textarea
@@ -254,8 +250,8 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
             onPaste={handlePaste}
             spellCheck={false}
             data-testid="snippet-body-input"
-            style={{ minHeight: "18rem" }}
-            className="relative block w-full resize-none overflow-hidden whitespace-pre-wrap break-words rounded-lg border border-gray-300 bg-transparent px-3 py-2 font-mono text-sm leading-5 text-transparent caret-gray-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+            style={{ minHeight: "18rem", borderRadius: 2, border: "1px solid var(--rule)", background: "var(--surface)", caretColor: "var(--ink)", color: "transparent" }}
+            className="relative block w-full resize-none overflow-hidden whitespace-pre-wrap break-words px-3 py-2 font-mono text-sm leading-5 focus:outline-none"
           />
         </div>
       )}
@@ -263,13 +259,11 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       {mode === "preview" && (
         <div
           data-testid="snippet-preview"
-          className="prose prose-sm mt-2 min-h-72 max-w-none rounded-lg border border-gray-200 bg-white p-3 text-gray-800 [&_a]:text-blue-600 [&_blockquote]:border-l-4 [&_blockquote]:border-gray-200 [&_blockquote]:pl-3 [&_blockquote]:text-gray-500 [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-semibold [&_li]:ml-5 [&_li]:list-disc [&_p]:my-2"
+          className="prose"
+          style={{ minHeight: "18rem", borderRadius: 2, border: "1px solid var(--rule)", background: "var(--surface)", padding: 14 }}
           dangerouslySetInnerHTML={{ __html: renderMarkdownClient(body) }}
         />
       )}
-
-
-
-    </div>
+    </>
   );
 }

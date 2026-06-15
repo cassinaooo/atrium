@@ -8,8 +8,8 @@ import { useSnippets } from "@/context/SnippetsContext";
 import { useShare } from "@/context/ShareProvider";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import type { CollectionEntry } from "@/lib/collection";
-import CardActionsMenu from "./CardActionsMenu";
-import { Play } from "./atrium-icons";
+import CardActionsMenu, { type CardAction } from "./CardActionsMenu";
+import { Play, Restore, Trash } from "./atrium-icons";
 
 function hostOf(url: string | null): string | null {
   if (!url) return null;
@@ -35,13 +35,20 @@ function safeHref(url: string | null): string | null {
 // opens the in-app reading view and gets a play-ring → autoplay. Tag + thumb/
 // glyph tell the two apart. Optimistic archive/restore animates the row out
 // (.exit) before the context drops it; delete is gated by the confirm dialog.
-export default function CollectionRow({ entry }: { entry: CollectionEntry }) {
+export default function CollectionRow({
+  entry,
+  variant = "active",
+}: {
+  entry: CollectionEntry;
+  variant?: "active" | "archived";
+}) {
   const items = useItems();
   const snippets = useSnippets();
   const { openShare } = useShare();
   const router = useRouter();
   const [leaving, setLeaving] = useState(false);
   const [faviconFailed, setFaviconFailed] = useState(false);
+  const archived = variant === "archived";
 
   // Tap opens the row; a hold-then-drag (dnd-kit reorder) must NOT also open it.
   const movedRef = useRef(false);
@@ -61,6 +68,10 @@ export default function CollectionRow({ entry }: { entry: CollectionEntry }) {
     if (isArticle) animateOut(() => items.archiveItem(entry.id));
     else animateOut(() => snippets.archiveSnippet(entry.id));
   }
+  function onRestore() {
+    if (isArticle) animateOut(() => items.unarchiveItem(entry.id));
+    else animateOut(() => snippets.unarchiveSnippet(entry.id));
+  }
   function onDelete() {
     // removeItem/removeSnippet open the confirm dialog themselves.
     if (isArticle) items.removeItem(entry.id);
@@ -69,6 +80,13 @@ export default function CollectionRow({ entry }: { entry: CollectionEntry }) {
   function onShareCard() {
     openShare({ type: isArticle ? "link" : "snippet", id: entry.id, title });
   }
+
+  // Archived rows: Restore (testid card-menu-archive, as before) + Delete; active
+  // rows use the default Share / Archive / Delete trio.
+  const archivedActions: CardAction[] = [
+    { label: "Restore", testid: "card-menu-archive", onClick: onRestore, icon: <Restore /> },
+    { label: "Delete", testid: "card-menu-delete", onClick: onDelete, danger: true, icon: <Trash /> },
+  ];
 
   function handleClick() {
     if (movedRef.current) {
@@ -147,7 +165,7 @@ export default function CollectionRow({ entry }: { entry: CollectionEntry }) {
       </div>
 
       <div className="card-actions">
-        {!isArticle && (
+        {!isArticle && !archived && (
           <Link
             href={`/snippets/${entry.id}?play=1`}
             className="play-chip"
@@ -158,12 +176,16 @@ export default function CollectionRow({ entry }: { entry: CollectionEntry }) {
             <Play />
           </Link>
         )}
-        <CardActionsMenu
-          onShare={onShareCard}
-          onArchive={onArchive}
-          onDelete={onDelete}
-          archiveLabel="Archive"
-        />
+        {archived ? (
+          <CardActionsMenu actions={archivedActions} />
+        ) : (
+          <CardActionsMenu
+            onShare={onShareCard}
+            onArchive={onArchive}
+            onDelete={onDelete}
+            archiveLabel="Archive"
+          />
+        )}
       </div>
     </article>
   );

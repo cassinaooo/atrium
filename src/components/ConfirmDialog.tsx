@@ -43,56 +43,39 @@ export default function ConfirmDialog({
   }, [onCancel]);
 
   return (
-    <div
-      data-testid="confirm-dialog-backdrop"
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4"
-      // Tap outside the panel = cancel.
-      onClick={onCancel}
-    >
+    <>
+      <div data-testid="confirm-dialog-backdrop" className="scrim" onClick={onCancel} />
       <div
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"
         data-testid="confirm-dialog"
-        className="w-[min(22rem,90vw)] rounded-2xl bg-white p-5 shadow-xl"
-        // Keep clicks inside the panel from bubbling to the backdrop.
+        className="dialog"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2
-          id="confirm-dialog-title"
-          data-testid="confirm-dialog-title"
-          className="text-base font-semibold text-gray-900"
-        >
+        <h2 id="confirm-dialog-title" data-testid="confirm-dialog-title" className="sheet-title">
           {title}
         </h2>
         {message && (
-          <p data-testid="confirm-dialog-message" className="mt-2 text-sm text-gray-500">
+          <p data-testid="confirm-dialog-message" style={{ color: "var(--ink-soft)", fontSize: 14, lineHeight: 1.5, margin: "8px 0 18px" }}>
             {message}
           </p>
         )}
 
-        <div className="mt-5 flex justify-end gap-2">
-          <button
-            ref={cancelRef}
-            type="button"
-            data-testid="confirm-dialog-cancel"
-            onClick={onCancel}
-            className="min-h-11 rounded-lg border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50"
-          >
+        <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+          <button ref={cancelRef} type="button" data-testid="confirm-dialog-cancel" onClick={onCancel} className="btn btn-ghost">
             {cancelLabel}
           </button>
           <button
             type="button"
             data-testid="confirm-dialog-confirm"
             onClick={onConfirm}
-            className={`min-h-11 rounded-lg px-4 text-sm font-medium text-white ${
-              danger ? "bg-red-600 hover:bg-red-700" : "bg-blue-600 hover:bg-blue-700"
-            }`}
+            className={`btn ${danger ? "btn-danger" : "btn-brass"}`}
           >
             {confirmLabel}
           </button>
         </div>
       </div>
-    </div>
+    </>
   );
 }

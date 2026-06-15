@@ -11,13 +11,13 @@ export default function NotificationInstallGuidance() {
     <div
       data-testid="notif-install-guidance"
       role="status"
-      className="rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-800"
+      style={{ borderRadius: 2, border: "1px solid var(--rule)", background: "var(--surface-2)", padding: 12, fontSize: 14, color: "var(--ink-soft)" }}
     >
-      <p className="font-medium">Add Reader to your Home Screen to get notifications</p>
-      <p className="mt-1 text-blue-700">
+      <p style={{ fontWeight: 600, color: "var(--ink)" }}>Add Reader to your Home Screen to get notifications</p>
+      <p style={{ marginTop: 4 }}>
         On iPhone &amp; iPad, notifications work only when Reader is installed. In
         Safari, tap the Share button, then{" "}
-        <span className="font-medium">Add to Home Screen</span>. Open Reader from
+        <span style={{ fontWeight: 600 }}>Add to Home Screen</span>. Open Reader from
         the new icon and turn notifications on here.
       </p>
     </div>
