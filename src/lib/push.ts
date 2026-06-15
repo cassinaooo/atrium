@@ -33,14 +33,31 @@ export async function sendShareNotificationToUser(
   url = "/shared"
 ): Promise<void> {
   const vapid = vapidConfig();
-  if (!vapid) return;
+  if (!vapid) {
+    // Push isn't configured (no/partial VAPID env). A LEGIBLE no-op, not a silent
+    // one — this is what makes a missing-secret deploy diagnosable from the logs
+    // (queryable as event:"push.skip" reason:"no_vapid_keys").
+    logger.info("push.skip", { reason: "no_vapid_keys" });
+    return;
+  }
 
   webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
 
   const subs = await getPushSubscriptionsByUserId(recipientUserId);
-  if (!subs.length) return;
+  if (!subs.length) {
+    // Recipient has an account but no registered browser — the case that drove
+    // the prod incident (subscriptions never persisted client-side). Logged so
+    // "shares delivered, notifications never arrive" is visible, not invisible.
+    logger.info("push.skip", { reason: "no_subscription", recipientUserId });
+    return;
+  }
 
   const payload = JSON.stringify({ title: text, url });
+  logger.info("push.send_start", { recipientUserId, subscriptions: subs.length });
+
+  let delivered = 0;
+  let pruned = 0;
+  let failed = 0;
 
   await Promise.all(
     subs.map(async (s) => {
@@ -49,16 +66,34 @@ export async function sendShareNotificationToUser(
           { endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } },
           payload
         );
+        delivered++;
       } catch (err) {
         const status = (err as { statusCode?: number } | null)?.statusCode;
         if (status === 404 || status === 410) {
           // The browser revoked / replaced this subscription — prune it so we
           // stop pushing to a dead endpoint.
+          pruned++;
+          logger.info("push.pruned", { status, recipientUserId });
           await deletePushSubscriptionByEndpoint(s.endpoint);
         } else {
-          logger.error("push.send_failed", { status: status ?? null });
+          // A genuine delivery failure (auth/VapidPkHashMismatch/network/5xx) —
+          // the kind a key-pair mismatch produces. Surfaced as an error log.
+          failed++;
+          logger.error("push.send_failed", {
+            status: status ?? null,
+            recipientUserId,
+            message: (err as { message?: string } | null)?.message ?? null,
+          });
         }
       }
     })
   );
+
+  logger.info("push.send_done", {
+    recipientUserId,
+    attempted: subs.length,
+    delivered,
+    pruned,
+    failed,
+  });
 }
