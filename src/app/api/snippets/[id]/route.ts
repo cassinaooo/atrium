@@ -7,6 +7,7 @@ import {
   getTopSnippetPosition,
   type ArchivalStatus,
 } from "@/lib/snippets-db";
+import { topCollectionPosition } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
 
@@ -94,6 +95,8 @@ export const PATCH = withLogging(async (req, ctx) => {
   // instead of leaving it buried at its stale pre-archive position.
   if (patch.archival_status === "active" && typeof patch.position !== "number") {
     patch.position = await getTopSnippetPosition(session.user.id);
+    // Return to the top of the merged Collection too (mirrors a new row default).
+    patch.collection_position = topCollectionPosition();
   }
 
   logger.info("snippet.patch", { fields: Object.keys(patch) });
