@@ -9,7 +9,12 @@ import {
   prefsEqual,
   type NotificationPrefs,
 } from "@/lib/notification-types";
-import { decideSaveAction, type PermissionState } from "@/lib/notification-gating";
+import {
+  decideSaveAction,
+  notificationStatus,
+  type NotificationStatus,
+  type PermissionState,
+} from "@/lib/notification-gating";
 import { getPrefs, setPrefs } from "@/lib/notification-storage";
 import {
   permissionState,
@@ -17,6 +22,15 @@ import {
   subscribeForPush,
   unsubscribeFromPush,
 } from "@/lib/push-client";
+import { trackEvent } from "@/lib/telemetry";
+
+// User-facing copy + tone for each effective status (see notificationStatus).
+const STATUS_META: Record<NotificationStatus, { label: string; dot: string; text: string }> = {
+  on: { label: "On", dot: "bg-green-500", text: "text-green-700" },
+  off: { label: "Off", dot: "bg-gray-400", text: "text-gray-500" },
+  blocked: { label: "Blocked in device settings", dot: "bg-amber-500", text: "text-amber-700" },
+  unsupported: { label: "Not supported on this device", dot: "bg-gray-400", text: "text-gray-500" },
+};
 
 // The Notifications section of Settings. Toggling a type never asks the OS — the
 // browser/OS permission prompt fires ONLY on Save. Saving persists the prefs and
@@ -42,6 +56,10 @@ export default function NotificationSettings() {
     };
     load();
   }, []);
+
+  // Effective state reflects what's actually committed (savedPrefs), not the
+  // in-progress toggle — so the status tells the truth while the user edits.
+  const status = notificationStatus({ permission, enabled: anyEnabled(savedPrefs) });
 
   // Already blocked at the OS while the user still wants notifications: surface
   // the recovery guidance (we can't re-prompt). Derived, so it reacts to toggles.
@@ -69,11 +87,12 @@ export default function NotificationSettings() {
     setSavedPrefs(prefs);
 
     const enabled = anyEnabled(prefs);
+    let resultPermission = permission;
     let action = decideSaveAction({ permission, anyEnabled: enabled });
     if (action.requestPermission) {
-      const result = await requestPermission();
-      setPermission(result);
-      action = decideSaveAction({ permission: result, anyEnabled: enabled });
+      resultPermission = await requestPermission();
+      setPermission(resultPermission);
+      action = decideSaveAction({ permission: resultPermission, anyEnabled: enabled });
     }
 
     // Subscription sync is best-effort background work — don't block the Saved
@@ -85,12 +104,31 @@ export default function NotificationSettings() {
       void subscribeForPush();
     }
 
+    trackEvent("notif.settings.saved", {
+      enabled,
+      permission: resultPermission,
+      status: notificationStatus({ permission: resultPermission, enabled }),
+    });
+
     setSaving(false);
     setSaved(true);
   }
 
+  const statusMeta = STATUS_META[status];
+
   return (
     <div data-testid="notification-settings" className="flex flex-col gap-4">
+      {/* Effective state — so granted-but-muted / blocked / unsupported aren't
+          invisible behind a single toggle. */}
+      <p
+        data-testid="notif-status"
+        data-status={status}
+        className={`flex items-center gap-2 text-xs font-medium ${statusMeta.text}`}
+      >
+        <span className={`h-2 w-2 rounded-full ${statusMeta.dot}`} aria-hidden="true" />
+        {statusMeta.label}
+      </p>
+
       <NotificationToggleList prefs={prefs} onChange={change} />
 
       {showDeniedGuidance && <NotificationDeniedGuidance />}
