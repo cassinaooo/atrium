@@ -15,6 +15,8 @@ import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent, captureError } from "@/lib/telemetry";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
+import { countWords, listenMinutes } from "@/lib/snippet-stats";
+import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock } from "./atrium-icons";
 
 interface Segment {
   html: string; // server-rendered + sanitized HTML for this paragraph
@@ -58,7 +60,7 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, playSnippet, goTo } = usePlayer();
+  const { state, playQueue, playSnippet, goTo, toggle } = usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
 
@@ -352,7 +354,7 @@ export default function SnippetView({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ archival_status: "archived" }),
     });
-    router.push("/snippets");
+    router.push("/");
     router.refresh();
   }
 
@@ -365,12 +367,11 @@ export default function SnippetView({
     if (!ok) return;
     setBusy(true);
     await fetch(`/api/snippets/${snippet.id}`, { method: "DELETE" });
-    router.push("/snippets");
+    router.push("/");
     router.refresh();
   }
 
-  const proseClass =
-    "prose prose-sm max-w-none text-gray-800 [&_a]:text-blue-600 [&_blockquote]:border-l-4 [&_blockquote]:border-gray-200 [&_blockquote]:pl-3 [&_blockquote]:text-gray-500 [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-semibold [&_li]:ml-5 [&_li]:list-disc [&_p]:my-2";
+  const proseClass = "prose";
 
   // The reading paragraphs, MEMOIZED so this subtree is referentially stable
   // across the ~4Hz timeupdate re-renders (currentTime/duration/isPlaying drive
@@ -390,9 +391,7 @@ export default function SnippetView({
             data-active={activeSegment === i ? "true" : undefined}
             onClick={() => onJump(i)}
             title="Tap to play from here"
-            className={`-mx-2 cursor-pointer rounded-md px-2 transition-colors ${
-              activeSegment === i ? "" : "hover:bg-gray-50"
-            }`}
+            style={{ cursor: "pointer", margin: "0 -8px", padding: "0 8px", borderRadius: 2 }}
             dangerouslySetInnerHTML={{ __html: wrapped?.[i]?.html ?? seg.html }}
           />
         ))}
@@ -401,152 +400,156 @@ export default function SnippetView({
     [segments, wrapped, activeSegment, onJump, proseClass]
   );
 
+  const isThisPlaying =
+    currentTrack?.groupId === snippet.id && state.isPlaying;
+  const minutes = listenMinutes(countWords(snippet.body_markdown));
+
   return (
-    <div className="mx-auto w-full max-w-2xl flex-1 py-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
-      <div className="min-w-0">
-        <h1 className="text-xl font-bold leading-snug text-gray-900 break-words">
-          {title}
-        </h1>
-        {snippet.source_url && (
-          <p className="mt-1 truncate text-xs text-gray-400">Source: {snippet.source_url}</p>
+    <>
+      <h1 className="read-title">{title}</h1>
+      <div className="read-meta">
+        <Clock />
+        <span>{minutes} min listen</span>
+        {snippet.refined_markdown && (
+          <>
+            <span className="dot" />
+            <span style={{ color: "var(--accent)" }}>refined for reading</span>
+          </>
+        )}
+      </div>
+      {snippet.source_url && (
+        <p style={{ marginTop: -12, marginBottom: 16, fontSize: 12, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          Source: {snippet.source_url}
+        </p>
+      )}
+
+      {/* Primary actions: bronze Listen + ghost Refine. */}
+      <div className="read-actions">
+        <button
+          type="button"
+          onClick={isThisPlaying ? toggle : play}
+          data-testid="snippet-play"
+          aria-label="Play snippet audio"
+          className="btn btn-brass btn-lg"
+        >
+          {isThisPlaying ? <Pause /> : <Play />}
+          {isThisPlaying ? "Pause" : "Listen"}
+        </button>
+        {!refining && phase !== "panel" && (
+          <button
+            type="button"
+            onClick={() => {
+              setIterate(false);
+              setRefineError(null);
+              setPhase("panel");
+            }}
+            data-testid="snippet-refine"
+            aria-label="Refine for listening"
+            className="btn btn-ghost btn-lg"
+          >
+            <Sparkle /> Refine
+          </button>
         )}
       </div>
 
-      {/* Quick-actions block: Edit + Refine + Archive + Share + Delete on the
-          left (icon-only, circular), Play on the right. */}
-      <div className="mt-3 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Link
-            href={`/snippets/${snippet.id}/edit`}
-            data-testid="snippet-edit-button"
-            aria-label="Edit snippet"
-            title="Edit"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 text-lg text-gray-700 hover:bg-gray-50"
-          >
-            ✏️
-          </Link>
-          {!refining && phase !== "panel" && (
-            <button
-              type="button"
-              onClick={() => {
-                setIterate(false);
-                setRefineError(null);
-                setPhase("panel");
-              }}
-              data-testid="snippet-refine"
-              aria-label="Refine for listening"
-              title="Refine for listening"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-violet-300 text-lg text-violet-700 hover:bg-violet-50"
-            >
-              ✨
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={archive}
-            disabled={busy}
-            data-testid="snippet-archive"
-            aria-label="Archive snippet"
-            title="Archive"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 text-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-          >
-            📦
-          </button>
-          <button
-            type="button"
-            onClick={() => openShare({ type: "snippet", id: snippet.id, title })}
-            data-testid="snippet-share"
-            aria-label="Share snippet"
-            title="Share"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 text-lg text-gray-700 hover:bg-gray-50"
-          >
-            🔗
-          </button>
-          <button
-            type="button"
-            onClick={remove}
-            disabled={busy}
-            data-testid="snippet-delete"
-            aria-label="Delete snippet"
-            title="Delete"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-red-200 text-lg text-red-600 hover:bg-red-50 disabled:opacity-50"
-          >
-            🗑
-          </button>
-        </div>
+      {/* Secondary actions (edit / share / archive / delete). */}
+      <div style={{ display: "flex", gap: 2, marginBottom: 4 }}>
+        <Link
+          href={`/snippets/${snippet.id}/edit`}
+          data-testid="snippet-edit-button"
+          aria-label="Edit snippet"
+          title="Edit"
+          className="icon-btn"
+        >
+          <Pencil />
+        </Link>
         <button
           type="button"
-          onClick={play}
-          data-testid="snippet-play"
-          aria-label="Play snippet audio"
-          title="Play"
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-lg text-white hover:bg-blue-700"
+          onClick={() => openShare({ type: "snippet", id: snippet.id, title })}
+          data-testid="snippet-share"
+          aria-label="Share snippet"
+          title="Share"
+          className="icon-btn"
         >
-          ▶
+          <Share />
+        </button>
+        <button
+          type="button"
+          onClick={archive}
+          disabled={busy}
+          data-testid="snippet-archive"
+          aria-label="Archive snippet"
+          title="Archive"
+          className="icon-btn"
+        >
+          <ArchiveDown />
+        </button>
+        <button
+          type="button"
+          onClick={remove}
+          disabled={busy}
+          data-testid="snippet-delete"
+          aria-label="Delete snippet"
+          title="Delete"
+          className="icon-btn"
+          style={{ color: "var(--danger)" }}
+        >
+          <Trash />
         </button>
       </div>
 
       {/* Refined-active banner: instant lossless revert + iterate. */}
       {snippet.refined_markdown && phase === "idle" && (
-        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-violet-200 bg-violet-50 p-2">
-          <p className="text-xs text-gray-700">✨ Refined for listening</p>
-          <span className="flex shrink-0 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setIterate(true);
-                setRefineError(null);
-                setPhase("panel");
-              }}
-              data-testid="refine-iterate-open"
-              className="rounded-lg border border-violet-300 bg-white px-3 py-1 text-xs font-medium text-violet-700 hover:bg-violet-50"
-            >
-              ↻ Refine further
-            </button>
-            <button
-              type="button"
-              onClick={revert}
-              disabled={busy}
-              data-testid="refine-revert"
-              className="rounded-lg border border-gray-300 bg-white px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-            >
-              Revert to original
-            </button>
-          </span>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8 }}>
+          <button
+            type="button"
+            onClick={() => {
+              setIterate(true);
+              setRefineError(null);
+              setPhase("panel");
+            }}
+            data-testid="refine-iterate-open"
+            style={{ fontSize: 13, color: "var(--accent)" }}
+          >
+            ↻ Refine further
+          </button>
+          <button
+            type="button"
+            onClick={revert}
+            disabled={busy}
+            data-testid="refine-revert"
+            style={{ fontSize: 13, color: "var(--muted)" }}
+          >
+            Revert to original
+          </button>
         </div>
       )}
 
       {/* Instructions panel (fresh run or iterate). */}
       {phase === "panel" && (
-        <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3">
-          <p className="text-xs text-gray-500">
+        <div className="refine">
+          <div className="sheet-title" style={{ fontSize: 16 }}>
+            {iterate ? "Refine further" : "Refine for listening"}
+          </div>
+          <p style={{ color: "var(--muted)", fontSize: 13, margin: "4px 0 12px" }}>
             {iterate
               ? "Run another pass on the current refined text, guided by new instructions."
-              : "Prepare this snippet for listening: header cues, code-block summaries, repaired formatting, page chrome removed. Your words are never changed — and you can revert anytime."}
+              : "Tidies pasted text for the ear — header cues, code-block summaries, repaired formatting, page chrome removed — while keeping your words. Revert anytime."}
           </p>
           <textarea
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
             placeholder="Extra instructions (optional)… e.g. Skip the footnotes section."
             data-testid="refine-instructions"
-            className="mt-2 h-16 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+            className="field"
+            rows={2}
           />
-          <div className="mt-2 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setPhase("idle")}
-              data-testid="refine-cancel"
-              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-            >
-              Cancel
+          <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+            <button type="button" onClick={runRefine} data-testid="refine-run" className="btn btn-brass">
+              <Sparkle /> {iterate ? "Refine further" : "Refine"}
             </button>
-            <button
-              type="button"
-              onClick={runRefine}
-              data-testid="refine-run"
-              className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700"
-            >
-              {iterate ? "↻ Refine further" : "✨ Refine"}
+            <button type="button" onClick={() => setPhase("idle")} data-testid="refine-cancel" className="btn btn-ghost">
+              Cancel
             </button>
           </div>
         </div>
@@ -555,23 +558,12 @@ export default function SnippetView({
       {/* Waiting card: the model reads the whole document before emitting, so
           there's a real multi-second gap before the first section. */}
       {phase === "streaming" && !streamText && (
-        <div
-          data-testid="refine-waiting"
-          className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white p-3"
-        >
-          <div className="flex items-center gap-2">
-            <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-violet-600 border-t-transparent" />
-            <p className="text-xs text-gray-500">
-              Refining… the first sections appear once the model has read the
-              whole snippet (10–20s for long ones).
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => abortRef.current?.abort()}
-            data-testid="refine-stop"
-            className="shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
-          >
+        <div className="refine" data-testid="refine-waiting" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <p style={{ color: "var(--muted)", fontSize: 13 }}>
+            Refining… the first sections appear once the model has read the whole
+            passage (10–20s for long ones).
+          </p>
+          <button type="button" onClick={() => abortRef.current?.abort()} data-testid="refine-stop" className="btn btn-ghost" style={{ flexShrink: 0, padding: "8px 12px" }}>
             Cancel
           </button>
         </div>
@@ -579,26 +571,18 @@ export default function SnippetView({
 
       {/* Streaming progress header. */}
       {refining && streamText && (
-        <div className="mt-3 flex items-center justify-between gap-2">
-          <p className="text-xs text-gray-500">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 12 }}>
+          <div className="label">
             {phase === "streaming"
               ? `Refining… ${completeCount} section${completeCount === 1 ? "" : "s"} ready — tap one to listen`
               : phase === "applying"
-                ? "Saving the refined version…"
+                ? "Saving…"
                 : "Refinement not saved"}
-          </p>
+          </div>
           {phase === "streaming" && (
-            <span className="flex shrink-0 items-center gap-2">
-              <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-violet-600 border-t-transparent" />
-              <button
-                type="button"
-                onClick={() => abortRef.current?.abort()}
-                data-testid="refine-stop"
-                className="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-            </span>
+            <button type="button" onClick={() => abortRef.current?.abort()} data-testid="refine-stop" className="btn btn-ghost" style={{ flexShrink: 0, padding: "6px 12px" }}>
+              Cancel
+            </button>
           )}
           {phase === "error" && (
             <button
@@ -609,7 +593,8 @@ export default function SnippetView({
                 setPhase("idle");
               }}
               data-testid="refine-dismiss"
-              className="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+              className="btn btn-ghost"
+              style={{ flexShrink: 0, padding: "6px 12px" }}
             >
               Dismiss
             </button>
@@ -617,12 +602,14 @@ export default function SnippetView({
         </div>
       )}
 
-      {refineError && <p className="mt-2 text-sm text-red-600">{refineError}</p>}
+      {refineError && <p style={{ marginTop: 8, fontSize: 14, color: "var(--danger)" }}>{refineError}</p>}
+
+      <div className="rule-flourish">◦</div>
 
       {/* Body: streamed refined sections while refining (same reading layout,
           tappable as they complete); otherwise the standard server-rendered
           paragraphs with the full queue/highlight interaction. */}
-      <div ref={bodyRef} className="mt-5">
+      <div ref={bodyRef}>
         {refining && streamText ? (
           <div data-testid="refine-stream" className={proseClass}>
             {streamSegments.map((seg, i) => {
@@ -634,9 +621,15 @@ export default function SnippetView({
                   onClick={complete ? () => playStreamSegment(i) : undefined}
                   title={complete ? "Tap to play this section" : undefined}
                   data-active={activeStreamSeg === i ? "true" : undefined}
-                  className={`-mx-2 rounded-md px-2 transition-colors ${
-                    complete ? "cursor-pointer hover:bg-violet-50" : "opacity-60"
-                  } ${activeStreamSeg === i ? "bg-amber-100" : loadingSeg === i ? "bg-violet-100" : ""}`}
+                  style={{
+                    margin: "0 -8px",
+                    padding: "0 8px",
+                    borderRadius: 2,
+                    cursor: complete ? "pointer" : "default",
+                    opacity: complete ? 1 : 0.6,
+                    background: activeStreamSeg === i ? "var(--lamp)" : loadingSeg === i ? "var(--surface-2)" : undefined,
+                    transition: "background-color 0.3s ease",
+                  }}
                   dangerouslySetInnerHTML={{ __html: renderMarkdownClient(seg.raw) }}
                 />
               );
@@ -652,7 +645,6 @@ export default function SnippetView({
           />
         )}
       </div>
-
-    </div>
+    </>
   );
 }
