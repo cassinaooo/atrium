@@ -64,6 +64,25 @@ describe("wrapSentencesInElement", () => {
     expect(probe.textContent).toBe("One here. Two here. Three.");
   });
 
+  it("excludes inter-sentence whitespace from the highlighted span", () => {
+    const el = build("<p>One sentence. Two sentence.</p>");
+    wrapSentencesInElement(el);
+    const spans = el.querySelectorAll<HTMLElement>("[data-sentence]");
+    // No highlighted span carries leading/trailing whitespace — the amber tint
+    // must end at the sentence's last visible glyph, not bleed across the gap.
+    for (const s of spans) {
+      expect(s.textContent).toBe((s.textContent ?? "").trim());
+    }
+    const span0 = [...spans].find((s) => s.getAttribute("data-sentence") === "0");
+    expect(span0?.textContent).toBe("One sentence.");
+    // The space survives as a bare text node (no char loss) but is NOT inside a
+    // highlighted span.
+    const gap = span0?.nextSibling;
+    expect(gap?.nodeType).toBe(Node.TEXT_NODE);
+    expect(gap?.textContent).toBe(" ");
+    expect(el.textContent).toBe("One sentence. Two sentence.");
+  });
+
   it("handles bare text with no block element", () => {
     const el = build("Just text here. And more.");
     const weights = wrapSentencesInElement(el);
