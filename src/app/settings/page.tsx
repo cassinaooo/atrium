@@ -4,6 +4,7 @@ import { getUserProfile } from "@/lib/db";
 import AppHeader from "@/components/AppHeader";
 import MainNav from "@/components/MainNav";
 import ProfileSettings from "@/components/ProfileSettings";
+import NotificationSettings from "@/components/NotificationSettings";
 
 export default async function SettingsPage() {
   const session = await auth();
@@ -31,6 +32,16 @@ export default async function SettingsPage() {
             Profile
           </h3>
           <ProfileSettings initialName={name} email={email} />
+        </section>
+
+        <section
+          data-testid="settings-section-notifications"
+          className="mb-4 rounded-xl border border-gray-200 bg-white p-4"
+        >
+          <h3 className="mb-3 text-xs font-semibold uppercase tracking-wide text-gray-500">
+            Notifications
+          </h3>
+          <NotificationSettings />
         </section>
       </div>
     </div>
