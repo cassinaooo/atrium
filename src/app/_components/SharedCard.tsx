@@ -52,11 +52,16 @@ export function SharedCard({ share }: { share: ReceivedShare }) {
           <span className="dot" />
           <span style={{ whiteSpace: "nowrap" }}>{fmtListenShort(item.durationSec)}</span>
         </div>
-        <button className="btn btn-ghost" style={{ padding: "8px 12px" }} onClick={() => act("reject")}>
-          <X className="" /> Dismiss
+        <button
+          className="btn btn-ghost"
+          style={{ padding: "8px 11px" }}
+          onClick={() => act("reject")}
+          aria-label="Dismiss"
+        >
+          <X className="" />
         </button>
         <button className="btn btn-brass" style={{ padding: "8px 12px" }} onClick={() => act("accept")}>
-          <Check className="" /> Add
+          <Check className="" /> To collection
         </button>
       </div>
     </article>

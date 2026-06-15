@@ -4,7 +4,20 @@
 > whitespace-and-hairline gallery feel and applies the round of feedback below.
 > The original four preview builds are untouched (this is a separate branch/PR).
 
-## Latest round
+## Round 3
+
+- **Tighter list rows** (reduced card padding now that actions stack vertically).
+- **Top-bar gradient shortened to ~⅓** so it no longer reads above the add-link bar.
+- **Player** corners squared off (it's pinned to the bottom now).
+- **Reading highlight** now dims **only the current paragraph** (the rest of the
+  document stays full-strength), and the wash is **turned down** (soft translucent
+  accent instead of a solid tan).
+- **Inbox:** "Dismiss" is now **icon-only** (✕); the accept button reads
+  **"To collection"** for context.
+- **Collection icon:** candidates rendered for review →
+  [collection-icon-options.md](./collection-icon-options.md) (pick a letter).
+
+## Round 2
 
 - **One highlight/accent colour `#8c631c`** used for: play-button outline, primary
   button fill, seeker pointer, selected drawer icon, and the player's play button.
