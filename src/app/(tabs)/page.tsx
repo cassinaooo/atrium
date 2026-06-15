@@ -1,19 +1,32 @@
+import Link from "next/link";
 import { ItemsProvider } from "@/context/ItemsContext";
+import { SnippetsProvider } from "@/context/SnippetsContext";
 import AddItemBar from "@/components/AddItemBar";
-import ItemList from "@/components/ItemList";
+import CollectionList from "@/components/CollectionList";
 import NotificationExplainerGate from "@/components/NotificationExplainerGate";
+import { Pencil } from "@/components/atrium-icons";
 
-// Links (reading list). The shell — top bar, tabs, auth guard — is provided by
-// the shared `(tabs)/layout.tsx`; this page only owns its content + provider.
+// The merged "Collection" home — links (Articles) and snippets (Passages) in ONE
+// list. The shell (masthead, bottom nav, auth guard) comes from `(tabs)/layout`;
+// this page owns the add-link bar, the merged list, and the compose FAB (which
+// writes a new passage via the existing snippet-create flow).
 export default function Home() {
   return (
     <ItemsProvider initialView="active">
-      <AddItemBar />
-      <div className="flex-1 max-w-2xl w-full mx-auto">
-        <ItemList />
-      </div>
-      {/* First, once-per-client pre-permission explainer for notifications. */}
-      <NotificationExplainerGate surface="home" />
+      <SnippetsProvider initialView="active">
+        <AddItemBar />
+        <div className="rule-flourish" style={{ marginTop: 14 }}>
+          Collection
+        </div>
+        <CollectionList />
+
+        <Link href="/snippets/new" aria-label="Write a passage" className="fab">
+          <Pencil />
+        </Link>
+
+        {/* First, once-per-client pre-permission explainer for notifications. */}
+        <NotificationExplainerGate surface="home" />
+      </SnippetsProvider>
     </ItemsProvider>
   );
 }
