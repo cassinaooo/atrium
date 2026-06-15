@@ -78,7 +78,7 @@ test.describe("Pre-permission explainer — Home surface", () => {
 
     // Once-per-client: it does not nag again on the Home screen.
     await page.reload();
-    await expect(page.getByPlaceholder(/Paste a URL/)).toBeVisible();
+    await expect(page.getByPlaceholder(/Paste a link/)).toBeVisible();
     await expect(dialog(page)).toBeHidden();
   });
 
@@ -104,7 +104,9 @@ test.describe("Settings — Notifications section", () => {
 
     const section = page.getByTestId("settings-section-notifications");
     await expect(section).toBeVisible();
-    await expect(section.getByText("Notifications")).toBeVisible();
+    // The "Notifications" section label is right-aligned ABOVE the card (not
+    // inside it) in the Atrium settings layout.
+    await expect(page.getByText("Notifications", { exact: true })).toBeVisible();
     await expect(section.getByText("Shared with me")).toBeVisible();
     await expect(section.getByText("Content sent by friends")).toBeVisible();
 

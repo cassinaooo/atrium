@@ -3,32 +3,13 @@ import { test, expect, supaInsert } from "./_fixtures";
 // Per-worker isolation (see _fixtures.ts): `uid` is this worker's own user with a
 // clean slate per test, so no delete-all and no serial mode are needed. The order
 // assertions stay valid because this worker's user owns exactly these 3 items.
+// The merged Collection orders by collection_position (the unified cross-type
+// key), NOT the per-type position — seed it explicitly for a deterministic order.
 async function seedItems(uid: string) {
   await supaInsert("items", [
-    {
-      user_id: uid,
-      type: "link",
-      title: "Drag Item Alpha",
-      url: "https://example.com/alpha",
-      position: 1,
-      is_read: false,
-    },
-    {
-      user_id: uid,
-      type: "link",
-      title: "Drag Item Beta",
-      url: "https://example.com/beta",
-      position: 2,
-      is_read: false,
-    },
-    {
-      user_id: uid,
-      type: "link",
-      title: "Drag Item Gamma",
-      url: "https://example.com/gamma",
-      position: 3,
-      is_read: false,
-    },
+    { user_id: uid, type: "link", title: "Drag Item Alpha", url: "https://example.com/alpha", position: 1, collection_position: 1, is_read: false },
+    { user_id: uid, type: "link", title: "Drag Item Beta", url: "https://example.com/beta", position: 2, collection_position: 2, is_read: false },
+    { user_id: uid, type: "link", title: "Drag Item Gamma", url: "https://example.com/gamma", position: 3, collection_position: 3, is_read: false },
   ]);
 }
 
@@ -69,7 +50,7 @@ test.describe("Drag to reorder", () => {
     // Next.js builds can take several seconds).
     const reorderDone = page.waitForResponse(
       (resp) =>
-        resp.url().includes("/api/items/reorder") && resp.status() === 200,
+        resp.url().includes("/api/collection/reorder") && resp.status() === 200,
       { timeout: 15_000 }
     );
 
@@ -96,16 +77,13 @@ test.describe("Drag to reorder", () => {
     await expect(cards.nth(1)).toContainText("Drag Item Alpha");
     await expect(cards.nth(2)).toContainText("Drag Item Beta");
 
-    // Wait for the server write to complete, then verify persistence via API
+    // Wait for the server write, then verify persistence: a fresh load
+    // re-derives the merged order from collection_position.
     await reorderDone;
-    const apiOrder = await page.evaluate(async () => {
-      const res = await fetch("/api/items");
-      const { items } = await res.json();
-      return (items as { title: string }[]).map((i) => i.title);
-    });
-    expect(apiOrder[0]).toBe("Drag Item Gamma");
-    expect(apiOrder[1]).toBe("Drag Item Alpha");
-    expect(apiOrder[2]).toBe("Drag Item Beta");
+    await page.reload();
+    await expect(cards.nth(0)).toContainText("Drag Item Gamma", { timeout: 10_000 });
+    await expect(cards.nth(1)).toContainText("Drag Item Alpha");
+    await expect(cards.nth(2)).toContainText("Drag Item Beta");
   });
 
   // ── Visual regression test ─────────────────────────────────────────────────
@@ -137,11 +115,10 @@ test.describe("Drag to reorder", () => {
     expect(styles.transform).toBe("none");
     expect(styles.opacity).toBe("1");
 
-    // Pixel-level snapshot comparison. Mask the lower-right date — it reflects
-    // the seed row's created_at (≈ today), which would otherwise change daily.
+    // Pixel-level snapshot comparison of the Atrium card row. (No date is shown
+    // on collection rows, so nothing daily-changing to mask.)
     await expect(card).toHaveScreenshot("item-card-idle.png", {
       maxDiffPixelRatio: 0.01,
-      mask: [card.locator('[data-testid="card-date"]')],
     });
   });
 });

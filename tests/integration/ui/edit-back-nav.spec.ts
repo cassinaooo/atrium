@@ -55,7 +55,7 @@ test.describe("Back navigation from detail screens", () => {
 
     // From the view, back again returns to the main list — the user's goal.
     await page.getByTestId("back-button").click();
-    await expect(page).toHaveURL(/\/snippets$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
   });
 
   test("new-snippet screen has a back affordance", async ({ page }) => {
@@ -67,11 +67,12 @@ test.describe("Back navigation from detail screens", () => {
     await expect(page.getByTestId("back-button")).toBeVisible();
   });
 
-  test("settings screen has a back affordance", async ({ page }) => {
-    await page.goto("/snippets");
+  // Settings is now a PRIMARY bottom-nav tab (not a detail screen), so it doesn't
+  // need a back button — the bottom nav is always present to move away from it.
+  test("settings is a primary tab with the bottom nav (not a back-trap)", async ({ page }) => {
     await page.goto("/settings");
-    await expect(page.getByTestId("back-button")).toBeVisible({
-      timeout: 20_000,
-    });
+    await expect(page.getByTestId("settings-title")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("tab-settings")).toHaveAttribute("data-active", "true");
+    await expect(page.getByTestId("tab-active")).toBeVisible();
   });
 });

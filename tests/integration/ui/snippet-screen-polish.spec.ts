@@ -16,7 +16,7 @@ test.describe("Snippet screen polish (PR4)", () => {
     id = await seedSnippet(uid);
   });
 
-  test("no type badge; Play/Edit are icon-only, in a row below the title (Edit left, Play right)", async ({ page }) => {
+  test("no type badge; Listen (accent) + Refine primary, Edit an icon below the title", async ({ page }) => {
     await page.goto(`/snippets/${id}`);
     const title = page.locator("h1", { hasText: "Polish Test Snippet" });
     await expect(title).toBeVisible({ timeout: 20_000 });
@@ -24,24 +24,20 @@ test.describe("Snippet screen polish (PR4)", () => {
     // No "Snippet" type badge on the screen.
     await expect(page.getByText("Snippet", { exact: true })).toHaveCount(0);
 
-    // Play and Edit are icon-only (no text labels).
-    const play = page.getByTestId("snippet-play");
+    // Primary actions: a bronze Listen + a ghost Refine; Edit is an icon button.
+    const listen = page.getByTestId("snippet-play");
+    const refine = page.getByTestId("snippet-refine");
     const edit = page.getByTestId("snippet-edit-button");
-    await expect(play).not.toContainText("Play");
-    await expect(edit).not.toContainText("Edit");
+    await expect(listen).toContainText("Listen");
+    await expect(refine).toContainText("Refine");
+    await expect(edit).not.toContainText("Edit"); // icon-only
 
-    // Edit + Play sit in a row BELOW the title: both lower than the title,
-    // Edit aligned left, Play aligned right (Play's left edge right of Edit's).
-    const tb = await title.boundingBox();
-    const eb = await edit.boundingBox();
-    const pb = await play.boundingBox();
-    expect(tb && eb && pb).toBeTruthy();
-    expect(eb!.y).toBeGreaterThan(tb!.y + tb!.height - 1); // below the title
-    expect(pb!.y).toBeGreaterThan(tb!.y + tb!.height - 1);
-    expect(Math.abs(eb!.y - pb!.y)).toBeLessThan(8); // same row
-    expect(pb!.x).toBeGreaterThan(eb!.x); // Play right of Edit
-    // Edit hugs the left, Play hugs the right of the content column.
-    expect(eb!.x).toBeLessThan(tb!.x + 24);
+    // All sit below the title.
+    const tb = (await title.boundingBox())!;
+    for (const b of [listen, refine, edit]) {
+      const box = (await b.boundingBox())!;
+      expect(box.y).toBeGreaterThan(tb.y + tb.height - 1);
+    }
   });
 
   test("no Markdown/Raw-HTML view tabs in the viewer", async ({ page }) => {
