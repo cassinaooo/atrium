@@ -106,8 +106,10 @@ export function useSpokenScroll({
       const progress = dur > 0 ? Math.min(1, Math.max(0, est / dur)) : 0;
       const { index, fraction } = activeSentence(sw, progress);
 
-      // Re-applied every frame so a React re-render that rewrites the paragraph
-      // HTML (and drops our classes) self-heals on the next tick.
+      // Re-applied every frame as a self-heal: if a React re-render ever rewrites
+      // the paragraph HTML and drops our classes, the next tick restores them.
+      // (The reading body is memoized so this normally doesn't happen — see
+      // SnippetView — but the rAF re-apply keeps it robust.)
       applyHighlight(body, seg, index);
 
       scroller ??= makeScroller(body);

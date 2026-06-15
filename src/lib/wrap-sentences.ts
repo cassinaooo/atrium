@@ -69,15 +69,43 @@ export function wrapSentencesInElement(root: HTMLElement): number[] {
       const value = node.nodeValue ?? "";
       const frag = document.createDocumentFragment();
       for (const r of overlaps) {
-        const s = Math.max(r.start, start) - start;
-        const e = Math.min(r.end, end) - start;
-        const piece = value.slice(s, e);
+        const absStart = Math.max(r.start, start);
+        const absEnd = Math.min(r.end, end);
+        const piece = value.slice(absStart - start, absEnd - start);
         if (!piece) continue;
-        const span = document.createElement("span");
-        span.setAttribute("data-sentence", String(r.gi));
-        span.className = SENTENCE_CLASS;
-        span.textContent = piece;
-        frag.appendChild(span);
+
+        // Keep the sentence's OUTER whitespace out of the highlighted span so the
+        // amber tint ends at the last visible glyph and never bleeds across the
+        // inter-sentence gap. Peel leading space only on the piece that holds the
+        // range start, trailing space only on the piece that holds the range end;
+        // emit the peeled whitespace as a bare text node so no character is lost.
+        let lead = "";
+        let core = piece;
+        if (absStart === r.start) {
+          const m = /^\s+/.exec(core);
+          if (m) {
+            lead = m[0];
+            core = core.slice(lead.length);
+          }
+        }
+        let trail = "";
+        if (absEnd === r.end) {
+          const m = /\s+$/.exec(core);
+          if (m) {
+            trail = m[0];
+            core = core.slice(0, core.length - trail.length);
+          }
+        }
+
+        if (lead) frag.appendChild(document.createTextNode(lead));
+        if (core) {
+          const span = document.createElement("span");
+          span.setAttribute("data-sentence", String(r.gi));
+          span.className = SENTENCE_CLASS;
+          span.textContent = core;
+          frag.appendChild(span);
+        }
+        if (trail) frag.appendChild(document.createTextNode(trail));
       }
       node.parentNode?.replaceChild(frag, node);
     }
