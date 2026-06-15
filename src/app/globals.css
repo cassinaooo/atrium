@@ -574,10 +574,11 @@ textarea.field {
   margin-top: 12px;
   height: 13px;
   border-radius: 0;
+  /* black bars: unplayed = faded ink, played (.scrub-fill) = solid ink */
   background: repeating-linear-gradient(
     90deg,
-    var(--rule) 0,
-    var(--rule) 2px,
+    rgba(38, 34, 25, 0.22) 0,
+    rgba(38, 34, 25, 0.22) 2px,
     transparent 2px,
     transparent 8px
   );
@@ -591,8 +592,8 @@ textarea.field {
   bottom: 0;
   background: repeating-linear-gradient(
     90deg,
-    var(--accent) 0,
-    var(--accent) 2px,
+    var(--ink) 0,
+    var(--ink) 2px,
     transparent 2px,
     transparent 8px
   );
@@ -601,9 +602,9 @@ textarea.field {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 2px;
+  width: 3px;
   background: var(--accent);
-  transform: translateX(-1px);
+  transform: translateX(-1.5px);
 }
 .time {
   font-size: 10px;
