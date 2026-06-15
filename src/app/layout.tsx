@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Geist } from "next/font/google";
+import { Inter, Source_Serif_4 } from "next/font/google";
 import "./globals.css";
 import { PlayerProvider } from "@/context/PlayerProvider";
 import { ShareProvider } from "@/context/ShareProvider";
@@ -8,7 +8,14 @@ import WebVitalsReporter from "@/components/WebVitalsReporter";
 import PushRegistrar from "@/components/PushRegistrar";
 import SkeletonPulseSync from "@/components/SkeletonPulseSync";
 
-const geist = Geist({ subsets: ["latin"], variable: "--font-geist" });
+// ATRIUM type system: Inter (precise grotesque) for UI + headings, Source Serif 4
+// (warm reading serif) for the reading body — a gallery's sans/serif contrast.
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
+const sourceSerif = Source_Serif_4({
+  subsets: ["latin"],
+  variable: "--font-source-serif",
+  style: ["normal", "italic"],
+});
 
 export const metadata: Metadata = {
   title: "Reader",
@@ -22,7 +29,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#2563eb",
+  themeColor: "#ece5d6",
   width: "device-width",
   initialScale: 1,
   maximumScale: 1,
@@ -39,8 +46,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className={`${geist.variable} h-full overflow-x-hidden`}>
-      <body className="h-full font-sans antialiased overflow-x-hidden">
+    <html lang="en" className={`${inter.variable} ${sourceSerif.variable} h-full overflow-x-hidden`}>
+      <body className="h-full antialiased overflow-x-hidden">
         <ConfirmProvider>
           <PlayerProvider>
             <ShareProvider>{children}</ShareProvider>
