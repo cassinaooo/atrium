@@ -5,6 +5,7 @@ vi.mock("@/lib/db", () => ({
   updateItem: vi.fn(),
   deleteItem: vi.fn(),
   getTopPosition: vi.fn(),
+  topCollectionPosition: vi.fn(() => -123),
 }));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },

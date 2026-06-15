@@ -17,6 +17,11 @@ export interface Item {
   excerpt: string | null;
   content_html: string | null;
   position: number;
+  // Unified ordering key for the merged "Collection" home (links + snippets in
+  // one list). Independent of the per-type `position` (kept for the Archive's
+  // per-type lists). Nullable for forward-compat; backfilled from -epoch(created_at)
+  // and DB-defaulted so new rows land at the top. See src/lib/collection.ts.
+  collection_position: number | null;
   is_read: boolean;
   archival_status: ArchivalStatus;
   created_at: string;
@@ -90,7 +95,9 @@ export async function createItem(
   googleId: string,
   // favicon_url is optional on input (defaults to NULL) so existing callers —
   // e.g. accepting a shared link, whose payload predates favicons — keep working.
-  item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at" | "favicon_url"> & {
+  // collection_position is omitted entirely: the DB default (-epoch(now())) drops
+  // every new row at the top of the merged Collection without a write here.
+  item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at" | "favicon_url" | "collection_position"> & {
     favicon_url?: string | null;
   }
 ): Promise<Item> {
@@ -117,7 +124,7 @@ export async function createItem(
 export async function updateItem(
   googleId: string,
   id: string,
-  patch: Partial<Pick<Item, "title" | "is_read" | "position" | "archival_status">>
+  patch: Partial<Pick<Item, "title" | "is_read" | "position" | "collection_position" | "archival_status">>
 ): Promise<void> {
   const db = createServiceClient();
   const start = Date.now();
@@ -157,9 +164,11 @@ export async function unarchiveItem(
   id: string
 ): Promise<void> {
   // Restore lands the item at the top of the active list (smallest position),
-  // the same place a freshly-saved link goes — see PATCH /api/items/[id].
+  // the same place a freshly-saved link goes — see PATCH /api/items/[id]. Also
+  // refresh collection_position so it returns to the top of the merged Collection
+  // (mirrors the DB default for a brand-new row), not its stale pre-archive slot.
   const position = await getTopPosition(googleId);
-  await updateItem(googleId, id, { archival_status: "active", position });
+  await updateItem(googleId, id, { archival_status: "active", position, collection_position: topCollectionPosition() });
 }
 
 export async function getArchivedItems(googleId: string): Promise<Item[]> {
@@ -178,6 +187,13 @@ export async function getArchivedItems(googleId: string): Promise<Item[]> {
   const items = (data as Item[]) ?? [];
   logger.info("db.get_archived_items", { count: items.length, ms: Date.now() - start });
   return items;
+}
+
+// A fresh top-of-the-merged-Collection ordering value. Mirrors the DB column
+// default (-epoch(now())): newest = smallest = top. Used when restoring an
+// archived row so it returns to the top of the unified list. See collection.ts.
+export function topCollectionPosition(): number {
+  return -Date.now() / 1000;
 }
 
 // Returns the smallest position value among all user's items

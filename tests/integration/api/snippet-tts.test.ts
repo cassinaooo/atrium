@@ -55,6 +55,7 @@ const MOCK_SNIPPET: Snippet = {
   raw_html: null,
   source_url: null,
   position: 0,
+  collection_position: 0,
   archival_status: "active",
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
