@@ -22,6 +22,8 @@ const CSP = [
 ].join("; ");
 
 const nextConfig: NextConfig = {
+  // Prototype: hide the Next dev overlay so it doesn't bleed into screenshots.
+  devIndicators: false,
   // Off by default; the /perf-profile `bundle` skill sets ANALYZE_SM=1 to emit client
   // source maps so it can attribute bundle bytes to packages. Never on in real builds.
   productionBrowserSourceMaps: process.env.ANALYZE_SM === "1",
