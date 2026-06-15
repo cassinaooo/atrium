@@ -67,6 +67,24 @@ test.describe("Spoken-sentence highlight", () => {
     await expect.poll(activeIndex).toBe(0);
     await expect(active).toHaveCount(1);
 
+    // The active sentence resolves to the SINGLE correct style — a FILLED amber
+    // highlight, never the outline/bounding-box state (a 2px ring around
+    // un-filled text) that the decoupled box-shadow used to produce.
+    await expect
+      .poll(() =>
+        active.first().evaluate((el) => getComputedStyle(el).backgroundColor)
+      )
+      .toBe("rgb(253, 230, 138)"); // amber-200, filled
+    const style = await active.first().evaluate((el) => ({
+      shadow: getComputedStyle(el).boxShadow,
+      text: el.textContent ?? "",
+    }));
+    expect(style.shadow).toBe("none"); // no ring — one atomic fill
+    // The highlight ends at the sentence's last visible glyph: no trailing-space
+    // bleed into the gap before the next sentence.
+    expect(style.text).toBe(style.text.trimEnd());
+    expect(style.text).toBe(style.text.trimStart());
+
     // Near the end -> a later sentence is the spoken one (still exactly one).
     await seekTo(0.97);
     await expect.poll(activeIndex).toBeGreaterThan(0);

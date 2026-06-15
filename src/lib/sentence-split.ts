@@ -99,3 +99,15 @@ export function activeSentence(
   }
   return { index: n - 1, fraction: 1 };
 }
+
+// Hysteresis for the estimated active-sentence index. The sentence is estimated
+// from a NON-MONOTONIC per-paragraph time signal (the rAF loop extrapolates time
+// forward, then each `timeupdate` snaps it back), so near a sentence boundary the
+// raw index oscillates k <-> k+1 every update cycle — the highlight flicker.
+// Clamp it monotonic within a paragraph: a single-step backward move is jitter
+// and is ignored (hold the current sentence); a larger backward jump is a real
+// seek and is honored. `prev < 0` means "no floor yet" (paragraph just started).
+export function dampIndex(prev: number, raw: number): number {
+  if (prev < 0 || raw >= prev) return raw;
+  return prev - raw > 1 ? raw : prev;
+}

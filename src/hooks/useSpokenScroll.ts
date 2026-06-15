@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from "react";
-import { activeSentence } from "@/lib/sentence-split";
+import { activeSentence, dampIndex } from "@/lib/sentence-split";
 import { followTarget, easeStep, effectiveDuration } from "@/lib/smooth-follow";
 
 // Drives spoken-SENTENCE highlighting + continuous follow-scroll over the
@@ -81,6 +81,7 @@ export function useSpokenScroll({
     let eased: number | null = null;
     let lastScrolledIdx = -1;
     let shownSeg = -1;
+    let shownIdx = -1; // damped sentence floor within the current paragraph
     let scroller: Scroller | null = null;
     let userScrollAt = -Infinity;
 
@@ -104,19 +105,30 @@ export function useSpokenScroll({
       const elapsed = playing && clock.current.at ? (t - clock.current.at) / 1000 : 0;
       const est = clock.current.time + Math.min(Math.max(0, elapsed), MAX_EXTRAPOLATION_S);
       const progress = dur > 0 ? Math.min(1, Math.max(0, est / dur)) : 0;
-      const { index, fraction } = activeSentence(sw, progress);
+      const raw = activeSentence(sw, progress);
+
+      scroller ??= makeScroller(body);
+      // Re-baseline the eased position when the paragraph changes (tap / advance)
+      // so the glide always starts from where the view actually is, and reset the
+      // sentence floor so damping is scoped to this paragraph.
+      if (seg !== shownSeg) {
+        eased = scroller.get();
+        shownSeg = seg;
+        shownIdx = -1;
+      }
+
+      // Damp the estimated index so jitter in the (non-monotonic) time estimate
+      // can't bounce the highlight backward a sentence each frame — the flicker.
+      const index = dampIndex(shownIdx, raw.index);
+      shownIdx = index;
+      // When we hold against a backward dip, the real progress is below the held
+      // sentence, so anchor the scroll at its start rather than using the raw
+      // (lower sentence's) fraction.
+      const fraction = raw.index === index ? raw.fraction : 0;
 
       // Re-applied every frame so a React re-render that rewrites the paragraph
       // HTML (and drops our classes) self-heals on the next tick.
       applyHighlight(body, seg, index);
-
-      scroller ??= makeScroller(body);
-      // Re-baseline the eased position when the paragraph changes (tap / advance)
-      // so the glide always starts from where the view actually is.
-      if (seg !== shownSeg) {
-        eased = scroller.get();
-        shownSeg = seg;
-      }
 
       if (!playing) {
         lastFrame = t;
