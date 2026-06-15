@@ -53,6 +53,11 @@ export type TelemetryEvent =
   | "share.sent"
   | "share.accepted"
   | "share.rejected"
+  // Notification opt-in funnel (pre-permission explainer + settings).
+  | "notif.explainer.shown"
+  | "notif.explainer.allowed"
+  | "notif.explainer.denied"
+  | "notif.settings.saved"
   // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
   | "app.launched"
   | "app.installed"

@@ -30,6 +30,23 @@ export function shouldShowExplainer(i: ExplainerGateInput): boolean {
   return i.homeSeen && !i.sharedSeen && i.hasReceivedShares;
 }
 
+// The effective, user-facing state of notifications, derived from the OS
+// permission + whether any type is wanted. Drives the Settings status line so the
+// user can tell what's actually happening (granted-but-off looks like nothing
+// otherwise). `on` implies a live subscription; `blocked` means denied at the OS
+// while the user still wants notifications (we can't re-prompt).
+export type NotificationStatus = "on" | "off" | "blocked" | "unsupported";
+
+export function notificationStatus(args: {
+  permission: PermissionState;
+  enabled: boolean;
+}): NotificationStatus {
+  if (args.permission === "unsupported") return "unsupported";
+  if (args.permission === "denied") return args.enabled ? "blocked" : "off";
+  if (args.permission === "granted") return args.enabled ? "on" : "off";
+  return "off"; // "default": never asked → not receiving
+}
+
 export interface SaveAction {
   // Fire the OS permission prompt. Only ever true on an explicit Save/Allow with
   // an undecided client — the prompt never fires on a toggle change.

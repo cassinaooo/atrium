@@ -157,6 +157,21 @@ test.describe("Settings — Notifications section", () => {
     await toggle.click();
     await expect(save).toBeDisabled();
   });
+
+  test("status line reflects the effective state", async ({ page, context }) => {
+    await context.addInitScript(stubNotifications("granted"));
+    await page.goto("/settings");
+    // granted + the default-on pref → "On".
+    await expect(page.getByTestId("notif-status")).toHaveAttribute("data-status", "on");
+    await expect(page.getByTestId("notif-status")).toContainText("On");
+  });
+
+  test("status line shows 'Blocked' when denied at the OS", async ({ page, context }) => {
+    await context.addInitScript(stubNotifications("denied"));
+    await page.goto("/settings");
+    await expect(page.getByTestId("notif-status")).toHaveAttribute("data-status", "blocked");
+    await expect(page.getByTestId("notif-status")).toContainText("Blocked in device settings");
+  });
 });
 
 test.describe("Shared-with-me — second, conditional surface", () => {

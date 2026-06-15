@@ -308,9 +308,15 @@ browser/OS settings (Android Chrome tab AND installed PWA), so we show generic
 recovery guidance (`NotificationDeniedGuidance`) instead of a broken toggle. Prefs
 are **client-only** (localStorage, subscribe-gated): the single type maps 1:1 to
 the only push, so off→`unsubscribeFromPush`, on+Save→subscribe. A second type would
-need server-side per-type send-gating. Tested in
+need server-side per-type send-gating. **Save is change-gated** (disabled unless
+the toggles differ from the last save, OR a type is on but the OS was never asked —
+so a client that dismissed the explainer can still enable from Settings), and a
+**status line** (`notificationStatus` → on / off / blocked / unsupported) makes the
+effective state legible (granted-but-muted vs OS-blocked vs never-asked). The
+opt-in funnel is instrumented through the telemetry seam:
+`notif.explainer.{shown,allowed,denied}` + `notif.settings.saved`. Tested in
 `tests/integration/ui/notification-prompt.spec.ts` (stub `Notification.permission`
-+ `requestPermission` via `addInitScript`) + Vitest for the pure gating/storage.
++ `requestPermission` via `addInitScript`) + Vitest for the pure gating/storage/status.
 
 **Audio player (client):** a global `PlayerProvider` in the root layout
 (`src/app/layout.tsx`) owns one shared `<audio>` + an imperative MSE/native
