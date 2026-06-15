@@ -3,7 +3,6 @@
 import React, { useState } from "react";
 import type { LibraryItem } from "@/proto/mock/types";
 import { RECENT_RECIPIENTS } from "@/proto/mock/seed";
-import { SHARE_TTL_DAYS } from "@/proto/mock/store";
 import { Check, X, Share as ShareIcon } from "./icons";
 import { initial } from "./util";
 import { brand } from "./brand";
@@ -44,7 +43,7 @@ export function ShareSheet({ item, onClose }: { item: LibraryItem; onClose: () =
             </div>
             <div className="sheet-title">Sent to {target?.name || target?.email}</div>
             <p style={{ color: "var(--muted)", fontSize: 13.5 }}>
-              They have {SHARE_TTL_DAYS} days to open it.
+              It’s waiting in their inbox.
             </p>
           </div>
         ) : (
@@ -96,8 +95,7 @@ export function ShareSheet({ item, onClose }: { item: LibraryItem; onClose: () =
               </button>
             </div>
             <p style={{ color: "var(--muted)", fontSize: 12, marginTop: 12 }}>
-              Shared items expire after {SHARE_TTL_DAYS} days. If they’re not a member yet, they’ll
-              get it the first time they sign in.
+              If they’re not a member yet, they’ll get it the first time they sign in.
             </p>
           </>
         )}

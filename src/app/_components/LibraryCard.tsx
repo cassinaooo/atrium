@@ -62,23 +62,23 @@ export function LibraryCard({
         </div>
       </Link>
 
-      <Link
-        href={`/read/${item.id}?play=1`}
-        className="play-chip"
-        aria-label="Listen"
-        prefetch={false}
-      >
-        <Play className="" />
-      </Link>
-
-      <button
-        className="icon-btn"
-        style={{ alignSelf: "center" }}
-        onClick={() => setMenu((m) => !m)}
-        aria-label="More actions"
-      >
-        <Dots className="" />
-      </button>
+      <div className="card-actions">
+        <Link
+          href={`/read/${item.id}?play=1`}
+          className="play-chip"
+          aria-label="Listen"
+          prefetch={false}
+        >
+          <Play className="" />
+        </Link>
+        <button
+          className="icon-btn"
+          onClick={() => setMenu((m) => !m)}
+          aria-label="More actions"
+        >
+          <Dots className="" />
+        </button>
+      </div>
 
       {menu && (
         <>

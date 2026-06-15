@@ -4,7 +4,32 @@
 > whitespace-and-hairline gallery feel and applies the round of feedback below.
 > The original four preview builds are untouched (this is a separate branch/PR).
 
-## What changed
+## Latest round
+
+- **One highlight/accent colour `#8c631c`** used for: play-button outline, primary
+  button fill, seeker pointer, selected drawer icon, and the player's play button.
+  The **TTS reading highlight** is a *middle ground* between `#8c631c` and the
+  paper (`#bca479`).
+- **Dividers unified** — every divider now matches the COLLECTION rule (one
+  thickness + colour across the board).
+- **Removed "expires in N days"** everywhere — no TTL on the Inbox (that was a
+  misread of the original GCS-signed-URL note; tracked separately).
+- **Collection cards** stack the **play + ⋯ actions vertically**, freeing width
+  for the title.
+- **Inbox:** "Decline" → **"Dismiss"**; sender + duration moved to the **bottom**
+  of the card.
+- **Bottom drawer ~20% shorter**; icons made consistent (front-view **archive**
+  matching the context-menu icon, **sliders** for settings).
+- **Top bar unified across all screens:** fully-opaque bar (header text centred on
+  the solid section) with the **opacity gradient below it** (starting where the
+  divider was) and **no divider**; tighter + safe-area-aware so it doesn't bloat
+  when the browser chrome collapses.
+- **Player** is now **docked flush to the bottom** (can't be clipped on scroll),
+  with the play button / seek bar / timecodes sharing one inset.
+- **Settings:** section labels **right-aligned** to separate them from the
+  left-anchored page title.
+
+## What changed (initial round)
 
 **Layout & type**
 - Typography a notch smaller — list **card titles 15.5 → 14px**, reading title 26 → 23px.

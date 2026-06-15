@@ -3,14 +3,16 @@
 import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Shelf, Inbox, Box, Gear } from "./icons";
+import { Shelf, Inbox, ArchiveDown, Sliders } from "./icons";
 import { brand } from "./brand";
 
+// Consistent front-view line icons; the Archive glyph here is the SAME one used by
+// the card/passage context menus, so the two never disagree.
 const TABS = [
   { href: "/", label: brand.nav.home, Icon: Shelf },
   { href: "/shared", label: brand.nav.shared, Icon: Inbox },
-  { href: "/archive", label: brand.nav.archive, Icon: Box },
-  { href: "/settings", label: brand.nav.settings, Icon: Gear },
+  { href: "/archive", label: brand.nav.archive, Icon: ArchiveDown },
+  { href: "/settings", label: brand.nav.settings, Icon: Sliders },
 ];
 
 export function Shell({ children }: { children: React.ReactNode }) {

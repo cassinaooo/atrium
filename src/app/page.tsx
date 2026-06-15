@@ -43,7 +43,7 @@ function Library() {
         style={{
           position: "fixed",
           right: 18,
-          bottom: "calc(86px + env(safe-area-inset-bottom))",
+          bottom: "calc(74px + env(safe-area-inset-bottom))",
           zIndex: 35,
           width: 54,
           height: 54,

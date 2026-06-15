@@ -57,7 +57,7 @@ export default function SettingsPage() {
     <Shell>
       <div className="rule-flourish">{brand.nav.settings}</div>
 
-      <div className="label" style={{ margin: "6px 2px 8px" }}>Profile</div>
+      <div className="label" style={{ margin: "6px 4px 8px", textAlign: "right" }}>Profile</div>
       <div className="setting-card">
         <div className="setting-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 8 }}>
           <span className="label">Display name</span>
@@ -74,11 +74,11 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      <div className="label" style={{ margin: "20px 2px 8px" }}>Notifications</div>
+      <div className="label" style={{ margin: "22px 4px 8px", textAlign: "right" }}>Notifications</div>
       <div className="setting-card">
         <div className="setting-row">
           <span className="label" style={{ flex: 1 }}>Status</span>
-          <span className="status-pill" style={status.label === "Blocked" ? { color: "var(--oxblood)", borderColor: "var(--oxblood)" } : undefined}>
+          <span className="status-pill" style={status.label === "Blocked" ? { color: "var(--danger)" } : undefined}>
             {status.label}
           </span>
         </div>
@@ -106,7 +106,7 @@ export default function SettingsPage() {
         </div>
       </div>
 
-      <div className="label" style={{ margin: "20px 2px 8px" }}>About</div>
+      <div className="label" style={{ margin: "22px 4px 8px", textAlign: "right" }}>About</div>
       <div className="setting-card">
         <div className="setting-row">
           <span style={{ flex: 1, fontSize: 14, color: "var(--ink-soft)" }}>{brand.name}</span>

@@ -68,6 +68,17 @@ export const Gear = ({ className }: P) => (
     <path d="M12 3v2.5M12 18.5V21M21 12h-2.5M5.5 12H3M18 6l-1.7 1.7M7.7 16.3 6 18M18 18l-1.7-1.7M7.7 7.7 6 6" />
   </L>
 );
+// front-view sliders (a control panel) — a grounded object, matching the others
+export const Sliders = ({ className }: P) => (
+  <L className={className}>
+    <path d="M4 7h7M15 7h5" />
+    <circle cx="13" cy="7" r="2" />
+    <path d="M4 12h9M17 12h3" />
+    <circle cx="15" cy="12" r="2" />
+    <path d="M4 17h4M12 17h8" />
+    <circle cx="10" cy="17" r="2" />
+  </L>
+);
 export const Back = ({ className }: P) => (
   <L className={className}>
     <path d="M15 5l-7 7 7 7" />
