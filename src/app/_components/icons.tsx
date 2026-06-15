@@ -47,30 +47,10 @@ export const Bookmark = ({ className }: P) => (
     <path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z" />
   </L>
 );
-export const Shelf = ({ className }: P) => (
-  <L className={className}>
-    <path d="M4 5h6.5a1.5 1.5 0 0 1 1.5 1.5V19" />
-    <path d="M20 5h-6.5A1.5 1.5 0 0 0 12 6.5V19" />
-    <path d="M4 19h16" />
-  </L>
-);
 export const Inbox = ({ className }: P) => (
   <L className={className}>
     <path d="M4 13l2.5-7h11L20 13" />
     <path d="M4 13v5h16v-5h-5a3 3 0 0 1-6 0H4z" />
-  </L>
-);
-export const Box = ({ className }: P) => (
-  <L className={className}>
-    <path d="M3.5 7.5 12 4l8.5 3.5L12 11z" />
-    <path d="M3.5 7.5v9L12 20l8.5-3.5v-9" />
-    <path d="M12 11v9" />
-  </L>
-);
-export const Gear = ({ className }: P) => (
-  <L className={className}>
-    <circle cx="12" cy="12" r="3" />
-    <path d="M12 3v2.5M12 18.5V21M21 12h-2.5M5.5 12H3M18 6l-1.7 1.7M7.7 16.3 6 18M18 18l-1.7-1.7M7.7 7.7 6 6" />
   </L>
 );
 // front-view sliders (a control panel) — a grounded object, matching the others

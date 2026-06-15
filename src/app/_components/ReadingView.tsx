@@ -152,7 +152,7 @@ export function ReadingView({ id }: { id: string }) {
 
   return (
     <div className="screen">
-      <header className="masthead read-head">
+      <header className="masthead">
         <button className="icon-btn" onClick={() => router.back()} aria-label="Back">
           <Back className="" />
         </button>

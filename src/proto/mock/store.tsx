@@ -5,8 +5,6 @@ import type { LibraryItem, ReceivedShare } from "./types";
 import { SEED_ITEMS, SEED_SHARES } from "./seed";
 import { estimateDuration } from "./markdown";
 
-export const SHARE_TTL_DAYS = 30; // NEW: shared links now expire after 30 days
-
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 
