@@ -127,13 +127,35 @@ test.describe("Settings — Notifications section", () => {
     await page.goto("/settings");
 
     await expect(page.getByTestId("settings-section-notifications")).toBeVisible();
-    await page.getByTestId("notif-save").click();
-
+    // Guidance surfaces immediately (we already know the OS blocked us); Save has
+    // nothing to commit, so it's disabled — never a re-prompt, never a dead end.
     await expect(page.getByTestId("notif-denied-guidance")).toBeVisible();
-    // Never re-prompts the OS once denied…
-    expect(await page.evaluate(() => window.__permRequests)).toBe(0);
-    // …and the toggle is still there — not a dead end.
+    await expect(page.getByTestId("notif-save")).toBeDisabled();
     await expect(page.getByTestId("notif-toggle-shared")).toBeVisible();
+    expect(await page.evaluate(() => window.__permRequests)).toBe(0);
+  });
+
+  test("Save is disabled until the toggles change (mirrors the name field)", async ({
+    page,
+    context,
+  }) => {
+    // permission granted → no pending OS ask, so Save is purely change-gated.
+    await context.addInitScript(stubNotifications("granted"));
+    await page.goto("/settings");
+
+    const save = page.getByTestId("notif-save");
+    const toggle = page.getByTestId("notif-toggle-shared");
+
+    // Nothing changed yet → disabled.
+    await expect(save).toBeDisabled();
+
+    // Flip a toggle → enabled.
+    await toggle.click();
+    await expect(save).toBeEnabled();
+
+    // Flip back to the saved state → disabled again.
+    await toggle.click();
+    await expect(save).toBeDisabled();
   });
 });
 
