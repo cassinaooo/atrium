@@ -2,9 +2,22 @@
 // Notification + PushManager APIs and our /api/push routes. The explainer,
 // the settings card, and PushRegistrar all drive push through here so the
 // subscribe/unsubscribe/permission logic lives in exactly one spot.
+//
+// Every step of the lifecycle is instrumented through the telemetry seam
+// (breadcrumbs for the trail + captureError on a real failure), because the
+// whole path used to be silently swallowed — which is exactly why a prod
+// misconfiguration (a PLACEHOLDER VAPID key) created zero subscriptions and
+// produced no signal anywhere. Telemetry must never change behaviour: it's
+// breadcrumbs + best-effort capture, never a throw.
 
 import { apiFetch } from "./api-fetch";
+import { breadcrumb, captureError } from "./telemetry";
 import type { PermissionState } from "./notification-gating";
+import {
+  isValidVapidPublicKey,
+  pushPlatform,
+  type PushPlatform,
+} from "./push-platform";
 
 // Convert a base64url VAPID public key into the byte buffer PushManager expects.
 function urlBase64ToUint8Array(base64: string): BufferSource {
@@ -26,6 +39,43 @@ export function pushSupported(): boolean {
   );
 }
 
+// Is this an iOS device (iPhone/iPad, incl. iPadOS posing as a Mac with touch)?
+function isIos(): boolean {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  const iDevice = /iPad|iPhone|iPod/.test(ua);
+  const iPadOS = /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
+  return iDevice || iPadOS;
+}
+
+// Running as an installed PWA (Home Screen / standalone), not a browser tab.
+function isStandalone(): boolean {
+  if (typeof window === "undefined") return false;
+  const mql =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(display-mode: standalone)").matches;
+  // iOS Safari's legacy flag for Home Screen web apps.
+  const iosStandalone =
+    (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return Boolean(mql) || iosStandalone;
+}
+
+/**
+ * The effective Web Push availability of this client. Distinguishes an iOS
+ * Safari TAB ("needs-install": the Push API only exists in an installed PWA) from
+ * a genuinely unsupported browser — so the UI can guide instead of showing a
+ * dead toggle. Browser-reading; safe to call after mount.
+ */
+export function detectPushPlatform(): PushPlatform {
+  return pushPlatform({
+    hasServiceWorker: typeof navigator !== "undefined" && "serviceWorker" in navigator,
+    hasPushManager: typeof window !== "undefined" && "PushManager" in window,
+    hasNotification: typeof Notification !== "undefined",
+    isIos: isIos(),
+    isStandalone: isStandalone(),
+  });
+}
+
 export function permissionState(): PermissionState {
   if (typeof Notification === "undefined") return "unsupported";
   return Notification.permission as PermissionState;
@@ -36,33 +86,69 @@ export function permissionState(): PermissionState {
 export async function requestPermission(): Promise<PermissionState> {
   if (typeof Notification === "undefined") return "unsupported";
   try {
-    return (await Notification.requestPermission()) as PermissionState;
-  } catch {
+    const result = (await Notification.requestPermission()) as PermissionState;
+    breadcrumb("push", "permission.requested", { result });
+    return result;
+  } catch (err) {
+    captureError(err, { stage: "push.requestPermission" });
     return permissionState();
   }
 }
 
-// Public VAPID key is served at runtime; absent → push isn't configured here.
+// Public VAPID key is served at runtime; absent/invalid → push isn't usable here.
+// An invalid-but-present key is a server MISCONFIGURATION (e.g. a placeholder
+// value): report it loudly rather than letting it throw downstream in
+// urlBase64ToUint8Array inside a swallowed catch (the original prod failure mode).
 async function fetchVapidKey(): Promise<string | null> {
   try {
     const res = await apiFetch("/api/push/vapid");
-    if (res.ok) return ((await res.json()).publicKey as string | null) ?? null;
-  } catch {
-    /* ignore */
+    if (!res.ok) {
+      breadcrumb("push", "vapid.fetch_failed", { status: res.status });
+      return null;
+    }
+    const key = ((await res.json()).publicKey as string | null) ?? null;
+    if (!key) {
+      breadcrumb("push", "vapid.absent");
+      return null;
+    }
+    if (!isValidVapidPublicKey(key)) {
+      // Present but malformed — almost certainly a misconfigured env var. This
+      // is the bug that silently broke prod; make it a captured error.
+      captureError(new Error("VAPID public key is present but malformed"), {
+        stage: "push.fetchVapidKey",
+        keyLength: key.length,
+      });
+      return null;
+    }
+    return key;
+  } catch (err) {
+    captureError(err, { stage: "push.fetchVapidKey" });
+    return null;
   }
-  return null;
 }
 
 /**
  * Ensure this browser has a registered push subscription and the server knows
  * about it. Idempotent: reuses an existing subscription. No-ops (returns false)
- * without push support, a configured VAPID key, or granted permission.
+ * without push support, a configured+valid VAPID key, or granted permission.
+ * Each exit/branch leaves a breadcrumb; an unexpected failure is captured.
  */
 export async function subscribeForPush(): Promise<boolean> {
-  if (!pushSupported() || permissionState() !== "granted") return false;
+  if (!pushSupported()) {
+    breadcrumb("push", "subscribe.noop", { reason: "unsupported", platform: detectPushPlatform() });
+    return false;
+  }
+  if (permissionState() !== "granted") {
+    breadcrumb("push", "subscribe.noop", { reason: "not_granted", permission: permissionState() });
+    return false;
+  }
   const publicKey = await fetchVapidKey();
-  if (!publicKey) return false;
+  if (!publicKey) {
+    breadcrumb("push", "subscribe.noop", { reason: "no_vapid_key" });
+    return false;
+  }
   try {
+    breadcrumb("push", "subscribe.attempt");
     const reg = await navigator.serviceWorker.ready;
     const existing = await reg.pushManager.getSubscription();
     const sub =
@@ -77,8 +163,21 @@ export async function subscribeForPush(): Promise<boolean> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(json),
     });
-    return res.ok;
-  } catch {
+    if (!res.ok) {
+      // apiFetch already captured the request failure; add push-specific context.
+      captureError(new Error(`push subscribe POST failed (${res.status})`), {
+        stage: "push.subscribe.persist",
+        status: res.status,
+        reused: Boolean(existing),
+      });
+      return false;
+    }
+    breadcrumb("push", "subscribe.ok", { reused: Boolean(existing) });
+    return true;
+  } catch (err) {
+    // pushManager.subscribe / serviceWorker.ready can reject (bad key, denied
+    // mid-flight, SW gone). Previously swallowed — now reported.
+    captureError(err, { stage: "push.subscribe" });
     return false;
   }
 }
@@ -92,7 +191,10 @@ export async function unsubscribeFromPush(): Promise<void> {
   try {
     const reg = await navigator.serviceWorker.ready;
     const sub = await reg.pushManager.getSubscription();
-    if (!sub) return;
+    if (!sub) {
+      breadcrumb("push", "unsubscribe.noop", { reason: "no_subscription" });
+      return;
+    }
     const { endpoint } = sub;
     await sub.unsubscribe().catch(() => {});
     await apiFetch("/api/push/subscribe", {
@@ -100,7 +202,9 @@ export async function unsubscribeFromPush(): Promise<void> {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ endpoint }),
     });
-  } catch {
-    /* best-effort: a failed unsubscribe must not disrupt the app */
+    breadcrumb("push", "unsubscribe.ok");
+  } catch (err) {
+    // best-effort: a failed unsubscribe must not disrupt the app, but record it.
+    captureError(err, { stage: "push.unsubscribe" });
   }
 }

@@ -144,4 +144,29 @@ describe("notificationStatus — the effective, user-facing state", () => {
   it("is 'unsupported' regardless of intent when there's no Notification API", () => {
     expect(notificationStatus({ permission: "unsupported", enabled: true })).toBe("unsupported");
   });
+
+  it("defaults platform to 'ready' so existing callers are unaffected", () => {
+    expect(notificationStatus({ permission: "granted", enabled: true })).toBe("on");
+  });
+
+  it("is 'needs-install' on an iOS tab, overriding the OS permission", () => {
+    // iOS tab: permission is 'unsupported'/'default', but the real fix is install.
+    expect(
+      notificationStatus({ permission: "unsupported", enabled: true, platform: "needs-install" })
+    ).toBe("needs-install");
+    expect(
+      notificationStatus({ permission: "default", enabled: false, platform: "needs-install" })
+    ).toBe("needs-install");
+  });
+
+  it("is 'unsupported' when the platform can't do push at all", () => {
+    expect(
+      notificationStatus({ permission: "default", enabled: true, platform: "unsupported" })
+    ).toBe("unsupported");
+  });
+
+  it("still reflects on/off/blocked when the platform is 'ready'", () => {
+    expect(notificationStatus({ permission: "granted", enabled: true, platform: "ready" })).toBe("on");
+    expect(notificationStatus({ permission: "denied", enabled: true, platform: "ready" })).toBe("blocked");
+  });
 });

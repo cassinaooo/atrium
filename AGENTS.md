@@ -293,6 +293,37 @@ FCM/autopush in CI, like background audio); Vitest covers the exact text + send
 + prune, and `notifications.spec.ts` stubs `pushManager.subscribe` to assert the
 subscribe→DB wiring.
 
+**GOTCHA — VAPID key must be VALID, not just present (the prod incident).** The
+prod `VAPID_PUBLIC_KEY` was once wired to the literal placeholder `<PUBLIC_KEY>`
+(Secret Manager value never filled in). It's non-null, so it passed the client's
+null-check, then `atob()` threw on the angle brackets inside `subscribeForPush`'s
+swallowed try/catch → **zero subscriptions created, for everyone, silently**.
+Guard: `isValidVapidPublicKey` (`src/lib/push-platform.ts`, base64url + 65-byte
+P-256) is enforced **both** in `/api/push/vapid` (serves `null` + logs
+`push.vapid_key_invalid` on a malformed key) and in `push-client.ts` (a bad key
+is a captured error, never a downstream throw). The real key is an **operator
+step** — `claude-vps` has no Secret Manager access; verify the served key is 87
+base64url chars (`curl …/api/push/vapid`), not a placeholder.
+
+**Push telemetry (so the next failure isn't silent).** The whole client lifecycle
+goes through the telemetry seam: breadcrumbs at permission / vapid-fetch /
+subscribe / each no-op branch / unsubscribe, and `captureError` on a REAL failure
+(malformed key, persist POST !ok, thrown subscribe) → **Sentry**. The server send
+path is legible in **Vercel logs** (`logger`, the backend-telemetry convention —
+and where this bug was actually diagnosed): `push.skip` (`no_vapid_keys` /
+`no_subscription`), `push.send_start`, a `push.send_done` summary
+(attempted/delivered/pruned/failed), `push.pruned`, `push.send_failed`. None of
+it ever throws or fails the share.
+
+**iOS Safari tab vs installed PWA.** iOS exposes the Web Push API **only to a PWA
+added to the Home Screen** (standalone) — in a Safari tab `PushManager` /
+`Notification` are absent, so subscribing can't work and the OS prompt never
+appears. `detectPushPlatform()` (→ pure `pushPlatform`) distinguishes this
+recoverable **`needs-install`** state from genuinely `unsupported`; Settings + the
+explainer show `NotificationInstallGuidance` (Add to Home Screen) instead of a
+toggle that silently no-ops. `notificationStatus` takes an optional `platform`
+(defaults to `ready`).
+
 **Notification settings + explainer.** Settings has a **data-driven** Notifications
 section (`src/lib/notification-types.ts` `NOTIFICATION_TYPES`, today one entry:
 "Shared with me" / "Content sent by friends") — a toggle per type; the OS prompt

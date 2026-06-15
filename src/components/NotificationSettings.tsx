@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import NotificationToggleList from "./NotificationToggleList";
 import NotificationDeniedGuidance from "./NotificationDeniedGuidance";
+import NotificationInstallGuidance from "./NotificationInstallGuidance";
 import {
   anyEnabled,
   defaultPrefs,
@@ -17,11 +18,13 @@ import {
 } from "@/lib/notification-gating";
 import { getPrefs, setPrefs } from "@/lib/notification-storage";
 import {
+  detectPushPlatform,
   permissionState,
   requestPermission,
   subscribeForPush,
   unsubscribeFromPush,
 } from "@/lib/push-client";
+import type { PushPlatform } from "@/lib/push-platform";
 import { trackEvent } from "@/lib/telemetry";
 
 // User-facing copy + tone for each effective status (see notificationStatus).
@@ -29,6 +32,7 @@ const STATUS_META: Record<NotificationStatus, { label: string; dot: string; text
   on: { label: "On", dot: "bg-green-500", text: "text-green-700" },
   off: { label: "Off", dot: "bg-gray-400", text: "text-gray-500" },
   blocked: { label: "Blocked in device settings", dot: "bg-amber-500", text: "text-amber-700" },
+  "needs-install": { label: "Add to Home Screen to enable", dot: "bg-blue-500", text: "text-blue-700" },
   unsupported: { label: "Not supported on this device", dot: "bg-gray-400", text: "text-gray-500" },
 };
 
@@ -42,28 +46,36 @@ export default function NotificationSettings() {
   // display-name field). Seeded from storage on mount, advanced on each save.
   const [savedPrefs, setSavedPrefs] = useState<NotificationPrefs>(defaultPrefs);
   const [permission, setPermission] = useState<PermissionState>("default");
+  const [platform, setPlatform] = useState<PushPlatform>("ready");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
-  // Load persisted prefs + current permission on mount (localStorage +
-  // Notification.permission are client-only, so they can't be read during render).
+  // Load persisted prefs + current permission/platform on mount (localStorage +
+  // Notification.permission + navigator are client-only, so they can't be read
+  // during render).
   useEffect(() => {
     const load = () => {
       const stored = getPrefs();
       setLocalPrefs(stored);
       setSavedPrefs(stored);
       setPermission(permissionState());
+      setPlatform(detectPushPlatform());
     };
     load();
   }, []);
 
   // Effective state reflects what's actually committed (savedPrefs), not the
   // in-progress toggle — so the status tells the truth while the user edits.
-  const status = notificationStatus({ permission, enabled: anyEnabled(savedPrefs) });
+  const status = notificationStatus({ permission, enabled: anyEnabled(savedPrefs), platform });
+
+  // iOS Safari tab: push can't work until the app is installed. Show the
+  // Add-to-Home-Screen guidance instead of a toggle that silently does nothing.
+  const showInstallGuidance = platform === "needs-install";
 
   // Already blocked at the OS while the user still wants notifications: surface
   // the recovery guidance (we can't re-prompt). Derived, so it reacts to toggles.
-  const showDeniedGuidance = permission === "denied" && anyEnabled(prefs);
+  const showDeniedGuidance =
+    !showInstallGuidance && permission === "denied" && anyEnabled(prefs);
 
   // Save is enabled only when committing would actually do something:
   //  • the toggles differ from the last-saved state, OR
@@ -131,6 +143,7 @@ export default function NotificationSettings() {
 
       <NotificationToggleList prefs={prefs} onChange={change} />
 
+      {showInstallGuidance && <NotificationInstallGuidance />}
       {showDeniedGuidance && <NotificationDeniedGuidance />}
 
       <div className="flex items-center gap-3">

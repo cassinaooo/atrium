@@ -2,6 +2,8 @@
 // no storage — just the rules — so it is exhaustively unit-testable. Callers
 // feed in the current permission + persisted flags and act on the result.
 
+import type { PushPlatform } from "./push-platform";
+
 export type PermissionState = "default" | "granted" | "denied" | "unsupported";
 export type ExplainerSurface = "home" | "shared";
 
@@ -34,14 +36,23 @@ export function shouldShowExplainer(i: ExplainerGateInput): boolean {
 // permission + whether any type is wanted. Drives the Settings status line so the
 // user can tell what's actually happening (granted-but-off looks like nothing
 // otherwise). `on` implies a live subscription; `blocked` means denied at the OS
-// while the user still wants notifications (we can't re-prompt).
-export type NotificationStatus = "on" | "off" | "blocked" | "unsupported";
+// while the user still wants notifications (we can't re-prompt); `needs-install`
+// is iOS-in-a-tab, where push only works once added to the Home Screen.
+export type NotificationStatus = "on" | "off" | "blocked" | "needs-install" | "unsupported";
 
 export function notificationStatus(args: {
   permission: PermissionState;
   enabled: boolean;
+  // The platform's push availability. Optional (defaults to "ready") so existing
+  // callers/tests are unaffected; pass detectPushPlatform() to surface the
+  // iOS-needs-install / unsupported states.
+  platform?: PushPlatform;
 }): NotificationStatus {
-  if (args.permission === "unsupported") return "unsupported";
+  const platform = args.platform ?? "ready";
+  // Platform availability takes precedence: an iOS tab can't subscribe at all,
+  // so the OS permission (always "default"/"unsupported" there) is moot.
+  if (platform === "needs-install") return "needs-install";
+  if (platform === "unsupported" || args.permission === "unsupported") return "unsupported";
   if (args.permission === "denied") return args.enabled ? "blocked" : "off";
   if (args.permission === "granted") return args.enabled ? "on" : "off";
   return "off"; // "default": never asked → not receiving
