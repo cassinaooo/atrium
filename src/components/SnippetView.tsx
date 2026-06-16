@@ -17,6 +17,7 @@ import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 import { sentenceStartFraction, sentenceStartFractions } from "@/lib/sentence-split";
 import { evalSeekResolve } from "@/lib/sentence-seek";
+import { logSeek } from "@/lib/seek-debug";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock } from "./atrium-icons";
 
@@ -210,8 +211,8 @@ export default function SnippetView({
 
   // Seek the player to a sentence. Referentially stable (routed through a ref) so
   // it can live on the memoized reading list without invalidating it 4×/second.
-  const seekSentenceRef = useRef<(seg: number, sentence: number) => void>(() => {});
-  seekSentenceRef.current = (seg: number, sentence: number) => {
+  const seekSentenceRef = useRef<(seg: number, sentence: number, text?: string) => void>(() => {});
+  seekSentenceRef.current = (seg: number, sentence: number, text?: string) => {
     const segWeights = wrapped?.[seg]?.weights ?? [];
     const frac = sentenceStartFraction(segWeights, sentence);
     const onThisSeg = onThisQueue && activeSegment === seg;
@@ -226,6 +227,7 @@ export default function SnippetView({
       duration: Math.round(state.duration * 100) / 100,
       buffered: Math.round(state.buffered * 100) / 100,
     });
+    logSeek({ phase: "tap", seg, sentence, text, target, duration: state.duration, buffered: state.buffered });
     // Paragraph start (sentence 0 / a gap tap): no timestamp needed — just play
     // this paragraph from the top. Keeps a plain paragraph tap instant.
     if (frac <= 0) {
@@ -237,6 +239,7 @@ export default function SnippetView({
         seek(0);
         resume();
       }
+      logSeek({ phase: "immediate", seg, sentence, target: 0, duration: state.duration });
       return;
     }
     // Have the audio already (same paragraph, final duration, buffered past here):
@@ -246,6 +249,7 @@ export default function SnippetView({
       fade(1, 0);
       seek(target);
       resume();
+      logSeek({ phase: "immediate", seg, sentence, target, duration: state.duration });
       return;
     }
     // Don't have it yet: pin the highlight, show the rendering state, fade the
@@ -263,6 +267,7 @@ export default function SnippetView({
     if (!onThisQueue && tracks.length) playQueue(tracks, seg);
     else if (onThisQueue && activeSegment !== seg) goTo(seg);
     pause();
+    logSeek({ phase: "deferred", seg, sentence, target, duration: state.duration, buffered: state.buffered });
   };
 
   // Tap handler for a paragraph block: resolve the clicked sentence (the
@@ -271,7 +276,7 @@ export default function SnippetView({
   const onSegClick = useCallback((seg: number, e: React.MouseEvent) => {
     const span = (e.target as HTMLElement).closest?.("[data-sentence]") as HTMLElement | null;
     const sentence = span ? Number(span.dataset.sentence) : 0;
-    seekSentenceRef.current(seg, Number.isFinite(sentence) ? sentence : 0);
+    seekSentenceRef.current(seg, Number.isFinite(sentence) ? sentence : 0, span?.textContent ?? undefined);
   }, []);
 
   // Resolver: polls (not dep-driven) while a sentence seek is pending. Resolves
@@ -317,6 +322,7 @@ export default function SnippetView({
         seek(target);
         resume();
         fade(1, 350);
+        logSeek({ phase: "resolve", seg: p.seg, sentence: p.sentence, target, duration: s.duration, buffered: s.buffered });
         return;
       }
       // Couldn't even land on the target clip in time — bail cleanly + report so
@@ -334,6 +340,7 @@ export default function SnippetView({
         clearRender();
         fade(1, 0);
         resume();
+        logSeek({ phase: "timeout", seg: p.seg, sentence: p.sentence, target: p.frac * s.duration, duration: s.duration, buffered: s.buffered });
       }
     };
     const id = setInterval(tick, 120);

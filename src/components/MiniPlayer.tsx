@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { usePlayer } from "@/context/PlayerProvider";
 import { currentPosition, formatPlayerStatus } from "@/lib/player-status";
+import { logSeek } from "@/lib/seek-debug";
 import { Play, Pause, Prev, Next } from "./atrium-icons";
 
 function fmt(s: number): string {
@@ -109,6 +110,7 @@ export default function MiniPlayer() {
     if (drag != null) {
       // Land on the sentence start and play from there (the seeker is also a
       // play-from-here control). The reading highlight follows the new time.
+      logSeek({ phase: "scrub-commit", seg: -1, sentence: nearestSnapIndex(drag, seekSnaps), target: drag });
       seek(drag);
       play();
       setDrag(null);
