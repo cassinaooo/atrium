@@ -385,7 +385,10 @@ body {
   font-family: var(--font-display);
   font-size: 15px;
   color: var(--ink);
-  background: var(--surface);
+  /* Tinted to paper (not pure-white surface) so an input under the top bar
+     doesn't read as a stark neutral-white reference beside the warm paper. The
+     1px rule border still delineates it. */
+  background: var(--paper);
   border: 1px solid var(--rule);
   border-radius: var(--radius);
   padding: 12px 14px;
