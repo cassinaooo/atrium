@@ -12,7 +12,7 @@ import { segmentMarkdown } from "@/lib/markdown-segments";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
 import { apiFetch } from "@/lib/api-fetch";
-import { trackEvent, captureError, breadcrumb } from "@/lib/telemetry";
+import { trackEvent, captureError } from "@/lib/telemetry";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 import { sentenceStartFraction, sentenceStartFractions } from "@/lib/sentence-split";
@@ -217,7 +217,9 @@ export default function SnippetView({
     const frac = sentenceStartFraction(segWeights, sentence);
     const onThisSeg = onThisQueue && activeSegment === seg;
     const target = frac * state.duration;
-    breadcrumb("audio", "sentence_seek.tap", {
+    // Structured log (queryable in Sentry's logs dataset on preview/prod), not a
+    // bare breadcrumb — breadcrumbs only surface attached to a captured event.
+    trackEvent("seek.tap", {
       seg,
       sentence,
       frac: Math.round(frac * 1000) / 1000,
@@ -309,7 +311,7 @@ export default function SnippetView({
       const elapsed = now - p.startedAt;
       if (ready) {
         const target = p.frac * s.duration;
-        breadcrumb("audio", "sentence_seek.resolved", {
+        trackEvent("seek.resolved", {
           seg: p.seg,
           sentence: p.sentence,
           elapsedMs: Math.round(elapsed),
@@ -328,6 +330,13 @@ export default function SnippetView({
       // Couldn't even land on the target clip in time — bail cleanly + report so
       // the failure is visible (this is the "never plays" class of bug).
       if (timedOut) {
+        trackEvent("seek.timeout", {
+          seg: p.seg,
+          sentence: p.sentence,
+          onSeg,
+          buffered: Math.round(s.buffered * 100) / 100,
+          duration: Math.round(s.duration * 100) / 100,
+        });
         captureError(new Error("sentence_seek.timeout"), {
           context: "snippet.sentence_seek",
           snippetId: snippet.id,

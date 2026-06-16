@@ -58,6 +58,12 @@ export type TelemetryEvent =
   | "notif.explainer.allowed"
   | "notif.explainer.denied"
   | "notif.settings.saved"
+  // Sentence-seek diagnostics — emitted as structured logs (NOT just breadcrumbs)
+  // so the seek lifecycle is QUERYABLE after the fact (breadcrumbs only surface
+  // attached to a captured event). See SnippetView / src/lib/seek-debug.ts.
+  | "seek.tap"
+  | "seek.resolved"
+  | "seek.timeout"
   // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
   | "app.launched"
   | "app.installed"
