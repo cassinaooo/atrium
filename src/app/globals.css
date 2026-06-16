@@ -202,27 +202,33 @@ body {
      column spreads play(top)/⋯(bottom) over that same height — so an Article row
      (⋯ only) and a Passage row (play + ⋯) are exactly the same height. */
   align-items: stretch;
+  /* One consistent row height for every card (Article OR Passage). The Passage's
+     stacked play+⋯ needs ~54px of vertical room; the height + tight vertical
+     padding below are tuned so a Passage row (two buttons) and an Article row
+     (one centred ⋯) come out the SAME height. The three columns stretch to it;
+     content distributes top↔bottom via space-between. */
+  min-height: 66px;
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--rule-soft);
   border-radius: 0;
-  padding: 11px 2px;
+  padding: 6px 2px;
   transition: opacity 0.3s ease;
 }
+/* The thumbnail spans the full row height — its top aligns with the title/play,
+   its bottom with the tag/listen-time/⋯. */
 .thumb {
   width: 48px;
-  height: 48px;
   flex: 0 0 48px;
-  align-self: flex-start;
+  align-self: stretch;
   border-radius: 2px;
   object-fit: cover;
   background: #fff;
 }
 .thumb-glyph {
   width: 48px;
-  height: 48px;
   flex: 0 0 48px;
-  align-self: flex-start;
+  align-self: stretch;
   border-radius: 2px;
   display: grid;
   place-items: center;
@@ -231,9 +237,13 @@ body {
   font-family: var(--font-display);
   font-size: 17px;
 }
+/* Title pinned to the top, meta pinned to the bottom. */
 .card-body {
   flex: 1;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
 }
 .card-title {
   font-family: var(--font-display);
@@ -248,7 +258,8 @@ body {
   overflow: hidden;
 }
 .card-meta {
-  margin-top: 6px;
+  /* pinned to the bottom by the body's space-between; no top margin needed */
+  margin-top: 0;
   font-size: 11px;
   color: var(--muted);
   display: flex;
@@ -283,11 +294,13 @@ body {
 .card-actions.center {
   justify-content: center;
 }
-/* borderless bronze play (no ring — it read as unbalanced next to the ⋯) */
+/* borderless bronze play (no ring — it read as unbalanced next to the ⋯).
+   Sized (with the card ⋯ below) to fit within the row height so neither forces
+   extra height — both columns stay the same height as the body. */
 .play-chip {
-  width: 32px;
-  height: 32px;
-  flex: 0 0 32px;
+  width: 26px;
+  height: 26px;
+  flex: 0 0 26px;
   display: grid;
   place-items: center;
   background: transparent;
@@ -299,6 +312,11 @@ body {
   height: 18px;
   fill: var(--accent);
   margin-left: 2px;
+}
+/* the ⋯ in a card row is sized (with play above) to fit the row height */
+.card-actions .icon-btn {
+  width: 28px;
+  height: 28px;
 }
 .icon-btn {
   width: 36px;
