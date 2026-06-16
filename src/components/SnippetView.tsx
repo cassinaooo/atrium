@@ -12,7 +12,7 @@ import { segmentMarkdown } from "@/lib/markdown-segments";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
 import { apiFetch } from "@/lib/api-fetch";
-import { trackEvent, captureError } from "@/lib/telemetry";
+import { trackEvent, captureError, breadcrumb } from "@/lib/telemetry";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 import { sentenceStartFraction, sentenceStartFractions } from "@/lib/sentence-split";
@@ -38,6 +38,8 @@ interface Segment {
 
 type RefinePhase = "idle" | "panel" | "streaming" | "applying" | "error";
 
+const nowMs = (): number => (typeof performance !== "undefined" ? performance.now() : 0);
+
 export default function SnippetView({
   snippet,
   renderedHtml,
@@ -61,7 +63,8 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, playSnippet, goTo, toggle, play: resume, pause, seek, setSeekUi } = usePlayer();
+  const { state, playQueue, playSnippet, goTo, toggle, play: resume, seek, fade, setSeekUi, previewSentence } =
+    usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
 
@@ -148,14 +151,25 @@ export default function SnippetView({
   // Sentence-level seeking. Tapping a sentence seeks audio to that sentence's
   // ESTIMATED start time within its paragraph (same per-paragraph-progress model
   // as the highlight). When we already have that paragraph's audio it's an instant
-  // seek; otherwise we PIN the highlight there, pause, switch/synthesize the clip,
-  // and resume at the right spot once its timestamp lands (a single-slot queue:
-  // tapping again replaces the pending target). The player scrubber mirrors this —
-  // it snaps to sentence starts and shows a "rendering" state while we wait.
+  // seek; otherwise we PIN the highlight there, FADE the audio (not a hard stop),
+  // keep buffering, and resume at the right spot once the clip is fully buffered
+  // (so its duration — hence the sentence start time — is final). Single-slot
+  // queue: tapping again replaces the pending target. The scrubber mirrors all of
+  // this — it snaps to sentence starts and shows a "rendering" state while we wait.
   const [seekOverride, setSeekOverride] = useState<{ segment: number; index: number } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  // Single-slot pending seek: {paragraph, sentence, start-fraction}.
-  const pendingRef = useRef<{ seg: number; sentence: number; frac: number } | null>(null);
+  const [pendingActive, setPendingActive] = useState(false);
+  // Single-slot pending seek + bookkeeping for the resolver/watchdog.
+  const pendingRef = useRef<{ seg: number; sentence: number; frac: number; startedAt: number } | null>(null);
+
+  // While dragging the player seeker, the seeker publishes the sentence it's over
+  // so the reading view highlights + scrolls it live (the drag preview). A render
+  // override takes precedence over the drag preview.
+  const dragOverride =
+    previewSentence != null && activeSegment != null
+      ? { segment: activeSegment, index: previewSentence }
+      : null;
+  const override = seekOverride ?? dragOverride;
 
   useSpokenScroll({
     bodyRef,
@@ -164,11 +178,25 @@ export default function SnippetView({
     duration: state.duration,
     isPlaying: state.isPlaying,
     weights: wrapped?.map((w) => w.weights) ?? [],
-    override: seekOverride,
+    override,
   });
 
   const durKnown = Number.isFinite(state.duration) && state.duration > 0;
   const onThisQueue = currentTrack?.groupId === snippet.id;
+
+  // Latest player state mirrored for the polling resolver (which reads outside the
+  // render cycle so it can't rely on effect deps re-firing — a clip that is already
+  // fully buffered emits no further progress events, so a dep-driven effect would
+  // never resolve and the seek would "never play").
+  const stateRef = useRef({ duration: 0, buffered: 0, activeSegment, onThisQueue });
+  stateRef.current = { duration: state.duration, buffered: state.buffered, activeSegment, onThisQueue };
+
+  const clearRender = useCallback(() => {
+    pendingRef.current = null;
+    setPendingActive(false);
+    setSeekOverride(null);
+    setSeekUi({ rendering: false });
+  }, [setSeekUi]);
 
   // Seek the player to a sentence. Referentially stable (routed through a ref) so
   // it can live on the memoized reading list without invalidating it 4×/second.
@@ -178,13 +206,21 @@ export default function SnippetView({
     const frac = sentenceStartFraction(segWeights, sentence);
     const onThisSeg = onThisQueue && activeSegment === seg;
     const target = frac * state.duration;
+    breadcrumb("audio", "sentence_seek.tap", {
+      seg,
+      sentence,
+      frac: Math.round(frac * 1000) / 1000,
+      onThisSeg,
+      onThisQueue,
+      durKnown,
+      duration: Math.round(state.duration * 100) / 100,
+      buffered: Math.round(state.buffered * 100) / 100,
+    });
     // Paragraph start (sentence 0 / a gap tap): no timestamp needed — just play
-    // this paragraph from the top. Keeps a plain paragraph tap instant (no
-    // rendering wait), exactly as before sentence-seek existed.
+    // this paragraph from the top. Keeps a plain paragraph tap instant.
     if (frac <= 0) {
-      pendingRef.current = null;
-      setSeekOverride(null);
-      setSeekUi({ rendering: false });
+      clearRender();
+      fade(1, 0);
       if (!onThisQueue && tracks.length) playQueue(tracks, seg);
       else if (onThisQueue && activeSegment !== seg) goTo(seg);
       else {
@@ -193,26 +229,30 @@ export default function SnippetView({
       }
       return;
     }
-    // Have the audio already (same paragraph, known duration, buffered to here):
+    // Have the audio already (same paragraph, final duration, buffered past here):
     // instant seek + play.
     if (onThisSeg && durKnown && state.buffered + 0.1 >= target) {
-      pendingRef.current = null;
-      setSeekOverride(null);
-      setSeekUi({ rendering: false });
+      clearRender();
+      fade(1, 0);
       seek(target);
       resume();
       return;
     }
-    // Don't have it yet: pin the highlight, show the rendering state, pause, and
-    // switch to (or stay on, if streaming) that paragraph — the reseek effect
-    // resumes playback at the right spot once the timestamp is known + buffered.
-    pendingRef.current = { seg, sentence, frac };
+    // Don't have it yet: pin the highlight, show the rendering state, FADE the
+    // current audio out (no hard stop), keep playing so the clip keeps buffering,
+    // and let the resolver below seek + fade back in once it's ready.
+    pendingRef.current = { seg, sentence, frac, startedAt: nowMs() };
+    setPendingActive(true);
     setSeekOverride({ segment: seg, index: sentence });
     setSeekUi({ rendering: true });
     setToast("just a moment. rendering …");
+    fade(0, 500);
     if (!onThisQueue && tracks.length) playQueue(tracks, seg);
     else if (onThisQueue && activeSegment !== seg) goTo(seg);
-    pause();
+    else {
+      resume();
+      seek(target); // same clip ahead — nudge the engine to warm toward it
+    }
   };
 
   // Tap handler for a paragraph block: resolve the clicked sentence (the
@@ -224,23 +264,63 @@ export default function SnippetView({
     seekSentenceRef.current(seg, Number.isFinite(sentence) ? sentence : 0);
   }, []);
 
-  // Resolve a pending cross-paragraph seek once its clip is current, its duration
-  // is known, and the target time is buffered — then seek + resume + clear the
-  // rendering state. Guarded so it fires once per pending target.
+  // Resolver: polls (not dep-driven) while a sentence seek is pending. Resolves
+  // when the target clip is current AND fully buffered (so its duration — hence
+  // the sentence's start time — is FINAL, not a mid-stream estimate). A watchdog
+  // force-resolves after RENDER_TIMEOUT_MS so a stuck render can't strand the UI.
   useEffect(() => {
-    const p = pendingRef.current;
-    if (!p) return;
-    if (!(currentTrack?.groupId === snippet.id && activeSegment === p.seg)) return;
-    if (!(Number.isFinite(state.duration) && state.duration > 0)) return;
-    const target = p.frac * state.duration;
-    if (state.buffered + 0.1 < target) return; // audio for that spot not ready yet
-    pendingRef.current = null;
-    seek(target);
-    resume();
-    setSeekOverride(null);
-    setSeekUi({ rendering: false });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeSegment, state.duration, state.buffered, currentTrack?.groupId]);
+    if (!pendingActive) return;
+    const RENDER_TIMEOUT_MS = 12_000;
+    const tick = () => {
+      const p = pendingRef.current;
+      if (!p) {
+        setPendingActive(false);
+        return;
+      }
+      const s = stateRef.current;
+      const onSeg = s.onThisQueue && s.activeSegment === p.seg;
+      const durFinite = Number.isFinite(s.duration) && s.duration > 0;
+      const fullyBuffered = durFinite && s.buffered + 0.2 >= s.duration;
+      const elapsed = nowMs() - p.startedAt;
+      const timedOut = elapsed > RENDER_TIMEOUT_MS;
+      if (onSeg && durFinite && (fullyBuffered || timedOut)) {
+        const target = p.frac * s.duration;
+        breadcrumb("audio", "sentence_seek.resolved", {
+          seg: p.seg,
+          sentence: p.sentence,
+          elapsedMs: Math.round(elapsed),
+          target: Math.round(target * 100) / 100,
+          duration: Math.round(s.duration * 100) / 100,
+          buffered: Math.round(s.buffered * 100) / 100,
+          timedOut,
+        });
+        clearRender();
+        seek(target);
+        resume();
+        fade(1, 350);
+        return;
+      }
+      // Couldn't even land on the target clip in time — bail cleanly + report so
+      // the failure is visible (this is the "never plays" class of bug).
+      if (timedOut) {
+        captureError(new Error("sentence_seek.timeout"), {
+          context: "snippet.sentence_seek",
+          snippetId: snippet.id,
+          seg: p.seg,
+          sentence: p.sentence,
+          onSeg,
+          durFinite,
+          buffered: s.buffered,
+          duration: s.duration,
+        });
+        clearRender();
+        fade(1, 0);
+        resume();
+      }
+    };
+    const id = setInterval(tick, 120);
+    return () => clearInterval(id);
+  }, [pendingActive, clearRender, seek, resume, fade, snippet.id]);
 
   // Auto-dismiss the brief "rendering" toast.
   useEffect(() => {
@@ -261,7 +341,7 @@ export default function SnippetView({
   }, [activeSegment, state.duration, wrapped, setSeekUi]);
 
   // Leave no stale seek UI behind when the reading view unmounts.
-  useEffect(() => () => setSeekUi({ snaps: [], rendering: false }), [setSeekUi]);
+  useEffect(() => () => setSeekUi({ snaps: [], rendering: false, previewSentence: null }), [setSeekUi]);
 
   function play() {
     if (tracks.length) playQueue(tracks, 0);

@@ -302,6 +302,20 @@ describe("audio-engine — gapless MSE strategy", () => {
     expect(el.currentTime).toBeCloseTo(0.7, 5);
   });
 
+  it("fade() sets the element volume instantly when ms<=0 and clamps to [0,1]", async () => {
+    const { el, engine } = await startQueue();
+    engine.fade(0, 0);
+    expect((el as unknown as { volume: number }).volume).toBe(0);
+    engine.fade(1, 0);
+    expect((el as unknown as { volume: number }).volume).toBe(1);
+    engine.fade(5, 0); // out of range -> clamped
+    expect((el as unknown as { volume: number }).volume).toBe(1);
+    engine.fade(-5, 0);
+    expect((el as unknown as { volume: number }).volume).toBe(0);
+    // A timed fade is a no-throw that begins ramping from the current value.
+    expect(() => engine.fade(1, 300)).not.toThrow();
+  });
+
   it("goTo() seeks to a buffered clip's start; returns false (rebuild) when out of range", async () => {
     const { el, engine } = await startQueue();
     // clipStarts = [0, 0.5, 1.0] for the three 0.5s fixture clips.

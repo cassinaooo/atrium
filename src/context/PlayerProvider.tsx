@@ -32,15 +32,25 @@ interface PlayerContextValue {
   prev: () => void;
   goTo: (index: number) => void;
   seek: (seconds: number) => void;
-  // Sentence-seek UI, owned by the reading view (SnippetView) and consumed by the
+  // Ramp the element volume to `to` (0..1) over `ms` (fade around a sentence-seek
+  // render instead of a hard stop).
+  fade: (to: number, ms: number) => void;
+  // Sentence-seek UI, shared between the reading view (SnippetView) and the
   // MiniPlayer scrubber. `seekSnaps` are the current clip's sentence-start times
   // (s, ascending) so the seeker moves in sentence-aligned chunks; [] = free seek.
-  // `rendering` is true while a clicked sentence we don't yet have audio for is
+  // `rendering` is true while a tapped sentence we don't yet have audio for is
   // being synthesized — the scrubber shows a waving bar, hides the knob, and
-  // disables seeking until the timestamp lands.
+  // disables seeking until the timestamp lands. `previewSentence` is the sentence
+  // index the user is currently dragging the seeker over (so the reading view can
+  // highlight + scroll it live); null when not dragging.
   seekSnaps: number[];
   rendering: boolean;
-  setSeekUi: (partial: { snaps?: number[]; rendering?: boolean }) => void;
+  previewSentence: number | null;
+  setSeekUi: (partial: {
+    snaps?: number[];
+    rendering?: boolean;
+    previewSentence?: number | null;
+  }) => void;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -65,12 +75,17 @@ export function usePlayer(): PlayerContextValue {
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(playerReducer, initialPlayerState);
   // Sentence-seek display state (snaps + rendering); set by the reading view.
-  const [seekUi, setSeekUiState] = useState<{ snaps: number[]; rendering: boolean }>({
+  const [seekUi, setSeekUiState] = useState<{
+    snaps: number[];
+    rendering: boolean;
+    previewSentence: number | null;
+  }>({
     snaps: [],
     rendering: false,
+    previewSentence: null,
   });
   const setSeekUi = useCallback(
-    (partial: { snaps?: number[]; rendering?: boolean }) =>
+    (partial: { snaps?: number[]; rendering?: boolean; previewSentence?: number | null }) =>
       setSeekUiState((s) => ({ ...s, ...partial })),
     []
   );
@@ -233,8 +248,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     prev: () => dispatch({ type: "PREV" }),
     goTo: (index) => dispatch({ type: "GO_TO", index }),
     seek: (seconds) => engineRef.current?.seek(seconds),
+    fade: (to, ms) => engineRef.current?.fade(to, ms),
     seekSnaps: seekUi.snaps,
     rendering: seekUi.rendering,
+    previewSentence: seekUi.previewSentence,
     setSeekUi,
   };
 

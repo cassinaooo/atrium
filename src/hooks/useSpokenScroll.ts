@@ -16,6 +16,9 @@ import { followTarget, easeStep, effectiveDuration } from "@/lib/smooth-follow";
 
 const ANCHOR_RATIO = 0.25; // spoken line sits ~1/4 from the top
 const TAU_MS = 220; // scroll easing time constant (smaller = snappier)
+// Faster easing for the override (sentence tap / seeker drag) so the highlighted
+// line is brought into view promptly without an abrupt jump.
+const OVERRIDE_TAU_MS = 90;
 // After a manual scroll, hand control to the user for this long before resuming
 // the auto-follow (so you can read ahead without being yanked back).
 const USER_SCROLL_GRACE_MS = 4000;
@@ -94,7 +97,6 @@ export function useSpokenScroll({
     let shownSeg = -1;
     let scroller: Scroller | null = null;
     let userScrollAt = -Infinity;
-    let lastForced = -1;
 
     // Manual scroll hands control to the user for a grace window. Our own
     // programmatic scrolling fires "scroll" (not listened to) — never these — so
@@ -113,23 +115,22 @@ export function useSpokenScroll({
 
       scroller ??= makeScroller(body);
 
-      // Override: a tapped sentence is rendering — pin the highlight there and
-      // snap it into view once (don't fight the user afterwards), ignoring the
-      // playback estimate until the override clears and audio resumes.
+      // Override: a tapped/seeker-dragged sentence — pin the highlight there and
+      // glide it into view quickly (smooth, not an instant jump), ignoring the
+      // playback estimate until the override clears.
       if (ov && ov.segment === seg) {
         applyHighlight(body, seg, ov.index);
-        if (ov.index !== lastForced) {
-          const el = sentenceEl(body, seg, ov.index);
-          if (el) {
-            scroller.set(scroller.topOf(el) - scroller.viewport() * ANCHOR_RATIO);
-            eased = scroller.get();
-          }
-          lastForced = ov.index;
+        const el = sentenceEl(body, seg, ov.index);
+        if (el) {
+          const target = scroller.topOf(el) - scroller.viewport() * ANCHOR_RATIO;
+          eased ??= scroller.get();
+          const dt = lastFrame ? t - lastFrame : 16;
+          eased = easeStep(eased, target, dt, OVERRIDE_TAU_MS);
+          scroller.set(eased);
         }
         lastFrame = t;
         return;
       }
-      lastForced = -1;
 
       const sw = w[seg] ?? [];
       const dur = effectiveDuration(rawDur, sw);

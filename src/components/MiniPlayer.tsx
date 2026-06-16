@@ -26,24 +26,26 @@ function isReadingRoute(pathname: string): boolean {
 // prev/next, and a waveform seek bar (played = solid ink, unplayed = faded ink,
 // bronze seeker). Mounted by PlayerProvider; renders nothing until a queue is
 // active AND we're on the reading screen.
-// Snap a seek value to the nearest sentence-start time, so the scrubber moves in
-// sentence-aligned chunks. No snaps (other clip / non-reading audio) = free seek.
-function snapTo(v: number, snaps: number[]): number {
-  if (!snaps.length) return v;
-  let best = snaps[0];
-  let bestD = Math.abs(v - best);
-  for (const s of snaps) {
-    const d = Math.abs(v - s);
+// Index of the nearest sentence-start time to `v` (so the scrubber moves in
+// sentence-aligned chunks). -1 when there are no snaps (other clip / non-reading
+// audio) = free seek.
+function nearestSnapIndex(v: number, snaps: number[]): number {
+  if (!snaps.length) return -1;
+  let best = 0;
+  let bestD = Math.abs(v - snaps[0]);
+  for (let i = 1; i < snaps.length; i++) {
+    const d = Math.abs(v - snaps[i]);
     if (d < bestD) {
       bestD = d;
-      best = s;
+      best = i;
     }
   }
   return best;
 }
 
 export default function MiniPlayer() {
-  const { state, toggle, play, seek, next, prev, canNext, canPrev, seekSnaps, rendering } = usePlayer();
+  const { state, toggle, play, seek, next, prev, canNext, canPrev, seekSnaps, rendering, setSeekUi } =
+    usePlayer();
   const [drag, setDrag] = useState<number | null>(null);
   const pathname = usePathname();
 
@@ -96,14 +98,22 @@ export default function MiniPlayer() {
   const hasDuration = Number.isFinite(state.duration) && state.duration > 0;
   const sliderPos = drag ?? state.currentTime;
   const pct = hasDuration ? Math.min(100, Math.max(0, (sliderPos / state.duration) * 100)) : 0;
+  // Dragging the seeker snaps to the nearest sentence start and publishes that
+  // sentence so the reading view highlights + scrolls it live (drag preview).
+  const onSeekInput = (v: number) => {
+    const i = nearestSnapIndex(v, seekSnaps);
+    setDrag(i < 0 ? v : seekSnaps[i]);
+    setSeekUi({ previewSentence: i < 0 ? null : i });
+  };
   const commit = () => {
     if (drag != null) {
       // Land on the sentence start and play from there (the seeker is also a
       // play-from-here control). The reading highlight follows the new time.
-      seek(snapTo(drag, seekSnaps));
+      seek(drag);
       play();
       setDrag(null);
     }
+    setSeekUi({ previewSentence: null });
   };
 
   return (
@@ -170,7 +180,7 @@ export default function MiniPlayer() {
           step={0.1}
           value={hasDuration ? sliderPos : 0}
           disabled={!hasDuration || rendering}
-          onChange={(e) => setDrag(snapTo(Number(e.target.value), seekSnaps))}
+          onChange={(e) => onSeekInput(Number(e.target.value))}
           onPointerUp={commit}
           onKeyUp={commit}
           aria-label="Seek"

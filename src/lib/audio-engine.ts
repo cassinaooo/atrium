@@ -66,6 +66,9 @@ export interface AudioEngine {
   play(): void;
   pause(): void;
   seek(seconds: number): void;
+  // Ramp the element volume to `to` (0..1) over `ms`. Used to fade audio out/in
+  // around a sentence-seek render instead of a hard cut. ms<=0 sets it instantly.
+  fade(to: number, ms: number): void;
   prefetch(url: string | null): void;
   destroy(): void;
 }
@@ -162,6 +165,7 @@ class Engine implements AudioEngine {
   private fetchAbort: AbortController | null = null;
   private prefetchAbort: AbortController | null = null;
   private gap: GaplessState | null = null;
+  private fadeRaf = 0;
 
   constructor(gapless: boolean) {
     this.gapless = gapless;
@@ -274,6 +278,8 @@ class Engine implements AudioEngine {
   // at a time; the provider advances via the reducer's ENDED.
   load(track: QueueTrack): void {
     if (!this.el) return;
+    this.cancelFade();
+    this.el.volume = 1;
     this.teardownSource();
     this.el.src = this.resolveUrl(track.url);
     this.el.load();
@@ -283,6 +289,10 @@ class Engine implements AudioEngine {
   // every clip appended in order so the element never stops between clips. ---
   private loadGapless(tracks: QueueTrack[], startIndex: number): void {
     const el = this.el!;
+    // A new playback session always starts at full volume (a prior session may
+    // have faded out for a sentence-seek render and never faded back in).
+    this.cancelFade();
+    el.volume = 1;
     const Ctor = getMediaSourceCtor();
     if (!Ctor) {
       // Shouldn't happen (gapless implies a MediaSource), but stay safe.
@@ -576,6 +586,42 @@ class Engine implements AudioEngine {
     } catch {
       /* seeking before metadata is ready */
     }
+    // A forward seek can land past the buffered/back-pressured region: the element
+    // stalls (no timeupdate) and any pending append is held under the old
+    // bufferedAhead back-pressure, so nothing re-drives the pump and it deadlocks
+    // (a frozen scrubber / a sentence-seek that never resumes). Re-drive the pump
+    // and look-ahead warm so the in-order append keeps feeding toward the new
+    // playhead until it un-stalls.
+    if (this.gap) {
+      this.warmAhead(this.gap.appendingIndex);
+      this.pump();
+    }
+  }
+
+  // Cancel an in-flight volume ramp (guarded: rAF is absent in SSR / some test envs).
+  private cancelFade(): void {
+    if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(this.fadeRaf);
+  }
+
+  fade(to: number, ms: number): void {
+    const el = this.el;
+    if (!el) return;
+    const target = Math.max(0, Math.min(1, to));
+    // No rAF (SSR / test env) or instant: set the volume directly.
+    if (ms <= 0 || typeof requestAnimationFrame !== "function") {
+      this.cancelFade();
+      el.volume = target;
+      return;
+    }
+    this.cancelFade();
+    const from = el.volume;
+    const startedAt = nowMs();
+    const step = () => {
+      const k = Math.min(1, (nowMs() - startedAt) / ms);
+      el.volume = Math.max(0, Math.min(1, from + (target - from) * k));
+      if (k < 1) this.fadeRaf = requestAnimationFrame(step);
+    };
+    this.fadeRaf = requestAnimationFrame(step);
   }
 
   prefetch(url: string | null): void {
@@ -594,6 +640,7 @@ class Engine implements AudioEngine {
   }
 
   destroy(): void {
+    this.cancelFade();
     this.prefetchAbort?.abort();
     this.teardownSource();
     const el = this.el;
@@ -630,6 +677,10 @@ function isQuotaError(e: unknown): boolean {
 // network blips to a breadcrumb without masking real failures.
 function isNetworkError(e: unknown): boolean {
   return e instanceof TypeError;
+}
+
+function nowMs(): number {
+  return typeof performance !== "undefined" ? performance.now() : 0;
 }
 
 function bufferedEnd(sb: SourceBuffer): number {
