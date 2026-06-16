@@ -7,15 +7,19 @@ import { ConfirmProvider } from "@/context/ConfirmProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
 import PushRegistrar from "@/components/PushRegistrar";
 import SkeletonPulseSync from "@/components/SkeletonPulseSync";
-import ColorLab from "@/components/ColorLab";
 
 // ATRIUM type system: Inter (precise grotesque) for UI + headings, Source Serif 4
 // (warm reading serif) for the reading body — a gallery's sans/serif contrast.
-const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
+// display:"optional" avoids the post-load font SWAP (the top-bar word-mark
+// flashing system-ui → Inter on refresh): the browser uses the metric-matched
+// fallback only if the font isn't ready within ~100ms, and never swaps afterward;
+// once cached (the common refresh case) the real font paints immediately.
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "optional" });
 const sourceSerif = Source_Serif_4({
   subsets: ["latin"],
   variable: "--font-source-serif",
   style: ["normal", "italic"],
+  display: "optional",
 });
 
 export const metadata: Metadata = {
@@ -64,8 +68,9 @@ export default function RootLayout({
             loading.tsx → client-list skeleton handoff doesn't restart (flash)
             the animation on remount. */}
         <SkeletonPulseSync />
-        {/* THROWAWAY: floating palette tweaker (dismissible). Remove when done. */}
-        <ColorLab />
+        {/* ColorLab (src/components/ColorLab.tsx) is a dev-only palette tweaker —
+            intentionally NOT mounted so it's tree-shaken out of the bundle. It
+            adds no external deps; re-add <ColorLab /> here to use it again. */}
         <script dangerouslySetInnerHTML={{ __html: `
           if ('serviceWorker' in navigator) {
             navigator.serviceWorker.register('/sw.js');

@@ -9,8 +9,7 @@ export function CardSkeleton() {
 
 export function ListSkeleton({ count = 4 }: { count?: number }) {
   return (
-    // marginTop matches the real `.list` (12px) so the skeleton doesn't sit flush.
-    <div data-testid="list-skeleton" style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 12 }}>
+    <div data-testid="list-skeleton" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {Array.from({ length: count }).map((_, i) => (
         <CardSkeleton key={i} />
       ))}
