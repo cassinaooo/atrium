@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { usePlayer } from "@/context/PlayerProvider";
 import { currentPosition, formatPlayerStatus } from "@/lib/player-status";
@@ -31,8 +31,38 @@ export default function MiniPlayer() {
   const [drag, setDrag] = useState<number | null>(null);
   const pathname = usePathname();
 
+  // Smooth the seeker: React `state.currentTime` only ticks on `timeupdate`
+  // (~4Hz), so on short clips the knob lurches a big % per step. A rAF loop reads
+  // the <audio> element's LIVE currentTime (which advances continuously) and moves
+  // the fill/knob imperatively at 60fps — no CSS transition needed (a transition
+  // would just lag behind the per-frame updates). While dragging, follow the drag.
+  const fillRef = useRef<HTMLDivElement>(null);
+  const knobRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<number | null>(null);
+  useEffect(() => {
+    dragRef.current = drag;
+  }, [drag]);
+
   const track = state.tracks[state.currentIndex];
-  if (!track || !isReadingRoute(pathname)) return null;
+  const show = !!track && isReadingRoute(pathname);
+
+  useEffect(() => {
+    if (!show) return;
+    let raf = 0;
+    const tick = () => {
+      const audio = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+      const dur = audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
+      const t = dragRef.current ?? (audio ? audio.currentTime : 0);
+      const p = dur > 0 ? Math.min(100, Math.max(0, (t / dur) * 100)) : 0;
+      if (fillRef.current) fillRef.current.style.width = `${p}%`;
+      if (knobRef.current) knobRef.current.style.left = `${p}%`;
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [show]);
+
+  if (!show) return null;
 
   const pos = currentPosition(state.tracks, state.currentIndex);
   const hasDuration = Number.isFinite(state.duration) && state.duration > 0;
@@ -91,8 +121,11 @@ export default function MiniPlayer() {
       {/* Waveform seek bar: black played/faded-unplayed bars + a bronze seeker.
           A transparent range input overlays it for keyboard a11y + commit. */}
       <div className="scrub" style={{ position: "relative" }}>
-        <div className="scrub-fill" style={{ width: `${pct}%` }} />
-        <div className="scrub-knob" style={{ left: `${pct}%` }} />
+        {/* fill/knob positions are driven imperatively by the rAF loop above
+            (read live audio time @60fps); the inline value is just the first
+            paint before rAF takes over. */}
+        <div ref={fillRef} className="scrub-fill" style={{ width: `${pct}%` }} />
+        <div ref={knobRef} className="scrub-knob" style={{ left: `${pct}%` }} />
         <input
           type="range"
           data-testid="mini-seek"
