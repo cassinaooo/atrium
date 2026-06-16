@@ -31,17 +31,26 @@ export default function MiniPlayer() {
   const [drag, setDrag] = useState<number | null>(null);
   const pathname = usePathname();
 
-  // Smooth the seeker: React `state.currentTime` only ticks on `timeupdate`
-  // (~4Hz), so on short clips the knob lurches a big % per step. A rAF loop reads
-  // the <audio> element's LIVE currentTime (which advances continuously) and moves
-  // the fill/knob imperatively at 60fps — no CSS transition needed (a transition
-  // would just lag behind the per-frame updates). While dragging, follow the drag.
+  // Smooth the seeker. The engine reports PER-CLIP time via `state.currentTime`
+  // only on `timeupdate` (~4Hz) — and we must use that, not the raw <audio>
+  // element, because the gapless engine plays the whole queue from one
+  // MediaSource (the element's currentTime/duration is the global timeline, often
+  // Infinity). So a rAF loop EXTRAPOLATES between the 4Hz samples with wall-clock
+  // (same trick as useSpokenScroll) and moves the fill/knob imperatively at 60fps.
   const fillRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<number | null>(null);
+  const sampleRef = useRef({ time: 0, at: 0 });
+  const durRef = useRef(0);
+  const playingRef = useRef(false);
   useEffect(() => {
     dragRef.current = drag;
   }, [drag]);
+  useEffect(() => {
+    sampleRef.current = { time: state.currentTime, at: typeof performance !== "undefined" ? performance.now() : 0 };
+    durRef.current = state.duration;
+    playingRef.current = state.isPlaying;
+  }, [state.currentTime, state.duration, state.isPlaying]);
 
   const track = state.tracks[state.currentIndex];
   const show = !!track && isReadingRoute(pathname);
@@ -50,10 +59,13 @@ export default function MiniPlayer() {
     if (!show) return;
     let raf = 0;
     const tick = () => {
-      const audio = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
-      const dur = audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.duration : 0;
-      const t = dragRef.current ?? (audio ? audio.currentTime : 0);
-      const p = dur > 0 ? Math.min(100, Math.max(0, (t / dur) * 100)) : 0;
+      const dur = durRef.current;
+      const s = sampleRef.current;
+      let t: number;
+      if (dragRef.current != null) t = dragRef.current;
+      else t = playingRef.current ? s.time + (performance.now() - s.at) / 1000 : s.time;
+      t = Math.max(0, Math.min(dur || 0, t));
+      const p = dur > 0 ? (t / dur) * 100 : 0;
       if (fillRef.current) fillRef.current.style.width = `${p}%`;
       if (knobRef.current) knobRef.current.style.left = `${p}%`;
       raf = requestAnimationFrame(tick);

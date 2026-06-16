@@ -47,20 +47,26 @@ export default function SharedCard({ share }: Props) {
   }
 
   return (
-    <article
-      className={`card ${leaving ? "exit" : ""}`}
-      data-testid="shared-card"
-      style={{ flexDirection: "column", gap: 12 }}
-    >
-      <div style={{ display: "flex", gap: 12, width: "100%", alignItems: "center" }}>
+    <article className={`card card-shared ${leaving ? "exit" : ""}`} data-testid="shared-card">
+      {/* Top: the usual Collection row — glyph + title + type-tag · duration. */}
+      <div className="card-shared-main">
         <div className="thumb-glyph">{isSnippet ? "¶" : "▢"}</div>
         <div className="card-body">
           <div className="card-title">{title}</div>
+          <div className="card-meta">
+            <span className="type-tag">{isSnippet ? "Passage" : "Article"}</span>
+            {meta && (
+              <>
+                <span className="dot" />
+                <span style={{ whiteSpace: "nowrap" }}>{meta}</span>
+              </>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* sender + duration sit at the bottom, mirroring the collection cards */}
-      <div style={{ display: "flex", alignItems: "center", gap: 10, width: "100%" }}>
+      {/* Footer: "Shared by …" + Dismiss (✕) + To collection. */}
+      <div className="card-shared-foot">
         <div className="card-meta" style={{ marginTop: 0, flex: 1, minWidth: 0 }}>
           <span
             className="recip"
@@ -71,12 +77,6 @@ export default function SharedCard({ share }: Props) {
           <span data-testid="shared-by" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
             Shared by {firstName(share.sender_name)}
           </span>
-          {meta && (
-            <>
-              <span className="dot" />
-              <span style={{ whiteSpace: "nowrap" }}>{meta}</span>
-            </>
-          )}
         </div>
         <button
           type="button"

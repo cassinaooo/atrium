@@ -189,8 +189,6 @@ body {
 .list {
   display: flex;
   flex-direction: column;
-  /* breathing room above the first card (matches the card's 12px vertical pad) */
-  margin-top: 12px;
 }
 .card {
   position: relative;
@@ -201,12 +199,11 @@ body {
      column spreads play(top)/⋯(bottom) over that same height — so an Article row
      (⋯ only) and a Passage row (play + ⋯) are exactly the same height. */
   align-items: stretch;
-  /* One consistent row height for every card (Article OR Passage). The Passage's
-     stacked play+⋯ needs ~54px of vertical room; with the 12px top/bottom
-     padding that lands the row at ~78px, and the min-height keeps an Article row
-     (one centred ⋯) the SAME height. The three columns stretch to it; content
-     distributes top↔bottom via space-between. */
-  min-height: 78px;
+  /* One consistent row height for every card (Article OR Passage). Tall enough
+     that a 2-line title keeps a safety gap above the meta/type-tag (space-between
+     distributes the slack), the stacked play+⋯ fit, and an Article row (one
+     centred ⋯) matches. */
+  min-height: 86px;
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--rule-soft);
@@ -316,6 +313,26 @@ body {
 .card-actions .icon-btn {
   width: 28px;
   height: 28px;
+}
+
+/* Inbox (received share) card: the usual Collection row on top (thumb + title +
+   tag/duration) PLUS a "shared by" + ✕ + "To collection" footer. Taller than a
+   normal card to fit both sections. */
+.card-shared {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.card-shared-main {
+  display: flex;
+  gap: 14px;
+  align-items: stretch;
+  min-height: 54px;
+}
+.card-shared-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .icon-btn {
   width: 36px;

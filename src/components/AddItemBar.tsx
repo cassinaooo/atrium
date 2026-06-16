@@ -33,7 +33,10 @@ export default function AddItemBar() {
   }
 
   return (
-    <div>
+    // The breathing room before the first card lives here (on the add-bar) rather
+    // than as a list top-margin — so list pages without an add-bar sit closer to
+    // the top bar.
+    <div style={{ marginBottom: 12 }}>
       <form onSubmit={handleSubmit} style={{ display: "flex", gap: 8 }}>
         <input
           type="url"
