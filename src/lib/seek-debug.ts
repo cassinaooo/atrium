@@ -24,6 +24,8 @@ export interface SeekDebugEntry {
   phase: SeekPhase;
   seg: number; // paragraph index
   sentence: number; // sentence index within the paragraph
+  clip?: string; // the paragraph's content-addressed audio hash === Supabase
+  // Storage object key `snippet-audio/<clip>.m4a` (download for ground-truth ASR).
   text?: string; // the sentence text (on tap)
   target?: number; // computed seek target (s)
   audio: number | null; // the <audio> element's ACTUAL currentTime when logged (s)
@@ -65,6 +67,7 @@ export function logSeek(e: Omit<SeekDebugEntry, "ms" | "audio">): void {
         (entry.target != null ? ` target=${entry.target.toFixed(2)}` : "") +
         (entry.audio != null ? ` audio=${entry.audio.toFixed(2)}` : "") +
         (entry.duration != null ? ` dur=${entry.duration.toFixed(2)}` : "") +
+        (entry.clip ? ` clip=${entry.clip.slice(0, 8)}…` : "") +
         (entry.text ? ` “${entry.text}”` : "")
     );
   }

@@ -110,7 +110,14 @@ export default function MiniPlayer() {
     if (drag != null) {
       // Land on the sentence start and play from there (the seeker is also a
       // play-from-here control). The reading highlight follows the new time.
-      logSeek({ phase: "scrub-commit", seg: -1, sentence: nearestSnapIndex(drag, seekSnaps), target: drag });
+      // The track URL's ?v= is the paragraph's audio hash === storage object key.
+      let clip: string | undefined;
+      try {
+        clip = new URL(track.url, "http://x").searchParams.get("v") ?? undefined;
+      } catch {
+        /* malformed url */
+      }
+      logSeek({ phase: "scrub-commit", seg: -1, sentence: nearestSnapIndex(drag, seekSnaps), clip, target: drag });
       seek(drag);
       play();
       setDrag(null);

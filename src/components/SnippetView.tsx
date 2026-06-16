@@ -217,11 +217,16 @@ export default function SnippetView({
     const frac = sentenceStartFraction(segWeights, sentence);
     const onThisSeg = onThisQueue && activeSegment === seg;
     const target = frac * state.duration;
+    // The paragraph's content-addressed audio hash === the Supabase Storage object
+    // key `snippet-audio/<clip>.m4a`, so a seek log maps straight to the clip for
+    // ground-truth ASR (no manual paragraph lookup).
+    const clip = segments[seg]?.audioVersion;
     // Structured log (queryable in Sentry's logs dataset on preview/prod), not a
     // bare breadcrumb — breadcrumbs only surface attached to a captured event.
     trackEvent("seek.tap", {
       seg,
       sentence,
+      clip,
       frac: Math.round(frac * 1000) / 1000,
       onThisSeg,
       onThisQueue,
@@ -229,7 +234,7 @@ export default function SnippetView({
       duration: Math.round(state.duration * 100) / 100,
       buffered: Math.round(state.buffered * 100) / 100,
     });
-    logSeek({ phase: "tap", seg, sentence, text, target, duration: state.duration, buffered: state.buffered });
+    logSeek({ phase: "tap", seg, sentence, clip, text, target, duration: state.duration, buffered: state.buffered });
     // Paragraph start (sentence 0 / a gap tap): no timestamp needed — just play
     // this paragraph from the top. Keeps a plain paragraph tap instant.
     if (frac <= 0) {
@@ -241,7 +246,7 @@ export default function SnippetView({
         seek(0);
         resume();
       }
-      logSeek({ phase: "immediate", seg, sentence, target: 0, duration: state.duration });
+      logSeek({ phase: "immediate", seg, sentence, clip, target: 0, duration: state.duration });
       return;
     }
     // Have the audio already (same paragraph, final duration, buffered past here):
@@ -251,7 +256,7 @@ export default function SnippetView({
       fade(1, 0);
       seek(target);
       resume();
-      logSeek({ phase: "immediate", seg, sentence, target, duration: state.duration });
+      logSeek({ phase: "immediate", seg, sentence, clip, target, duration: state.duration });
       return;
     }
     // Don't have it yet: pin the highlight, show the rendering state, fade the
@@ -269,7 +274,7 @@ export default function SnippetView({
     if (!onThisQueue && tracks.length) playQueue(tracks, seg);
     else if (onThisQueue && activeSegment !== seg) goTo(seg);
     pause();
-    logSeek({ phase: "deferred", seg, sentence, target, duration: state.duration, buffered: state.buffered });
+    logSeek({ phase: "deferred", seg, sentence, clip, target, duration: state.duration, buffered: state.buffered });
   };
 
   // Tap handler for a paragraph block: resolve the clicked sentence (the
@@ -296,6 +301,7 @@ export default function SnippetView({
       }
       const s = stateRef.current;
       const onSeg = s.onThisQueue && s.activeSegment === p.seg;
+      const clip = segments[p.seg]?.audioVersion;
       const now = nowMs();
       // Resolve only once the clip's duration is FINAL (stopped growing) — see
       // evalSeekResolve: a streaming clip's duration tracks bufferedEnd, so a naive
@@ -314,6 +320,7 @@ export default function SnippetView({
         trackEvent("seek.resolved", {
           seg: p.seg,
           sentence: p.sentence,
+          clip,
           elapsedMs: Math.round(elapsed),
           target: Math.round(target * 100) / 100,
           duration: Math.round(s.duration * 100) / 100,
@@ -324,7 +331,7 @@ export default function SnippetView({
         seek(target);
         resume();
         fade(1, 350);
-        logSeek({ phase: "resolve", seg: p.seg, sentence: p.sentence, target, duration: s.duration, buffered: s.buffered });
+        logSeek({ phase: "resolve", seg: p.seg, sentence: p.sentence, clip, target, duration: s.duration, buffered: s.buffered });
         return;
       }
       // Couldn't even land on the target clip in time — bail cleanly + report so
@@ -333,6 +340,7 @@ export default function SnippetView({
         trackEvent("seek.timeout", {
           seg: p.seg,
           sentence: p.sentence,
+          clip,
           onSeg,
           buffered: Math.round(s.buffered * 100) / 100,
           duration: Math.round(s.duration * 100) / 100,
@@ -349,12 +357,12 @@ export default function SnippetView({
         clearRender();
         fade(1, 0);
         resume();
-        logSeek({ phase: "timeout", seg: p.seg, sentence: p.sentence, target: p.frac * s.duration, duration: s.duration, buffered: s.buffered });
+        logSeek({ phase: "timeout", seg: p.seg, sentence: p.sentence, clip, target: p.frac * s.duration, duration: s.duration, buffered: s.buffered });
       }
     };
     const id = setInterval(tick, 120);
     return () => clearInterval(id);
-  }, [pendingActive, clearRender, seek, resume, fade, snippet.id]);
+  }, [pendingActive, clearRender, seek, resume, fade, snippet.id, segments]);
 
   // Auto-dismiss the brief "rendering" toast.
   useEffect(() => {
