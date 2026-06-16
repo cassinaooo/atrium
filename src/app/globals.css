@@ -45,11 +45,8 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-/* light from above */
-body {
-  background-image: linear-gradient(180deg, #f0e9da 0%, var(--paper) 38%);
-  background-attachment: fixed;
-}
+/* flat paper — no background gradient (the only fade in the app is the top bar's
+   opacity gradient below the masthead). */
 ::selection {
   background: var(--lamp);
 }
@@ -950,9 +947,9 @@ textarea.field {
   border-radius: 50%;
   display: grid;
   place-items: center;
-  background: linear-gradient(180deg, var(--accent-soft), var(--accent));
+  background: var(--accent);
   color: #fdf6e6;
-  box-shadow: var(--shadow-md), inset 0 1px 0 rgba(255, 255, 255, 0.25);
+  box-shadow: var(--shadow-md);
 }
 .fab svg {
   width: 22px;
@@ -976,7 +973,7 @@ textarea.field {
   flex-direction: column;
   justify-content: center;
   padding: 44px 26px;
-  background: linear-gradient(180deg, #f4f1ea, var(--paper));
+  background: var(--paper);
 }
 .landing-tag {
   font-family: var(--font-display);
