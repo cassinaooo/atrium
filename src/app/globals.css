@@ -10,21 +10,21 @@
    ========================================================================== */
 
 :root {
-  --paper: #f2efe8;
+  --paper: #fdfaf7;
   --surface: #ffffff;
   --surface-2: #e2dcd5;
   --ink: #262219;
   --ink-soft: #58503f;
   --muted: #8b8170;
   /* single highlight/accent used everywhere chrome needs emphasis */
-  --accent: #8d5c1c;
+  --accent: #a75e0c;
   --accent-soft: #82694a;
-  --danger: #9c4327;
+  --danger: #ae3813;
   /* one divider treatment across the board */
   --rule: #c8bda3;
   --rule-soft: #c8bda3;
   /* TTS highlight: a soft, translucent wash of the accent (tracks --accent) */
-  --lamp: rgba(141, 92, 28, 0.2);
+  --lamp: rgba(167, 94, 12, 0.2);
   --shadow-sm: 0 1px 2px rgba(30, 28, 22, 0.05);
   --shadow-md: 0 10px 34px rgba(30, 28, 22, 0.12);
   --shadow-lift: 0 16px 44px rgba(30, 28, 22, 0.18);
@@ -103,7 +103,7 @@ body {
   right: 0;
   top: 100%;
   height: 9px;
-  background: linear-gradient(var(--paper), rgba(242, 239, 232, 0));
+  background: linear-gradient(var(--paper), rgba(253, 250, 247, 0));
   pointer-events: none;
 }
 /* The page title is merged INTO the masthead: "Atrium · {Section}". */
