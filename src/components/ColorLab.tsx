@@ -20,11 +20,30 @@ const TOKENS: { var: string; label: string }[] = [
   { var: "--rule", label: "Rule (divider)" },
 ];
 
+// color inputs need a #rrggbb — normalise whatever the computed token is
+// (#rgb, #rrggbb, or rgb()/rgba()) into one, so the native picker always opens
+// at the actual current colour rather than falling back to black.
+function toHex(value: string): string | null {
+  const v = value.trim();
+  if (/^#[0-9a-f]{6}$/i.test(v)) return v.toLowerCase();
+  if (/^#[0-9a-f]{3}$/i.test(v)) {
+    return "#" + v.slice(1).split("").map((c) => c + c).join("").toLowerCase();
+  }
+  const m = v.match(/^rgba?\(([^)]+)\)/i);
+  if (m) {
+    const [r, g, b] = m[1].split(",").map((s) => parseInt(s.trim(), 10));
+    if ([r, g, b].every((n) => Number.isFinite(n))) {
+      return "#" + [r, g, b].map((n) => Math.max(0, Math.min(255, n)).toString(16).padStart(2, "0")).join("");
+    }
+  }
+  return null;
+}
+
 function readVar(name: string): string {
   if (typeof window === "undefined") return "#000000";
-  const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  // color inputs need a #rrggbb; pass through if already hex, else fall back.
-  return /^#[0-9a-f]{6}$/i.test(v) ? v : "#000000";
+  // Reads the CURRENT applied value — including a live setProperty override — so
+  // re-opening the picker starts from the colour already selected.
+  return toHex(getComputedStyle(document.documentElement).getPropertyValue(name)) ?? "#000000";
 }
 
 export default function ColorLab() {
@@ -125,6 +144,10 @@ export default function ColorLab() {
           <input
             type="color"
             value={values[t.var] ?? "#000000"}
+            // Re-sync to the live applied value the instant the swatch is opened,
+            // so the picker (and its "Custom" spectrum) starts from the currently
+            // selected colour, not a stale/black default.
+            onFocus={() => setValues((v) => ({ ...v, [t.var]: readVar(t.var) }))}
             onChange={(e) => set(t.var, e.target.value)}
             style={{ width: 28, height: 22, padding: 0, border: "none", background: "none" }}
           />
