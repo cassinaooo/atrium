@@ -109,6 +109,29 @@ body {
   background: linear-gradient(var(--paper), rgba(236, 229, 214, 0));
   pointer-events: none;
 }
+/* The page title is merged INTO the masthead: "Atrium · {Section}". */
+.masthead-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.masthead-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.masthead-section {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--ink-soft);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .content {
   flex: 1;
   padding: 12px 20px 150px;
@@ -174,7 +197,11 @@ body {
   position: relative;
   display: flex;
   gap: 14px;
-  align-items: center;
+  /* Stretch so every column shares one row height (driven by the title/meta
+     body). The thumbnail keeps its fixed 48px and sits at the top; the action
+     column spreads play(top)/⋯(bottom) over that same height — so an Article row
+     (⋯ only) and a Passage row (play + ⋯) are exactly the same height. */
+  align-items: stretch;
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--rule-soft);
@@ -186,20 +213,20 @@ body {
   width: 48px;
   height: 48px;
   flex: 0 0 48px;
+  align-self: flex-start;
   border-radius: 2px;
   object-fit: cover;
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px rgba(30, 28, 22, 0.06);
+  background: #fff;
 }
 .thumb-glyph {
   width: 48px;
   height: 48px;
   flex: 0 0 48px;
+  align-self: flex-start;
   border-radius: 2px;
   display: grid;
   place-items: center;
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px rgba(30, 28, 22, 0.06);
+  background: #fff;
   color: var(--muted);
   font-family: var(--font-display);
   font-size: 17px;
@@ -241,30 +268,35 @@ body {
   text-transform: uppercase;
   color: var(--accent);
 }
-/* collection cards stack play + menu vertically to give the title more width */
+/* collection cards stack play + menu vertically to give the title more width.
+   On a Passage row the play sits at the top (aligned with the title + thumbnail
+   top) and ⋯ at the bottom (aligned with the meta + thumbnail bottom). On an
+   Article row (⋯ only) the menu is centred. */
 .card-actions {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 6px;
-  align-self: center;
+  justify-content: space-between;
+  align-self: stretch;
   flex: 0 0 auto;
 }
+.card-actions.center {
+  justify-content: center;
+}
+/* borderless bronze play (no ring — it read as unbalanced next to the ⋯) */
 .play-chip {
-  width: 36px;
-  height: 36px;
-  flex: 0 0 36px;
-  border-radius: 50%;
+  width: 32px;
+  height: 32px;
+  flex: 0 0 32px;
   display: grid;
   place-items: center;
-  align-self: center;
   background: transparent;
-  border: 1px solid var(--accent);
+  border: none;
   color: var(--accent);
 }
 .play-chip svg {
-  width: 13px;
-  height: 13px;
+  width: 18px;
+  height: 18px;
   fill: var(--accent);
   margin-left: 2px;
 }
@@ -386,7 +418,10 @@ textarea.field {
   overflow: hidden;
   animation: pop 0.14s ease;
 }
-.menu button {
+/* Menu items are <button>s OR <a> Links (the avatar menu's Settings is a Link) —
+   style both identically. */
+.menu button,
+.menu a {
   width: 100%;
   text-align: left;
   padding: 12px 15px;
@@ -396,13 +431,16 @@ textarea.field {
   gap: 11px;
   color: var(--ink);
 }
-.menu button:active {
+.menu button:active,
+.menu a:active {
   background: var(--surface-2);
 }
-.menu button.danger {
+.menu button.danger,
+.menu a.danger {
   color: var(--danger);
 }
-.menu button svg {
+.menu button svg,
+.menu a svg {
   width: 17px;
   height: 17px;
   stroke: currentColor;
@@ -598,6 +636,9 @@ textarea.field {
     transparent 2px,
     transparent 8px
   );
+  /* Glide between the ~4Hz timeupdate samples so the played edge doesn't jump
+     bar-by-bar. */
+  transition: width 0.18s linear;
 }
 .scrub-knob {
   position: absolute;
@@ -606,6 +647,14 @@ textarea.field {
   width: 3px;
   background: var(--accent);
   transform: translateX(-1.5px);
+  /* Smooth the seeker pointer between timeupdate samples (it otherwise steps). */
+  transition: left 0.18s linear;
+}
+@media (prefers-reduced-motion: reduce) {
+  .scrub-fill,
+  .scrub-knob {
+    transition: none;
+  }
 }
 .time {
   font-size: 10px;

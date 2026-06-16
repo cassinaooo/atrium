@@ -45,7 +45,7 @@ export default async function SnippetPage({
 
   return (
     <div className="screen">
-      <AppHeader back center="Passage" />
+      <AppHeader back section="Passage" />
       <main className="content">
         <SnippetView
           snippet={snippet}

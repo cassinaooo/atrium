@@ -7,6 +7,7 @@ import { ConfirmProvider } from "@/context/ConfirmProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
 import PushRegistrar from "@/components/PushRegistrar";
 import SkeletonPulseSync from "@/components/SkeletonPulseSync";
+import ColorLab from "@/components/ColorLab";
 
 // ATRIUM type system: Inter (precise grotesque) for UI + headings, Source Serif 4
 // (warm reading serif) for the reading body — a gallery's sans/serif contrast.
@@ -63,6 +64,8 @@ export default function RootLayout({
             loading.tsx → client-list skeleton handoff doesn't restart (flash)
             the animation on remount. */}
         <SkeletonPulseSync />
+        {/* THROWAWAY: floating palette tweaker (dismissible). Remove when done. */}
+        <ColorLab />
         <script dangerouslySetInnerHTML={{ __html: `
           if ('serviceWorker' in navigator) {
             navigator.serviceWorker.register('/sw.js');

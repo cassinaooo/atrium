@@ -164,7 +164,7 @@ export default function CollectionRow({
         </div>
       </div>
 
-      <div className="card-actions">
+      <div className={`card-actions ${isArticle || archived ? "center" : ""}`}>
         {!isArticle && !archived && (
           <Link
             href={`/snippets/${entry.id}?play=1`}

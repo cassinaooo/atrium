@@ -17,11 +17,7 @@ export default async function SettingsPage() {
 
   return (
     <>
-      <div className="rule-flourish" data-testid="settings-title">
-        Settings
-      </div>
-
-      <div className="label" style={{ margin: "10px 4px 8px", textAlign: "right" }}>
+      <div className="label" data-testid="settings-title" style={{ margin: "4px 4px 8px" }}>
         Profile
       </div>
       <section data-testid="settings-section-profile" className="setting-card">
@@ -30,19 +26,19 @@ export default async function SettingsPage() {
         </div>
       </section>
 
-      <div className="label" style={{ margin: "22px 4px 8px", textAlign: "right" }}>
+      <div className="label" style={{ margin: "22px 4px 8px" }}>
         Notifications
       </div>
       <section data-testid="settings-section-notifications" className="setting-card">
         <NotificationSettings />
       </section>
 
-      <div className="label" style={{ margin: "22px 4px 8px", textAlign: "right" }}>
+      <div className="label" style={{ margin: "22px 4px 8px" }}>
         About
       </div>
       <section className="setting-card">
         <div className="setting-row">
-          <span style={{ flex: 1, fontSize: 14, color: "var(--ink-soft)" }}>Reader</span>
+          <span style={{ flex: 1, fontSize: 14, color: "var(--ink-soft)" }}>Atrium</span>
           <span style={{ fontSize: 13, color: "var(--muted)" }}>v1</span>
         </div>
       </section>

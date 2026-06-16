@@ -45,18 +45,22 @@ export default function ProfileSettings({
       <label htmlFor="profile-name" className="label">
         Display name
       </label>
-      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-        <input
-          id="profile-name"
-          data-testid="profile-name-input"
-          value={name}
-          onChange={(e) => {
-            setName(e.target.value);
-            setSaved(false);
-          }}
-          maxLength={100}
-          className="field"
-        />
+      <input
+        id="profile-name"
+        data-testid="profile-name-input"
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value);
+          setSaved(false);
+        }}
+        maxLength={100}
+        className="field"
+      />
+      <p style={{ fontSize: 12, color: "var(--muted)" }}>
+        Shown to people you share with. {email && `Signed in as ${email}.`}
+      </p>
+      {/* Save anchored bottom-left of the section (consistent with Notifications). */}
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <button
           type="submit"
           data-testid="profile-save"
@@ -72,9 +76,6 @@ export default function ProfileSettings({
         )}
         {error && <span style={{ fontSize: 13, color: "var(--danger)" }}>{error}</span>}
       </div>
-      <p style={{ fontSize: 12, color: "var(--muted)" }}>
-        Shown to people you share with. {email && `Signed in as ${email}.`}
-      </p>
     </form>
   );
 }

@@ -12,9 +12,7 @@ export default function Loading() {
         <div className="skeleton" style={{ height: 44, flex: 1, borderRadius: 2 }} />
         <div className="skeleton" style={{ height: 44, width: 56, borderRadius: 2 }} />
       </div>
-      <div className="rule-flourish" style={{ marginTop: 14 }}>
-        Collection
-      </div>
+      <div style={{ height: 14 }} />
       <ListPageSkeleton />
     </>
   );
