@@ -211,27 +211,33 @@ body {
   padding: 12px 2px;
   transition: opacity 0.3s ease;
 }
-/* The thumbnail spans the full row height — its top aligns with the title/play,
-   its bottom with the tag/listen-time/⋯. */
+/* A square thumbnail (≈ the row's content height), vertically centred. A very
+   subtle shadow lifts the white tile off the near-white paper so it's
+   distinguishable. (aspect-ratio + flex-stretch collapses the width in a flex
+   row, so the square is sized explicitly.) */
 .thumb {
-  width: 48px;
-  flex: 0 0 48px;
-  align-self: stretch;
+  width: 60px;
+  height: 60px;
+  flex: 0 0 60px;
+  align-self: center;
   border-radius: 2px;
   object-fit: cover;
   background: #fff;
+  box-shadow: 0 1px 3px rgba(38, 34, 25, 0.1);
 }
 .thumb-glyph {
-  width: 48px;
-  flex: 0 0 48px;
-  align-self: stretch;
+  width: 60px;
+  height: 60px;
+  flex: 0 0 60px;
+  align-self: center;
   border-radius: 2px;
   display: grid;
   place-items: center;
   background: #fff;
-  color: var(--muted);
+  box-shadow: 0 1px 3px rgba(38, 34, 25, 0.1);
+  color: var(--accent);
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 21px;
 }
 /* Title pinned to the top, meta pinned to the bottom. */
 .card-body {
@@ -315,24 +321,22 @@ body {
   height: 28px;
 }
 
-/* Inbox (received share) card: the usual Collection row on top (thumb + title +
-   tag/duration) PLUS a "shared by" + ✕ + "To collection" footer. Taller than a
-   normal card to fit both sections. */
-.card-shared {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 12px;
+/* Borderless accent icon button for the card action stack (Inbox ✕ / +), in the
+   same style as the play-ring — no outline. */
+.act-chip {
+  width: 28px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  border: none;
+  color: var(--accent);
 }
-.card-shared-main {
-  display: flex;
-  gap: 14px;
-  align-items: stretch;
-  min-height: 54px;
-}
-.card-shared-foot {
-  display: flex;
-  align-items: center;
-  gap: 10px;
+.act-chip svg {
+  width: 19px;
+  height: 19px;
+  stroke: currentColor;
+  fill: none;
 }
 .icon-btn {
   width: 36px;
