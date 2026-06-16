@@ -74,7 +74,7 @@ test.describe("Spoken-sentence highlight", () => {
       .poll(() =>
         active.first().evaluate((el) => getComputedStyle(el).backgroundColor)
       )
-      .toBe("rgba(141, 92, 28, 0.2)"); // --lamp, filled
+      .toBe("rgba(167, 94, 12, 0.2)"); // --lamp, filled
     const style = await active.first().evaluate((el) => ({
       shadow: getComputedStyle(el).boxShadow,
       text: el.textContent ?? "",
