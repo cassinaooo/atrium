@@ -19,7 +19,7 @@ export default async function EditSnippetPage({
 
   return (
     <div className="screen">
-      <AppHeader back center="Edit passage" />
+      <AppHeader back section="Edit Passage" />
       <main className="content">
         <Suspense>
           <SnippetEditor

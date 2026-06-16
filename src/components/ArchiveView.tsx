@@ -16,22 +16,16 @@ export default function ArchiveView() {
 
   if (itemsLoading || snippetsLoading) {
     return (
-      <>
-        <div className="rule-flourish">Archive</div>
-        <ListSkeleton />
-      </>
+      <ListSkeleton />
     );
   }
 
   if (items.length === 0 && snippets.length === 0) {
     return (
-      <>
-        <div className="rule-flourish">Archive</div>
-        <div className="empty">
-          <div className="glyph">▢</div>
-          <p style={{ marginTop: 10 }}>Nothing archived yet. Set-aside reading lands here.</p>
-        </div>
-      </>
+      <div className="empty">
+        <div className="glyph">▢</div>
+        <p style={{ marginTop: 10 }}>Nothing archived yet. Set-aside reading lands here.</p>
+      </div>
     );
   }
 
@@ -42,13 +36,10 @@ export default function ArchiveView() {
   ].sort((a, b) => b.ts.localeCompare(a.ts));
 
   return (
-    <>
-      <div className="rule-flourish">Archive</div>
-      <div className="list">
-        {entries.map((entry) => (
-          <CollectionRow key={`${entry.kind}-${entry.id}`} entry={entry} variant="archived" />
-        ))}
-      </div>
-    </>
+    <div className="list">
+      {entries.map((entry) => (
+        <CollectionRow key={`${entry.kind}-${entry.id}`} entry={entry} variant="archived" />
+      ))}
+    </div>
   );
 }

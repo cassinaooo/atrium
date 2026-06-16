@@ -10,7 +10,7 @@ export default async function NewSnippetPage() {
 
   return (
     <div className="screen">
-      <AppHeader back center="New passage" />
+      <AppHeader back section="New Passage" />
       <main className="content">
         {/* SnippetEditor uses useSearchParams (?draft=…) so it needs a Suspense
             boundary. */}

@@ -13,8 +13,6 @@ export default function SharedList() {
 
   return (
     <>
-      <div className="rule-flourish">Inbox</div>
-
       {loading ? (
         <ListSkeleton />
       ) : shares.length === 0 ? (

@@ -8,10 +8,16 @@ export default function Loading() {
   return (
     <div className="screen">
       <header className="masthead">
-        <BackButton />
-        <span className="wordmark" style={{ fontSize: 13 }}>
-          Passage
-        </span>
+        <div className="masthead-left">
+          <BackButton />
+          <span className="masthead-brand">
+            <span className="wordmark" style={{ fontSize: 18 }}>
+              Atrium
+            </span>
+            <span className="dot" />
+            <span className="masthead-section">Passage</span>
+          </span>
+        </div>
         <span aria-hidden />
       </header>
       <main className="content">

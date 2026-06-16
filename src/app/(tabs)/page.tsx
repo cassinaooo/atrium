@@ -15,9 +15,6 @@ export default function Home() {
     <ItemsProvider initialView="active">
       <SnippetsProvider initialView="active">
         <AddItemBar />
-        <div className="rule-flourish" style={{ marginTop: 14 }}>
-          Collection
-        </div>
         <CollectionList />
 
         <Link href="/snippets/new" aria-label="Write a passage" className="fab" data-testid="new-snippet-fab">
