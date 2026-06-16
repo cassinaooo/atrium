@@ -52,6 +52,9 @@ type Scroller = {
   set(v: number): void;
   viewport(): number;
   topOf(el: Element): number;
+  // Height of the sticky top bar (masthead) overlapping the top of the scroll
+  // area — the spoken line must stay BELOW it to be visible.
+  topInset(): number;
 };
 
 export function useSpokenScroll({
@@ -122,7 +125,7 @@ export function useSpokenScroll({
         applyHighlight(body, seg, ov.index);
         const el = sentenceEl(body, seg, ov.index);
         if (el) {
-          const target = scroller.topOf(el) - scroller.viewport() * ANCHOR_RATIO;
+          const target = scroller.topOf(el) - anchorOffset(scroller);
           eased ??= scroller.get();
           const dt = lastFrame ? t - lastFrame : 16;
           eased = easeStep(eased, target, dt, OVERRIDE_TAU_MS);
@@ -181,7 +184,7 @@ export function useSpokenScroll({
               activeTop: scroller.topOf(el),
               nextTop: null,
               fraction: 0,
-              anchorPx: scroller.viewport() * ANCHOR_RATIO,
+              anchorPx: anchorOffset(scroller),
             })
           );
           lastScrolledIdx = index;
@@ -193,7 +196,7 @@ export function useSpokenScroll({
       // Next sentence — within this paragraph, else the next paragraph's first —
       // so the target keeps gliding across the boundary.
       const next = sentenceEl(body, seg, index + 1) ?? sentenceEl(body, seg + 1, 0);
-      const anchorPx = scroller.viewport() * ANCHOR_RATIO;
+      const anchorPx = anchorOffset(scroller);
       const target = followTarget({
         activeTop: scroller.topOf(el),
         nextTop: next ? scroller.topOf(next) : null,
@@ -203,12 +206,13 @@ export function useSpokenScroll({
       eased ??= scroller.get();
       const dt = lastFrame ? t - lastFrame : 16;
       eased = easeStep(eased, target, dt, TAU_MS);
-      // Safety clamp: the spoken sentence's start must stay on screen. The glide
-      // can lag behind a very long sentence (or a paragraph jump); without this
-      // the highlighted line can sit just off the bottom edge.
+      // Safety clamp: the spoken sentence's start must stay on screen AND below the
+      // sticky top bar. The glide can lag behind a very long sentence (or a
+      // paragraph jump); without this the highlighted line can sit off the bottom
+      // edge or behind the masthead.
       const vp = scroller.viewport();
       const top = scroller.topOf(el);
-      const maxScroll = top - TOP_MARGIN_PX;
+      const maxScroll = top - scroller.topInset() - TOP_MARGIN_PX;
       const minScroll = top - vp + BOTTOM_MARGIN_PX;
       if (maxScroll >= minScroll) eased = Math.min(Math.max(eased, minScroll), maxScroll);
       scroller.set(eased);
@@ -257,6 +261,12 @@ function applyHighlight(body: HTMLElement, activeSegment: number | null, index: 
   });
 }
 
+// How far below the scroll-area top to anchor the spoken line: the usual
+// ANCHOR_RATIO, but never above the sticky top bar (so it stays visible).
+function anchorOffset(scroller: Scroller): number {
+  return Math.max(scroller.viewport() * ANCHOR_RATIO, scroller.topInset() + TOP_MARGIN_PX);
+}
+
 function sentenceEl(body: HTMLElement, segment: number, index: number): HTMLElement | null {
   return body.querySelector<HTMLElement>(
     `[data-testid="seg-${segment}"] [data-sentence="${index}"]`
@@ -278,6 +288,7 @@ function makeScroller(from: HTMLElement): Scroller {
       set: (v) => window.scrollTo(0, v),
       viewport: () => window.innerHeight,
       topOf: (node) => node.getBoundingClientRect().top + window.scrollY,
+      topInset: () => mastheadInset(0),
     };
   }
   const container = el;
@@ -289,5 +300,16 @@ function makeScroller(from: HTMLElement): Scroller {
     viewport: () => container.clientHeight,
     topOf: (node) =>
       node.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop,
+    topInset: () => mastheadInset(container.getBoundingClientRect().top),
   };
+}
+
+// The sticky top bar (`.masthead`) overlays the top of the scroll area, so its
+// bottom edge — relative to the scroll area's top origin — is how far down the
+// first visible row actually starts. 0 when there's no bar.
+function mastheadInset(originTop: number): number {
+  if (typeof document === "undefined") return 0;
+  const m = document.querySelector(".masthead");
+  if (!m) return 0;
+  return Math.max(0, m.getBoundingClientRect().bottom - originTop);
 }

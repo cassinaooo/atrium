@@ -16,6 +16,7 @@ import { trackEvent, captureError, breadcrumb } from "@/lib/telemetry";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 import { sentenceStartFraction, sentenceStartFractions } from "@/lib/sentence-split";
+import { evalSeekResolve } from "@/lib/sentence-seek";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock } from "./atrium-icons";
 
@@ -159,8 +160,17 @@ export default function SnippetView({
   const [seekOverride, setSeekOverride] = useState<{ segment: number; index: number } | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [pendingActive, setPendingActive] = useState(false);
-  // Single-slot pending seek + bookkeeping for the resolver/watchdog.
-  const pendingRef = useRef<{ seg: number; sentence: number; frac: number; startedAt: number } | null>(null);
+  // Single-slot pending seek + bookkeeping for the resolver/watchdog. `lastDur` +
+  // `stableAt` track when the clip's per-clip duration STOPS GROWING (it tracks
+  // bufferedEnd while a clip streams, so it's not final until it stabilises).
+  const pendingRef = useRef<{
+    seg: number;
+    sentence: number;
+    frac: number;
+    startedAt: number;
+    lastDur: number;
+    stableAt: number;
+  } | null>(null);
 
   // While dragging the player seeker, the seeker publishes the sentence it's over
   // so the reading view highlights + scrolls it live (the drag preview). A render
@@ -241,7 +251,7 @@ export default function SnippetView({
     // Don't have it yet: pin the highlight, show the rendering state, FADE the
     // current audio out (no hard stop), keep playing so the clip keeps buffering,
     // and let the resolver below seek + fade back in once it's ready.
-    pendingRef.current = { seg, sentence, frac, startedAt: nowMs() };
+    pendingRef.current = { seg, sentence, frac, startedAt: nowMs(), lastDur: -1, stableAt: nowMs() };
     setPendingActive(true);
     setSeekOverride({ segment: seg, index: sentence });
     setSeekUi({ rendering: true });
@@ -279,11 +289,20 @@ export default function SnippetView({
       }
       const s = stateRef.current;
       const onSeg = s.onThisQueue && s.activeSegment === p.seg;
-      const durFinite = Number.isFinite(s.duration) && s.duration > 0;
-      const fullyBuffered = durFinite && s.buffered + 0.2 >= s.duration;
-      const elapsed = nowMs() - p.startedAt;
-      const timedOut = elapsed > RENDER_TIMEOUT_MS;
-      if (onSeg && durFinite && (fullyBuffered || timedOut)) {
+      const now = nowMs();
+      // Resolve only once the clip's duration is FINAL (stopped growing) — see
+      // evalSeekResolve: a streaming clip's duration tracks bufferedEnd, so a naive
+      // buffered>=duration check yields a tiny target and plays from sentence 0.
+      const { stability, ready, timedOut } = evalSeekResolve(
+        { duration: s.duration, buffered: s.buffered, onSeg, now },
+        { lastDur: p.lastDur, stableAt: p.stableAt },
+        p.startedAt,
+        { durStableMs: 400, timeoutMs: RENDER_TIMEOUT_MS }
+      );
+      p.lastDur = stability.lastDur;
+      p.stableAt = stability.stableAt;
+      const elapsed = now - p.startedAt;
+      if (ready) {
         const target = p.frac * s.duration;
         breadcrumb("audio", "sentence_seek.resolved", {
           seg: p.seg,
@@ -309,7 +328,6 @@ export default function SnippetView({
           seg: p.seg,
           sentence: p.sentence,
           onSeg,
-          durFinite,
           buffered: s.buffered,
           duration: s.duration,
         });
