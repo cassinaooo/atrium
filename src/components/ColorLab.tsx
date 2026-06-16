@@ -119,7 +119,7 @@ export default function ColorLab() {
         style={{
           position: "fixed", left: 12, bottom: "calc(84px + env(safe-area-inset-bottom))", zIndex: 9999,
           width: 34, height: 34, borderRadius: 8, border: "1px solid rgba(0,0,0,0.2)",
-          background: values["--accent"] ?? "#8c631c", color: "#fff", fontSize: 15,
+          background: values["--accent"] ?? "#8d5c1c", color: "#fff", fontSize: 15,
           boxShadow: "0 4px 14px rgba(0,0,0,0.25)",
         }}
       >
