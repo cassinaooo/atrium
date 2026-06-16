@@ -302,6 +302,43 @@ describe("audio-engine — gapless MSE strategy", () => {
     expect(el.currentTime).toBeCloseTo(0.7, 5);
   });
 
+  it("a non-last clip still streaming reports a FINITE buffered-based duration (not NaN)", async () => {
+    // Only clip 'a' completes; clip 'b' fetch hangs, so clip 1's boundary is never
+    // appended and clipStarts stays [0]. Clip 0 is NOT the last clip (3 tracks), so
+    // the old code returned NaN here -> the UI duration went 0/stuck and froze the
+    // scrubber pointer mid-stream. It must report the buffered end instead.
+    const oneChunk = (len: number) => {
+      let sent = false;
+      return {
+        getReader: () => ({
+          read: () =>
+            sent
+              ? Promise.resolve({ done: true, value: undefined })
+              : ((sent = true), Promise.resolve({ done: false, value: new Uint8Array(len) })),
+        }),
+      };
+    };
+    global.fetch = vi.fn((url: string) =>
+      url.includes("/a/tts")
+        ? Promise.resolve({ ok: true, body: oneChunk(50) } as unknown as Response)
+        : new Promise<Response>(() => {}) // clip 'b' hangs -> never appended
+    ) as unknown as typeof fetch;
+
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+
+    el.currentTime = 0.2; // inside clip 0 (50 bytes -> ~0.5s buffered)
+    el.emit("timeupdate");
+    const [, duration] = cb.onTime.mock.calls.at(-1)!;
+    expect(Number.isNaN(duration)).toBe(false);
+    expect(duration).toBeGreaterThan(0);
+  });
+
   it("fade() sets the element volume instantly when ms<=0 and clamps to [0,1]", async () => {
     const { el, engine } = await startQueue();
     engine.fade(0, 0);

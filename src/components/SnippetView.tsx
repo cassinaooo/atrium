@@ -64,7 +64,7 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, playSnippet, goTo, toggle, play: resume, seek, fade, setSeekUi, previewSentence } =
+  const { state, playQueue, playSnippet, goTo, toggle, play: resume, pause, seek, fade, setSeekUi, previewSentence } =
     usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
@@ -248,21 +248,21 @@ export default function SnippetView({
       resume();
       return;
     }
-    // Don't have it yet: pin the highlight, show the rendering state, FADE the
-    // current audio out (no hard stop), keep playing so the clip keeps buffering,
-    // and let the resolver below seek + fade back in once it's ready.
+    // Don't have it yet: pin the highlight, show the rendering state, fade the
+    // current audio out and PAUSE while we render. Pausing (rather than letting it
+    // play from the paragraph's start) means you don't hear the wrong audio during
+    // the wait — and buffering CONTINUES while paused (the clip's stream feeds the
+    // buffer regardless of play state). The resolver seeks to the sentence + fades
+    // back in once the clip's duration is final.
     pendingRef.current = { seg, sentence, frac, startedAt: nowMs(), lastDur: -1, stableAt: nowMs() };
     setPendingActive(true);
     setSeekOverride({ segment: seg, index: sentence });
     setSeekUi({ rendering: true });
     setToast("just a moment. rendering …");
-    fade(0, 500);
+    fade(0, 250);
     if (!onThisQueue && tracks.length) playQueue(tracks, seg);
     else if (onThisQueue && activeSegment !== seg) goTo(seg);
-    else {
-      resume();
-      seek(target); // same clip ahead — nudge the engine to warm toward it
-    }
+    pause();
   };
 
   // Tap handler for a paragraph block: resolve the clicked sentence (the

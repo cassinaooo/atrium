@@ -176,6 +176,14 @@ class Engine implements AudioEngine {
     this.cb = cb;
     el.addEventListener("timeupdate", this.onTime);
     el.addEventListener("durationchange", this.onTime);
+    // Also report on seek + stall transitions: `timeupdate` does NOT fire while a
+    // seek into unbuffered audio is stalled (waiting), so without these the UI
+    // (scrubber/highlight) freezes at the OLD position even though the seek landed
+    // and the audio later plays from the new spot.
+    el.addEventListener("seeking", this.onTime);
+    el.addEventListener("seeked", this.onTime);
+    el.addEventListener("waiting", this.onTime);
+    el.addEventListener("playing", this.onTime);
     el.addEventListener("progress", this.onProgress);
     el.addEventListener("ended", this.onEnded);
     el.addEventListener("playing", this.onPlaying);
@@ -518,26 +526,23 @@ class Engine implements AudioEngine {
     return k;
   }
 
-  // Duration of local clip `k`: distance to the next boundary, or to the timeline
-  // end for the last clip. NaN while the next boundary isn't appended yet.
+  // Duration of local clip `k`. A KNOWN next boundary gives the exact, final
+  // value. Otherwise (the true last clip, OR a non-last clip still streaming
+  // before its successor is appended — e.g. right after a far-paragraph seek
+  // rebuilds the queue) fall back to el.duration if endOfStream has landed, else
+  // the buffered end (grows toward the real length). CRITICAL: never return NaN
+  // while there's buffered audio — a NaN/0 per-clip duration freezes the scrubber
+  // pointer at 0, breaks the time mapping, and desyncs the highlight from
+  // playback even though the audio plays fine.
   private clipDuration(k: number): number {
     const g = this.gap!;
     const start = g.clipStarts[k];
-    const lastLocal = g.tracks.length - 1 - g.baseIndex;
-    if (k >= lastLocal) {
-      const total = this.el?.duration ?? NaN;
-      if (Number.isFinite(total)) return total - start;
-      // The last clip is still streaming: el.duration is Infinity until
-      // endOfStream(). Use the REAL buffered end (which grows toward the final
-      // duration) rather than letting the caller fall back to a chars estimate —
-      // that estimate diverges for long paragraphs and yanks the highlight to the
-      // wrong sentence the moment the real duration finally lands. Tracking the
-      // buffered end keeps the estimate→final transition seamless.
-      const buf = g.sb ? bufferedEnd(g.sb) : 0;
-      return buf > start ? buf - start : NaN;
-    }
     const next = g.clipStarts[k + 1];
-    return next != null ? next - start : NaN;
+    if (next != null) return next - start;
+    const total = this.el?.duration ?? NaN;
+    if (Number.isFinite(total)) return total - start;
+    const buf = g.sb ? bufferedEnd(g.sb) : 0;
+    return buf > start ? buf - start : NaN;
   }
 
   private teardownSource(): void {
@@ -647,6 +652,10 @@ class Engine implements AudioEngine {
     if (el) {
       el.removeEventListener("timeupdate", this.onTime);
       el.removeEventListener("durationchange", this.onTime);
+      el.removeEventListener("seeking", this.onTime);
+      el.removeEventListener("seeked", this.onTime);
+      el.removeEventListener("waiting", this.onTime);
+      el.removeEventListener("playing", this.onTime);
       el.removeEventListener("progress", this.onProgress);
       el.removeEventListener("ended", this.onEnded);
       el.removeEventListener("playing", this.onPlaying);
