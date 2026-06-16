@@ -67,6 +67,25 @@ describe("playerReducer", () => {
     expect(s.status).toBe("ready");
   });
 
+  it("TIME keeps the last finite duration when a streaming reading is non-finite", () => {
+    let s = playerReducer(queued(0), { type: "TIME", currentTime: 2, duration: 8 });
+    // A streaming clip can momentarily report Infinity/NaN duration — that must
+    // NOT wipe the known duration (which wedged the seeker + highlight).
+    s = playerReducer(s, { type: "TIME", currentTime: 3, duration: Infinity });
+    expect(s.duration).toBe(8);
+    s = playerReducer(s, { type: "TIME", currentTime: 4, duration: NaN });
+    expect(s.duration).toBe(8);
+    expect(s.currentTime).toBe(4);
+  });
+
+  it("TIME clamps the playhead into [0, duration]", () => {
+    let s = playerReducer(queued(0), { type: "TIME", currentTime: 5, duration: 8 });
+    s = playerReducer(s, { type: "TIME", currentTime: 99, duration: 8 });
+    expect(s.currentTime).toBe(8); // never past the end
+    s = playerReducer(s, { type: "TIME", currentTime: -3, duration: 8 });
+    expect(s.currentTime).toBe(0);
+  });
+
   it("PLAY/PAUSE toggle isPlaying (PLAY is a no-op with no queue)", () => {
     expect(playerReducer(initialPlayerState, { type: "PLAY" }).isPlaying).toBe(false);
     expect(playerReducer(queued(0), { type: "PAUSE" }).isPlaying).toBe(false);

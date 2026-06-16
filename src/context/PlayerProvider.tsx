@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useReducer, useRef } from "react";
+import { createContext, useCallback, useContext, useEffect, useReducer, useRef, useState } from "react";
 import {
   playerReducer,
   initialPlayerState,
@@ -26,10 +26,21 @@ interface PlayerContextValue {
   playQueue: (tracks: QueueTrack[], startIndex?: number) => void;
   playSnippet: (track: QueueTrack) => void;
   toggle: () => void;
+  play: () => void;
+  pause: () => void;
   next: () => void;
   prev: () => void;
   goTo: (index: number) => void;
   seek: (seconds: number) => void;
+  // Sentence-seek UI, owned by the reading view (SnippetView) and consumed by the
+  // MiniPlayer scrubber. `seekSnaps` are the current clip's sentence-start times
+  // (s, ascending) so the seeker moves in sentence-aligned chunks; [] = free seek.
+  // `rendering` is true while a clicked sentence we don't yet have audio for is
+  // being synthesized — the scrubber shows a waving bar, hides the knob, and
+  // disables seeking until the timestamp lands.
+  seekSnaps: number[];
+  rendering: boolean;
+  setSeekUi: (partial: { snaps?: number[]; rendering?: boolean }) => void;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -53,6 +64,16 @@ export function usePlayer(): PlayerContextValue {
 //     flow — load the current track, advance on ENDED.
 export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const [state, dispatch] = useReducer(playerReducer, initialPlayerState);
+  // Sentence-seek display state (snaps + rendering); set by the reading view.
+  const [seekUi, setSeekUiState] = useState<{ snaps: number[]; rendering: boolean }>({
+    snaps: [],
+    rendering: false,
+  });
+  const setSeekUi = useCallback(
+    (partial: { snaps?: number[]; rendering?: boolean }) =>
+      setSeekUiState((s) => ({ ...s, ...partial })),
+    []
+  );
   const audioRef = useRef<HTMLAudioElement>(null);
   const engineRef = useRef<AudioEngine | null>(null);
   const playingRef = useRef(false);
@@ -206,10 +227,15 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: "SET_QUEUE", tracks: [track], startIndex: 0 });
     },
     toggle: () => dispatch(state.isPlaying ? { type: "PAUSE" } : { type: "PLAY" }),
+    play: () => dispatch({ type: "PLAY" }),
+    pause: () => dispatch({ type: "PAUSE" }),
     next: () => dispatch({ type: "NEXT" }),
     prev: () => dispatch({ type: "PREV" }),
     goTo: (index) => dispatch({ type: "GO_TO", index }),
     seek: (seconds) => engineRef.current?.seek(seconds),
+    seekSnaps: seekUi.snaps,
+    rendering: seekUi.rendering,
+    setSeekUi,
   };
 
   return (

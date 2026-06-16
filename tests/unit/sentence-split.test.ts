@@ -4,6 +4,8 @@ import {
   splitSentences,
   sentenceWeights,
   activeSentence,
+  sentenceStartFraction,
+  sentenceStartFractions,
 } from "@/lib/sentence-split";
 
 describe("sentenceRanges", () => {
@@ -95,5 +97,32 @@ describe("activeSentence", () => {
 
   it("empty weights -> safe default", () => {
     expect(activeSentence([], 0.5)).toEqual({ index: 0, fraction: 0 });
+  });
+});
+
+describe("sentenceStartFractions / sentenceStartFraction", () => {
+  it("even weights start at evenly-spaced fractions (0-based, first is 0)", () => {
+    expect(sentenceStartFractions([1, 1, 1, 1])).toEqual([0, 0.25, 0.5, 0.75]);
+  });
+
+  it("uneven weights start at cumulative-weight fractions", () => {
+    // weights 1,3 -> sentence 0 at 0, sentence 1 at 0.25.
+    expect(sentenceStartFractions([1, 3])).toEqual([0, 0.25]);
+  });
+
+  it("is the inverse of activeSentence (start fraction maps back to the same index)", () => {
+    const w = [2, 5, 1, 4];
+    const starts = sentenceStartFractions(w);
+    starts.forEach((f, i) => {
+      // A hair past each start lands squarely inside sentence i.
+      expect(activeSentence(w, f + 1e-3).index).toBe(i);
+    });
+  });
+
+  it("single-index helper clamps the index and handles empty input", () => {
+    expect(sentenceStartFraction([1, 3], 1)).toBe(0.25);
+    expect(sentenceStartFraction([1, 3], 9)).toBe(0.25); // clamped to last
+    expect(sentenceStartFraction([1, 3], -4)).toBe(0); // clamped to first
+    expect(sentenceStartFraction([], 0)).toBe(0);
   });
 });

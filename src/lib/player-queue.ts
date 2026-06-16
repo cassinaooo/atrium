@@ -62,8 +62,17 @@ export function playerReducer(s: PlayerState, a: PlayerAction): PlayerState {
       return canPrev(s) ? startTrack(s, s.currentIndex - 1) : s;
     case "GO_TO":
       return a.index >= 0 && a.index < s.tracks.length ? startTrack(s, a.index) : s;
-    case "TIME":
-      return { ...s, currentTime: a.currentTime, duration: a.duration, status: s.status === "loading" ? "ready" : s.status };
+    case "TIME": {
+      // Sanitize so a transient non-finite reading (NaN/Infinity duration while a
+      // clip streams) never poisons the seeker + highlight: keep the last known
+      // finite duration, and clamp the playhead into [0, duration]. This is what
+      // stops the long-paragraph stream-end corruption (wrong sentence + a wedged
+      // seeker) from persisting.
+      const duration = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : s.duration;
+      const raw = Number.isFinite(a.currentTime) ? a.currentTime : s.currentTime;
+      const currentTime = Math.max(0, duration > 0 ? Math.min(raw, duration) : raw);
+      return { ...s, currentTime, duration, status: s.status === "loading" ? "ready" : s.status };
+    }
     case "BUFFERED":
       return { ...s, buffered: a.buffered };
     case "TRACK_CHANGED":

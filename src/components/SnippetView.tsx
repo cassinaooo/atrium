@@ -15,6 +15,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent, captureError } from "@/lib/telemetry";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
+import { sentenceStartFraction, sentenceStartFractions } from "@/lib/sentence-split";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock } from "./atrium-icons";
 
@@ -60,7 +61,7 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, playSnippet, goTo, toggle } = usePlayer();
+  const { state, playQueue, playSnippet, goTo, toggle, play: resume, pause, seek, setSeekUi } = usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
 
@@ -144,6 +145,18 @@ export default function SnippetView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contentKey]);
 
+  // Sentence-level seeking. Tapping a sentence seeks audio to that sentence's
+  // ESTIMATED start time within its paragraph (same per-paragraph-progress model
+  // as the highlight). When we already have that paragraph's audio it's an instant
+  // seek; otherwise we PIN the highlight there, pause, switch/synthesize the clip,
+  // and resume at the right spot once its timestamp lands (a single-slot queue:
+  // tapping again replaces the pending target). The player scrubber mirrors this —
+  // it snaps to sentence starts and shows a "rendering" state while we wait.
+  const [seekOverride, setSeekOverride] = useState<{ segment: number; index: number } | null>(null);
+  const [toast, setToast] = useState<string | null>(null);
+  // Single-slot pending seek: {paragraph, sentence, start-fraction}.
+  const pendingRef = useRef<{ seg: number; sentence: number; frac: number } | null>(null);
+
   useSpokenScroll({
     bodyRef,
     activeSegment,
@@ -151,7 +164,104 @@ export default function SnippetView({
     duration: state.duration,
     isPlaying: state.isPlaying,
     weights: wrapped?.map((w) => w.weights) ?? [],
+    override: seekOverride,
   });
+
+  const durKnown = Number.isFinite(state.duration) && state.duration > 0;
+  const onThisQueue = currentTrack?.groupId === snippet.id;
+
+  // Seek the player to a sentence. Referentially stable (routed through a ref) so
+  // it can live on the memoized reading list without invalidating it 4×/second.
+  const seekSentenceRef = useRef<(seg: number, sentence: number) => void>(() => {});
+  seekSentenceRef.current = (seg: number, sentence: number) => {
+    const segWeights = wrapped?.[seg]?.weights ?? [];
+    const frac = sentenceStartFraction(segWeights, sentence);
+    const onThisSeg = onThisQueue && activeSegment === seg;
+    const target = frac * state.duration;
+    // Paragraph start (sentence 0 / a gap tap): no timestamp needed — just play
+    // this paragraph from the top. Keeps a plain paragraph tap instant (no
+    // rendering wait), exactly as before sentence-seek existed.
+    if (frac <= 0) {
+      pendingRef.current = null;
+      setSeekOverride(null);
+      setSeekUi({ rendering: false });
+      if (!onThisQueue && tracks.length) playQueue(tracks, seg);
+      else if (onThisQueue && activeSegment !== seg) goTo(seg);
+      else {
+        seek(0);
+        resume();
+      }
+      return;
+    }
+    // Have the audio already (same paragraph, known duration, buffered to here):
+    // instant seek + play.
+    if (onThisSeg && durKnown && state.buffered + 0.1 >= target) {
+      pendingRef.current = null;
+      setSeekOverride(null);
+      setSeekUi({ rendering: false });
+      seek(target);
+      resume();
+      return;
+    }
+    // Don't have it yet: pin the highlight, show the rendering state, pause, and
+    // switch to (or stay on, if streaming) that paragraph — the reseek effect
+    // resumes playback at the right spot once the timestamp is known + buffered.
+    pendingRef.current = { seg, sentence, frac };
+    setSeekOverride({ segment: seg, index: sentence });
+    setSeekUi({ rendering: true });
+    setToast("just a moment. rendering …");
+    if (!onThisQueue && tracks.length) playQueue(tracks, seg);
+    else if (onThisQueue && activeSegment !== seg) goTo(seg);
+    pause();
+  };
+
+  // Tap handler for a paragraph block: resolve the clicked sentence (the
+  // <span data-sentence=k> under the pointer), falling back to the paragraph's
+  // first sentence when the gap/padding is tapped.
+  const onSegClick = useCallback((seg: number, e: React.MouseEvent) => {
+    const span = (e.target as HTMLElement).closest?.("[data-sentence]") as HTMLElement | null;
+    const sentence = span ? Number(span.dataset.sentence) : 0;
+    seekSentenceRef.current(seg, Number.isFinite(sentence) ? sentence : 0);
+  }, []);
+
+  // Resolve a pending cross-paragraph seek once its clip is current, its duration
+  // is known, and the target time is buffered — then seek + resume + clear the
+  // rendering state. Guarded so it fires once per pending target.
+  useEffect(() => {
+    const p = pendingRef.current;
+    if (!p) return;
+    if (!(currentTrack?.groupId === snippet.id && activeSegment === p.seg)) return;
+    if (!(Number.isFinite(state.duration) && state.duration > 0)) return;
+    const target = p.frac * state.duration;
+    if (state.buffered + 0.1 < target) return; // audio for that spot not ready yet
+    pendingRef.current = null;
+    seek(target);
+    resume();
+    setSeekOverride(null);
+    setSeekUi({ rendering: false });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSegment, state.duration, state.buffered, currentTrack?.groupId]);
+
+  // Auto-dismiss the brief "rendering" toast.
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), 2200);
+    return () => clearTimeout(id);
+  }, [toast]);
+
+  // Publish the current clip's sentence-start times so the player scrubber snaps
+  // to them; clear (free seek) when this snippet isn't the active clip.
+  useEffect(() => {
+    if (activeSegment == null || !(Number.isFinite(state.duration) && state.duration > 0)) {
+      setSeekUi({ snaps: [] });
+      return;
+    }
+    const w = wrapped?.[activeSegment]?.weights ?? [];
+    setSeekUi({ snaps: sentenceStartFractions(w).map((f) => f * state.duration) });
+  }, [activeSegment, state.duration, wrapped, setSeekUi]);
+
+  // Leave no stale seek UI behind when the reading view unmounts.
+  useEffect(() => () => setSeekUi({ snaps: [], rendering: false }), [setSeekUi]);
 
   function play() {
     if (tracks.length) playQueue(tracks, 0);
@@ -162,19 +272,6 @@ export default function SnippetView({
         url: snippetAudioUrl(snippet.id, audioVersion),
       });
   }
-
-  // Tap a paragraph: jump within this snippet's queue, or start it there. The
-  // body list is memoized so it survives the ~4Hz timeupdate re-renders (else
-  // React re-commits the paragraph HTML and wipes the imperatively-applied
-  // sentence highlight every frame — the flicker). That means its onClick must
-  // be REFERENTIALLY STABLE, so route through a ref that always holds the latest
-  // closure (player context callbacks aren't guaranteed stable).
-  const jumpRef = useRef<(i: number) => void>(() => {});
-  jumpRef.current = (i: number) => {
-    if (currentTrack?.groupId === snippet.id) goTo(i);
-    else if (tracks.length) playQueue(tracks, i);
-  };
-  const onJump = useCallback((i: number) => jumpRef.current(i), []);
 
   // ----- Refine actions ----------------------------------------------------
 
@@ -389,15 +486,15 @@ export default function SnippetView({
             key={i}
             data-testid={`seg-${i}`}
             data-active={activeSegment === i ? "true" : undefined}
-            onClick={() => onJump(i)}
-            title="Tap to play from here"
+            onClick={(e) => onSegClick(i, e)}
+            title="Tap a sentence to play from there"
             style={{ cursor: "pointer", margin: "0 -8px", padding: "0 8px", borderRadius: 2 }}
             dangerouslySetInnerHTML={{ __html: wrapped?.[i]?.html ?? seg.html }}
           />
         ))}
       </div>
     ),
-    [segments, wrapped, activeSegment, onJump, proseClass]
+    [segments, wrapped, activeSegment, onSegClick, proseClass]
   );
 
   const isThisPlaying =
@@ -645,6 +742,12 @@ export default function SnippetView({
           />
         )}
       </div>
+
+      {toast && (
+        <div className="toast" data-testid="seek-toast" role="status">
+          {toast}
+        </div>
+      )}
     </>
   );
 }

@@ -516,7 +516,15 @@ class Engine implements AudioEngine {
     const lastLocal = g.tracks.length - 1 - g.baseIndex;
     if (k >= lastLocal) {
       const total = this.el?.duration ?? NaN;
-      return Number.isFinite(total) ? total - start : NaN;
+      if (Number.isFinite(total)) return total - start;
+      // The last clip is still streaming: el.duration is Infinity until
+      // endOfStream(). Use the REAL buffered end (which grows toward the final
+      // duration) rather than letting the caller fall back to a chars estimate —
+      // that estimate diverges for long paragraphs and yanks the highlight to the
+      // wrong sentence the moment the real duration finally lands. Tracking the
+      // buffered end keeps the estimate→final transition seamless.
+      const buf = g.sb ? bufferedEnd(g.sb) : 0;
+      return buf > start ? buf - start : NaN;
     }
     const next = g.clipStarts[k + 1];
     return next != null ? next - start : NaN;

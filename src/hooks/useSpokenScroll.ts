@@ -24,6 +24,11 @@ const USER_SCROLL_GRACE_MS = 4000;
 // stop while still "playing") would let the estimate race to the paragraph's end
 // and snap back when playback resumes.
 const MAX_EXTRAPOLATION_S = 1;
+// Hard bounds on the eased scroll so the spoken sentence is NEVER off-screen,
+// even if the glide lags a long sentence or a paragraph jump: keep its start at
+// least this far below the top and its start at least this far above the bottom.
+const TOP_MARGIN_PX = 8;
+const BOTTOM_MARGIN_PX = 40;
 
 interface Options {
   bodyRef: RefObject<HTMLElement | null>;
@@ -32,6 +37,11 @@ interface Options {
   duration: number; // per-track duration (s); 0/NaN until known
   isPlaying: boolean;
   weights: number[][]; // per-segment sentence weights (index === segment index)
+  // When set, PIN the highlight to this exact sentence and snap-scroll it into
+  // view, ignoring the time estimate. Used while a tapped sentence we don't yet
+  // have audio for is being synthesized — the highlight jumps immediately, then
+  // playback resumes there once it's ready and the override is cleared.
+  override?: { segment: number; index: number } | null;
 }
 
 type Scroller = {
@@ -48,12 +58,13 @@ export function useSpokenScroll({
   duration,
   isPlaying,
   weights,
+  override,
 }: Options): void {
   // Live state mirrored into a ref so the rAF loop reads fresh values without
   // re-subscribing every render. (Mirrored in an effect, not during render.)
-  const live = useRef({ activeSegment, duration, isPlaying, weights });
+  const live = useRef({ activeSegment, duration, isPlaying, weights, override });
   useEffect(() => {
-    live.current = { activeSegment, duration, isPlaying, weights };
+    live.current = { activeSegment, duration, isPlaying, weights, override };
   });
 
   // Last known time + the timestamp we learned it, for extrapolation.
@@ -83,6 +94,7 @@ export function useSpokenScroll({
     let shownSeg = -1;
     let scroller: Scroller | null = null;
     let userScrollAt = -Infinity;
+    let lastForced = -1;
 
     // Manual scroll hands control to the user for a grace window. Our own
     // programmatic scrolling fires "scroll" (not listened to) — never these — so
@@ -96,8 +108,28 @@ export function useSpokenScroll({
 
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
-      const { activeSegment: seg, duration: rawDur, isPlaying: playing, weights: w } = live.current;
+      const { activeSegment: seg, duration: rawDur, isPlaying: playing, weights: w, override: ov } = live.current;
       if (seg == null) return;
+
+      scroller ??= makeScroller(body);
+
+      // Override: a tapped sentence is rendering — pin the highlight there and
+      // snap it into view once (don't fight the user afterwards), ignoring the
+      // playback estimate until the override clears and audio resumes.
+      if (ov && ov.segment === seg) {
+        applyHighlight(body, seg, ov.index);
+        if (ov.index !== lastForced) {
+          const el = sentenceEl(body, seg, ov.index);
+          if (el) {
+            scroller.set(scroller.topOf(el) - scroller.viewport() * ANCHOR_RATIO);
+            eased = scroller.get();
+          }
+          lastForced = ov.index;
+        }
+        lastFrame = t;
+        return;
+      }
+      lastForced = -1;
 
       const sw = w[seg] ?? [];
       const dur = effectiveDuration(rawDur, sw);
@@ -170,6 +202,14 @@ export function useSpokenScroll({
       eased ??= scroller.get();
       const dt = lastFrame ? t - lastFrame : 16;
       eased = easeStep(eased, target, dt, TAU_MS);
+      // Safety clamp: the spoken sentence's start must stay on screen. The glide
+      // can lag behind a very long sentence (or a paragraph jump); without this
+      // the highlighted line can sit just off the bottom edge.
+      const vp = scroller.viewport();
+      const top = scroller.topOf(el);
+      const maxScroll = top - TOP_MARGIN_PX;
+      const minScroll = top - vp + BOTTOM_MARGIN_PX;
+      if (maxScroll >= minScroll) eased = Math.min(Math.max(eased, minScroll), maxScroll);
       scroller.set(eased);
       lastFrame = t;
     };

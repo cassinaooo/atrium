@@ -26,8 +26,24 @@ function isReadingRoute(pathname: string): boolean {
 // prev/next, and a waveform seek bar (played = solid ink, unplayed = faded ink,
 // bronze seeker). Mounted by PlayerProvider; renders nothing until a queue is
 // active AND we're on the reading screen.
+// Snap a seek value to the nearest sentence-start time, so the scrubber moves in
+// sentence-aligned chunks. No snaps (other clip / non-reading audio) = free seek.
+function snapTo(v: number, snaps: number[]): number {
+  if (!snaps.length) return v;
+  let best = snaps[0];
+  let bestD = Math.abs(v - best);
+  for (const s of snaps) {
+    const d = Math.abs(v - s);
+    if (d < bestD) {
+      bestD = d;
+      best = s;
+    }
+  }
+  return best;
+}
+
 export default function MiniPlayer() {
-  const { state, toggle, seek, next, prev, canNext, canPrev } = usePlayer();
+  const { state, toggle, play, seek, next, prev, canNext, canPrev, seekSnaps, rendering } = usePlayer();
   const [drag, setDrag] = useState<number | null>(null);
   const pathname = usePathname();
 
@@ -82,7 +98,10 @@ export default function MiniPlayer() {
   const pct = hasDuration ? Math.min(100, Math.max(0, (sliderPos / state.duration) * 100)) : 0;
   const commit = () => {
     if (drag != null) {
-      seek(drag);
+      // Land on the sentence start and play from there (the seeker is also a
+      // play-from-here control). The reading highlight follows the new time.
+      seek(snapTo(drag, seekSnaps));
+      play();
       setDrag(null);
     }
   };
@@ -132,10 +151,15 @@ export default function MiniPlayer() {
 
       {/* Waveform seek bar: black played/faded-unplayed bars + a bronze seeker.
           A transparent range input overlays it for keyboard a11y + commit. */}
-      <div className="scrub" style={{ position: "relative" }}>
+      <div
+        className={rendering ? "scrub scrub-rendering" : "scrub"}
+        style={{ position: "relative" }}
+        data-testid="mini-scrub"
+      >
         {/* fill/knob positions are driven imperatively by the rAF loop above
             (read live audio time @60fps); the inline value is just the first
-            paint before rAF takes over. */}
+            paint before rAF takes over. While `rendering`, CSS hides the fill +
+            bronze knob and waves the bars dark-grey↔black until the timestamp lands. */}
         <div ref={fillRef} className="scrub-fill" style={{ width: `${pct}%` }} />
         <div ref={knobRef} className="scrub-knob" style={{ left: `${pct}%` }} />
         <input
@@ -145,8 +169,8 @@ export default function MiniPlayer() {
           max={hasDuration ? state.duration : 0}
           step={0.1}
           value={hasDuration ? sliderPos : 0}
-          disabled={!hasDuration}
-          onChange={(e) => setDrag(Number(e.target.value))}
+          disabled={!hasDuration || rendering}
+          onChange={(e) => setDrag(snapTo(Number(e.target.value), seekSnaps))}
           onPointerUp={commit}
           onKeyUp={commit}
           aria-label="Seek"
