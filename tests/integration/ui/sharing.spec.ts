@@ -115,13 +115,13 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
     ]);
   });
 
-  test("received cards show 'Shared by' first name", async ({ page }) => {
+  test("received cards show the 'from {first name}' attribution", async ({ page }) => {
     await page.goto("/shared");
     const cards = page.locator('[data-testid="shared-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
     await expect(cards).toHaveCount(2);
-    // Attribution shows only the first token of the name.
-    await expect(page.locator('[data-testid="shared-by"]').first()).toHaveText("Shared by Alice");
+    // Attribution shows only the first token of the name, in the card meta line.
+    await expect(page.locator('[data-testid="shared-by"]').first()).toHaveText("from Alice");
   });
 
   test("shared cards have no in-tab play button (accept first, then listen)", async ({ page }) => {
