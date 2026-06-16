@@ -224,6 +224,9 @@ export default function SnippetView({
     // Structured log (queryable in Sentry's logs dataset on preview/prod), not a
     // bare breadcrumb — breadcrumbs only surface attached to a captured event.
     trackEvent("seek.tap", {
+      // `info` is a single STRING so log explorers that only surface string
+      // attributes (e.g. the Sentry MCP) can read seg/sentence/target at a glance.
+      info: `seg=${seg} s=${sentence} frac=${(Math.round(frac * 100) / 100).toFixed(2)} target=${(frac * state.duration).toFixed(1)} dur=${state.duration.toFixed(1)} buf=${state.buffered.toFixed(1)} onSeg=${onThisSeg}`,
       seg,
       sentence,
       clip,
@@ -318,6 +321,7 @@ export default function SnippetView({
       if (ready) {
         const target = p.frac * s.duration;
         trackEvent("seek.resolved", {
+          info: `seg=${p.seg} s=${p.sentence} target=${target.toFixed(1)} dur=${s.duration.toFixed(1)} buf=${s.buffered.toFixed(1)} elapsed=${Math.round(elapsed)}ms${timedOut ? " TIMEDOUT" : ""}`,
           seg: p.seg,
           sentence: p.sentence,
           clip,
@@ -338,6 +342,7 @@ export default function SnippetView({
       // the failure is visible (this is the "never plays" class of bug).
       if (timedOut) {
         trackEvent("seek.timeout", {
+          info: `seg=${p.seg} s=${p.sentence} onSeg=${onSeg} dur=${s.duration.toFixed(1)} buf=${s.buffered.toFixed(1)} (never resolved in 12s)`,
           seg: p.seg,
           sentence: p.sentence,
           clip,
