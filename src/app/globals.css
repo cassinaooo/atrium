@@ -192,6 +192,8 @@ body {
 .list {
   display: flex;
   flex-direction: column;
+  /* breathing room above the first card (matches the card's 12px vertical pad) */
+  margin-top: 12px;
 }
 .card {
   position: relative;
@@ -203,16 +205,16 @@ body {
      (⋯ only) and a Passage row (play + ⋯) are exactly the same height. */
   align-items: stretch;
   /* One consistent row height for every card (Article OR Passage). The Passage's
-     stacked play+⋯ needs ~54px of vertical room; the height + tight vertical
-     padding below are tuned so a Passage row (two buttons) and an Article row
-     (one centred ⋯) come out the SAME height. The three columns stretch to it;
-     content distributes top↔bottom via space-between. */
-  min-height: 66px;
+     stacked play+⋯ needs ~54px of vertical room; with the 12px top/bottom
+     padding that lands the row at ~78px, and the min-height keeps an Article row
+     (one centred ⋯) the SAME height. The three columns stretch to it; content
+     distributes top↔bottom via space-between. */
+  min-height: 78px;
   background: transparent;
   border: none;
   border-bottom: 1px solid var(--rule-soft);
   border-radius: 0;
-  padding: 6px 2px;
+  padding: 12px 2px;
   transition: opacity 0.3s ease;
 }
 /* The thumbnail spans the full row height — its top aligns with the title/play,
