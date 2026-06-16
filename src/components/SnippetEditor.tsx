@@ -236,11 +236,15 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
         // <textarea>. The textarea keeps all real editing behaviour (caret,
         // selection, paste); the <pre> just paints the syntax colours.
         <div className="relative">
+          {/* The Prism-coloured <pre> carries the surface background + the visible
+              text; the <textarea> on top is TRANSPARENT (bg + text) so the overlay
+              shows through — only its caret + selection are visible. (An opaque
+              textarea bg would hide the overlay = white-on-white.) */}
           <pre
             aria-hidden="true"
             data-testid="snippet-md-highlight"
             className="snippet-md-highlight pointer-events-none absolute inset-0 m-0 overflow-hidden whitespace-pre-wrap break-words px-3 py-2 font-mono text-sm leading-5"
-            style={{ borderRadius: 2, border: "1px solid transparent", color: "var(--ink)" }}
+            style={{ borderRadius: 2, border: "1px solid var(--rule)", background: "var(--surface)", color: "var(--ink)" }}
             dangerouslySetInnerHTML={{ __html: highlightMarkdown(body) }}
           />
           <textarea
@@ -250,7 +254,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
             onPaste={handlePaste}
             spellCheck={false}
             data-testid="snippet-body-input"
-            style={{ minHeight: "18rem", borderRadius: 2, border: "1px solid var(--rule)", background: "var(--surface)", caretColor: "var(--ink)", color: "transparent" }}
+            style={{ minHeight: "18rem", borderRadius: 2, border: "1px solid transparent", background: "transparent", caretColor: "var(--ink)", color: "transparent" }}
             className="relative block w-full resize-none overflow-hidden whitespace-pre-wrap break-words px-3 py-2 font-mono text-sm leading-5 focus:outline-none"
           />
         </div>

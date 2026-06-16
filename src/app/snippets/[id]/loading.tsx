@@ -10,12 +10,8 @@ export default function Loading() {
       <header className="masthead">
         <div className="masthead-left">
           <BackButton />
-          <span className="masthead-brand">
-            <span className="wordmark" style={{ fontSize: 18 }}>
-              Atrium
-            </span>
-            <span className="dot" />
-            <span className="masthead-section">Passage</span>
+          <span className="wordmark" style={{ fontSize: 18, color: "var(--ink)" }}>
+            Passage
           </span>
         </div>
         <span aria-hidden />

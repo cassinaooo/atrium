@@ -32,7 +32,7 @@ export default async function AppHeader({
     <header className="masthead">
       <div className="masthead-left">
         {back && <BackButton />}
-        <MastheadTitle section={section} />
+        <MastheadTitle section={section} brand={!back} />
       </div>
       <UserMenu name={displayName} avatarUrl={avatarUrl} signOutAction={doSignOut} />
     </header>
