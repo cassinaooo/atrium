@@ -23,6 +23,7 @@ import {
   INITIAL_SEEK_RESOLVE,
   type SeekResolveState,
 } from "@/lib/sentence-seek";
+import { sentenceStartFraction } from "@/lib/sentence-split";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock } from "./atrium-icons";
 
@@ -232,6 +233,11 @@ export default function SnippetView({
   tapRef.current = (seg, e) => {
     const { index: sentence, text } = sentenceOf(e);
     const clip = segments[seg]?.audioVersion;
+    // The clicked sentence's START fraction within its paragraph (0..1). Known
+    // right now from the weights — the client has them for EVERY paragraph — even
+    // when the target clip's duration isn't loaded yet (the deferred case). ×
+    // duration = the start time in seconds.
+    const frac = sentenceStartFraction(wrapped?.[seg]?.weights ?? [], sentence);
     const playingThis = currentTrack?.groupId === snippet.id;
     if (playingThis && activeSegment === seg) {
       // Same paragraph that's playing: its duration is state.duration — seek now.
@@ -240,10 +246,10 @@ export default function SnippetView({
         seek(target);
         // Queryable (Sentry logs) — indices/timings/clip only; text stays local.
         trackEvent("seek.tap", {
-          info: seekInfo({ seg, sentence, target, duration: state.duration, clip }),
-          seg, sentence, target, deferred: false, clip: clip ?? null,
+          info: seekInfo({ seg, sentence, frac, target, duration: state.duration, clip }),
+          seg, sentence, frac, target, deferred: false, clip: clip ?? null,
         });
-        logSeek({ kind: "immediate", seg, sentence, clip, text, target, duration: state.duration });
+        logSeek({ kind: "immediate", seg, sentence, frac, clip, text, target, duration: state.duration });
         return;
       }
     }
@@ -256,10 +262,10 @@ export default function SnippetView({
     if (playingThis) goTo(seg);
     else if (tracks.length) playQueue(tracks, seg);
     trackEvent("seek.tap", {
-      info: seekInfo({ seg, sentence, clip }),
-      seg, sentence, deferred: true, clip: clip ?? null,
+      info: seekInfo({ seg, sentence, frac, clip }),
+      seg, sentence, frac, deferred: true, clip: clip ?? null,
     });
-    logSeek({ kind: "deferred", seg, sentence, clip, text });
+    logSeek({ kind: "deferred", seg, sentence, frac, clip, text });
   };
   const onTap = useCallback((seg: number, e: MouseEvent) => tapRef.current(seg, e), []);
 
