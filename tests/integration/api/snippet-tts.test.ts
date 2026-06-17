@@ -115,6 +115,24 @@ describe("GET /api/snippets/[id]/tts", () => {
     expect(buf.equals(cached)).toBe(true);
   });
 
+  it("advertises the clip's TRUE length via X-Audio-Duration (so seeks land right)", async () => {
+    // Minimal fMP4: moof > traf > trun(sample_count=1200) → 1200*1024/24000 = 51.2s.
+    const box = (type: string, payload: Buffer): Buffer => {
+      const b = Buffer.alloc(8 + payload.length);
+      b.writeUInt32BE(b.length, 0);
+      b.write(type, 4, "latin1");
+      payload.copy(b, 8);
+      return b;
+    };
+    const trunPayload = Buffer.alloc(8); // version/flags(4) + sample_count(4)
+    trunPayload.writeUInt32BE(1200, 4);
+    const fmp4 = box("moof", box("traf", box("trun", trunPayload)));
+    vi.mocked(getCachedAudio).mockResolvedValueOnce(fmp4);
+
+    const res = await GET(ttsReq(), CTX);
+    expect(res.headers.get("x-audio-duration")).toBe(((1200 * 1024) / 24000).toFixed(3)); // "51.200"
+  });
+
   it("native client (?buffered=1) miss: synthesizes a buffered clip, no stream", async () => {
     const res = await GET(new Request(`http://localhost:3000/api/snippets/${ID}/tts?buffered=1`), CTX);
     expect(res.status).toBe(200);
