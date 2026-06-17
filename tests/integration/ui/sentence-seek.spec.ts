@@ -168,6 +168,80 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
       .toBe(lastIdx);
   });
 
+  test("dragging the scrubber snaps to sentences and previews the dragged sentence (decoupled from the playhead)", async ({
+    page,
+    uid,
+  }) => {
+    const id = await insert(uid, {
+      title: "Lighthouse",
+      body_markdown:
+        "The old lighthouse stood at the edge of the cliff. For a century it had guided ships past the rocks. Its keeper climbed the stairs each evening. He trusted the light more than people.",
+      position: 1,
+    });
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
+    });
+
+    await page.goto(`/snippets/${id}`);
+    await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
+    const sentences = page.locator('[data-testid="seg-0"] [data-sentence]');
+    await expect.poll(() => sentences.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
+
+    await page.getByTestId("snippet-play").click();
+    await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+    await page.waitForFunction(() => {
+      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+      return !!a && Number.isFinite(a.duration) && a.duration > 0;
+    });
+    // PAUSE near the start so the PLAYHEAD stays at sentence 0 — then dragging to a
+    // later sentence proves the preview is decoupled from where playback is.
+    await page.waitForTimeout(400);
+    await page.evaluate(() =>
+      (document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement).pause()
+    );
+
+    // The snap time of sentence 2 (weights from the rendered spans × duration),
+    // matching sentenceSnapSeconds — what the scrubber should snap to.
+    const snap2 = await page.evaluate(() => {
+      const spans = Array.from(document.querySelectorAll('[data-testid="seg-0"] [data-sentence]'));
+      const byIdx = new Map<number, string>();
+      for (const s of spans) {
+        const i = Number((s as HTMLElement).dataset.sentence);
+        byIdx.set(i, (byIdx.get(i) ?? "") + (s.textContent ?? ""));
+      }
+      const weights = Array.from(byIdx.keys()).sort((a, b) => a - b).map((i) =>
+        Math.max(1, (byIdx.get(i) ?? "").trim().length)
+      );
+      const total = weights.reduce((a, b) => a + b, 0) || 1;
+      let acc = 0;
+      const starts = weights.map((w) => {
+        const f = acc / total;
+        acc += w;
+        return f;
+      });
+      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement;
+      return starts[2] * a.duration;
+    });
+
+    // Drag the range input to ~sentence 2's snap (React-controlled: native value
+    // setter + an `input` event). Slightly past the snap so onChange definitely fires.
+    await page.evaluate((v) => {
+      const input = document.querySelector('[data-testid="mini-seek"]') as HTMLInputElement;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(input, String(v + 0.01));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }, snap2);
+
+    // The reading view lights up the sentence UNDER THE SCRUBBER (2), even though
+    // the playhead is paused back at sentence 0.
+    const active = page.locator('[data-testid="seg-0"] [data-active-sentence="true"]');
+    await expect
+      .poll(async () => Number((await active.first().getAttribute("data-sentence")) ?? "-1"), {
+        timeout: 8_000,
+      })
+      .toBe(2);
+  });
+
   test("a NOT-READY tap pins the highlight + shows 'rendering', then lands when ready (newest tap wins)", async ({
     page,
     uid,

@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   seekTargetSeconds,
+  sentenceSnapSeconds,
+  nearestSnap,
+  nearestSnapIndex,
   evalSeekResolve,
   INITIAL_SEEK_RESOLVE,
   type SeekResolveState,
@@ -38,6 +41,35 @@ describe("seekTargetSeconds", () => {
   it("never lands exactly on the clip end", () => {
     // A degenerate single-sentence paragraph at the very end still starts at 0.
     expect(seekTargetSeconds([1], 0, 50)).toBe(0);
+  });
+});
+
+describe("sentenceSnapSeconds", () => {
+  it("maps each sentence start fraction onto seconds (begins at 0)", () => {
+    expect(sentenceSnapSeconds([3, 1], 100)).toEqual([0, 75]);
+    expect(sentenceSnapSeconds([1, 1, 1, 1], 100)).toEqual([0, 25, 50, 75]);
+  });
+  it("empty for an unusable duration", () => {
+    expect(sentenceSnapSeconds([3, 1], 0)).toEqual([]);
+    expect(sentenceSnapSeconds([3, 1], NaN)).toEqual([]);
+  });
+});
+
+describe("nearestSnap / nearestSnapIndex", () => {
+  const snaps = [0, 25, 50, 75];
+  it("snaps a free position to the nearest chapter stop", () => {
+    expect(nearestSnap(snaps, 30)).toBe(25);
+    expect(nearestSnap(snaps, 60)).toBe(50);
+    expect(nearestSnap(snaps, 99)).toBe(75);
+    expect(nearestSnapIndex(snaps, 30)).toBe(1);
+    expect(nearestSnapIndex(snaps, 99)).toBe(3);
+  });
+  it("ties resolve to the lower index", () => {
+    expect(nearestSnapIndex(snaps, 37.5)).toBe(1); // exactly between 25 and 50
+  });
+  it("no snaps → passthrough / -1", () => {
+    expect(nearestSnap([], 42)).toBe(42);
+    expect(nearestSnapIndex([], 42)).toBe(-1);
   });
 });
 

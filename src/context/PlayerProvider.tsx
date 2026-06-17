@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useReducer, useRef } from "react";
+import { createContext, useContext, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import {
   playerReducer,
   initialPlayerState,
@@ -35,6 +35,13 @@ interface PlayerContextValue {
   // Ease the volume to `to` (0..1) over `ms` — the sentence-seek "rendering" wait
   // fades the sound DOWN while a tapped clip synthesizes and back UP on resume.
   fade: (to: number, ms: number) => void;
+  // Two-way scrubber↔text seam. The reading view publishes the current clip's
+  // sentence-start times (`snaps`) so the MiniPlayer can snap the drag to sentence
+  // boundaries; the MiniPlayer publishes the snapped sentence index while dragging
+  // (`previewSentence`) so the reading view can light it up + scroll to it. Both
+  // partial-merge through setSeekUi.
+  seekUi: { snaps: number[]; previewSentence: number | null };
+  setSeekUi: (partial: Partial<{ snaps: number[]; previewSentence: number | null }>) => void;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -72,6 +79,17 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // engine-driven advance (onTrackChange — already in sync) apart from a
   // user-driven jump (next/prev/tap — needs the engine to seek/rebuild).
   const engineIndexRef = useRef(0);
+
+  // Two-way scrubber↔text state (see PlayerContextValue.seekUi).
+  const [seekUi, setSeekUiState] = useState<{ snaps: number[]; previewSentence: number | null }>({
+    snaps: [],
+    previewSentence: null,
+  });
+  const setSeekUi = useCallback(
+    (partial: Partial<{ snaps: number[]; previewSentence: number | null }>) =>
+      setSeekUiState((prev) => ({ ...prev, ...partial })),
+    []
+  );
 
   // Attach the engine to the shared element once (client-only).
   useEffect(() => {
@@ -218,6 +236,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     goTo: (index) => dispatch({ type: "GO_TO", index }),
     seek: (seconds) => engineRef.current?.seek(seconds),
     fade: (to, ms) => engineRef.current?.fade(to, ms),
+    seekUi,
+    setSeekUi,
   };
 
   return (
