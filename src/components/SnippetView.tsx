@@ -24,6 +24,7 @@ import {
   type SeekResolveState,
 } from "@/lib/sentence-seek";
 import { sentenceStartFraction } from "@/lib/sentence-split";
+import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock } from "./atrium-icons";
 
@@ -277,55 +278,70 @@ export default function SnippetView({
   // grows toward the real length, so resolving early would seek to frac × a tiny
   // duration ≈ the paragraph start (the "tapped sentence 2, played from 0" bug). A
   // 12s watchdog force-resolves so a wedged stream can't hang the UI forever.
-  const seekStateRef = useRef({ duration: state.duration, buffered: state.buffered, activeSegment });
-  seekStateRef.current = { duration: state.duration, buffered: state.buffered, activeSegment };
+  const seekStateRef = useRef({ duration: state.duration, durationFinal: state.durationFinal, buffered: state.buffered, activeSegment });
+  seekStateRef.current = { duration: state.duration, durationFinal: state.durationFinal, buffered: state.buffered, activeSegment };
   useEffect(() => {
     if (!pendingSeek) return;
     const startedAt = performance.now();
+    const w = wrapped?.[pendingSeek.seg]?.weights ?? [];
+    const clip = segments[pendingSeek.seg]?.audioVersion;
     let resolve: SeekResolveState = INITIAL_SEEK_RESOLVE;
-    const land = (reason: "ready" | "timeout") => {
-      const w = wrapped?.[pendingSeek.seg]?.weights ?? [];
-      const dur = seekStateRef.current.duration;
+    let trackActiveSince: number | null = null;
+    // Char-estimate of the FULL clip length (chars / ~15-per-sec, the same model
+    // the highlight uses), for when no trustworthy length is available yet.
+    const estDur = () => effectiveDuration(NaN, w);
+
+    const land = (event: "resolved" | "timeout", dur: number, estimated: boolean) => {
       const buffered = seekStateRef.current.buffered;
       const target = seekTargetSeconds(w, pendingSeek.sentence, dur) ?? 0;
-      const clip = segments[pendingSeek.seg]?.audioVersion;
       const elapsedMs = performance.now() - startedAt;
       seek(target);
       resumePlayback();
       fade(1, 350); // ease the sound back up
       const common = { seg: pendingSeek.seg, sentence: pendingSeek.sentence, target, duration: dur, buffered };
-      if (reason === "timeout") {
-        trackEvent("seek.timeout", { info: seekInfo({ ...common, elapsedMs, clip }), ...common, elapsedMs, clip: clip ?? null });
-        logSeek({ kind: "timeout", clip, ...common, elapsedMs });
+      const info = seekInfo({ ...common, elapsedMs, clip }) + (estimated ? " est=1" : "");
+      trackEvent(event === "timeout" ? "seek.timeout" : "seek.resolved", {
+        info, ...common, elapsedMs, estimated, clip: clip ?? null,
+      });
+      logSeek({ kind: event === "timeout" ? "timeout" : "resolved", clip, ...common, elapsedMs });
+      if (event === "timeout") {
         captureError(new Error("sentence_seek.timeout"), {
-          context: "sentence-seek",
-          seg: pendingSeek.seg,
-          sentence: pendingSeek.sentence,
-          duration: dur,
+          context: "sentence-seek", seg: pendingSeek.seg, sentence: pendingSeek.sentence, duration: dur,
         });
-      } else {
-        trackEvent("seek.resolved", { info: seekInfo({ ...common, elapsedMs, clip }), ...common, elapsedMs, clip: clip ?? null });
-        logSeek({ kind: "resolved", clip, ...common, elapsedMs });
       }
       setPendingSeek(null);
     };
+
     const id = setInterval(() => {
       const s = seekStateRef.current;
-      if (performance.now() - startedAt > 12_000) {
+      const now = performance.now();
+      if (now - startedAt > 12_000) {
+        // Hard cap: a wedged stream. Land on the best length we have.
         clearInterval(id);
-        land("timeout");
+        land("timeout", s.durationFinal ? s.duration : estDur(), !s.durationFinal);
         return;
       }
       if (s.activeSegment !== pendingSeek.seg) return; // wait for the target track
-      const r = evalSeekResolve(resolve, {
-        duration: s.duration,
-        buffered: s.buffered,
-        now: performance.now(),
-      });
-      resolve = r.next;
-      if (r.resolved) {
+      trackActiveSince ??= now;
+      if (s.durationFinal) {
+        // TRUSTWORTHY length (server header / known boundary / endOfStream): land
+        // EXACTLY once the target is buffered. Never resolve on a provisional,
+        // still-growing bufferedEnd — that landed a tapped LAST sentence in the
+        // middle of a cold 53s clip (dur read 24s).
+        const r = evalSeekResolve(resolve, { duration: s.duration, buffered: s.buffered, now });
+        resolve = r.next;
+        if (r.resolved) {
+          clearInterval(id);
+          land("resolved", s.duration, false);
+        }
+      } else if (now - trackActiveSince > 1500) {
+        // No trustworthy length yet (cold stream — the duration only finalizes
+        // after the whole clip streams). Rather than wait that out, land on the
+        // char ESTIMATE of the FULL length so we hit the right neighborhood now;
+        // the seek buffers in. ±~15% (an adjacent sentence at worst) beats both
+        // "wildly early" and a multi-second wait.
         clearInterval(id);
-        land("ready");
+        land("resolved", estDur(), true);
       }
     }, 120);
     return () => clearInterval(id);

@@ -12,7 +12,7 @@
 // pull and verify against its waveform (scripts/audio-boundaries.mjs).
 
 export interface SeekRecord {
-  kind: "tap" | "immediate" | "deferred" | "resolved" | "timeout" | "scrub-commit";
+  kind: "tap" | "immediate" | "deferred" | "resolved" | "timeout" | "scrub-touch" | "scrub-drag" | "scrub-commit";
   seg: number; // paragraph index
   sentence: number; // sentence index within the paragraph
   frac?: number; // the clicked sentence's START fraction within the clip (0..1) —
@@ -56,6 +56,7 @@ export function logSeek(rec: SeekRecord): void {
 export function seekInfo(rec: {
   seg: number;
   sentence: number;
+  phase?: string; // scrubber gesture phase (touch|drag|release), when applicable
   frac?: number;
   target?: number;
   duration?: number;
@@ -64,6 +65,7 @@ export function seekInfo(rec: {
   clip?: string;
 }): string {
   const parts = [`seg=${rec.seg}`, `s=${rec.sentence}`];
+  if (rec.phase) parts.push(`phase=${rec.phase}`);
   // Always-available start indicator (0..1): where the clicked sentence begins in
   // the clip. × duration = start seconds (also logged as `target` once known).
   if (rec.frac != null) parts.push(`frac=${rec.frac.toFixed(3)}`);

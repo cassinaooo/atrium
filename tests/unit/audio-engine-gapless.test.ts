@@ -319,8 +319,39 @@ describe("audio-engine — gapless MSE strategy", () => {
 
     el.currentTime = 0.1; // inside clip 0
     el.emit("timeupdate");
-    const [, duration] = cb.onTime.mock.calls.at(-1)!;
+    const [, duration, durationFinal] = cb.onTime.mock.calls.at(-1)!;
     expect(duration).toBeCloseTo(142.5, 3);
+    expect(durationFinal).toBe(true); // a server length is trustworthy immediately
+  });
+
+  it("reports durationFinal=FALSE for a streaming clip with no known length (the seek-on-plateau guard)", async () => {
+    // Clip 'a' delivers one chunk then HANGS — so its fetch never completes, its
+    // successor never appends (no next boundary), there's no header, and
+    // el.duration stays NaN. clipDuration then falls back to the live bufferedEnd:
+    // a PROVISIONAL value that a deferred seek must NOT treat as final.
+    const hang = new Promise<{ done: boolean; value?: Uint8Array }>(() => {});
+    global.fetch = vi.fn(() => {
+      let sent = false;
+      const body = {
+        getReader: () => ({
+          read: () => (sent ? hang : ((sent = true), Promise.resolve({ done: false, value: new Uint8Array(50) }))),
+        }),
+      };
+      return Promise.resolve({ ok: true, body, headers: { get: () => null } } as unknown as Response);
+    }) as unknown as typeof fetch;
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+
+    el.currentTime = 0.1;
+    el.emit("timeupdate");
+    const [, duration, durationFinal] = cb.onTime.mock.calls.at(-1)!;
+    expect(durationFinal).toBe(false); // provisional bufferedEnd — not final
+    expect(Number.isFinite(duration)).toBe(true); // but never NaN (scrubber stays alive)
   });
 
   it("fade() sets the element volume instantly when ms<=0 and clamps to [0,1]", async () => {

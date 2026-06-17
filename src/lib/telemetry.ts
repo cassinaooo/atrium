@@ -65,6 +65,9 @@ export type TelemetryEvent =
   | "seek.tap"
   | "seek.resolved"
   | "seek.timeout"
+  // Scrubber gesture lifecycle (phase=touch|drag|release in props/info), with the
+  // sentence under the seeker — so a drag-seek is replayable like a text tap.
+  | "seek.scrub"
   // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
   | "app.launched"
   | "app.installed"

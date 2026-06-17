@@ -19,7 +19,13 @@ import type { QueueTrack } from "./snippet-audio";
 //     whole queue up front, so it needs no separate prefetch).
 
 export interface EngineCallbacks {
-  onTime(currentTime: number, duration: number): void;
+  // `durationFinal` is true when `duration` came from a TRUSTWORTHY source (the
+  // server's X-Audio-Duration, a known next-clip boundary, or el.duration after
+  // endOfStream) — vs a provisional live `bufferedEnd` estimate that can plateau
+  // mid-stream. A deferred sentence-seek must not resolve until it's true, or it
+  // can land against a partial duration (the "tapped the last sentence, played a
+  // middle one" bug on a cold stream).
+  onTime(currentTime: number, duration: number, durationFinal: boolean): void;
   onBuffered(end: number): void;
   onEnded(): void;
   onPlaying(): void;
@@ -211,14 +217,15 @@ class Engine implements AudioEngine {
         this.cb?.onTrackChange?.(queueIndex);
       }
       const start = this.gap.clipStarts[k];
-      this.cb?.onTime(Math.max(0, t - start), this.clipDuration(k));
+      this.cb?.onTime(Math.max(0, t - start), this.clipDuration(k), this.isClipDurationFinal(k));
       // Re-drive the append pump as playback drains the buffer: when forward-buffer
       // back-pressure has paused appends, no updateend fires, so timeupdate is the
       // only thing that resumes feeding once we're back under MAX_BUFFER_AHEAD.
       this.pump();
       return;
     }
-    this.cb?.onTime(this.el.currentTime, this.el.duration);
+    // Native: el.duration is the clip's real length once metadata/Range loads.
+    this.cb?.onTime(this.el.currentTime, this.el.duration, Number.isFinite(this.el.duration));
   };
   private onProgress = () => {
     if (!this.el) return;
@@ -560,6 +567,18 @@ class Engine implements AudioEngine {
     if (Number.isFinite(total)) return Math.max(0, total - start);
     const buffered = g.sb ? bufferedEnd(g.sb) : NaN;
     return Number.isFinite(buffered) ? Math.max(0, buffered - start) : NaN;
+  }
+
+  // Whether clipDuration(k) is FINAL (a trustworthy length) vs a provisional live
+  // `bufferedEnd` estimate that can still grow. Mirrors clipDuration's source
+  // order: server header, a known next boundary, or el.duration after endOfStream
+  // are final; the bufferedEnd fallback is NOT. A deferred sentence-seek waits for
+  // this before landing so it can't resolve against a mid-stream plateau.
+  private isClipDurationFinal(k: number): boolean {
+    const g = this.gap!;
+    if (g.clipDur[k] != null && g.clipDur[k] > 0) return true; // X-Audio-Duration
+    if (g.clipStarts[k + 1] != null) return true; // next clip's start is known
+    return Number.isFinite(this.el?.duration); // endOfStream landed the real total
   }
 
   private teardownSource(): void {

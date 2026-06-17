@@ -5,6 +5,8 @@ import { usePathname } from "next/navigation";
 import { usePlayer } from "@/context/PlayerProvider";
 import { currentPosition, formatPlayerStatus } from "@/lib/player-status";
 import { nearestSnap, nearestSnapIndex } from "@/lib/sentence-seek";
+import { trackEvent } from "@/lib/telemetry";
+import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { Play, Pause, Prev, Next } from "./atrium-icons";
 
 function fmt(s: number): string {
@@ -41,6 +43,7 @@ export default function MiniPlayer() {
   const fillRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<number | null>(null);
+  const lastScrubIdx = useRef<number>(-1); // last sentence logged during a drag (dedupe)
   const sampleRef = useRef({ time: 0, at: 0 });
   const durRef = useRef(0);
   const playingRef = useRef(false);
@@ -85,17 +88,63 @@ export default function MiniPlayer() {
   // the current clip's sentence-start times the reading view published, and tell
   // the reading view which sentence is under the scrubber so it can light it up.
   const snaps = seekUi.snaps;
+  // Instrument the scrubber gesture (touch → drag → release) with the sentence
+  // under the seeker, so a drag-seek is replayable like a text tap. seg + the clip
+  // hash come from the current track (the hash is the URL's ?v= cache token);
+  // sentence text goes to the local log only, never Sentry.
+  const scrubLog = (phase: "touch" | "drag" | "release", sentence: number, targetSec: number) => {
+    if (sentence < 0) return; // no sentence data (non-snippet audio) — nothing to map
+    const tr = state.tracks[state.currentIndex];
+    const seg = tr?.segmentIndex ?? -1;
+    let clip: string | undefined;
+    try {
+      clip = new URL(tr!.url, location.href).searchParams.get("v") ?? undefined;
+    } catch {
+      /* relative URL parse guard */
+    }
+    const frac = state.duration > 0 ? targetSec / state.duration : undefined;
+    const common = { seg, sentence, phase, target: targetSec, duration: state.duration, frac };
+    trackEvent("seek.scrub", { info: seekInfo({ ...common, clip }), ...common, clip: clip ?? null });
+    let text: string | undefined;
+    try {
+      text =
+        document.querySelector(`[data-testid="seg-${seg}"] [data-sentence="${sentence}"]`)?.textContent?.trim() ||
+        undefined;
+    } catch {
+      /* DOM query guard */
+    }
+    logSeek({
+      kind: phase === "touch" ? "scrub-touch" : phase === "drag" ? "scrub-drag" : "scrub-commit",
+      seg, sentence, frac, clip, text, target: targetSec, duration: state.duration,
+    });
+  };
+
+  const scrubStart = () => {
+    if (!snaps.length) return;
+    const i = nearestSnapIndex(snaps, state.currentTime);
+    lastScrubIdx.current = i;
+    scrubLog("touch", i, snaps[i] ?? state.currentTime);
+  };
   const onDrag = (raw: number) => {
     const snapped = snaps.length ? nearestSnap(snaps, raw) : raw;
     setDrag(snapped);
-    setSeekUi({ previewSentence: snaps.length ? nearestSnapIndex(snaps, raw) : null });
+    const i = snaps.length ? nearestSnapIndex(snaps, raw) : null;
+    setSeekUi({ previewSentence: i });
+    // Log a drag step only when the snapped sentence CHANGES — bounds it to ~one
+    // event per sentence crossed, not per pixel.
+    if (i != null && i !== lastScrubIdx.current) {
+      lastScrubIdx.current = i;
+      scrubLog("drag", i, snapped);
+    }
   };
   const commit = () => {
     if (drag != null) {
+      if (snaps.length) scrubLog("release", nearestSnapIndex(snaps, drag), drag);
       seek(drag);
       play(); // "let go, and it reads from there"
       setDrag(null);
     }
+    lastScrubIdx.current = -1;
     setSeekUi({ previewSentence: null });
   };
 
@@ -158,6 +207,7 @@ export default function MiniPlayer() {
           step={0.1}
           value={hasDuration ? sliderPos : 0}
           disabled={!hasDuration}
+          onPointerDown={scrubStart}
           onChange={(e) => onDrag(Number(e.target.value))}
           onPointerUp={commit}
           onKeyUp={commit}
