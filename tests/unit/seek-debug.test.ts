@@ -7,8 +7,11 @@ type WithLog = Window & typeof globalThis & { __seekLog?: unknown[] };
 describe("seekInfo (packed string for the Sentry log)", () => {
   it("packs the key values into ONE string (the MCP only reads string attrs)", () => {
     expect(
-      seekInfo({ seg: 2, sentence: 6, target: 86.04, duration: 139.2, buffered: 140, elapsedMs: 1900, clip: "abc123" })
-    ).toBe("seg=2 s=6 target=86.0 dur=139 buf=140 elapsed=1900ms clip=abc123");
+      seekInfo({ seg: 2, sentence: 6, frac: 0.618, target: 86.04, duration: 139.2, buffered: 140, elapsedMs: 1900, clip: "abc123" })
+    ).toBe("seg=2 s=6 frac=0.618 target=86.0 dur=139 buf=140 elapsed=1900ms clip=abc123");
+  });
+  it("includes the start fraction even when the target seconds aren't known yet (deferred tap)", () => {
+    expect(seekInfo({ seg: 3, sentence: 4, frac: 0.25, clip: "h" })).toBe("seg=3 s=4 frac=0.250 clip=h");
   });
   it("omits absent fields", () => {
     expect(seekInfo({ seg: 0, sentence: 0 })).toBe("seg=0 s=0");

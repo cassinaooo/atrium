@@ -15,6 +15,9 @@ export interface SeekRecord {
   kind: "tap" | "immediate" | "deferred" | "resolved" | "timeout" | "scrub-commit";
   seg: number; // paragraph index
   sentence: number; // sentence index within the paragraph
+  frac?: number; // the clicked sentence's START fraction within the clip (0..1) —
+  // known AT TAP TIME (from the paragraph's sentence weights) even before the
+  // clip's duration is; × duration = the start time in seconds.
   clip?: string; // segments[seg].audioVersion → Supabase Storage object key
   text?: string; // the tapped sentence's text (LOCAL ONLY — never sent to Sentry)
   target?: number; // the computed seek target (s)
@@ -53,6 +56,7 @@ export function logSeek(rec: SeekRecord): void {
 export function seekInfo(rec: {
   seg: number;
   sentence: number;
+  frac?: number;
   target?: number;
   duration?: number;
   buffered?: number;
@@ -60,6 +64,9 @@ export function seekInfo(rec: {
   clip?: string;
 }): string {
   const parts = [`seg=${rec.seg}`, `s=${rec.sentence}`];
+  // Always-available start indicator (0..1): where the clicked sentence begins in
+  // the clip. × duration = start seconds (also logged as `target` once known).
+  if (rec.frac != null) parts.push(`frac=${rec.frac.toFixed(3)}`);
   if (rec.target != null) parts.push(`target=${rec.target.toFixed(1)}`);
   if (rec.duration != null) parts.push(`dur=${Math.round(rec.duration)}`);
   if (rec.buffered != null) parts.push(`buf=${Math.round(rec.buffered)}`);
