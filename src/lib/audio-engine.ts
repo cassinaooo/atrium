@@ -75,6 +75,10 @@ export interface AudioEngine {
   play(): void;
   pause(): void;
   seek(seconds: number): void;
+  // The element's CURRENT per-clip playback time (s). Lets a seek caller read where
+  // playback ACTUALLY landed (vs the intended target) — e.g. to detect a clamp when
+  // a seek targeted unbuffered audio. 0 when not ready.
+  currentClipTime(): number;
   // Ramp the element volume to `to` (0..1) over `ms` (rAF). ms<=0 sets it
   // instantly. Used by the sentence-seek "rendering" wait to ease the sound DOWN
   // while a tapped clip synthesizes (instead of a hard cut) and back UP on resume.
@@ -645,6 +649,19 @@ class Engine implements AudioEngine {
       this.warmAhead(this.gap.baseIndex + k);
       this.pump();
     }
+  }
+
+  // Current per-clip playback time — the timeline playhead mapped back into the
+  // current clip (gapless), or el.currentTime (native). Used to log where a seek
+  // ACTUALLY landed vs the intended target (a clamp shows up as actual≪target).
+  currentClipTime(): number {
+    if (!this.el) return 0;
+    if (this.gap) {
+      const t = this.el.currentTime;
+      const k = this.localClip(t);
+      return Math.max(0, t - (this.gap.clipStarts[k] ?? 0));
+    }
+    return this.el.currentTime;
   }
 
   prefetch(url: string | null): void {

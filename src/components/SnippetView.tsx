@@ -70,7 +70,7 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, seekUi, setSeekUi } =
+  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, clipTime, seekUi, setSeekUi } =
     usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
@@ -296,6 +296,7 @@ export default function SnippetView({
     const clip = segments[pendingSeek.seg]?.audioVersion;
     let resolve: SeekResolveState = INITIAL_SEEK_RESOLVE;
     let trackActiveSince: number | null = null;
+    let landLogT: ReturnType<typeof setTimeout> | null = null;
     // Char-estimate of the FULL clip length (chars / ~15-per-sec, the same model
     // the highlight uses), for when no trustworthy length is available yet.
     const estDur = () => effectiveDuration(NaN, w);
@@ -305,28 +306,54 @@ export default function SnippetView({
       const cached = seekStateRef.current.cached;
       const target = seekTargetSeconds(w, pendingSeek.sentence, dur) ?? 0;
       const elapsedMs = performance.now() - startedAt;
-      seek(target);
+      // Never seek PAST the buffered region — seeking into unbuffered MSE audio
+      // clamps to ~0 and plays from the start (observed at the watchdog on a cold
+      // far seek: target 99s, only 35s buffered → played from the beginning). Land
+      // at the furthest buffered point instead; `capped` flags that we couldn't
+      // reach the intended sentence (the clip hadn't streamed that far yet).
+      const reachable = Math.max(0, buffered - 0.3);
+      const capped = target > reachable && buffered > 0;
+      const seekTo = capped ? reachable : target;
+      seek(seekTo);
       resumePlayback();
       fade(1, 350); // ease the sound back up
-      const common = { seg: pendingSeek.seg, sentence: pendingSeek.sentence, target, duration: dur, buffered, cached };
-      const info = seekInfo({ ...common, elapsedMs, clip }) + (estimated ? " est=1" : "");
-      trackEvent(event === "timeout" ? "seek.timeout" : "seek.resolved", {
-        info, ...common, elapsedMs, estimated, clip: clip ?? null,
-      });
-      logSeek({ kind: event === "timeout" ? "timeout" : "resolved", clip, ...common, elapsedMs });
-      if (event === "timeout") {
-        captureError(new Error("sentence_seek.timeout"), {
-          context: "sentence-seek", seg: pendingSeek.seg, sentence: pendingSeek.sentence, duration: dur,
-        });
-      }
       setPendingSeek(null);
+      // Log AFTER the seek/clamp settles, with where playback ACTUALLY landed — so a
+      // clamp/cap is unambiguous in telemetry (actual << target), not inferred.
+      landLogT = setTimeout(() => {
+        const actual = clipTime();
+        const common = { seg: pendingSeek.seg, sentence: pendingSeek.sentence, target, actual, duration: dur, buffered, cached };
+        const info =
+          seekInfo({ ...common, elapsedMs, clip }) + (estimated ? " est=1" : "") + (capped ? " capped=1" : "");
+        trackEvent(event === "timeout" ? "seek.timeout" : "seek.resolved", {
+          info, ...common, elapsedMs, estimated, capped, clip: clip ?? null,
+        });
+        logSeek({ kind: event === "timeout" ? "timeout" : "resolved", clip, ...common, elapsedMs });
+        if (event === "timeout") {
+          captureError(new Error("sentence_seek.timeout"), {
+            context: "sentence-seek", seg: pendingSeek.seg, sentence: pendingSeek.sentence, duration: dur, target, actual,
+          });
+        }
+      }, 250);
     };
 
+    let lastBuf = 0;
+    let lastProgressAt = startedAt;
     const id = setInterval(() => {
       const s = seekStateRef.current;
       const now = performance.now();
-      if (now - startedAt > 12_000) {
-        // Hard cap: a wedged stream. Land on the best length we have.
+      // Reaching a FAR target in a long cold clip needs the stream to buffer up to
+      // it (~target/3.5 s) — far longer than a flat 12s. So don't bail on a fixed
+      // timeout: keep waiting (the "rendering" state is honest) as long as the
+      // buffer is still GROWING toward the target. Only give up if the stream
+      // genuinely WEDGES (no progress for STALL_MS) or hits a hard ceiling — then
+      // land() caps the seek to the buffered end so it can't clamp to the start.
+      if (s.buffered > lastBuf + 0.5) {
+        lastBuf = s.buffered;
+        lastProgressAt = now;
+      }
+      const wedged = now - lastProgressAt > 8_000 && !s.durationFinal;
+      if (wedged || now - startedAt > 60_000) {
         clearInterval(id);
         land("timeout", s.durationFinal ? s.duration : estDur(), !s.durationFinal);
         return;
@@ -360,7 +387,10 @@ export default function SnippetView({
         }
       }
     }, 120);
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      if (landLogT) clearTimeout(landLogT);
+    };
     // pendingSeek identity (a new tap) restarts the resolver; seek/play/fade are
     // stable context callbacks. wrapped is read fresh via closure at land() time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
