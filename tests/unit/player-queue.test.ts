@@ -32,7 +32,7 @@ describe("playerReducer", () => {
 
   it("NEXT advances and resets per-track fields; stops at the last track", () => {
     let s = queued(0);
-    s = playerReducer(s, { type: "TIME", currentTime: 5, duration: 10, durationFinal: true });
+    s = playerReducer(s, { type: "TIME", currentTime: 5, duration: 10, durationFinal: true, cached: true });
     s = playerReducer(s, { type: "NEXT" });
     expect(s.currentIndex).toBe(1);
     expect(s.currentTime).toBe(0);
@@ -61,18 +61,21 @@ describe("playerReducer", () => {
   });
 
   it("TIME updates clock, durationFinal, and flips loading -> ready", () => {
-    const s = playerReducer(queued(0), { type: "TIME", currentTime: 2, duration: 8, durationFinal: true });
+    const s = playerReducer(queued(0), { type: "TIME", currentTime: 2, duration: 8, durationFinal: true, cached: true });
     expect(s.currentTime).toBe(2);
     expect(s.duration).toBe(8);
     expect(s.durationFinal).toBe(true);
+    expect(s.cached).toBe(true);
     expect(s.status).toBe("ready");
   });
 
-  it("startTrack (NEXT/GO_TO/TRACK_CHANGED) resets durationFinal to false", () => {
-    const s = playerReducer(queued(0), { type: "TIME", currentTime: 2, duration: 8, durationFinal: true });
-    expect(playerReducer(s, { type: "NEXT" }).durationFinal).toBe(false);
-    expect(playerReducer(s, { type: "GO_TO", index: 1 }).durationFinal).toBe(false);
-    expect(playerReducer(s, { type: "TRACK_CHANGED", index: 1 }).durationFinal).toBe(false);
+  it("startTrack (NEXT/GO_TO/TRACK_CHANGED) resets durationFinal + cached to false", () => {
+    const s = playerReducer(queued(0), { type: "TIME", currentTime: 2, duration: 8, durationFinal: true, cached: true });
+    for (const a of [{ type: "NEXT" }, { type: "GO_TO", index: 1 }, { type: "TRACK_CHANGED", index: 1 }] as const) {
+      const next = playerReducer(s, a);
+      expect(next.durationFinal).toBe(false);
+      expect(next.cached).toBe(false);
+    }
   });
 
   it("PLAY/PAUSE toggle isPlaying (PLAY is a no-op with no queue)", () => {

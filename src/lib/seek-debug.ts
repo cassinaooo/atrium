@@ -62,10 +62,12 @@ export function seekInfo(rec: {
   duration?: number;
   buffered?: number;
   elapsedMs?: number;
+  cached?: boolean; // served from a complete buffer (cache hit) vs a cold stream
   clip?: string;
 }): string {
   const parts = [`seg=${rec.seg}`, `s=${rec.sentence}`];
   if (rec.phase) parts.push(`phase=${rec.phase}`);
+  if (rec.cached != null) parts.push(`cache=${rec.cached ? "hit" : "cold"}`);
   // Always-available start indicator (0..1): where the clicked sentence begins in
   // the clip. × duration = start seconds (also logged as `target` once known).
   if (rec.frac != null) parts.push(`frac=${rec.frac.toFixed(3)}`);

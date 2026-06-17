@@ -13,6 +13,9 @@ export interface PlayerState {
   // next boundary / endOfStream), not a provisional live bufferedEnd estimate that
   // can plateau mid-stream. A deferred sentence-seek waits for this before landing.
   durationFinal: boolean;
+  // True when the current clip was served from a COMPLETE buffer (cache hit /
+  // buffered synth) rather than a cold stream — surfaced in seek telemetry.
+  cached: boolean;
   buffered: number; // furthest buffered second
   status: "idle" | "loading" | "ready" | "error";
 }
@@ -24,6 +27,7 @@ export const initialPlayerState: PlayerState = {
   currentTime: 0,
   duration: 0,
   durationFinal: false,
+  cached: false,
   buffered: 0,
   status: "idle",
 };
@@ -35,7 +39,7 @@ export type PlayerAction =
   | { type: "NEXT" }
   | { type: "PREV" }
   | { type: "GO_TO"; index: number }
-  | { type: "TIME"; currentTime: number; duration: number; durationFinal: boolean }
+  | { type: "TIME"; currentTime: number; duration: number; durationFinal: boolean; cached: boolean }
   | { type: "BUFFERED"; buffered: number }
   | { type: "TRACK_CHANGED"; index: number }
   | { type: "ENDED" }
@@ -47,7 +51,7 @@ export const canPrev = (s: PlayerState): boolean => s.currentIndex > 0;
 
 // Reset the per-track playback fields (kept DRY across track transitions).
 function startTrack(s: PlayerState, index: number): PlayerState {
-  return { ...s, currentIndex: index, currentTime: 0, duration: 0, durationFinal: false, buffered: 0, status: "loading", isPlaying: true };
+  return { ...s, currentIndex: index, currentTime: 0, duration: 0, durationFinal: false, cached: false, buffered: 0, status: "loading", isPlaying: true };
 }
 
 export function playerReducer(s: PlayerState, a: PlayerAction): PlayerState {
@@ -68,7 +72,7 @@ export function playerReducer(s: PlayerState, a: PlayerAction): PlayerState {
     case "GO_TO":
       return a.index >= 0 && a.index < s.tracks.length ? startTrack(s, a.index) : s;
     case "TIME":
-      return { ...s, currentTime: a.currentTime, duration: a.duration, durationFinal: a.durationFinal, status: s.status === "loading" ? "ready" : s.status };
+      return { ...s, currentTime: a.currentTime, duration: a.duration, durationFinal: a.durationFinal, cached: a.cached, status: s.status === "loading" ? "ready" : s.status };
     case "BUFFERED":
       return { ...s, buffered: a.buffered };
     case "TRACK_CHANGED":
