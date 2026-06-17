@@ -59,6 +59,7 @@ export function seekInfo(rec: {
   phase?: string; // scrubber gesture phase (touch|drag|release), when applicable
   frac?: number;
   target?: number;
+  actual?: number; // where playback actually landed after the seek
   duration?: number;
   buffered?: number;
   elapsedMs?: number;
@@ -72,6 +73,9 @@ export function seekInfo(rec: {
   // the clip. × duration = start seconds (also logged as `target` once known).
   if (rec.frac != null) parts.push(`frac=${rec.frac.toFixed(3)}`);
   if (rec.target != null) parts.push(`target=${rec.target.toFixed(1)}`);
+  // Where playback ACTUALLY landed after the seek (vs target). actual << target =
+  // a clamp (seeked past the buffered region).
+  if (rec.actual != null) parts.push(`actual=${rec.actual.toFixed(1)}`);
   if (rec.duration != null) parts.push(`dur=${Math.round(rec.duration)}`);
   if (rec.buffered != null) parts.push(`buf=${Math.round(rec.buffered)}`);
   if (rec.elapsedMs != null) parts.push(`elapsed=${Math.round(rec.elapsedMs)}ms`);

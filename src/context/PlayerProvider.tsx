@@ -35,6 +35,8 @@ interface PlayerContextValue {
   // Ease the volume to `to` (0..1) over `ms` — the sentence-seek "rendering" wait
   // fades the sound DOWN while a tapped clip synthesizes and back UP on resume.
   fade: (to: number, ms: number) => void;
+  // The CURRENT per-clip playback time (s) — read where a seek actually landed.
+  clipTime: () => number;
   // Two-way scrubber↔text seam. The reading view publishes the current clip's
   // sentence-start times (`snaps`) so the MiniPlayer can snap the drag to sentence
   // boundaries; the MiniPlayer publishes the snapped sentence index while dragging
@@ -237,6 +239,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     goTo: (index) => dispatch({ type: "GO_TO", index }),
     seek: (seconds) => engineRef.current?.seek(seconds),
     fade: (to, ms) => engineRef.current?.fade(to, ms),
+    clipTime: () => engineRef.current?.currentClipTime() ?? 0,
     seekUi,
     setSeekUi,
   };
