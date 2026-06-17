@@ -70,7 +70,7 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, clipTime, seekUi, setSeekUi } =
+  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, seekUi, setSeekUi } =
     usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
@@ -296,7 +296,6 @@ export default function SnippetView({
     const clip = segments[pendingSeek.seg]?.audioVersion;
     let resolve: SeekResolveState = INITIAL_SEEK_RESOLVE;
     let trackActiveSince: number | null = null;
-    let landLogT: ReturnType<typeof setTimeout> | null = null;
     // Char-estimate of the FULL clip length (chars / ~15-per-sec, the same model
     // the highlight uses), for when no trustworthy length is available yet.
     const estDur = () => effectiveDuration(NaN, w);
@@ -314,27 +313,30 @@ export default function SnippetView({
       const reachable = Math.max(0, buffered - 0.3);
       const capped = target > reachable && buffered > 0;
       const seekTo = capped ? reachable : target;
+      // Mute THROUGH the seek, then fade in only once the playhead has LANDED. A
+      // cross-paragraph rebuild resets el.volume to 1, so resuming before the seek
+      // applies leaks a brief blip of the pre-seek position (the clip start) — this
+      // silences it. `onLanded` reports where we actually settled.
+      fade(0, 0);
       seek(seekTo);
       resumePlayback();
-      fade(1, 350); // ease the sound back up
       setPendingSeek(null);
-      // Log AFTER the seek/clamp settles, with where playback ACTUALLY landed — so a
-      // clamp/cap is unambiguous in telemetry (actual << target), not inferred.
-      landLogT = setTimeout(() => {
-        const actual = clipTime();
-        const common = { seg: pendingSeek.seg, sentence: pendingSeek.sentence, target, actual, duration: dur, buffered, cached };
-        const info =
-          seekInfo({ ...common, elapsedMs, clip }) + (estimated ? " est=1" : "") + (capped ? " capped=1" : "");
-        trackEvent(event === "timeout" ? "seek.timeout" : "seek.resolved", {
-          info, ...common, elapsedMs, estimated, capped, clip: clip ?? null,
+      // Log the resolve IMMEDIATELY (robust — never lost to a later tap/unmount).
+      const common = { seg: pendingSeek.seg, sentence: pendingSeek.sentence, target, duration: dur, buffered, cached };
+      const info = seekInfo({ ...common, elapsedMs, clip }) + (estimated ? " est=1" : "") + (capped ? " capped=1" : "");
+      trackEvent(event === "timeout" ? "seek.timeout" : "seek.resolved", {
+        info, ...common, elapsedMs, estimated, capped, clip: clip ?? null,
+      });
+      if (event === "timeout") {
+        captureError(new Error("sentence_seek.timeout"), {
+          context: "sentence-seek", seg: pendingSeek.seg, sentence: pendingSeek.sentence, duration: dur, target,
         });
-        logSeek({ kind: event === "timeout" ? "timeout" : "resolved", clip, ...common, elapsedMs });
-        if (event === "timeout") {
-          captureError(new Error("sentence_seek.timeout"), {
-            context: "sentence-seek", seg: pendingSeek.seg, sentence: pendingSeek.sentence, duration: dur, target, actual,
-          });
-        }
-      }, 250);
+      }
+      // Fade in at the target + record where playback ACTUALLY landed (on-device,
+      // best-effort) — a clamp/cap shows as actual << target.
+      fadeInAfterSeek(1, 350, (actual) =>
+        logSeek({ kind: event === "timeout" ? "timeout" : "resolved", clip, ...common, actual, elapsedMs })
+      );
     };
 
     let lastBuf = 0;
@@ -387,10 +389,7 @@ export default function SnippetView({
         }
       }
     }, 120);
-    return () => {
-      clearInterval(id);
-      if (landLogT) clearTimeout(landLogT);
-    };
+    return () => clearInterval(id);
     // pendingSeek identity (a new tap) restarts the resolver; seek/play/fade are
     // stable context callbacks. wrapped is read fresh via closure at land() time.
     // eslint-disable-next-line react-hooks/exhaustive-deps

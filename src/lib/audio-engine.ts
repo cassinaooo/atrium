@@ -83,6 +83,9 @@ export interface AudioEngine {
   // instantly. Used by the sentence-seek "rendering" wait to ease the sound DOWN
   // while a tapped clip synthesizes (instead of a hard cut) and back UP on resume.
   fade(to: number, ms: number): void;
+  // Fade in only AFTER the element finishes seeking (mutes the brief pre-seek
+  // position so a sentence-seek doesn't leak a blip of the wrong audio on resume).
+  fadeInAfterSeek(to: number, ms: number, onLanded?: (clipTime: number) => void): void;
   prefetch(url: string | null): void;
   destroy(): void;
 }
@@ -730,6 +733,27 @@ class Engine implements AudioEngine {
       else this.fadeRaf = null;
     };
     this.fadeRaf = requestAnimationFrame(step);
+  }
+
+  // Fade the volume to `to` only ONCE the element has finished seeking (the next
+  // 'seeked'). A deferred sentence-seek mutes through the seek and calls this so
+  // the brief pre-seek position (the gapless rebuild resets volume to 1) doesn't
+  // leak a blip of the wrong audio before the playhead lands. `onLanded` reports
+  // the actual per-clip time we settled at. A seek to the CURRENT position fires
+  // no 'seeked', so a short fallback timer fades in regardless.
+  fadeInAfterSeek(to: number, ms: number, onLanded?: (clipTime: number) => void): void {
+    const el = this.el;
+    if (!el) return;
+    let done = false;
+    const fire = () => {
+      if (done) return;
+      done = true;
+      el.removeEventListener("seeked", fire);
+      this.fade(to, ms);
+      onLanded?.(this.currentClipTime());
+    };
+    el.addEventListener("seeked", fire, { once: true });
+    if (typeof setTimeout === "function") setTimeout(fire, 300);
   }
 }
 

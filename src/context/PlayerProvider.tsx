@@ -35,6 +35,8 @@ interface PlayerContextValue {
   // Ease the volume to `to` (0..1) over `ms` — the sentence-seek "rendering" wait
   // fades the sound DOWN while a tapped clip synthesizes and back UP on resume.
   fade: (to: number, ms: number) => void;
+  // Fade in only after the seek lands (mutes the brief pre-seek blip on resume).
+  fadeInAfterSeek: (to: number, ms: number, onLanded?: (clipTime: number) => void) => void;
   // The CURRENT per-clip playback time (s) — read where a seek actually landed.
   clipTime: () => number;
   // Two-way scrubber↔text seam. The reading view publishes the current clip's
@@ -239,6 +241,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     goTo: (index) => dispatch({ type: "GO_TO", index }),
     seek: (seconds) => engineRef.current?.seek(seconds),
     fade: (to, ms) => engineRef.current?.fade(to, ms),
+    fadeInAfterSeek: (to, ms, onLanded) => engineRef.current?.fadeInAfterSeek(to, ms, onLanded),
     clipTime: () => engineRef.current?.currentClipTime() ?? 0,
     seekUi,
     setSeekUi,
