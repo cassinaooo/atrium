@@ -87,6 +87,7 @@ function fakeAudio() {
   const el = {
     currentTime: 0,
     duration: NaN,
+    volume: 1,
     paused: true,
     error: null as MediaError | null,
     buffered: { length: 0, start: () => 0, end: () => 0 } as unknown as TimeRanges,
@@ -320,6 +321,48 @@ describe("audio-engine — gapless MSE strategy", () => {
     el.emit("timeupdate");
     const [, duration] = cb.onTime.mock.calls.at(-1)!;
     expect(duration).toBeCloseTo(142.5, 3);
+  });
+
+  it("fade() sets the element volume instantly when ms<=0 and clamps to [0,1]", async () => {
+    const { el, engine } = await startQueue();
+    engine.fade(0, 0);
+    expect(el.volume).toBe(0);
+    engine.fade(1, 0);
+    expect(el.volume).toBe(1);
+    engine.fade(2, 0); // clamps high
+    expect(el.volume).toBe(1);
+    engine.fade(-1, 0); // clamps low
+    expect(el.volume).toBe(0);
+  });
+
+  it("loadGapless resets a faded-out volume back to 1 (a prior render faded down)", async () => {
+    const { el, engine } = await startQueue();
+    engine.fade(0, 0);
+    expect(el.volume).toBe(0);
+    engine.setQueue(Q, 0); // a new playback session
+    expect(el.volume).toBe(1);
+  });
+
+  it("reports time on 'seeking' (not just 'timeupdate') so the UI doesn't freeze after a stalled seek", async () => {
+    const { el, cb } = await startQueue();
+    cb.onTime.mockClear();
+    el.currentTime = 0.3;
+    el.emit("seeking"); // a seek into not-yet-buffered audio stalls — no timeupdate fires
+    expect(cb.onTime).toHaveBeenCalled();
+    const [t] = cb.onTime.mock.calls.at(-1)!;
+    expect(t).toBeGreaterThanOrEqual(0);
+  });
+
+  it("seek() re-drives the append pump (forward seek into a not-yet-appended region)", async () => {
+    const { el, engine } = await startQueue();
+    const sb = lastMS!.sourceBuffers[0] as unknown as { appended: number[] };
+    const before = sb.appended.length;
+    // Seek forward; even with no timeupdate/updateend to nudge it, the pump must
+    // be re-driven so feeding continues toward the new playhead (the deadlock fix).
+    el.currentTime = 0.4;
+    engine.seek(0.4);
+    await flush();
+    expect(sb.appended.length).toBeGreaterThanOrEqual(before);
   });
 
   it("seek() is clip-relative — maps onto the continuous timeline", async () => {

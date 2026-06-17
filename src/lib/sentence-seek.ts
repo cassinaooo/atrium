@@ -20,3 +20,50 @@ export function seekTargetSeconds(
   // Clamp inside the clip; never land exactly on the end (would auto-advance).
   return Math.min(Math.max(0, frac * clipDuration), clipDuration);
 }
+
+// Deciding WHEN a deferred (cross-paragraph / cold-stream) seek is safe to land.
+//
+// On a cold cache-miss stream the per-clip duration is NOT final: the engine
+// reports a `bufferedEnd`-derived value that GROWS toward the real length, so
+// `frac × duration` early in the stream collapses toward the paragraph start (the
+// classic "tapped sentence 2, played from sentence 0"). Worse, `buffered >=
+// duration` is trivially true the whole time it streams (both track bufferedEnd).
+// So we resolve ONLY once the duration has STOPPED GROWING for `durStableMs` AND
+// the clip is fully buffered — then `frac × duration` uses the FINAL length.
+//
+// Pure + tick-driven so it's unit-testable: the caller polls it (~120ms) carrying
+// the returned state across ticks; a separate watchdog force-resolves on timeout.
+
+export interface SeekResolveState {
+  lastDur: number; // the duration seen on the previous tick
+  stableAt: number | null; // timestamp the duration last STOPPED changing
+}
+
+export const INITIAL_SEEK_RESOLVE: SeekResolveState = { lastDur: 0, stableAt: null };
+
+const BUFFERED_EPS = 0.2; // treat buffered within 0.2s of duration as "fully buffered"
+
+export function evalSeekResolve(
+  prev: SeekResolveState,
+  input: { duration: number; buffered: number; now: number; durStableMs?: number }
+): { next: SeekResolveState; resolved: boolean } {
+  const { duration, buffered, now } = input;
+  const durStableMs = input.durStableMs ?? 400;
+
+  // Not a usable duration yet — keep waiting, reset the stability clock.
+  if (!Number.isFinite(duration) || duration <= 0) {
+    return { next: { lastDur: duration > 0 ? duration : 0, stableAt: null }, resolved: false };
+  }
+
+  // Duration grew since last tick → still streaming; restart the stability timer.
+  if (duration > prev.lastDur + 1e-3) {
+    return { next: { lastDur: duration, stableAt: now }, resolved: false };
+  }
+
+  // Duration is steady. Anchor stableAt on the first steady tick.
+  const stableAt = prev.stableAt ?? now;
+  const next = { lastDur: duration, stableAt };
+  const fullyBuffered = buffered + BUFFERED_EPS >= duration;
+  const steadyLongEnough = now - stableAt >= durStableMs;
+  return { next, resolved: fullyBuffered && steadyLongEnough };
+}

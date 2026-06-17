@@ -1,5 +1,10 @@
 import { describe, it, expect } from "vitest";
-import { seekTargetSeconds } from "@/lib/sentence-seek";
+import {
+  seekTargetSeconds,
+  evalSeekResolve,
+  INITIAL_SEEK_RESOLVE,
+  type SeekResolveState,
+} from "@/lib/sentence-seek";
 
 describe("seekTargetSeconds", () => {
   // weights [3,1] → starts at fractions [0, 0.75].
@@ -33,5 +38,73 @@ describe("seekTargetSeconds", () => {
   it("never lands exactly on the clip end", () => {
     // A degenerate single-sentence paragraph at the very end still starts at 0.
     expect(seekTargetSeconds([1], 0, 50)).toBe(0);
+  });
+});
+
+describe("evalSeekResolve", () => {
+  // Drive the resolver across ticks the way the poll loop would.
+  function run(ticks: { duration: number; buffered: number; now: number }[], durStableMs = 400) {
+    let state: SeekResolveState = INITIAL_SEEK_RESOLVE;
+    let resolvedAt = -1;
+    ticks.forEach((t, i) => {
+      const r = evalSeekResolve(state, { ...t, durStableMs });
+      state = r.next;
+      if (r.resolved && resolvedAt < 0) resolvedAt = i;
+    });
+    return { resolvedAt, state };
+  }
+
+  it("does NOT resolve while the duration is still GROWING (the play-from-0 trap)", () => {
+    // A cold stream whose per-clip duration climbs every tick — buffered tracks it,
+    // so `buffered >= duration` is trivially true, but resolving now would seek to
+    // frac × a tiny duration ≈ the paragraph start. Must keep waiting.
+    const { resolvedAt } = run([
+      { duration: 2, buffered: 2, now: 0 },
+      { duration: 20, buffered: 20, now: 120 },
+      { duration: 60, buffered: 60, now: 240 },
+      { duration: 110, buffered: 110, now: 360 },
+    ]);
+    expect(resolvedAt).toBe(-1);
+  });
+
+  it("resolves once the duration has STOPPED GROWING for durStableMs AND is fully buffered", () => {
+    const { resolvedAt } = run([
+      { duration: 100, buffered: 100, now: 0 }, // first steady tick → stableAt=0
+      { duration: 100, buffered: 100, now: 200 }, // steady 200ms < 400 → wait
+      { duration: 100, buffered: 100, now: 500 }, // steady 500ms ≥ 400 → resolve
+    ]);
+    expect(resolvedAt).toBe(2);
+  });
+
+  it("waits for FULL buffering even when the duration is steady", () => {
+    const { resolvedAt } = run([
+      { duration: 100, buffered: 50, now: 0 },
+      { duration: 100, buffered: 50, now: 500 }, // steady long enough but only half buffered
+      { duration: 100, buffered: 99.9, now: 900 }, // now within eps → resolve
+    ]);
+    expect(resolvedAt).toBe(2);
+  });
+
+  it("never resolves on a non-finite / zero duration", () => {
+    expect(evalSeekResolve(INITIAL_SEEK_RESOLVE, { duration: NaN, buffered: 0, now: 0 }).resolved).toBe(
+      false
+    );
+    expect(
+      evalSeekResolve(INITIAL_SEEK_RESOLVE, { duration: Infinity, buffered: 10, now: 0 }).resolved
+    ).toBe(false);
+    expect(evalSeekResolve(INITIAL_SEEK_RESOLVE, { duration: 0, buffered: 0, now: 0 }).resolved).toBe(
+      false
+    );
+  });
+
+  it("restarts the stability clock if the duration jumps again after looking steady", () => {
+    const { resolvedAt } = run([
+      { duration: 100, buffered: 100, now: 0 }, // steady from 0
+      { duration: 100, buffered: 100, now: 300 }, // 300ms < 400
+      { duration: 140, buffered: 140, now: 350 }, // grew! restart → stableAt=350
+      { duration: 140, buffered: 140, now: 600 }, // 250ms < 400 → wait
+      { duration: 140, buffered: 140, now: 800 }, // 450ms ≥ 400 → resolve
+    ]);
+    expect(resolvedAt).toBe(4);
   });
 });
