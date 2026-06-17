@@ -13,6 +13,7 @@ import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
 import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent, captureError } from "@/lib/telemetry";
+import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 import {
@@ -220,21 +221,29 @@ export default function SnippetView({
   // highlight every frame — the flicker). So its onClick must be REFERENTIALLY
   // STABLE: route through a ref that always holds the latest closure.
 
-  function sentenceOf(e: { target: EventTarget | null }): number {
+  function sentenceOf(e: { target: EventTarget | null }): { index: number; text?: string } {
     const el = e.target instanceof Element ? e.target.closest("[data-sentence]") : null;
     const k = el ? Number((el as HTMLElement).dataset.sentence) : 0;
-    return Number.isFinite(k) && k >= 0 ? k : 0;
+    const index = Number.isFinite(k) && k >= 0 ? k : 0;
+    return { index, text: el?.textContent?.trim() || undefined };
   }
 
   const tapRef = useRef<(seg: number, e: MouseEvent) => void>(() => {});
   tapRef.current = (seg, e) => {
-    const sentence = sentenceOf(e);
+    const { index: sentence, text } = sentenceOf(e);
+    const clip = segments[seg]?.audioVersion;
     const playingThis = currentTrack?.groupId === snippet.id;
     if (playingThis && activeSegment === seg) {
       // Same paragraph that's playing: its duration is state.duration — seek now.
       const target = seekTargetSeconds(wrapped?.[seg]?.weights ?? [], sentence, state.duration);
       if (target != null) {
         seek(target);
+        // Queryable (Sentry logs) — indices/timings/clip only; text stays local.
+        trackEvent("seek.tap", {
+          info: seekInfo({ seg, sentence, target, duration: state.duration, clip }),
+          seg, sentence, target, deferred: false, clip: clip ?? null,
+        });
+        logSeek({ kind: "immediate", seg, sentence, clip, text, target, duration: state.duration });
         return;
       }
     }
@@ -246,6 +255,11 @@ export default function SnippetView({
     pause();
     if (playingThis) goTo(seg);
     else if (tracks.length) playQueue(tracks, seg);
+    trackEvent("seek.tap", {
+      info: seekInfo({ seg, sentence, clip }),
+      seg, sentence, deferred: true, clip: clip ?? null,
+    });
+    logSeek({ kind: "deferred", seg, sentence, clip, text });
   };
   const onTap = useCallback((seg: number, e: MouseEvent) => tapRef.current(seg, e), []);
 
@@ -266,17 +280,26 @@ export default function SnippetView({
     const land = (reason: "ready" | "timeout") => {
       const w = wrapped?.[pendingSeek.seg]?.weights ?? [];
       const dur = seekStateRef.current.duration;
+      const buffered = seekStateRef.current.buffered;
       const target = seekTargetSeconds(w, pendingSeek.sentence, dur) ?? 0;
+      const clip = segments[pendingSeek.seg]?.audioVersion;
+      const elapsedMs = performance.now() - startedAt;
       seek(target);
       resumePlayback();
       fade(1, 350); // ease the sound back up
+      const common = { seg: pendingSeek.seg, sentence: pendingSeek.sentence, target, duration: dur, buffered };
       if (reason === "timeout") {
+        trackEvent("seek.timeout", { info: seekInfo({ ...common, elapsedMs, clip }), ...common, elapsedMs, clip: clip ?? null });
+        logSeek({ kind: "timeout", clip, ...common, elapsedMs });
         captureError(new Error("sentence_seek.timeout"), {
           context: "sentence-seek",
           seg: pendingSeek.seg,
           sentence: pendingSeek.sentence,
           duration: dur,
         });
+      } else {
+        trackEvent("seek.resolved", { info: seekInfo({ ...common, elapsedMs, clip }), ...common, elapsedMs, clip: clip ?? null });
+        logSeek({ kind: "resolved", clip, ...common, elapsedMs });
       }
       setPendingSeek(null);
     };
