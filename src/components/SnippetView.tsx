@@ -238,30 +238,39 @@ export default function SnippetView({
     // right now from the weights — the client has them for EVERY paragraph — even
     // when the target clip's duration isn't loaded yet (the deferred case). ×
     // duration = the start time in seconds.
-    const frac = sentenceStartFraction(wrapped?.[seg]?.weights ?? [], sentence);
+    const w = wrapped?.[seg]?.weights ?? [];
+    const frac = sentenceStartFraction(w, sentence);
     const playingThis = currentTrack?.groupId === snippet.id;
-    if (playingThis && activeSegment === seg) {
-      // Same paragraph that's playing: its duration is state.duration — seek now.
-      const target = seekTargetSeconds(wrapped?.[seg]?.weights ?? [], sentence, state.duration);
-      if (target != null) {
+    const sameClip = playingThis && activeSegment === seg;
+    if (sameClip && state.durationFinal) {
+      // Same clip, TRUSTWORTHY length: seek now — but ONLY if the target is already
+      // buffered. Seeking into not-yet-buffered MSE audio clamps to the seekable
+      // start (~0) and plays from the beginning, so an unbuffered target must take
+      // the deferred path (which waits for buffering) instead.
+      const target = seekTargetSeconds(w, sentence, state.duration);
+      if (target != null && state.buffered + 0.2 >= target) {
         seek(target);
         // Queryable (Sentry logs) — indices/timings/clip only; text stays local.
         trackEvent("seek.tap", {
-          info: seekInfo({ seg, sentence, frac, target, duration: state.duration, clip }),
-          seg, sentence, frac, target, deferred: false, clip: clip ?? null,
+          info: seekInfo({ seg, sentence, frac, target, duration: state.duration, cached: state.cached, clip }),
+          seg, sentence, frac, target, deferred: false, cached: state.cached, clip: clip ?? null,
         });
         logSeek({ kind: "immediate", seg, sentence, frac, clip, text, target, duration: state.duration });
         return;
       }
     }
-    // NOT READY: pin + fade-down + pause + switch; the resolver lands it. Setting
-    // pendingSeek both drives the `override` highlight and (re)starts the resolver
-    // effect — a newer tap just overwrites it.
+    // NOT READY (other paragraph, or a current clip whose length isn't final yet /
+    // whose target isn't buffered): pin + fade-down + pause; the resolver lands it
+    // once the target is buffered. Setting pendingSeek drives the `override`
+    // highlight and (re)starts the resolver — a newer tap just overwrites it. Switch
+    // tracks ONLY for a different paragraph (a same-clip reload would reset to 0).
     setPendingSeek({ seg, sentence });
     fade(0, 500); // ease the sound down (buffering continues while paused)
     pause();
-    if (playingThis) goTo(seg);
-    else if (tracks.length) playQueue(tracks, seg);
+    if (!sameClip) {
+      if (playingThis) goTo(seg);
+      else if (tracks.length) playQueue(tracks, seg);
+    }
     trackEvent("seek.tap", {
       info: seekInfo({ seg, sentence, frac, clip }),
       seg, sentence, frac, deferred: true, clip: clip ?? null,
@@ -278,8 +287,8 @@ export default function SnippetView({
   // grows toward the real length, so resolving early would seek to frac × a tiny
   // duration ≈ the paragraph start (the "tapped sentence 2, played from 0" bug). A
   // 12s watchdog force-resolves so a wedged stream can't hang the UI forever.
-  const seekStateRef = useRef({ duration: state.duration, durationFinal: state.durationFinal, buffered: state.buffered, activeSegment });
-  seekStateRef.current = { duration: state.duration, durationFinal: state.durationFinal, buffered: state.buffered, activeSegment };
+  const seekStateRef = useRef({ duration: state.duration, durationFinal: state.durationFinal, cached: state.cached, buffered: state.buffered, activeSegment });
+  seekStateRef.current = { duration: state.duration, durationFinal: state.durationFinal, cached: state.cached, buffered: state.buffered, activeSegment };
   useEffect(() => {
     if (!pendingSeek) return;
     const startedAt = performance.now();
@@ -293,12 +302,13 @@ export default function SnippetView({
 
     const land = (event: "resolved" | "timeout", dur: number, estimated: boolean) => {
       const buffered = seekStateRef.current.buffered;
+      const cached = seekStateRef.current.cached;
       const target = seekTargetSeconds(w, pendingSeek.sentence, dur) ?? 0;
       const elapsedMs = performance.now() - startedAt;
       seek(target);
       resumePlayback();
       fade(1, 350); // ease the sound back up
-      const common = { seg: pendingSeek.seg, sentence: pendingSeek.sentence, target, duration: dur, buffered };
+      const common = { seg: pendingSeek.seg, sentence: pendingSeek.sentence, target, duration: dur, buffered, cached };
       const info = seekInfo({ ...common, elapsedMs, clip }) + (estimated ? " est=1" : "");
       trackEvent(event === "timeout" ? "seek.timeout" : "seek.resolved", {
         info, ...common, elapsedMs, estimated, clip: clip ?? null,
@@ -336,12 +346,18 @@ export default function SnippetView({
         }
       } else if (now - trackActiveSince > 1500) {
         // No trustworthy length yet (cold stream — the duration only finalizes
-        // after the whole clip streams). Rather than wait that out, land on the
-        // char ESTIMATE of the FULL length so we hit the right neighborhood now;
-        // the seek buffers in. ±~15% (an adjacent sentence at worst) beats both
-        // "wildly early" and a multi-second wait.
-        clearInterval(id);
-        land("resolved", estDur(), true);
+        // after the whole clip streams). Use the char ESTIMATE of the FULL length
+        // for the target, but STILL only seek once that position is BUFFERED —
+        // seeking into unbuffered audio clamps to the seekable start (~0) and plays
+        // from the beginning (observed: est target 56s with buf=0 → played from the
+        // start). If the estimate overshoots the real length, buffered caps at the
+        // real end and durationFinal (exact path) takes over before this fires.
+        const est = estDur();
+        const estTarget = seekTargetSeconds(w, pendingSeek.sentence, est) ?? 0;
+        if (s.buffered + 0.2 >= estTarget) {
+          clearInterval(id);
+          land("resolved", est, true);
+        }
       }
     }, 120);
     return () => clearInterval(id);

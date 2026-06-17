@@ -25,7 +25,10 @@ export interface EngineCallbacks {
   // mid-stream. A deferred sentence-seek must not resolve until it's true, or it
   // can land against a partial duration (the "tapped the last sentence, played a
   // middle one" bug on a cold stream).
-  onTime(currentTime: number, duration: number, durationFinal: boolean): void;
+  // `cached` is true when this clip was served from a COMPLETE buffer (cache hit /
+  // buffered synth — it carried X-Audio-Duration) vs a cold stream. Lets telemetry
+  // record cache hit/cold per seek (a cold clip is the slow, drift-prone path).
+  onTime(currentTime: number, duration: number, durationFinal: boolean, cached: boolean): void;
   onBuffered(end: number): void;
   onEnded(): void;
   onPlaying(): void;
@@ -217,15 +220,19 @@ class Engine implements AudioEngine {
         this.cb?.onTrackChange?.(queueIndex);
       }
       const start = this.gap.clipStarts[k];
-      this.cb?.onTime(Math.max(0, t - start), this.clipDuration(k), this.isClipDurationFinal(k));
+      // cached: this clip carried a server X-Audio-Duration (complete-buffer
+      // response) → cache hit / buffered synth, not a cold stream.
+      this.cb?.onTime(Math.max(0, t - start), this.clipDuration(k), this.isClipDurationFinal(k), this.gap.clipDur[k] != null);
       // Re-drive the append pump as playback drains the buffer: when forward-buffer
       // back-pressure has paused appends, no updateend fires, so timeupdate is the
       // only thing that resumes feeding once we're back under MAX_BUFFER_AHEAD.
       this.pump();
       return;
     }
-    // Native: el.duration is the clip's real length once metadata/Range loads.
-    this.cb?.onTime(this.el.currentTime, this.el.duration, Number.isFinite(this.el.duration));
+    // Native: el.duration is the clip's real length once metadata/Range loads. The
+    // native path always requests the complete buffered (Range) response, so treat
+    // a known duration as "cached" for telemetry purposes.
+    this.cb?.onTime(this.el.currentTime, this.el.duration, Number.isFinite(this.el.duration), Number.isFinite(this.el.duration));
   };
   private onProgress = () => {
     if (!this.el) return;
