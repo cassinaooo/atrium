@@ -77,6 +77,30 @@ export function sentenceWeights(text: string): number[] {
   return sentenceRanges(text).map((r) => Math.max(1, r.text.trim().length));
 }
 
+// The playback FRACTION (0..1 within a paragraph) at which each sentence begins,
+// aligned 1:1 with the weights/spans. The inverse of activeSentence: sentence k
+// starts once the cumulative weight reaches its left edge. Drives both sentence-
+// level seeking (click a sentence → seek to its start time = frac × clipDuration)
+// and the player's scrubber snap points.
+export function sentenceStartFractions(weights: number[]): number[] {
+  const total = weights.reduce((a, b) => a + b, 0) || 1;
+  const out: number[] = [];
+  let acc = 0;
+  for (let i = 0; i < weights.length; i++) {
+    out.push(Math.min(1, Math.max(0, acc / total)));
+    acc += weights[i];
+  }
+  return out;
+}
+
+// Start fraction of a single sentence (index clamped into range). 0 for empty input.
+export function sentenceStartFraction(weights: number[], index: number): number {
+  const n = weights.length;
+  if (n === 0) return 0;
+  const i = Math.min(Math.max(0, Math.floor(index)), n - 1);
+  return sentenceStartFractions(weights)[i];
+}
+
 // Map playback progress (0..1 within a paragraph) onto its sentence weights:
 // which sentence is being spoken, and how far through it we are. The fraction
 // drives continuous scroll interpolation between consecutive sentences.

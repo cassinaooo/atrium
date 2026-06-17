@@ -4,6 +4,8 @@ import {
   splitSentences,
   sentenceWeights,
   activeSentence,
+  sentenceStartFractions,
+  sentenceStartFraction,
 } from "@/lib/sentence-split";
 
 describe("sentenceRanges", () => {
@@ -95,5 +97,52 @@ describe("activeSentence", () => {
 
   it("empty weights -> safe default", () => {
     expect(activeSentence([], 0.5)).toEqual({ index: 0, fraction: 0 });
+  });
+});
+
+describe("sentenceStartFractions", () => {
+  it("even weights -> evenly spaced starts beginning at 0", () => {
+    expect(sentenceStartFractions([1, 1, 1, 1])).toEqual([0, 0.25, 0.5, 0.75]);
+  });
+
+  it("honors uneven weights (start = cumulative left edge)", () => {
+    // sentence 0 covers [0,0.75); sentence 1 starts at 0.75.
+    expect(sentenceStartFractions([3, 1])).toEqual([0, 0.75]);
+  });
+
+  it("first sentence always starts at 0", () => {
+    expect(sentenceStartFractions([5, 2, 9])[0]).toBe(0);
+  });
+
+  it("empty -> []", () => {
+    expect(sentenceStartFractions([])).toEqual([]);
+  });
+
+  // The headline invariant for sentence-seek: seeking to a sentence's start
+  // fraction must put activeSentence right at the START of that same sentence
+  // (index k, fraction ~0) — otherwise a tap lands in the wrong sentence.
+  it("is the inverse of activeSentence: start fraction k -> sentence k, fraction ~0", () => {
+    const weights = [3, 1, 5, 2];
+    const starts = sentenceStartFractions(weights);
+    starts.forEach((frac, k) => {
+      const a = activeSentence(weights, frac);
+      expect(a.index).toBe(k);
+      expect(a.fraction).toBeCloseTo(0, 5);
+    });
+  });
+});
+
+describe("sentenceStartFraction", () => {
+  it("returns the start of the given sentence", () => {
+    expect(sentenceStartFraction([3, 1], 1)).toBeCloseTo(0.75, 5);
+  });
+
+  it("clamps the index into range", () => {
+    expect(sentenceStartFraction([3, 1], -5)).toBe(0);
+    expect(sentenceStartFraction([3, 1], 99)).toBeCloseTo(0.75, 5);
+  });
+
+  it("empty -> 0", () => {
+    expect(sentenceStartFraction([], 0)).toBe(0);
   });
 });
