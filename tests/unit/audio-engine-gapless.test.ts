@@ -120,7 +120,8 @@ function fakeAudio() {
 }
 
 // fetch returns one chunk per clip; chunk length encodes the clip duration.
-function fetchReturning(bytesByUrl: Record<string, number>) {
+// `durByUrl` optionally sets the X-Audio-Duration header the server would send.
+function fetchReturning(bytesByUrl: Record<string, number>, durByUrl?: Record<string, number>) {
   return vi.fn((url: string) => {
     const len = bytesByUrl[url] ?? 50;
     let sent = false;
@@ -132,7 +133,13 @@ function fetchReturning(bytesByUrl: Record<string, number>) {
             : ((sent = true), Promise.resolve({ done: false, value: new Uint8Array(len) })),
       }),
     };
-    return Promise.resolve({ ok: true, body } as unknown as Response);
+    const headers = {
+      get: (k: string) =>
+        k.toLowerCase() === "x-audio-duration" && durByUrl?.[url] != null
+          ? String(durByUrl[url])
+          : null,
+    };
+    return Promise.resolve({ ok: true, body, headers } as unknown as Response);
   });
 }
 
@@ -291,6 +298,28 @@ describe("audio-engine — gapless MSE strategy", () => {
     const [t2, d2] = cb.onTime.mock.calls.at(-1)!;
     expect(t2).toBeCloseTo(0.2, 5);
     expect(d2).toBeCloseTo(0.5, 5);
+  });
+
+  it("uses the server X-Audio-Duration header as the per-clip duration (not the buffering estimate)", async () => {
+    // Clip 'a' is 50 bytes (~0.5s buffered) but the server reports its TRUE length
+    // as 142.5s. onTime must report 142.5 — the buffering estimate (~0.5s) is what
+    // landed sentence-seeks at the paragraph start.
+    global.fetch = fetchReturning(
+      { "/api/snippets/a/tts?v=1": 50, "/api/snippets/b/tts?v=1": 50, "/api/snippets/c/tts?v=1": 50 },
+      { "/api/snippets/a/tts?v=1": 142.5 }
+    ) as unknown as typeof fetch;
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+
+    el.currentTime = 0.1; // inside clip 0
+    el.emit("timeupdate");
+    const [, duration] = cb.onTime.mock.calls.at(-1)!;
+    expect(duration).toBeCloseTo(142.5, 3);
   });
 
   it("seek() is clip-relative — maps onto the continuous timeline", async () => {

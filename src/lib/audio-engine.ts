@@ -113,6 +113,12 @@ interface GaplessState {
   appendingIndex: number; // queue index currently being streamed in
   streamDone: boolean; // current clip's fetch fully read
   clipStarts: number[];
+  // TRUE per-clip duration (s) from the server's X-Audio-Duration header, indexed
+  // like clipStarts (local clip index = queueIndex - baseIndex). Authoritative —
+  // used instead of guessing a clip's length from buffering progress, which reads
+  // far short while the clip streams and lands sentence-seeks near the paragraph
+  // start. Absent on a cold streamed miss → we fall back to the buffering estimate.
+  clipDur: number[];
   lastNotified: number; // last queue index reported via onTrackChange
   abort: AbortController | null;
   warmed: Set<string>; // clip URLs already look-ahead warmed (dedupe)
@@ -312,6 +318,7 @@ class Engine implements AudioEngine {
       appendingIndex: startIndex,
       streamDone: false,
       clipStarts: [0],
+      clipDur: [],
       lastNotified: startIndex,
       abort,
       warmed: new Set(),
@@ -377,6 +384,15 @@ class Engine implements AudioEngine {
       try {
         const res = await fetch(url, { signal: g.abort!.signal });
         if (!res.ok || !res.body) throw new Error(`TTS fetch failed: ${res.status}`);
+        // The server advertises this clip's EXACT length (any complete buffer —
+        // cache hit or buffered synth). Trust it over the buffering estimate so the
+        // per-clip duration + every sentence-seek target is right even while the
+        // clip is still streaming in. Absent on a cold streamed miss → estimate.
+        const durHeader = res.headers?.get?.("x-audio-duration");
+        if (durHeader) {
+          const d = parseFloat(durHeader);
+          if (Number.isFinite(d) && d > 0) g.clipDur[queueIndex - g.baseIndex] = d;
+        }
         const reader = res.body.getReader();
         for (;;) {
           const { done, value } = await reader.read();
@@ -508,18 +524,27 @@ class Engine implements AudioEngine {
     return k;
   }
 
-  // Duration of local clip `k`: distance to the next boundary, or to the timeline
-  // end for the last clip. NaN while the next boundary isn't appended yet.
+  // Duration of local clip `k`. Most authoritative: the server's EXACT length
+  // (X-Audio-Duration), known the moment the clip's fetch begins — so the per-clip
+  // duration is right even while the clip is still streaming in (this is what stops
+  // sentence-seeks landing near the paragraph start). Else a KNOWN next boundary is
+  // exact; else fall back to el.duration (last clip, endOfStream landed) or the live
+  // buffered end. CRITICAL: never return NaN while there's buffered audio — a NaN/0
+  // per-clip duration freezes the scrubber pointer at 0, breaks the time mapping,
+  // and desyncs the highlight from playback even though the audio plays fine.
   private clipDuration(k: number): number {
     const g = this.gap!;
+    const known = g.clipDur[k];
+    if (known != null && known > 0) return known;
     const start = g.clipStarts[k];
-    const lastLocal = g.tracks.length - 1 - g.baseIndex;
-    if (k >= lastLocal) {
-      const total = this.el?.duration ?? NaN;
-      return Number.isFinite(total) ? total - start : NaN;
-    }
     const next = g.clipStarts[k + 1];
-    return next != null ? next - start : NaN;
+    if (next != null) return next - start;
+    // No known next boundary (true last clip, OR a non-last clip whose successor
+    // isn't appended yet — the streaming frontier a far-paragraph seek creates).
+    const total = this.el?.duration ?? NaN;
+    if (Number.isFinite(total)) return Math.max(0, total - start);
+    const buffered = g.sb ? bufferedEnd(g.sb) : NaN;
+    return Number.isFinite(buffered) ? Math.max(0, buffered - start) : NaN;
   }
 
   private teardownSource(): void {
