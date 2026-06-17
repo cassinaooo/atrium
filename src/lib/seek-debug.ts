@@ -1,0 +1,69 @@
+// On-device seek tracing for sentence-seek timing bugs that throw NOTHING (so
+// Sentry never sees them) and can't be reproduced in CI. Keeps a small ring buffer
+// at `window.__seekLog` you can read on a phone: reproduce, then
+// `copy(window.__seekLog)` in the console. `localStorage.seekDebug = '1'` also
+// echoes each record live.
+//
+// This is the ONLY place the clicked sentence TEXT is recorded — the queryable
+// Sentry logs (trackEvent "seek.*") deliberately omit it and carry only indices /
+// timings / the clip hash. The `clip` hash is segments[seg].audioVersion, which is
+// content-addressed and EQUALS the Supabase Storage object key
+// (snippet-audio/<hash>.m4a) — so a record points straight at the exact clip to
+// pull and verify against its waveform (scripts/audio-boundaries.mjs).
+
+export interface SeekRecord {
+  kind: "tap" | "immediate" | "deferred" | "resolved" | "timeout" | "scrub-commit";
+  seg: number; // paragraph index
+  sentence: number; // sentence index within the paragraph
+  clip?: string; // segments[seg].audioVersion → Supabase Storage object key
+  text?: string; // the tapped sentence's text (LOCAL ONLY — never sent to Sentry)
+  target?: number; // the computed seek target (s)
+  actual?: number; // the <audio> element's currentTime right after (s)
+  duration?: number; // per-clip duration at the time (s)
+  buffered?: number; // per-clip buffered seconds at the time
+  elapsedMs?: number; // ms since the originating tap (for resolved/timeout)
+  at?: number; // wall-clock ms (performance.now)
+}
+
+const MAX = 100;
+
+type WithLog = typeof globalThis & { __seekLog?: SeekRecord[] };
+
+export function logSeek(rec: SeekRecord): void {
+  if (typeof window === "undefined") return;
+  const w = window as unknown as WithLog;
+  const at = typeof performance !== "undefined" ? performance.now() : 0;
+  const full: SeekRecord = { at, ...rec };
+  const buf = (w.__seekLog ||= []);
+  buf.push(full);
+  if (buf.length > MAX) buf.splice(0, buf.length - MAX);
+  try {
+    if (window.localStorage?.getItem("seekDebug") === "1") {
+      console.debug("[seek]", full.kind, full);
+    }
+  } catch {
+    /* localStorage can throw in private mode — never break playback */
+  }
+}
+
+// Pack the key values into ONE string field for the Sentry log: the MCP
+// `search_events` (logs) surfaces STRING attributes only (numeric seg/sentence/
+// target/duration aren't returned), so this is what's actually readable when
+// replaying a preview/prod seek session. Sentence text is NOT included.
+export function seekInfo(rec: {
+  seg: number;
+  sentence: number;
+  target?: number;
+  duration?: number;
+  buffered?: number;
+  elapsedMs?: number;
+  clip?: string;
+}): string {
+  const parts = [`seg=${rec.seg}`, `s=${rec.sentence}`];
+  if (rec.target != null) parts.push(`target=${rec.target.toFixed(1)}`);
+  if (rec.duration != null) parts.push(`dur=${Math.round(rec.duration)}`);
+  if (rec.buffered != null) parts.push(`buf=${Math.round(rec.buffered)}`);
+  if (rec.elapsedMs != null) parts.push(`elapsed=${Math.round(rec.elapsedMs)}ms`);
+  if (rec.clip) parts.push(`clip=${rec.clip}`);
+  return parts.join(" ");
+}

@@ -58,6 +58,13 @@ export type TelemetryEvent =
   | "notif.explainer.allowed"
   | "notif.explainer.denied"
   | "notif.settings.saved"
+  // Sentence-seek lifecycle → Structured Logs (queryable after the fact; a silent
+  // seek bug captures no error, so breadcrumbs alone wouldn't be retrievable). The
+  // sentence TEXT is kept OUT of these (only indices/timings/clip hash); the text
+  // lives in the local window.__seekLog. See seek-debug.ts.
+  | "seek.tap"
+  | "seek.resolved"
+  | "seek.timeout"
   // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
   | "app.launched"
   | "app.installed"
