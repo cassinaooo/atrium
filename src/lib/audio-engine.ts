@@ -66,6 +66,10 @@ export interface AudioEngine {
   play(): void;
   pause(): void;
   seek(seconds: number): void;
+  // Ramp the element volume to `to` (0..1) over `ms` (rAF). ms<=0 sets it
+  // instantly. Used by the sentence-seek "rendering" wait to ease the sound DOWN
+  // while a tapped clip synthesizes (instead of a hard cut) and back UP on resume.
+  fade(to: number, ms: number): void;
   prefetch(url: string | null): void;
   destroy(): void;
 }
@@ -178,6 +182,13 @@ class Engine implements AudioEngine {
     this.cb = cb;
     el.addEventListener("timeupdate", this.onTime);
     el.addEventListener("durationchange", this.onTime);
+    // A seek into not-yet-buffered audio STALLS, and `timeupdate` doesn't fire
+    // while stalled — so without these the scrubber/highlight froze at the OLD
+    // position even though the seek landed. Reporting time on the seek/stall
+    // transitions jumps the UI to the seeked spot immediately.
+    el.addEventListener("seeking", this.onTime);
+    el.addEventListener("seeked", this.onTime);
+    el.addEventListener("waiting", this.onTime);
     el.addEventListener("progress", this.onProgress);
     el.addEventListener("ended", this.onEnded);
     el.addEventListener("playing", this.onPlaying);
@@ -280,6 +291,8 @@ class Engine implements AudioEngine {
   // at a time; the provider advances via the reducer's ENDED.
   load(track: QueueTrack): void {
     if (!this.el) return;
+    this.cancelFade();
+    this.el.volume = 1; // a prior clip may have faded out for a render
     this.teardownSource();
     this.el.src = this.resolveUrl(track.url);
     this.el.load();
@@ -289,6 +302,8 @@ class Engine implements AudioEngine {
   // every clip appended in order so the element never stops between clips. ---
   private loadGapless(tracks: QueueTrack[], startIndex: number): void {
     const el = this.el!;
+    this.cancelFade();
+    el.volume = 1; // a prior session may have faded out for a render
     const Ctor = getMediaSourceCtor();
     if (!Ctor) {
       // Shouldn't happen (gapless implies a MediaSource), but stay safe.
@@ -593,6 +608,17 @@ class Engine implements AudioEngine {
     } catch {
       /* seeking before metadata is ready */
     }
+    // Seeking forward into an unbuffered / back-pressured region DEADLOCKS the
+    // gapless append pump: it's re-driven only by `timeupdate` (which stops when
+    // the element stalls with no data) and `updateend` (which doesn't fire while a
+    // chunk is held under back-pressure). Nothing un-sticks it → a frozen scrubber
+    // AND a sentence-seek that never resumes. Re-drive the pump toward the new
+    // playhead, and warm the clips around the target so the data actually arrives.
+    if (this.gap) {
+      const k = this.localClip(target);
+      this.warmAhead(this.gap.baseIndex + k);
+      this.pump();
+    }
   }
 
   prefetch(url: string | null): void {
@@ -612,11 +638,15 @@ class Engine implements AudioEngine {
 
   destroy(): void {
     this.prefetchAbort?.abort();
+    this.cancelFade();
     this.teardownSource();
     const el = this.el;
     if (el) {
       el.removeEventListener("timeupdate", this.onTime);
       el.removeEventListener("durationchange", this.onTime);
+      el.removeEventListener("seeking", this.onTime);
+      el.removeEventListener("seeked", this.onTime);
+      el.removeEventListener("waiting", this.onTime);
       el.removeEventListener("progress", this.onProgress);
       el.removeEventListener("ended", this.onEnded);
       el.removeEventListener("playing", this.onPlaying);
@@ -625,6 +655,38 @@ class Engine implements AudioEngine {
     }
     this.el = null;
     this.cb = null;
+  }
+
+  // --- Volume fade (sentence-seek "rendering" ease) ------------------------
+  private fadeRaf: number | null = null;
+
+  private cancelFade(): void {
+    if (this.fadeRaf != null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this.fadeRaf);
+    }
+    this.fadeRaf = null;
+  }
+
+  fade(to: number, ms: number): void {
+    const el = this.el;
+    if (!el) return;
+    this.cancelFade();
+    const target = Math.min(1, Math.max(0, to));
+    // Instant when no time given, or when rAF isn't available (SSR / unit env) —
+    // so a test/SSR fade is a deterministic immediate set, never a dangling timer.
+    if (ms <= 0 || typeof requestAnimationFrame !== "function" || typeof performance === "undefined") {
+      el.volume = target;
+      return;
+    }
+    const from = el.volume;
+    const t0 = performance.now();
+    const step = () => {
+      const p = Math.min(1, (performance.now() - t0) / ms);
+      el.volume = from + (target - from) * p;
+      if (p < 1) this.fadeRaf = requestAnimationFrame(step);
+      else this.fadeRaf = null;
+    };
+    this.fadeRaf = requestAnimationFrame(step);
   }
 }
 

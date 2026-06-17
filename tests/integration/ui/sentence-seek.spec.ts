@@ -167,4 +167,67 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
       })
       .toBe(lastIdx);
   });
+
+  test("a NOT-READY tap pins the highlight + shows 'rendering', then lands when ready (newest tap wins)", async ({
+    page,
+    uid,
+  }) => {
+    const id = await insert(uid, {
+      title: "Two parts",
+      body_markdown:
+        "The first paragraph opens here. It has a couple of sentences. This is the third line of it.\n\n" +
+        "Now the second paragraph begins. It also carries several sentences. Here is its final line.",
+      position: 1,
+    });
+
+    // seg-0 serves instantly; seg-1 is DELAYED so tapping it hits the not-ready
+    // path (CI's instant stub otherwise never exercises the rendering flow).
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      const isSeg1 = /[?&]seg=1(&|$)/.test(r.request().url());
+      if (isSeg1) await new Promise((res) => setTimeout(res, 1200));
+      await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
+    });
+
+    await page.goto(`/snippets/${id}`);
+    await expect(page.getByTestId("seg-1")).toBeVisible({ timeout: 20_000 });
+    const p2 = page.locator('[data-testid="seg-1"] [data-sentence]');
+    await expect.poll(() => p2.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(3);
+
+    await page.getByTestId("snippet-play").click();
+    await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("seg-0")).toHaveAttribute("data-active", "true");
+
+    // Tap the FIRST sentence of the not-yet-ready paragraph 1.
+    await p2.nth(0).click();
+
+    // HONEST WAIT: the "rendering" indicator shows AND the highlight is pinned to
+    // the tapped sentence IMMEDIATELY (before its audio is ready).
+    await expect(page.getByTestId("seek-rendering")).toBeVisible({ timeout: 5_000 });
+    const activeP2 = page.locator('[data-testid="seg-1"] [data-active-sentence="true"]');
+    await expect
+      .poll(async () => Number((await activeP2.first().getAttribute("data-sentence")) ?? "-1"), {
+        timeout: 5_000,
+      })
+      .toBe(0);
+
+    // NEWEST TAP WINS: tapping the LAST sentence while still rendering moves the
+    // pin there (a single pending slot — the older tap is discarded).
+    const lastIdx = (await p2.count()) - 1;
+    await p2.nth(lastIdx).click();
+    await expect
+      .poll(async () => Number((await activeP2.first().getAttribute("data-sentence")) ?? "-1"), {
+        timeout: 5_000,
+      })
+      .toBe(lastIdx);
+
+    // RESOLVES: once the clip is ready the indicator clears and playback lands on
+    // the last-tapped sentence (stable: it's the final sentence).
+    await expect(page.getByTestId("seek-rendering")).toBeHidden({ timeout: 15_000 });
+    await expect(page.getByTestId("seg-1")).toHaveAttribute("data-active", "true");
+    await expect
+      .poll(async () => Number((await activeP2.first().getAttribute("data-sentence")) ?? "-1"), {
+        timeout: 10_000,
+      })
+      .toBe(lastIdx);
+  });
 });

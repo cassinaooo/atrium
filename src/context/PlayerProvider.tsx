@@ -26,10 +26,15 @@ interface PlayerContextValue {
   playQueue: (tracks: QueueTrack[], startIndex?: number) => void;
   playSnippet: (track: QueueTrack) => void;
   toggle: () => void;
+  play: () => void;
+  pause: () => void;
   next: () => void;
   prev: () => void;
   goTo: (index: number) => void;
   seek: (seconds: number) => void;
+  // Ease the volume to `to` (0..1) over `ms` — the sentence-seek "rendering" wait
+  // fades the sound DOWN while a tapped clip synthesizes and back UP on resume.
+  fade: (to: number, ms: number) => void;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -206,10 +211,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: "SET_QUEUE", tracks: [track], startIndex: 0 });
     },
     toggle: () => dispatch(state.isPlaying ? { type: "PAUSE" } : { type: "PLAY" }),
+    play: () => dispatch({ type: "PLAY" }),
+    pause: () => dispatch({ type: "PAUSE" }),
     next: () => dispatch({ type: "NEXT" }),
     prev: () => dispatch({ type: "PREV" }),
     goTo: (index) => dispatch({ type: "GO_TO", index }),
     seek: (seconds) => engineRef.current?.seek(seconds),
+    fade: (to, ms) => engineRef.current?.fade(to, ms),
   };
 
   return (

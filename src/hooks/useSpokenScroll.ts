@@ -16,6 +16,11 @@ import { followTarget, easeStep, effectiveDuration } from "@/lib/smooth-follow";
 
 const ANCHOR_RATIO = 0.25; // spoken line sits ~1/4 from the top
 const TAU_MS = 220; // scroll easing time constant (smaller = snappier)
+// Faster easing for the override (a tapped sentence we're seeking/rendering to) so
+// the pinned line is brought into view promptly without an abrupt jump.
+const OVERRIDE_TAU_MS = 90;
+// Keep the spoken line at least this far below the sticky top bar so it's visible.
+const TOP_MARGIN_PX = 8;
 // After a manual scroll, hand control to the user for this long before resuming
 // the auto-follow (so you can read ahead without being yanked back).
 const USER_SCROLL_GRACE_MS = 4000;
@@ -32,6 +37,11 @@ interface Options {
   duration: number; // per-track duration (s); 0/NaN until known
   isPlaying: boolean;
   weights: number[][]; // per-segment sentence weights (index === segment index)
+  // When set, PIN the highlight to this exact sentence and glide it into view,
+  // ignoring the time estimate. Used while a tapped sentence we don't yet have
+  // audio for is being synthesized/sought — the highlight moves AT ONCE, then
+  // playback resumes there once it's ready and the override is cleared.
+  override?: { segment: number; index: number } | null;
 }
 
 type Scroller = {
@@ -39,6 +49,9 @@ type Scroller = {
   set(v: number): void;
   viewport(): number;
   topOf(el: Element): number;
+  // Height of the sticky top bar overlapping the scroll area — the spoken line
+  // must stay BELOW it to be visible.
+  topInset(): number;
 };
 
 export function useSpokenScroll({
@@ -48,12 +61,13 @@ export function useSpokenScroll({
   duration,
   isPlaying,
   weights,
+  override,
 }: Options): void {
   // Live state mirrored into a ref so the rAF loop reads fresh values without
   // re-subscribing every render. (Mirrored in an effect, not during render.)
-  const live = useRef({ activeSegment, duration, isPlaying, weights });
+  const live = useRef({ activeSegment, duration, isPlaying, weights, override });
   useEffect(() => {
-    live.current = { activeSegment, duration, isPlaying, weights };
+    live.current = { activeSegment, duration, isPlaying, weights, override };
   });
 
   // Last known time + the timestamp we learned it, for extrapolation.
@@ -62,7 +76,9 @@ export function useSpokenScroll({
     clock.current = { time: currentTime, at: now() };
   }, [currentTime]);
 
-  const following = activeSegment != null;
+  // Run the loop while playing this snippet OR while an override is pinned (so a
+  // tapped sentence highlights immediately even before its track is current).
+  const following = activeSegment != null || override != null;
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -96,7 +112,28 @@ export function useSpokenScroll({
 
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
-      const { activeSegment: seg, duration: rawDur, isPlaying: playing, weights: w } = live.current;
+      const { activeSegment: seg, duration: rawDur, isPlaying: playing, weights: w, override: ov } = live.current;
+
+      scroller ??= makeScroller(body);
+
+      // Override: a tapped/seeking sentence — pin the highlight there and glide it
+      // into view quickly (smooth, not an instant jump), ignoring the playback
+      // estimate until the override clears. Works even before its track is current.
+      if (ov) {
+        applyHighlight(body, ov.segment, ov.index);
+        const el = sentenceEl(body, ov.segment, ov.index);
+        if (el) {
+          const target = scroller.topOf(el) - anchorOffset(scroller);
+          eased ??= scroller.get();
+          const dt = lastFrame ? t - lastFrame : 16;
+          eased = easeStep(eased, target, dt, OVERRIDE_TAU_MS);
+          scroller.set(eased);
+        }
+        shownSeg = ov.segment; // so the post-override glide re-baselines from here
+        lastFrame = t;
+        return;
+      }
+
       if (seg == null) return;
 
       const sw = w[seg] ?? [];
@@ -148,7 +185,7 @@ export function useSpokenScroll({
               activeTop: scroller.topOf(el),
               nextTop: null,
               fraction: 0,
-              anchorPx: scroller.viewport() * ANCHOR_RATIO,
+              anchorPx: anchorOffset(scroller),
             })
           );
           lastScrolledIdx = index;
@@ -160,7 +197,7 @@ export function useSpokenScroll({
       // Next sentence — within this paragraph, else the next paragraph's first —
       // so the target keeps gliding across the boundary.
       const next = sentenceEl(body, seg, index + 1) ?? sentenceEl(body, seg + 1, 0);
-      const anchorPx = scroller.viewport() * ANCHOR_RATIO;
+      const anchorPx = anchorOffset(scroller);
       const target = followTarget({
         activeTop: scroller.topOf(el),
         nextTop: next ? scroller.topOf(next) : null,
@@ -222,6 +259,22 @@ function sentenceEl(body: HTMLElement, segment: number, index: number): HTMLElem
   );
 }
 
+// How far below the scroll-area top to anchor the spoken line: the usual
+// ANCHOR_RATIO, but never above the sticky top bar (so it stays visible).
+function anchorOffset(scroller: Scroller): number {
+  return Math.max(scroller.viewport() * ANCHOR_RATIO, scroller.topInset() + TOP_MARGIN_PX);
+}
+
+// The sticky top bar (.masthead) overlays the scroll area; its bottom edge —
+// relative to the scroll area's top origin — is how far down the first visible row
+// actually starts. 0 when there's no bar.
+function mastheadInset(originTop: number): number {
+  if (typeof document === "undefined") return 0;
+  const m = document.querySelector(".masthead");
+  if (!m) return 0;
+  return Math.max(0, m.getBoundingClientRect().bottom - originTop);
+}
+
 // Find the scrollable ancestor (or fall back to the window) and expose a uniform
 // get/set/viewport/topOf interface in that scroll space.
 function makeScroller(from: HTMLElement): Scroller {
@@ -237,6 +290,7 @@ function makeScroller(from: HTMLElement): Scroller {
       set: (v) => window.scrollTo(0, v),
       viewport: () => window.innerHeight,
       topOf: (node) => node.getBoundingClientRect().top + window.scrollY,
+      topInset: () => mastheadInset(0),
     };
   }
   const container = el;
@@ -248,5 +302,6 @@ function makeScroller(from: HTMLElement): Scroller {
     viewport: () => container.clientHeight,
     topOf: (node) =>
       node.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop,
+    topInset: () => mastheadInset(container.getBoundingClientRect().top),
   };
 }

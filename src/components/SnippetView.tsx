@@ -15,7 +15,12 @@ import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent, captureError } from "@/lib/telemetry";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
-import { seekTargetSeconds } from "@/lib/sentence-seek";
+import {
+  seekTargetSeconds,
+  evalSeekResolve,
+  INITIAL_SEEK_RESOLVE,
+  type SeekResolveState,
+} from "@/lib/sentence-seek";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock } from "./atrium-icons";
 
@@ -61,7 +66,8 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, playSnippet, goTo, toggle, seek } = usePlayer();
+  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade } =
+    usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
 
@@ -145,6 +151,15 @@ export default function SnippetView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contentKey]);
 
+  // A deferred (not-ready) sentence seek in flight: the tapped {seg, sentence}.
+  // Drives the override highlight (below) + the resolver effect (further down).
+  const [pendingSeek, setPendingSeek] = useState<{ seg: number; sentence: number } | null>(null);
+  // While a seek is pending, PIN the highlight to the tapped sentence so the UI is
+  // honest about where playback will land (the rAF hook glides it into view).
+  const seekOverride = pendingSeek
+    ? { segment: pendingSeek.seg, index: pendingSeek.sentence }
+    : null;
+
   useSpokenScroll({
     bodyRef,
     activeSegment,
@@ -152,6 +167,7 @@ export default function SnippetView({
     duration: state.duration,
     isPlaying: state.isPlaying,
     weights: wrapped?.map((w) => w.weights) ?? [],
+    override: seekOverride,
   });
 
   function play() {
@@ -171,20 +187,20 @@ export default function SnippetView({
   // gap (or sentence 0) resolves to the paragraph start, preserving the old
   // tap-a-paragraph-to-play behavior.
   //
-  // Same paragraph, already playing, duration known → seek immediately. Otherwise
-  // (a different paragraph, or this snippet isn't playing yet) we can't know the
-  // TARGET clip's duration until its track is current, so we record a single-slot
-  // PENDING seek and switch to that track; a deferred-seek effect lands it once the
-  // track is current and its duration is usable. (The not-ready UX — pin the
-  // highlight, fade, pause, newest-tap-wins, wait for a STABLE duration on a cold
-  // stream — is layered on in a follow-up; this lands the sentence for the
-  // warmed/cached path, which is the common one.)
+  // Two cases:
+  //  • Same paragraph, already playing, duration known → seek IMMEDIATELY.
+  //  • Otherwise (a different paragraph, or this snippet isn't playing yet, or its
+  //    duration isn't trustworthy yet — a cold stream) → it's NOT READY. Be honest:
+  //    pin the highlight to the tapped sentence AT ONCE (the `override`), fade the
+  //    sound DOWN and PAUSE (don't blast the paragraph from its top while we wait),
+  //    switch to that track, and a resolver lands the seek EXACTLY at the sentence
+  //    the moment its duration is FINAL (stopped growing + fully buffered — see
+  //    evalSeekResolve). Single slot: a newer tap replaces it (newest tap wins).
   //
   // The body list is memoized so it survives the ~4Hz timeupdate re-renders (else
   // React re-commits the paragraph HTML and wipes the imperatively-applied sentence
   // highlight every frame — the flicker). So its onClick must be REFERENTIALLY
   // STABLE: route through a ref that always holds the latest closure.
-  const [pendingSeek, setPendingSeek] = useState<{ seg: number; sentence: number } | null>(null);
 
   function sentenceOf(e: { target: EventTarget | null }): number {
     const el = e.target instanceof Element ? e.target.closest("[data-sentence]") : null;
@@ -204,32 +220,72 @@ export default function SnippetView({
         return;
       }
     }
-    // Different paragraph (or not playing / duration not ready): switch + defer.
+    // NOT READY: pin + fade-down + pause + switch; the resolver lands it. Setting
+    // pendingSeek both drives the `override` highlight and (re)starts the resolver
+    // effect — a newer tap just overwrites it.
     setPendingSeek({ seg, sentence });
+    fade(0, 500); // ease the sound down (buffering continues while paused)
+    pause();
     if (playingThis) goTo(seg);
     else if (tracks.length) playQueue(tracks, seg);
   };
   const onTap = useCallback((seg: number, e: MouseEvent) => tapRef.current(seg, e), []);
 
-  // Land a pending cross-paragraph seek once its target track is current and the
-  // clip's duration is usable (trustworthy for a cached/warmed clip via
-  // X-Audio-Duration, the moment its fetch begins). Single slot: a newer tap
-  // replaces the pending one, so the newest tap wins.
+  // Resolver for a deferred (not-ready) seek. Polls — NOT a dep-driven effect — so
+  // it still fires for an already-fully-buffered clip that emits no more `progress`
+  // events. It reads the latest player state via a ref, and lands the seek only
+  // once the target track is current AND its per-clip duration is FINAL (stopped
+  // growing + fully buffered, via evalSeekResolve): a streaming clip's duration
+  // grows toward the real length, so resolving early would seek to frac × a tiny
+  // duration ≈ the paragraph start (the "tapped sentence 2, played from 0" bug). A
+  // 12s watchdog force-resolves so a wedged stream can't hang the UI forever.
+  const seekStateRef = useRef({ duration: state.duration, buffered: state.buffered, activeSegment });
+  seekStateRef.current = { duration: state.duration, buffered: state.buffered, activeSegment };
   useEffect(() => {
     if (!pendingSeek) return;
-    if (activeSegment !== pendingSeek.seg) return; // wait for the target track
-    const target = seekTargetSeconds(
-      wrapped?.[pendingSeek.seg]?.weights ?? [],
-      pendingSeek.sentence,
-      state.duration
-    );
-    if (target == null) return; // duration not usable yet — wait for the next tick
-    seek(target);
-    // Clearing the single pending slot once the seek has landed; guarded above so
-    // it fires exactly once and can't loop (pendingSeek then becomes null).
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setPendingSeek(null);
-  }, [pendingSeek, activeSegment, state.duration, wrapped, seek]);
+    const startedAt = performance.now();
+    let resolve: SeekResolveState = INITIAL_SEEK_RESOLVE;
+    const land = (reason: "ready" | "timeout") => {
+      const w = wrapped?.[pendingSeek.seg]?.weights ?? [];
+      const dur = seekStateRef.current.duration;
+      const target = seekTargetSeconds(w, pendingSeek.sentence, dur) ?? 0;
+      seek(target);
+      resumePlayback();
+      fade(1, 350); // ease the sound back up
+      if (reason === "timeout") {
+        captureError(new Error("sentence_seek.timeout"), {
+          context: "sentence-seek",
+          seg: pendingSeek.seg,
+          sentence: pendingSeek.sentence,
+          duration: dur,
+        });
+      }
+      setPendingSeek(null);
+    };
+    const id = setInterval(() => {
+      const s = seekStateRef.current;
+      if (performance.now() - startedAt > 12_000) {
+        clearInterval(id);
+        land("timeout");
+        return;
+      }
+      if (s.activeSegment !== pendingSeek.seg) return; // wait for the target track
+      const r = evalSeekResolve(resolve, {
+        duration: s.duration,
+        buffered: s.buffered,
+        now: performance.now(),
+      });
+      resolve = r.next;
+      if (r.resolved) {
+        clearInterval(id);
+        land("ready");
+      }
+    }, 120);
+    return () => clearInterval(id);
+    // pendingSeek identity (a new tap) restarts the resolver; seek/play/fade are
+    // stable context callbacks. wrapped is read fresh via closure at land() time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSeek]);
 
   // ----- Refine actions ----------------------------------------------------
 
@@ -660,6 +716,32 @@ export default function SnippetView({
       {refineError && <p style={{ marginTop: 8, fontSize: 14, color: "var(--danger)" }}>{refineError}</p>}
 
       <div className="rule-flourish">◦</div>
+
+      {/* "Not ready" indicator: while a tapped sentence is being prepared, the
+          highlight is already pinned there (override) and the sound has eased
+          down — this just says so, instead of leaving the wait unexplained. */}
+      {pendingSeek && (
+        <div
+          data-testid="seek-rendering"
+          role="status"
+          aria-live="polite"
+          style={{
+            position: "sticky",
+            top: 8,
+            zIndex: 2,
+            margin: "0 auto 12px",
+            width: "fit-content",
+            padding: "6px 14px",
+            borderRadius: 999,
+            fontSize: 13,
+            color: "var(--muted)",
+            background: "var(--surface-2)",
+            boxShadow: "0 1px 6px rgba(0,0,0,0.12)",
+          }}
+        >
+          just a moment… rendering
+        </div>
+      )}
 
       {/* Body: streamed refined sections while refining (same reading layout,
           tappable as they complete); otherwise the standard server-rendered
