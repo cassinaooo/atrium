@@ -17,6 +17,7 @@ import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 import {
   seekTargetSeconds,
+  sentenceSnapSeconds,
   evalSeekResolve,
   INITIAL_SEEK_RESOLVE,
   type SeekResolveState,
@@ -66,7 +67,7 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade } =
+  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, seekUi, setSeekUi } =
     usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
@@ -154,11 +155,28 @@ export default function SnippetView({
   // A deferred (not-ready) sentence seek in flight: the tapped {seg, sentence}.
   // Drives the override highlight (below) + the resolver effect (further down).
   const [pendingSeek, setPendingSeek] = useState<{ seg: number; sentence: number } | null>(null);
-  // While a seek is pending, PIN the highlight to the tapped sentence so the UI is
-  // honest about where playback will land (the rAF hook glides it into view).
+  // PIN the highlight: to the tapped sentence while a seek is rendering, OR to the
+  // sentence currently UNDER THE SCRUBBER while the MiniPlayer drag previews it
+  // (two-way text↔seeker sync). Either way the rAF hook glides it into view.
   const seekOverride = pendingSeek
     ? { segment: pendingSeek.seg, index: pendingSeek.sentence }
-    : null;
+    : seekUi.previewSentence != null && activeSegment != null
+      ? { segment: activeSegment, index: seekUi.previewSentence }
+      : null;
+
+  // Publish the CURRENT clip's sentence-start times so the MiniPlayer can snap the
+  // drag to sentence boundaries (chapter stops). Recompute when the playing
+  // paragraph, its trustworthy duration, or its sentence weights change.
+  const activeSnaps = useMemo(
+    () =>
+      activeSegment != null
+        ? sentenceSnapSeconds(wrapped?.[activeSegment]?.weights ?? [], state.duration)
+        : [],
+    [activeSegment, wrapped, state.duration]
+  );
+  useEffect(() => {
+    setSeekUi({ snaps: activeSnaps });
+  }, [activeSnaps, setSeekUi]);
 
   useSpokenScroll({
     bodyRef,

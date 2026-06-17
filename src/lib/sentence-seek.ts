@@ -5,7 +5,7 @@
 // X-Audio-Duration header — NOT a buffering-progress guess, which reads short and
 // collapses the target toward the paragraph start.
 
-import { sentenceStartFraction } from "./sentence-split";
+import { sentenceStartFraction, sentenceStartFractions } from "./sentence-split";
 
 // Absolute time (s) within a clip at which sentence `index` begins. Returns null
 // when the duration isn't usable yet (non-finite / ≤ 0) so callers can DEFER the
@@ -19,6 +19,38 @@ export function seekTargetSeconds(
   const frac = sentenceStartFraction(weights, index);
   // Clamp inside the clip; never land exactly on the end (would auto-advance).
   return Math.min(Math.max(0, frac * clipDuration), clipDuration);
+}
+
+// The clip's sentence-start times (s), ascending — the scrubber's snap points
+// ("chapter stops": the seeker moves in sentence chunks). Always begins at 0.
+// Empty when the duration isn't usable yet.
+export function sentenceSnapSeconds(weights: number[], clipDuration: number): number[] {
+  if (!Number.isFinite(clipDuration) || clipDuration <= 0) return [];
+  return sentenceStartFractions(weights).map((f) => f * clipDuration);
+}
+
+// The sentence index whose snap point is nearest to `seconds` (drives the
+// drag-preview highlight + the snapped seek). -1 when there are no snaps. Picks
+// the lower index on a tie for stable behavior at exact midpoints.
+export function nearestSnapIndex(snaps: number[], seconds: number): number {
+  if (snaps.length === 0) return -1;
+  let bestI = 0;
+  let bestD = Math.abs(snaps[0] - seconds);
+  for (let i = 1; i < snaps.length; i++) {
+    const d = Math.abs(snaps[i] - seconds);
+    if (d < bestD) {
+      bestI = i;
+      bestD = d;
+    }
+  }
+  return bestI;
+}
+
+// The snap point (s) nearest to `seconds`; returns `seconds` unchanged when there
+// are no snaps.
+export function nearestSnap(snaps: number[], seconds: number): number {
+  const i = nearestSnapIndex(snaps, seconds);
+  return i < 0 ? seconds : snaps[i];
 }
 
 // Deciding WHEN a deferred (cross-paragraph / cold-stream) seek is safe to land.

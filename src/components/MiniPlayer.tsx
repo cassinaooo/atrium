@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { usePlayer } from "@/context/PlayerProvider";
 import { currentPosition, formatPlayerStatus } from "@/lib/player-status";
+import { nearestSnap, nearestSnapIndex } from "@/lib/sentence-seek";
 import { Play, Pause, Prev, Next } from "./atrium-icons";
 
 function fmt(s: number): string {
@@ -27,7 +28,7 @@ function isReadingRoute(pathname: string): boolean {
 // bronze seeker). Mounted by PlayerProvider; renders nothing until a queue is
 // active AND we're on the reading screen.
 export default function MiniPlayer() {
-  const { state, toggle, seek, next, prev, canNext, canPrev } = usePlayer();
+  const { state, toggle, seek, play, next, prev, canNext, canPrev, seekUi, setSeekUi } = usePlayer();
   const [drag, setDrag] = useState<number | null>(null);
   const pathname = usePathname();
 
@@ -80,11 +81,22 @@ export default function MiniPlayer() {
   const hasDuration = Number.isFinite(state.duration) && state.duration > 0;
   const sliderPos = drag ?? state.currentTime;
   const pct = hasDuration ? Math.min(100, Math.max(0, (sliderPos / state.duration) * 100)) : 0;
+  // The seeker moves in SENTENCE chunks ("chapter stops"): snap the raw drag to
+  // the current clip's sentence-start times the reading view published, and tell
+  // the reading view which sentence is under the scrubber so it can light it up.
+  const snaps = seekUi.snaps;
+  const onDrag = (raw: number) => {
+    const snapped = snaps.length ? nearestSnap(snaps, raw) : raw;
+    setDrag(snapped);
+    setSeekUi({ previewSentence: snaps.length ? nearestSnapIndex(snaps, raw) : null });
+  };
   const commit = () => {
     if (drag != null) {
       seek(drag);
+      play(); // "let go, and it reads from there"
       setDrag(null);
     }
+    setSeekUi({ previewSentence: null });
   };
 
   return (
@@ -146,7 +158,7 @@ export default function MiniPlayer() {
           step={0.1}
           value={hasDuration ? sliderPos : 0}
           disabled={!hasDuration}
-          onChange={(e) => setDrag(Number(e.target.value))}
+          onChange={(e) => onDrag(Number(e.target.value))}
           onPointerUp={commit}
           onKeyUp={commit}
           aria-label="Seek"
