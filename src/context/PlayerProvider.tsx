@@ -100,7 +100,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     // of context for the device-only audio bugs CI can't reproduce — record it.
     breadcrumb("audio", "engine.ready", { gapless: engine.gapless });
     engine.attach(audioRef.current, {
-      onTime: (currentTime, duration) => dispatch({ type: "TIME", currentTime, duration }),
+      onTime: (currentTime, duration, durationFinal) =>
+        dispatch({ type: "TIME", currentTime, duration, durationFinal }),
       onBuffered: (buffered) => dispatch({ type: "BUFFERED", buffered }),
       onEnded: () => dispatch({ type: "ENDED" }),
       onPlaying: () => dispatch({ type: "PLAY" }),
