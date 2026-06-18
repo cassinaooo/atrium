@@ -1,4 +1,4 @@
-import { sentenceRanges, spokenWeight } from "./sentence-split";
+import { chunkRanges, spokenWeight } from "./sentence-split";
 
 // Wrap each sentence of a rendered paragraph in a <span data-sentence="k"> so the
 // active sentence can be highlighted (and dimmed siblings) without re-rendering
@@ -38,7 +38,7 @@ export function wrapSentencesInElement(root: HTMLElement): number[] {
 
   for (const block of blocks) {
     const full = block.textContent ?? "";
-    const ranges = sentenceRanges(full);
+    const ranges = chunkRanges(full); // merge sub-floor sentences (see chunkRanges)
     if (ranges.length === 0) continue;
 
     // Snapshot global index + weight for each range before mutating the DOM.

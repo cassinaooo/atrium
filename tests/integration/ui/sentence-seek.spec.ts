@@ -10,6 +10,32 @@ async function insert(uid: string, row: object): Promise<string> {
 
 const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
 
+// The reading view now MERGES sentences below a ~10s estimated-speech floor into
+// a neighbour (sentence-split `mergeShortChunks`), so a seekable "sentence" is
+// never a tiny target. These fixtures therefore use LONG sentences (each well over
+// the floor) so every one survives as its own chunk — keeping the per-sentence
+// seek/highlight/marker assertions meaningful. (Short-sentence prose would collapse
+// to a single chunk; that case is covered by the unit tests + the single-chunk
+// no-markers behaviour.)
+const LIGHTHOUSE = [
+  "The old lighthouse stood at the very edge of the windswept cliff, where for well over a hundred years its patient beam had faithfully guided countless weary ships safely past the jagged rocks below.",
+  "Every single evening without fail the ageing keeper climbed the long spiral staircase to tend the lamp, trusting that steady golden light far more than he had ever trusted the people down in the harbour town.",
+  "When the wild autumn storms came rolling in across the cold grey northern sea he would sit beside the great glass lantern and listen to the wind howling against the thick stone walls until the first pale light of dawn.",
+  "In all of those long and solitary years he never once allowed the flame to falter or die, because he understood that somewhere far out in the darkness a frightened sailor was always counting on him to keep it burning.",
+].join(" ");
+const TWO_PARTS =
+  [
+    "The first long paragraph opens here with a sentence that deliberately runs on for quite a while so that it comfortably clears the minimum chunk length the reader now enforces on every passage.",
+    "It then continues with a second substantial sentence, full of clauses and commas, describing the slow and unhurried rhythm of a quiet afternoon spent reading beside a tall and sunlit window.",
+    "Finally the paragraph closes with a third generous sentence that wraps up the opening scene and gently hands the narrative over to whatever the following paragraph has prepared to say next.",
+  ].join(" ") +
+  "\n\n" +
+  [
+    "Now the second paragraph begins in earnest, picking up the thread with another lengthy sentence whose only real job here is to be long enough to remain its own distinct chunk after segmentation.",
+    "It carries on with a further roomy sentence, piling on plenty of detail about the characters and their surroundings so that the estimated spoken duration sits comfortably above the ten second floor.",
+    "And here at last is its final sentence, deliberately placed at the very end so that a tap on the closing line lands somewhere unmistakably far from the paragraph's beginning.",
+  ].join(" ");
+
 // The active sentence + every seek target derive from the SAME length-weighted
 // estimator (sentence-split). The non-negotiable is that tapping a sentence lands
 // playback INSIDE that sentence's time window — [start_k, start_{k+1}) where the
@@ -31,9 +57,21 @@ async function sentenceWindow(page: import("@playwright/test").Page, seg: number
         const i = Number((s as HTMLElement).dataset.sentence);
         byIdx.set(i, (byIdx.get(i) ?? "") + (s.textContent ?? ""));
       }
+      // Mirror sentence-split `spokenWeight` (NOT raw char length) so the expected
+      // window matches the app's seek math — digits/pauses add spoken weight.
+      const sw = (text: string) => {
+        const t = text.trim();
+        if (!t) return 1;
+        let w = t.length;
+        w += (t.match(/\d/g) ?? []).length * 4;
+        w += (t.match(/[,;:]/g) ?? []).length * 4;
+        w += (t.match(/[.!?]/g) ?? []).length * 9;
+        w += (t.match(/[—–]/g) ?? []).length * 3;
+        return Math.max(1, Math.round(w));
+      };
       const weights = Array.from(byIdx.keys())
         .sort((a, b) => a - b)
-        .map((i) => Math.max(1, (byIdx.get(i) ?? "").trim().length));
+        .map((i) => sw(byIdx.get(i) ?? ""));
       const total = weights.reduce((a, b) => a + b, 0) || 1;
       let acc = 0;
       const starts = weights.map((w) => {
@@ -67,8 +105,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
     // One paragraph, four clearly-separated sentences.
     const id = await insert(uid, {
       title: "Lighthouse",
-      body_markdown:
-        "The old lighthouse stood at the edge of the cliff. For a century it had guided ships past the rocks. Its keeper climbed the stairs each evening. He trusted the light more than people.",
+      body_markdown: LIGHTHOUSE,
       position: 1,
     });
 
@@ -126,9 +163,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
     // Two paragraphs (blank line splits them), each multi-sentence.
     const id = await insert(uid, {
       title: "Two parts",
-      body_markdown:
-        "The first paragraph opens here. It has a couple of sentences. This is the third line of it.\n\n" +
-        "Now the second paragraph begins. It also carries several sentences. Here is its final line.",
+      body_markdown: TWO_PARTS,
       position: 1,
     });
 
@@ -174,8 +209,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
   }) => {
     const id = await insert(uid, {
       title: "Lighthouse",
-      body_markdown:
-        "The old lighthouse stood at the edge of the cliff. For a century it had guided ships past the rocks. Its keeper climbed the stairs each evening. He trusted the light more than people.",
+      body_markdown: LIGHTHOUSE,
       position: 1,
     });
     await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
@@ -209,8 +243,18 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
         const i = Number((s as HTMLElement).dataset.sentence);
         byIdx.set(i, (byIdx.get(i) ?? "") + (s.textContent ?? ""));
       }
+      const sw = (text: string) => {
+        const t = text.trim();
+        if (!t) return 1;
+        let w = t.length;
+        w += (t.match(/\d/g) ?? []).length * 4;
+        w += (t.match(/[,;:]/g) ?? []).length * 4;
+        w += (t.match(/[.!?]/g) ?? []).length * 9;
+        w += (t.match(/[—–]/g) ?? []).length * 3;
+        return Math.max(1, Math.round(w));
+      };
       const weights = Array.from(byIdx.keys()).sort((a, b) => a - b).map((i) =>
-        Math.max(1, (byIdx.get(i) ?? "").trim().length)
+        sw(byIdx.get(i) ?? "")
       );
       const total = weights.reduce((a, b) => a + b, 0) || 1;
       let acc = 0;
@@ -248,9 +292,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
   }) => {
     const id = await insert(uid, {
       title: "Two parts",
-      body_markdown:
-        "The first paragraph opens here. It has a couple of sentences. This is the third line of it.\n\n" +
-        "Now the second paragraph begins. It also carries several sentences. Here is its final line.",
+      body_markdown: TWO_PARTS,
       position: 1,
     });
 
@@ -311,8 +353,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
   }) => {
     const id = await insert(uid, {
       title: "Lighthouse",
-      body_markdown:
-        "The old lighthouse stood at the edge of the cliff. For a century it had guided ships past the rocks. Its keeper climbed the stairs each evening. He trusted the light more than people.",
+      body_markdown: LIGHTHOUSE,
       position: 1,
     });
     await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
@@ -337,9 +378,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
   }) => {
     const id = await insert(uid, {
       title: "Two parts",
-      body_markdown:
-        "The first paragraph opens here. It has a couple of sentences. This is the third line of it.\n\n" +
-        "Now the second paragraph begins. It also carries several sentences. Here is its final line.",
+      body_markdown: TWO_PARTS,
       position: 1,
     });
     // Delay seg-1 so the not-ready/loading window is observable.

@@ -231,8 +231,13 @@ export default function MiniPlayer() {
             (read live audio time @60fps); rendered only when we have a real
             position to show. */}
         {!loading && <div ref={fillRef} className="scrub-fill" style={{ width: `${pct}%` }} />}
+        {/* Sentence-start markers — only when the clip actually has MULTIPLE
+            sentence chunks. A single-chunk paragraph (one sentence, or short
+            sentences merged to one by the chunk floor) has no internal boundaries,
+            so a lone marker at 0% would be noise. */}
         {!loading &&
           hasDuration &&
+          snaps.length > 1 &&
           snaps.map((s, i) => {
             const frac = Math.min(1, Math.max(0, s / state.duration));
             // Snap to the 8px bar grid once we've measured the track; until then
