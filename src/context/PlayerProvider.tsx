@@ -47,8 +47,8 @@ interface PlayerContextValue {
   // boundaries; the MiniPlayer publishes the snapped sentence index while dragging
   // (`previewSentence`) so the reading view can light it up + scroll to it. Both
   // partial-merge through setSeekUi.
-  seekUi: { snaps: number[]; previewSentence: number | null };
-  setSeekUi: (partial: Partial<{ snaps: number[]; previewSentence: number | null }>) => void;
+  seekUi: { snaps: number[]; previewSentence: number | null; rendering: boolean };
+  setSeekUi: (partial: Partial<{ snaps: number[]; previewSentence: number | null; rendering: boolean }>) => void;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -88,12 +88,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const engineIndexRef = useRef(0);
 
   // Two-way scrubber↔text state (see PlayerContextValue.seekUi).
-  const [seekUi, setSeekUiState] = useState<{ snaps: number[]; previewSentence: number | null }>({
+  const [seekUi, setSeekUiState] = useState<{ snaps: number[]; previewSentence: number | null; rendering: boolean }>({
     snaps: [],
     previewSentence: null,
+    rendering: false,
   });
   const setSeekUi = useCallback(
-    (partial: Partial<{ snaps: number[]; previewSentence: number | null }>) =>
+    (partial: Partial<{ snaps: number[]; previewSentence: number | null; rendering: boolean }>) =>
       setSeekUiState((prev) => ({ ...prev, ...partial })),
     []
   );

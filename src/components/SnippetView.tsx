@@ -161,6 +161,13 @@ export default function SnippetView({
       ? { segment: activeSegment, index: seekUi.previewSentence }
       : null;
 
+  // Tell the player a seek is being prepared (so the MiniPlayer shows its loading
+  // state — gradient bars, hidden knob, spinner — even when the target is a cache
+  // hit whose length is already final).
+  useEffect(() => {
+    setSeekUi({ rendering: pendingSeek != null });
+  }, [pendingSeek, setSeekUi]);
+
   // Publish the CURRENT clip's sentence-start times so the MiniPlayer can snap the
   // drag to sentence boundaries (chapter stops). Recompute when the playing
   // paragraph, its trustworthy duration, or its sentence weights change.
@@ -838,7 +845,7 @@ export default function SnippetView({
             boxShadow: "0 1px 6px rgba(0,0,0,0.12)",
           }}
         >
-          just a moment… rendering
+          just a moment… {state.cached ? "fetching" : "rendering"}
         </div>
       )}
 

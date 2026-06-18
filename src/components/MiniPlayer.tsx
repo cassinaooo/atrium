@@ -88,6 +88,14 @@ export default function MiniPlayer() {
   // the current clip's sentence-start times the reading view published, and tell
   // the reading view which sentence is under the scrubber so it can light it up.
   const snaps = seekUi.snaps;
+  // LOADING: we don't yet know the clip's final length (cold stream, duration still
+  // expanding) OR a seek is being prepared. While loading we can't place a
+  // meaningful playhead, so: hide the knob, disable the seeker, breathe the bars,
+  // spinner on play, and say what we're doing — "fetching" (cache hit, downloading
+  // the stored clip) vs "rendering" (cold TTS synthesis).
+  const loading = !!track && (!state.durationFinal || seekUi.rendering);
+  const loadingWord = state.cached ? "fetching" : "rendering";
+  const seekDisabled = loading || !hasDuration;
   // Instrument the scrubber gesture (touch → drag → release) with the sentence
   // under the seeker, so a drag-seek is replayable like a text tap. seg + the clip
   // hash come from the current track (the hash is the URL's ?v= cache token);
@@ -155,10 +163,13 @@ export default function MiniPlayer() {
           type="button"
           data-testid="mini-play"
           onClick={toggle}
-          aria-label={state.isPlaying ? "Pause" : "Play"}
+          disabled={loading}
+          aria-label={loading ? loadingWord : state.isPlaying ? "Pause" : "Play"}
+          aria-busy={loading || undefined}
           className="mini-btn"
         >
-          {state.isPlaying ? <Pause /> : <Play />}
+          {/* No play/pause while nothing's playing yet — spinner until audio starts. */}
+          {loading ? <span className="mini-spinner" aria-hidden /> : state.isPlaying ? <Pause /> : <Play />}
         </button>
 
         <div className="min-w-0" style={{ flex: 1, minWidth: 0 }}>
@@ -180,7 +191,7 @@ export default function MiniPlayer() {
               </span>
             )}
           </div>
-          <div className="mini-sub">{state.isPlaying ? "reading aloud" : "paused"}</div>
+          <div className="mini-sub">{loading ? loadingWord : state.isPlaying ? "reading aloud" : "paused"}</div>
         </div>
 
         <button type="button" className="mini-step" onClick={prev} disabled={!canPrev} aria-label="Previous">
@@ -191,14 +202,29 @@ export default function MiniPlayer() {
         </button>
       </div>
 
-      {/* Waveform seek bar: black played/faded-unplayed bars + a bronze seeker.
-          A transparent range input overlays it for keyboard a11y + commit. */}
-      <div className="scrub" style={{ position: "relative" }}>
+      {/* Waveform seek bar. LOADING (no final length / preparing a seek): the bars
+          breathe a grey→black sweep, no knob, seeker disabled. STABLE: dark-grey
+          played bars over light-grey unplayed, black sentence markers, bronze knob. */}
+      <div
+        className={`scrub${loading ? " scrub-loading" : ""}`}
+        data-testid="scrub"
+        data-loading={loading || undefined}
+        style={{ position: "relative" }}
+      >
         {/* fill/knob positions are driven imperatively by the rAF loop above
-            (read live audio time @60fps); the inline value is just the first
-            paint before rAF takes over. */}
-        <div ref={fillRef} className="scrub-fill" style={{ width: `${pct}%` }} />
-        <div ref={knobRef} className="scrub-knob" style={{ left: `${pct}%` }} />
+            (read live audio time @60fps); rendered only when we have a real
+            position to show. */}
+        {!loading && <div ref={fillRef} className="scrub-fill" style={{ width: `${pct}%` }} />}
+        {!loading &&
+          hasDuration &&
+          snaps.map((s, i) => (
+            <div
+              key={i}
+              className="scrub-marker"
+              style={{ left: `${Math.min(100, Math.max(0, (s / state.duration) * 100))}%` }}
+            />
+          ))}
+        {!loading && <div ref={knobRef} className="scrub-knob" style={{ left: `${pct}%` }} />}
         <input
           type="range"
           data-testid="mini-seek"
@@ -206,7 +232,7 @@ export default function MiniPlayer() {
           max={hasDuration ? state.duration : 0}
           step={0.1}
           value={hasDuration ? sliderPos : 0}
-          disabled={!hasDuration}
+          disabled={seekDisabled}
           onPointerDown={scrubStart}
           onChange={(e) => onDrag(Number(e.target.value))}
           onPointerUp={commit}
@@ -219,7 +245,7 @@ export default function MiniPlayer() {
             height: "100%",
             margin: 0,
             opacity: 0,
-            cursor: hasDuration ? "pointer" : "default",
+            cursor: seekDisabled ? "default" : "pointer",
           }}
         />
       </div>

@@ -665,6 +665,8 @@ textarea.field {
   cursor: pointer;
   touch-action: none;
 }
+/* Played (behind the playhead) = DARK grey bars; unplayed (ahead) = the light-grey
+   track above; sentence markers = solid black. Three tones, same 8px bar period. */
 .scrub-fill {
   position: absolute;
   left: 0;
@@ -672,13 +674,23 @@ textarea.field {
   bottom: 0;
   background: repeating-linear-gradient(
     90deg,
-    var(--ink) 0,
-    var(--ink) 2px,
+    rgba(38, 34, 25, 0.58) 0,
+    rgba(38, 34, 25, 0.58) 2px,
     transparent 2px,
     transparent 8px
   );
   /* No CSS transition: MiniPlayer drives width/left imperatively from a 60fps
      rAF loop reading the live audio time — a transition would lag behind it. */
+}
+/* A sentence-start marker: one solid-black 2px tick at the sentence's timestamp,
+   sitting above both the played + unplayed bars so the chapter stops read clearly. */
+.scrub-marker {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--ink);
+  transform: translateX(-1px);
 }
 .scrub-knob {
   position: absolute;
@@ -687,6 +699,59 @@ textarea.field {
   width: 3px;
   background: var(--accent);
   transform: translateX(-1.5px);
+  z-index: 1;
+}
+/* LOADING (no final length / preparing a seek): a ~30%-wide grey→black band breathes
+   left→right across the bars every 2s; no knob, no fill (we don't know the playhead),
+   seeker disabled. The mask paints only the bar shapes, so the bars themselves pulse. */
+.scrub-loading {
+  cursor: default;
+}
+.scrub-loading::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-color: rgba(38, 34, 25, 0.22);
+  background-image: linear-gradient(90deg, rgba(38, 34, 25, 0.22), var(--ink));
+  background-size: 30% 100%;
+  background-repeat: no-repeat;
+  -webkit-mask: repeating-linear-gradient(90deg, #000 0, #000 2px, transparent 2px, transparent 8px);
+  mask: repeating-linear-gradient(90deg, #000 0, #000 2px, transparent 2px, transparent 8px);
+  animation: scrub-breathe 2s linear infinite;
+}
+@keyframes scrub-breathe {
+  from {
+    background-position: -30% 0;
+  }
+  to {
+    background-position: 130% 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .scrub-loading::after {
+    animation: none;
+    background-position: 0 0;
+  }
+}
+/* Spinner on the play button while audio is being prepared (can't play/pause yet). */
+.mini-spinner {
+  width: 15px;
+  height: 15px;
+  border-radius: 50%;
+  border: 2px solid rgba(247, 241, 229, 0.35);
+  border-top-color: #f7f1e5;
+  animation: mini-spin 0.7s linear infinite;
+}
+@keyframes mini-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mini-spinner {
+    animation-duration: 1.6s;
+  }
 }
 .time {
   font-size: 10px;

@@ -304,4 +304,65 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
       })
       .toBe(lastIdx);
   });
+
+  test("once the clip length is final, the seeker enables and shows sentence markers", async ({
+    page,
+    uid,
+  }) => {
+    const id = await insert(uid, {
+      title: "Lighthouse",
+      body_markdown:
+        "The old lighthouse stood at the edge of the cliff. For a century it had guided ships past the rocks. Its keeper climbed the stairs each evening. He trusted the light more than people.",
+      position: 1,
+    });
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
+    });
+    await page.goto(`/snippets/${id}`);
+    await page.getByTestId("snippet-play").click();
+    await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+
+    // Once the length is final, the scrub leaves its loading state and the seeker
+    // is enabled with one black marker per sentence start.
+    await expect(page.getByTestId("scrub")).not.toHaveAttribute("data-loading", "true", {
+      timeout: 20_000,
+    });
+    await expect(page.getByTestId("mini-seek")).toBeEnabled();
+    await expect.poll(() => page.locator('[data-testid="scrub"] .scrub-marker').count()).toBeGreaterThanOrEqual(4);
+  });
+
+  test("player shows a LOADING state (disabled play + breathing bars) until ready", async ({
+    page,
+    uid,
+  }) => {
+    const id = await insert(uid, {
+      title: "Two parts",
+      body_markdown:
+        "The first paragraph opens here. It has a couple of sentences. This is the third line of it.\n\n" +
+        "Now the second paragraph begins. It also carries several sentences. Here is its final line.",
+      position: 1,
+    });
+    // Delay seg-1 so the not-ready/loading window is observable.
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      if (/[?&]seg=1(&|$)/.test(r.request().url())) await new Promise((res) => setTimeout(res, 1500));
+      await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
+    });
+    await page.goto(`/snippets/${id}`);
+    await expect(page.getByTestId("seg-1")).toBeVisible({ timeout: 20_000 });
+    await page.getByTestId("snippet-play").click();
+    await expect(page.getByTestId("seg-0")).toHaveAttribute("data-active", "true", { timeout: 20_000 });
+
+    // Tap a sentence in the DELAYED paragraph → the player enters loading: the play
+    // button is disabled + busy, the scrub bar is in its loading state.
+    await page.locator('[data-testid="seg-1"] [data-sentence]').first().click();
+    await expect(page.getByTestId("scrub")).toHaveAttribute("data-loading", "true", { timeout: 5_000 });
+    await expect(page.getByTestId("mini-play")).toBeDisabled();
+    await expect(page.getByTestId("mini-play")).toHaveAttribute("aria-busy", "true");
+
+    // …and recovers: once it resolves, the loading state clears and the seeker re-enables.
+    await expect(page.getByTestId("scrub")).not.toHaveAttribute("data-loading", "true", {
+      timeout: 15_000,
+    });
+    await expect(page.getByTestId("mini-play")).toBeEnabled();
+  });
 });
