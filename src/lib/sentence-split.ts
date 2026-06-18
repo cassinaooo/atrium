@@ -61,6 +61,15 @@ export function sentenceRanges(text: string): SentenceRange[] {
     merged[1].text = text.slice(merged[1].start, merged[1].end);
     merged.shift();
   }
+  // A leading bare section LABEL ("32.", "10)", "5") that the segmenter split off
+  // as its own "sentence" — fold it into the following sentence so the first real
+  // sentence isn't a phantom 1-token segment sitting at fraction ~0 (which made
+  // tapping the first visible line land at the very start / highlight the number).
+  if (merged.length > 1 && /^\d+[.)]?$/.test(merged[0].text.trim())) {
+    merged[1].start = merged[0].start;
+    merged[1].text = text.slice(merged[1].start, merged[1].end);
+    merged.shift();
+  }
   return merged;
 }
 
@@ -71,10 +80,32 @@ export function splitSentences(text: string): string[] {
     .filter(Boolean);
 }
 
+// Approximate SPOKEN length of a fragment, in the same "chars-per-second" unit the
+// duration estimate uses (so sum(weights)/CHARS_PER_SEC ≈ real seconds, and each
+// sentence's fraction tracks SPEECH, not raw characters). Raw char length badly
+// under-counts number/date-heavy or pause-heavy prose — a digit speaks as several
+// syllables ("1962" → "nineteen sixty-two"), and punctuation adds silence — which
+// read a clip's length at ~half the truth and landed late-sentence seeks mid-clip.
+// Cheap + pure; the fuller syllable model is a later upgrade (see the research).
+const DIGIT_EXTRA = 4; // a digit already counts as 1 char; +4 ⇒ ~5 spoken chars/digit
+const PAUSE_MINOR = 4; // , ; : — ~0.27s of silence × CHARS_PER_SEC
+const PAUSE_END = 9; //   . ! ? — ~0.6s end-of-sentence silence
+const PAUSE_DASH = 3; // — – em/en dash
+export function spokenWeight(text: string): number {
+  const t = text.trim();
+  if (!t) return 1;
+  let w = t.length;
+  w += (t.match(/\d/g) ?? []).length * DIGIT_EXTRA;
+  w += (t.match(/[,;:]/g) ?? []).length * PAUSE_MINOR;
+  w += (t.match(/[.!?]/g) ?? []).length * PAUSE_END;
+  w += (t.match(/[—–]/g) ?? []).length * PAUSE_DASH;
+  return Math.max(1, Math.round(w));
+}
+
 // One weight per range (aligned 1:1 with sentenceRanges / the wrapped spans),
-// proportional to spoken length. Min 1 so a terse sentence still gets airtime.
+// proportional to SPOKEN length. Min 1 so a terse sentence still gets airtime.
 export function sentenceWeights(text: string): number[] {
-  return sentenceRanges(text).map((r) => Math.max(1, r.text.trim().length));
+  return sentenceRanges(text).map((r) => spokenWeight(r.text));
 }
 
 // The playback FRACTION (0..1 within a paragraph) at which each sentence begins,
