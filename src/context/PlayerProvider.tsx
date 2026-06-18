@@ -51,8 +51,24 @@ interface PlayerContextValue {
   // boundaries; the MiniPlayer publishes the snapped sentence index while dragging
   // (`previewSentence`) so the reading view can light it up + scroll to it. Both
   // partial-merge through setSeekUi.
-  seekUi: { snaps: number[]; previewSentence: number | null; rendering: boolean };
-  setSeekUi: (partial: Partial<{ snaps: number[]; previewSentence: number | null; rendering: boolean }>) => void;
+  seekUi: SeekUi;
+  setSeekUi: (partial: Partial<SeekUi>) => void;
+  // The reading view registers how to play a sentence (its battle-tested tap
+  // logic — same-clip seek + postSeekHold, or the deferred resolver); the
+  // MiniPlayer calls `scrubCommit` on scrubber RELEASE so a let-go plays exactly
+  // as if that sentence were tapped. Registration is a ref (no render churn).
+  registerScrubCommit: (fn: ((sentence: number) => void) | null) => void;
+  scrubCommit: (sentence: number) => void;
+}
+
+// `seeking` is true while the user is actively dragging the scrubber — the audio
+// is paused/faded and the reading view fast-follows the previewed sentence,
+// bypassing the normal "leave the scroll alone after a user gesture" rule.
+interface SeekUi {
+  snaps: number[];
+  previewSentence: number | null;
+  rendering: boolean;
+  seeking: boolean;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -92,16 +108,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const engineIndexRef = useRef(0);
 
   // Two-way scrubber↔text state (see PlayerContextValue.seekUi).
-  const [seekUi, setSeekUiState] = useState<{ snaps: number[]; previewSentence: number | null; rendering: boolean }>({
+  const [seekUi, setSeekUiState] = useState<SeekUi>({
     snaps: [],
     previewSentence: null,
     rendering: false,
+    seeking: false,
   });
   const setSeekUi = useCallback(
-    (partial: Partial<{ snaps: number[]; previewSentence: number | null; rendering: boolean }>) =>
-      setSeekUiState((prev) => ({ ...prev, ...partial })),
+    (partial: Partial<SeekUi>) => setSeekUiState((prev) => ({ ...prev, ...partial })),
     []
   );
+  // Reading-view-registered "play this sentence" handler (see scrubCommit).
+  const scrubCommitRef = useRef<((sentence: number) => void) | null>(null);
+  const registerScrubCommit = useCallback((fn: ((sentence: number) => void) | null) => {
+    scrubCommitRef.current = fn;
+  }, []);
+  const scrubCommit = useCallback((sentence: number) => scrubCommitRef.current?.(sentence), []);
 
   // Attach the engine to the shared element once (client-only).
   useEffect(() => {
@@ -261,6 +283,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     },
     seekUi,
     setSeekUi,
+    registerScrubCommit,
+    scrubCommit,
   };
 
   return (

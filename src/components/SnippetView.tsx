@@ -64,7 +64,7 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, rebuildCurrent, seekUi, setSeekUi } =
+  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, rebuildCurrent, registerScrubCommit, seekUi, setSeekUi } =
     usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
@@ -256,6 +256,7 @@ export default function SnippetView({
     isPlaying: state.isPlaying,
     weights: wrapped?.map((w) => w.weights) ?? [],
     override: seekOverride,
+    seeking: seekUi.seeking,
     onHighlight,
   });
 
@@ -306,18 +307,24 @@ export default function SnippetView({
     return { index, text: el.textContent?.trim() || undefined, hit: true };
   }
 
-  const tapRef = useRef<(seg: number, e: MouseEvent) => void>(() => {});
-  tapRef.current = (seg, e) => {
-    const { index: sentence, text, hit } = sentenceOf(e);
+  // Core "play from this sentence" — shared by a TEXT TAP and a SCRUBBER RELEASE
+  // (`via`). `resume` is set by the scrubber, which fades+pauses while you drag, so
+  // the immediate path must fade back in and resume (a tap is already playing).
+  function seekToSentence(
+    seg: number,
+    sentence: number,
+    opts: { via: "tap" | "scrub"; resume?: boolean; text?: string; hit?: boolean }
+  ): void {
+    const { via, resume, text, hit = true } = opts;
     const clip = segments[seg]?.audioVersion;
-    // The clicked sentence's START fraction within its paragraph (0..1). Known
-    // right now from the weights — the client has them for EVERY paragraph — even
-    // when the target clip's duration isn't loaded yet (the deferred case). ×
-    // duration = the start time in seconds.
+    // The sentence's START fraction within its paragraph (0..1), known right now
+    // from the weights even before the target clip's duration loads. × duration =
+    // the start time in seconds.
     const w = wrapped?.[seg]?.weights ?? [];
     const frac = sentenceStartFraction(w, sentence);
     const playingThis = currentTrack?.groupId === snippet.id;
     const sameClip = playingThis && activeSegment === seg;
+    const viaSuffix = via === "scrub" ? " via=scrub" : "";
     if (sameClip && state.durationFinal) {
       // Same clip, TRUSTWORTHY length: seek now — but ONLY if the target is already
       // buffered. Seeking into not-yet-buffered MSE audio clamps to the seekable
@@ -325,28 +332,36 @@ export default function SnippetView({
       // the deferred path (which waits for buffering) instead.
       const target = seekTargetSeconds(w, sentence, state.duration);
       if (target != null && state.buffered + 0.2 >= target) {
+        if (resume) fade(0, 0); // mute THROUGH the seek (the drag faded out)
         seek(target);
         setPostSeekHold({ seg, sentence }); // respect the click until the estimate catches up
         // TEMP: tapped text + hit flag now go to Sentry too (PII, intentionally — to
         // catch the tap-mapping gap where hit=0 falls back to s=0); re-gate later.
         trackEvent("seek.tap", {
-          info: seekInfo({ seg, sentence, frac, target, duration: state.duration, cached: state.cached, clip, text, hit }),
+          info: seekInfo({ seg, sentence, frac, target, duration: state.duration, cached: state.cached, clip, text, hit }) + viaSuffix,
           seg, sentence, frac, target, deferred: false, cached: state.cached, clip: clip ?? null, hit, text: text ?? null,
         });
         logSeek({ kind: "immediate", seg, sentence, frac, clip, text, target, duration: state.duration });
+        // Scrubber release: we were faded+paused for the drag — resume and fade back
+        // in only once the playhead LANDS (no pre-seek blip), like the resolver does.
+        if (resume) {
+          resumePlayback();
+          fadeInAfterSeek(1, 200, (actual) =>
+            logSeek({ kind: "resolved", seg, sentence, frac, clip, text, target, actual, duration: state.duration })
+          );
+        }
         return;
       }
     }
     // NOT READY (other paragraph, or a current clip whose length isn't final yet /
-    // whose target isn't buffered): pin + fade-down + pause; the resolver lands it
-    // once the target is buffered. Setting pendingSeek drives the `override`
-    // highlight and (re)starts the resolver — a newer tap just overwrites it. Switch
-    // tracks ONLY for a different paragraph (a same-clip reload would reset to 0).
+    // whose target isn't buffered — e.g. a forward scrub into unbuffered audio): pin
+    // + fade-down + pause; the resolver lands it once the target is buffered (and
+    // resumes playback there). Setting pendingSeek drives the `override` highlight
+    // and (re)starts the resolver — a newer tap/release just overwrites it. Switch
+    // tracks FIRST, then pause LAST: goTo/playQueue run startTrack/SET_QUEUE which
+    // force isPlaying:true, so pausing BEFORE the switch gets clobbered and the
+    // rebuilt clip plays from its start through the render ("played from start").
     setPendingSeek({ seg, sentence });
-    // Switch tracks FIRST, then pause LAST. goTo/playQueue run startTrack/SET_QUEUE
-    // which force isPlaying:true — so pausing BEFORE the switch gets clobbered and
-    // the rebuilt clip plays from its start through the whole render (the "played
-    // from the start" bug). pause() last makes paused the final state.
     if (!sameClip) {
       if (playingThis) goTo(seg);
       else if (tracks.length) playQueue(tracks, seg);
@@ -354,12 +369,37 @@ export default function SnippetView({
     fade(0, 500); // ease the sound down (buffering continues while paused)
     pause();
     trackEvent("seek.tap", {
-      info: seekInfo({ seg, sentence, frac, clip, text, hit }),
+      info: seekInfo({ seg, sentence, frac, clip, text, hit }) + viaSuffix,
       seg, sentence, frac, deferred: true, clip: clip ?? null, hit, text: text ?? null,
     });
     logSeek({ kind: "deferred", seg, sentence, frac, clip, text });
+  }
+
+  // Stable onClick for the memoized body: route through a ref holding the latest
+  // closure (the body is memoized to survive ~4Hz timeupdate re-renders).
+  const tapRef = useRef<(seg: number, e: MouseEvent) => void>(() => {});
+  tapRef.current = (seg, e) => {
+    const { index: sentence, text, hit } = sentenceOf(e);
+    seekToSentence(seg, sentence, { via: "tap", text, hit });
   };
   const onTap = useCallback((seg: number, e: MouseEvent) => tapRef.current(seg, e), []);
+
+  // SCRUBBER RELEASE → play the sentence under the seeker exactly as a tap would
+  // (reusing seekToSentence: same-clip seek + postSeekHold, or the deferred
+  // resolver). The scrubber only moves within the CURRENT clip, so `seg` is the
+  // active segment. Registered through a stable wrapper reading the latest closure.
+  const scrubCommitRef = useRef<(sentence: number) => void>(() => {});
+  scrubCommitRef.current = (sentence) => {
+    if (activeSegment == null) return;
+    const text =
+      document.querySelector(`[data-testid="seg-${activeSegment}"] [data-sentence="${sentence}"]`)?.textContent?.trim() ||
+      undefined;
+    seekToSentence(activeSegment, sentence, { via: "scrub", resume: true, text });
+  };
+  useEffect(() => {
+    registerScrubCommit((s) => scrubCommitRef.current(s));
+    return () => registerScrubCommit(null);
+  }, [registerScrubCommit]);
 
   // Resolver for a deferred (not-ready) seek. Polls — NOT a dep-driven effect — so
   // it still fires for an already-fully-buffered clip that emits no more `progress`

@@ -24,6 +24,9 @@ const TOP_MARGIN_PX = 8;
 // After any user pointer/scroll/key action, leave the scroll alone for this long
 // before re-engaging the auto-nudge (so a tap/scroll isn't immediately undone).
 const USER_IDLE_MS = 2000;
+// Fast easing while the scrubber is being dragged — the preview should track the
+// finger almost immediately (the user asked for ~100ms).
+const SEEK_TAU_MS = 100;
 // Cap how far we extrapolate time past the last `timeupdate` (~4Hz) so a streaming
 // stall can't race the sentence estimate to the paragraph end and snap back.
 const MAX_EXTRAPOLATION_S = 1;
@@ -46,6 +49,11 @@ interface Options {
   // audio for is being synthesized/sought — the highlight moves AT ONCE, then
   // playback resumes there once it's ready and the override is cleared.
   override?: { segment: number; index: number } | null;
+  // True while the user is actively DRAGGING the scrubber. The override is the
+  // previewed sentence; we fast-follow it (≈SEEK_TAU_MS) and IGNORE the user-idle
+  // suspension — the drag's own touchmoves would otherwise freeze the scroll, but a
+  // scrubber drag is a navigation gesture, not a content scroll, so it should track.
+  seeking?: boolean;
   // Fired when the HIGHLIGHTED sentence changes, with whether it came from an
   // `override` (a user tap/drag/hold) or the time `estimate`. Lets the caller log
   // the highlight track (so a "previous sentence lit up after a tap" is visible in
@@ -72,13 +80,14 @@ export function useSpokenScroll({
   isPlaying,
   weights,
   override,
+  seeking,
   onHighlight,
 }: Options): void {
   // Live state mirrored into a ref so the rAF loop reads fresh values without
   // re-subscribing every render. (Mirrored in an effect, not during render.)
-  const live = useRef({ activeSegment, duration, durationFinal, isPlaying, weights, override, onHighlight });
+  const live = useRef({ activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, onHighlight });
   useEffect(() => {
-    live.current = { activeSegment, duration, durationFinal, isPlaying, weights, override, onHighlight };
+    live.current = { activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, onHighlight };
   });
 
   // Last known time + the timestamp we learned it, for extrapolation.
@@ -126,7 +135,7 @@ export function useSpokenScroll({
 
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
-      const { activeSegment: seg, duration: rawDur, durationFinal: durFinal, isPlaying: playing, weights: w, override: ov, onHighlight } = live.current;
+      const { activeSegment: seg, duration: rawDur, durationFinal: durFinal, isPlaying: playing, weights: w, override: ov, seeking: seekingNow, onHighlight } = live.current;
       scroller ??= makeScroller(body);
 
       // Which sentence is highlighted right now: a tap/drag override pins it,
@@ -164,6 +173,24 @@ export function useSpokenScroll({
       if (key !== lastHlKey) {
         lastHlKey = key;
         onHighlight?.({ segment: aseg, index, source });
+      }
+
+      // SEEKING: actively dragging the scrubber. Fast, CONTINUOUS follow to the
+      // previewed sentence, bypassing the user-idle suspension below (the drag's own
+      // touchmoves set userAt, which would otherwise freeze the scroll). Reset the
+      // once-nudge bookkeeping so normal follow resumes cleanly after release.
+      if (seekingNow) {
+        const el = sentenceEl(body, aseg, index);
+        if (el) {
+          const target = Math.max(0, scroller.topOf(el) - anchorOffset(scroller));
+          const dt = lastFrame ? t - lastFrame : 16;
+          eased = reduced ? target : easeStep(eased ?? scroller.get(), target, dt, SEEK_TAU_MS);
+          scroller.set(eased);
+        }
+        nudgedKey = null;
+        nudgingKey = null;
+        lastFrame = t;
+        return;
       }
 
       // User in control — leave the scroll completely alone, and keep `eased`

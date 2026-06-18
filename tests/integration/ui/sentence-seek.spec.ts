@@ -286,6 +286,53 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
       .toBe(2);
   });
 
+  test("releasing the scrubber plays from the previewed sentence (not the old position)", async ({
+    page,
+    uid,
+  }) => {
+    const id = await insert(uid, { title: "Lighthouse", body_markdown: LIGHTHOUSE, position: 1 });
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
+    });
+    await page.goto(`/snippets/${id}`);
+    await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
+    await expect.poll(() => page.locator('[data-testid="seg-0"] [data-sentence]').count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
+    await page.getByTestId("snippet-play").click();
+    await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+    // Wait for a trustworthy length AND the published snaps (markers) so the scrubber
+    // gesture has sentence stops to snap to.
+    await expect.poll(() => page.locator('[data-testid="scrub"] .scrub-marker').count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(4);
+    const start2 = (await sentenceWindow(page, 0, 2)).start;
+
+    // Full gesture: pointerdown (grab → pause), drag to sentence 2's snap, pointerup
+    // (release → play from there). Driven via real pointer events + the native value
+    // setter so React's onPointerDown/onChange/onPointerUp all fire.
+    const seeker = page.locator('[data-testid="mini-seek"]');
+    await seeker.dispatchEvent("pointerdown");
+    await page.evaluate((v) => {
+      const input = document.querySelector('[data-testid="mini-seek"]') as HTMLInputElement;
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+      setter.call(input, String(v + 0.01));
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }, start2);
+    await seeker.dispatchEvent("pointerup");
+
+    // It seeked to (at least) sentence 2 and is PLAYING — never snapped back to the
+    // old position (~0). currentTime only climbs from the seek target, so a lower
+    // bound is stable on the tiny fixture.
+    await expect
+      .poll(async () =>
+        page.evaluate(() => {
+          const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement;
+          return { cur: a.currentTime, paused: a.paused };
+        }),
+        { timeout: 8_000 }
+      )
+      .toMatchObject({ paused: false });
+    const cur = await page.evaluate(() => (document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement).currentTime);
+    expect(cur).toBeGreaterThan(start2 - 0.05);
+  });
+
   test("a NOT-READY tap pins the highlight + shows 'rendering', then lands when ready (newest tap wins)", async ({
     page,
     uid,
