@@ -42,6 +42,8 @@ export default function MiniPlayer() {
   // (same trick as useSpokenScroll) and moves the fill/knob imperatively at 60fps.
   const fillRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
+  const scrubRef = useRef<HTMLDivElement>(null);
+  const [scrubW, setScrubW] = useState(0); // measured bar-track width, to grid-align markers
   const dragRef = useRef<number | null>(null);
   const lastScrubIdx = useRef<number>(-1); // last sentence logged during a drag (dedupe)
   const sampleRef = useRef({ time: 0, at: 0 });
@@ -76,6 +78,19 @@ export default function MiniPlayer() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
+  }, [show]);
+
+  // Measure the scrub track width so sentence markers can snap to the SAME 8px
+  // bar grid the rest of the seek UI uses (rounding their px offset to /8) —
+  // otherwise a percentage-based marker lands between bars and reads as misaligned.
+  useEffect(() => {
+    if (!show) return;
+    const el = scrubRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setScrubW(el.clientWidth));
+    ro.observe(el);
+    setScrubW(el.clientWidth);
+    return () => ro.disconnect();
   }, [show]);
 
   if (!show) return null;
@@ -206,6 +221,7 @@ export default function MiniPlayer() {
           breathe a grey→black sweep, no knob, seeker disabled. STABLE: dark-grey
           played bars over light-grey unplayed, black sentence markers, bronze knob. */}
       <div
+        ref={scrubRef}
         className={`scrub${loading ? " scrub-loading" : ""}`}
         data-testid="scrub"
         data-loading={loading || undefined}
@@ -217,13 +233,13 @@ export default function MiniPlayer() {
         {!loading && <div ref={fillRef} className="scrub-fill" style={{ width: `${pct}%` }} />}
         {!loading &&
           hasDuration &&
-          snaps.map((s, i) => (
-            <div
-              key={i}
-              className="scrub-marker"
-              style={{ left: `${Math.min(100, Math.max(0, (s / state.duration) * 100))}%` }}
-            />
-          ))}
+          snaps.map((s, i) => {
+            const frac = Math.min(1, Math.max(0, s / state.duration));
+            // Snap to the 8px bar grid once we've measured the track; until then
+            // fall back to a plain percentage so markers still render on first paint.
+            const left = scrubW > 0 ? `${Math.round((frac * scrubW) / 8) * 8}px` : `${frac * 100}%`;
+            return <div key={i} className="scrub-marker" style={{ left }} />;
+          })}
         {!loading && <div ref={knobRef} className="scrub-knob" style={{ left: `${pct}%` }} />}
         <input
           type="range"
