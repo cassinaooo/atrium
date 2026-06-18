@@ -200,7 +200,11 @@ export default function MiniPlayer() {
     pause();
     const i = nearestSnapIndex(snaps, state.currentTime);
     lastScrubIdx.current = i;
-    setSeekUi({ seeking: true, previewSentence: i });
+    // Enter seeking mode, but DON'T seed previewSentence from the playhead: right
+    // after a prior seek `state.currentTime` still lags at the old position, so
+    // seeding it would flash the highlight back to a stale sentence on a quick
+    // re-grab. The first onDrag sets the preview from the finger instead.
+    setSeekUi({ seeking: true });
     scrubLog("touch", i, snaps[i] ?? state.currentTime);
     dragSamplesRef.current = [];
     if (flushTimerRef.current == null && typeof setInterval === "function") {
