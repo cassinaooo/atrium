@@ -66,6 +66,8 @@ export function seekInfo(rec: {
   elapsedMs?: number;
   cached?: boolean; // served from a complete buffer (cache hit) vs a cold stream
   clip?: string;
+  pct?: number; // (scrub) % of the seek bar at this point
+  bar?: number; // (scrub) the 8px grid-bar index under the seeker at this point
   // TEMPORARY diagnostic (PII): the tapped/highlighted sentence text + whether a
   // sentence span was actually under the tap (`hit=0` ⇒ closest() found none, so the
   // index fell back to 0 / paragraph start — the "tapped a sentence, played from the
@@ -76,6 +78,8 @@ export function seekInfo(rec: {
 }): string {
   const parts = [`seg=${rec.seg}`, `s=${rec.sentence}`];
   if (rec.phase) parts.push(`phase=${rec.phase}`);
+  if (rec.pct != null) parts.push(`pct=${rec.pct.toFixed(0)}`);
+  if (rec.bar != null) parts.push(`bar=${rec.bar}`);
   if (rec.hit != null) parts.push(`hit=${rec.hit ? 1 : 0}`);
   if (rec.cached != null) parts.push(`cache=${rec.cached ? "hit" : "cold"}`);
   // Always-available start indicator (0..1): where the clicked sentence begins in

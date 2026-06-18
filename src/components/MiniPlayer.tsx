@@ -30,7 +30,7 @@ function isReadingRoute(pathname: string): boolean {
 // bronze seeker). Mounted by PlayerProvider; renders nothing until a queue is
 // active AND we're on the reading screen.
 export default function MiniPlayer() {
-  const { state, toggle, seek, play, next, prev, canNext, canPrev, seekUi, setSeekUi } = usePlayer();
+  const { state, toggle, play, pause, fade, next, prev, canNext, canPrev, seekUi, setSeekUi, scrubCommit } = usePlayer();
   const [drag, setDrag] = useState<number | null>(null);
   const pathname = usePathname();
 
@@ -49,6 +49,15 @@ export default function MiniPlayer() {
   const sampleRef = useRef({ time: 0, at: 0 });
   const durRef = useRef(0);
   const playingRef = useRef(false);
+  // After release, HOLD the knob at the seeked target until the live playhead
+  // catches up — else the rAF loop draws it at the stale pre-seek currentTime for a
+  // tick and it visibly snaps back (the user's "flicks then snaps back" report).
+  const commitHoldRef = useRef<{ target: number; at: number } | null>(null);
+  // Batched drag instrumentation: buffer every %-change while dragging and flush
+  // ONE summary log every ~200ms (so we can replay the gesture without flooding).
+  const dragSamplesRef = useRef<Array<{ pct: number; bar: number; s: number }>>([]);
+  const flushTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const wasPlayingRef = useRef(false); // play state when the drag began (restore on a no-move release)
   useEffect(() => {
     dragRef.current = drag;
   }, [drag]);
@@ -67,9 +76,23 @@ export default function MiniPlayer() {
     const tick = () => {
       const dur = durRef.current;
       const s = sampleRef.current;
+      const live = playingRef.current ? s.time + (performance.now() - s.at) / 1000 : s.time;
       let t: number;
-      if (dragRef.current != null) t = dragRef.current;
-      else t = playingRef.current ? s.time + (performance.now() - s.at) / 1000 : s.time;
+      if (dragRef.current != null) {
+        t = dragRef.current; // finger down — follow the drag
+      } else if (commitHoldRef.current != null) {
+        // Just released: keep the knob at the target until the playhead converges
+        // (no snap-back), with a safety release so it can't get stuck on a far seek.
+        const { target, at } = commitHoldRef.current;
+        if (Math.abs(live - target) < 0.5 || performance.now() - at > 5000) {
+          commitHoldRef.current = null;
+          t = live;
+        } else {
+          t = target;
+        }
+      } else {
+        t = live;
+      }
       t = Math.max(0, Math.min(dur || 0, t));
       const p = dur > 0 ? (t / dur) * 100 : 0;
       if (fillRef.current) fillRef.current.style.width = `${p}%`;
@@ -93,6 +116,11 @@ export default function MiniPlayer() {
     return () => ro.disconnect();
   }, [show]);
 
+  // Never leak the drag-flush interval (e.g. unmount mid-drag).
+  useEffect(() => () => {
+    if (flushTimerRef.current != null) clearInterval(flushTimerRef.current);
+  }, []);
+
   if (!show) return null;
 
   const pos = currentPosition(state.tracks, state.currentIndex);
@@ -111,22 +139,31 @@ export default function MiniPlayer() {
   const loading = !!track && (!state.durationFinal || seekUi.rendering);
   const loadingWord = state.cached ? "fetching" : "rendering";
   const seekDisabled = loading || !hasDuration;
-  // Instrument the scrubber gesture (touch → drag → release) with the sentence
-  // under the seeker, so a drag-seek is replayable like a text tap. seg + the clip
-  // hash come from the current track (the hash is the URL's ?v= cache token);
-  // sentence text goes to the local log only, never Sentry.
-  const scrubLog = (phase: "touch" | "drag" | "release", sentence: number, targetSec: number) => {
-    if (sentence < 0) return; // no sentence data (non-snippet audio) — nothing to map
+  // seg + clip hash for the current track (the hash is the URL's ?v= cache token).
+  const trackMeta = (): { seg: number; clip?: string } => {
     const tr = state.tracks[state.currentIndex];
-    const seg = tr?.segmentIndex ?? -1;
     let clip: string | undefined;
     try {
-      clip = new URL(tr!.url, location.href).searchParams.get("v") ?? undefined;
+      clip = tr ? new URL(tr.url, location.href).searchParams.get("v") ?? undefined : undefined;
     } catch {
       /* relative URL parse guard */
     }
+    return { seg: tr?.segmentIndex ?? -1, clip };
+  };
+  const pctOf = (sec: number) => (state.duration > 0 ? Math.min(100, Math.max(0, (sec / state.duration) * 100)) : 0);
+  // Which 8px grid bar a % maps to (the visual tick under the seeker) — for the logs.
+  const barOf = (p: number) => (scrubW > 0 ? Math.round((p / 100) * (scrubW / 8)) : -1);
+
+  // Instrument the scrubber gesture with %-of-bar + grid-bar + sentence #, so a
+  // drag-seek is replayable. touch/release log one event each; drag is BATCHED
+  // (flushed every ~200ms) so a fast drag doesn't flood the logs. (Text → local
+  // window.__seekLog only.)
+  const scrubLog = (phase: "touch" | "release", sentence: number, targetSec: number) => {
+    const { seg, clip } = trackMeta();
+    if (sentence < 0) return;
+    const p = pctOf(targetSec);
     const frac = state.duration > 0 ? targetSec / state.duration : undefined;
-    const common = { seg, sentence, phase, target: targetSec, duration: state.duration, frac };
+    const common = { seg, sentence, phase, target: targetSec, duration: state.duration, frac, pct: p, bar: barOf(p) };
     trackEvent("seek.scrub", { info: seekInfo({ ...common, clip }), ...common, clip: clip ?? null });
     let text: string | undefined;
     try {
@@ -136,39 +173,72 @@ export default function MiniPlayer() {
     } catch {
       /* DOM query guard */
     }
-    logSeek({
-      kind: phase === "touch" ? "scrub-touch" : phase === "drag" ? "scrub-drag" : "scrub-commit",
-      seg, sentence, frac, clip, text, target: targetSec, duration: state.duration,
-    });
+    logSeek({ kind: phase === "touch" ? "scrub-touch" : "scrub-commit", seg, sentence, frac, clip, text, target: targetSec, duration: state.duration });
+  };
+
+  // Flush the buffered drag samples as ONE event: the %/bar swept and the sentences
+  // crossed in this ~200ms window (the detailed trail goes to window.__seekLog).
+  const flushDrag = () => {
+    const samples = dragSamplesRef.current;
+    if (!samples.length) return;
+    dragSamplesRef.current = [];
+    const { seg, clip } = trackMeta();
+    const first = samples[0];
+    const last = samples[samples.length - 1];
+    const sentences = [...new Set(samples.map((x) => x.s))].join(",");
+    const info = `phase=drag n=${samples.length} pct=${first.pct.toFixed(0)}>${last.pct.toFixed(0)} bar=${first.bar}>${last.bar} s=${sentences}` + (clip ? ` clip=${clip}` : "");
+    trackEvent("seek.scrub", { info, phase: "drag", seg, sentence: last.s, pct: last.pct, bar: last.bar, clip: clip ?? null });
+    logSeek({ kind: "scrub-drag", seg, sentence: last.s, frac: last.pct / 100, clip, text: samples.map((x) => x.pct.toFixed(0)).join(" ").slice(0, 80), duration: state.duration });
   };
 
   const scrubStart = () => {
     if (!snaps.length) return;
+    // Pause + fade the currently-playing audio while you hold the seeker, and tell
+    // the reading view we're SEEKING (it fast-follows the previewed sentence).
+    wasPlayingRef.current = state.isPlaying;
+    fade(0, 100);
+    pause();
     const i = nearestSnapIndex(snaps, state.currentTime);
     lastScrubIdx.current = i;
+    setSeekUi({ seeking: true, previewSentence: i });
     scrubLog("touch", i, snaps[i] ?? state.currentTime);
+    dragSamplesRef.current = [];
+    if (flushTimerRef.current == null && typeof setInterval === "function") {
+      flushTimerRef.current = setInterval(flushDrag, 200);
+    }
   };
   const onDrag = (raw: number) => {
     const snapped = snaps.length ? nearestSnap(snaps, raw) : raw;
     setDrag(snapped);
     const i = snaps.length ? nearestSnapIndex(snaps, raw) : null;
     setSeekUi({ previewSentence: i });
-    // Log a drag step only when the snapped sentence CHANGES — bounds it to ~one
-    // event per sentence crossed, not per pixel.
-    if (i != null && i !== lastScrubIdx.current) {
+    if (i != null) {
       lastScrubIdx.current = i;
-      scrubLog("drag", i, snapped);
+      const p = pctOf(snapped);
+      dragSamplesRef.current.push({ pct: p, bar: barOf(p), s: i }); // batched (flushDrag)
     }
   };
   const commit = () => {
-    if (drag != null) {
-      if (snaps.length) scrubLog("release", nearestSnapIndex(snaps, drag), drag);
-      seek(drag);
-      play(); // "let go, and it reads from there"
+    if (flushTimerRef.current != null) {
+      clearInterval(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    flushDrag();
+    if (drag != null && snaps.length) {
+      const i = nearestSnapIndex(snaps, drag);
+      scrubLog("release", i, drag);
+      commitHoldRef.current = { target: drag, at: performance.now() }; // hold the knob until the playhead lands
       setDrag(null);
+      // Play the released sentence EXACTLY as a tap would (seek + postSeekHold + fade
+      // back in, or the deferred resolver) — the reading view owns that logic.
+      scrubCommit(i);
+    } else if (wasPlayingRef.current) {
+      // No movement (a bare grab): just undo the pause/fade we applied on start.
+      play();
+      fade(1, 150);
     }
     lastScrubIdx.current = -1;
-    setSeekUi({ previewSentence: null });
+    setSeekUi({ previewSentence: null, seeking: false });
   };
 
   return (
