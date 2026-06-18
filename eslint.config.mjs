@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Vendored, generated WASM glue (emscripten output) — not ours to lint.
     "src/lib/vendor/vo-aac.mjs",
+    // Reference/scratch PoC (Python + standalone Node scripts) — not app code, not linted.
+    "prototypes/**",
   ]),
 ]);
 
