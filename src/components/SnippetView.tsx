@@ -16,13 +16,7 @@ import { trackEvent, captureError } from "@/lib/telemetry";
 import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
-import {
-  seekTargetSeconds,
-  sentenceSnapSeconds,
-  evalSeekResolve,
-  INITIAL_SEEK_RESOLVE,
-  type SeekResolveState,
-} from "@/lib/sentence-seek";
+import { seekTargetSeconds, sentenceSnapSeconds } from "@/lib/sentence-seek";
 import { sentenceStartFraction } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
@@ -70,7 +64,7 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, seekUi, setSeekUi } =
+  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, seekUi, setSeekUi } =
     usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
@@ -265,12 +259,16 @@ export default function SnippetView({
     // highlight and (re)starts the resolver — a newer tap just overwrites it. Switch
     // tracks ONLY for a different paragraph (a same-clip reload would reset to 0).
     setPendingSeek({ seg, sentence });
-    fade(0, 500); // ease the sound down (buffering continues while paused)
-    pause();
+    // Switch tracks FIRST, then pause LAST. goTo/playQueue run startTrack/SET_QUEUE
+    // which force isPlaying:true — so pausing BEFORE the switch gets clobbered and
+    // the rebuilt clip plays from its start through the whole render (the "played
+    // from the start" bug). pause() last makes paused the final state.
     if (!sameClip) {
       if (playingThis) goTo(seg);
       else if (tracks.length) playQueue(tracks, seg);
     }
+    fade(0, 500); // ease the sound down (buffering continues while paused)
+    pause();
     trackEvent("seek.tap", {
       info: seekInfo({ seg, sentence, frac, clip }),
       seg, sentence, frac, deferred: true, clip: clip ?? null,
@@ -294,7 +292,6 @@ export default function SnippetView({
     const startedAt = performance.now();
     const w = wrapped?.[pendingSeek.seg]?.weights ?? [];
     const clip = segments[pendingSeek.seg]?.audioVersion;
-    let resolve: SeekResolveState = INITIAL_SEEK_RESOLVE;
     let trackActiveSince: number | null = null;
     // Char-estimate of the FULL clip length (chars / ~15-per-sec, the same model
     // the highlight uses), for when no trustworthy length is available yet.
@@ -320,6 +317,7 @@ export default function SnippetView({
       fade(0, 0);
       seek(seekTo);
       resumePlayback();
+      setBufferGoal(0); // landed — playhead is at the target, normal back-pressure resumes
       setPendingSeek(null);
       // Log the resolve IMMEDIATELY (robust — never lost to a later tap/unmount).
       const common = { seg: pendingSeek.seg, sentence: pendingSeek.sentence, target, duration: dur, buffered, cached };
@@ -362,34 +360,27 @@ export default function SnippetView({
       }
       if (s.activeSegment !== pendingSeek.seg) return; // wait for the target track
       trackActiveSince ??= now;
-      if (s.durationFinal) {
-        // TRUSTWORTHY length (server header / known boundary / endOfStream): land
-        // EXACTLY once the target is buffered. Never resolve on a provisional,
-        // still-growing bufferedEnd — that landed a tapped LAST sentence in the
-        // middle of a cold 53s clip (dur read 24s).
-        const r = evalSeekResolve(resolve, { duration: s.duration, buffered: s.buffered, now });
-        resolve = r.next;
-        if (r.resolved) {
-          clearInterval(id);
-          land("resolved", s.duration, false);
-        }
-      } else if (now - trackActiveSince > 1500) {
-        // No trustworthy length yet (cold stream — the duration only finalizes
-        // after the whole clip streams). Use the char ESTIMATE of the FULL length
-        // for the target, but STILL only seek once that position is BUFFERED —
-        // seeking into unbuffered audio clamps to the seekable start (~0) and plays
-        // from the beginning (observed: est target 56s with buf=0 → played from the
-        // start). If the estimate overshoots the real length, buffered caps at the
-        // real end and durationFinal (exact path) takes over before this fires.
-        const est = estDur();
-        const estTarget = seekTargetSeconds(w, pendingSeek.sentence, est) ?? 0;
-        if (s.buffered + 0.2 >= estTarget) {
-          clearInterval(id);
-          land("resolved", est, true);
-        }
+      // Target from the TRUSTWORTHY length when we have it (cache hit / header /
+      // endOfStream), else the fixed char ESTIMATE (never the live, still-growing
+      // bufferedEnd — that landed a tapped last sentence mid-clip).
+      const dur = s.durationFinal ? s.duration : estDur();
+      const target = seekTargetSeconds(w, pendingSeek.sentence, dur) ?? 0;
+      // Lift back-pressure so the buffer can actually REACH a far target (else it
+      // caps ~90s ahead of the parked playhead and strands a beyond-90s sentence —
+      // even on a cache hit, the 70s-wait bug).
+      setBufferGoal(target + 1);
+      // Land once the length is known (or we've settled on the cold estimate) AND
+      // the target is BUFFERED — seeking past the buffer clamps to ~0 / the start.
+      const ready = s.durationFinal || now - trackActiveSince > 1500;
+      if (ready && s.buffered + 0.3 >= target) {
+        clearInterval(id);
+        land("resolved", dur, !s.durationFinal);
       }
     }, 120);
-    return () => clearInterval(id);
+    return () => {
+      clearInterval(id);
+      setBufferGoal(0); // a replaced/cancelled seek must not leave the goal raised
+    };
     // pendingSeek identity (a new tap) restarts the resolver; seek/play/fade are
     // stable context callbacks. wrapped is read fresh via closure at land() time.
     // eslint-disable-next-line react-hooks/exhaustive-deps

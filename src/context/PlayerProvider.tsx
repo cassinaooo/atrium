@@ -39,6 +39,9 @@ interface PlayerContextValue {
   fadeInAfterSeek: (to: number, ms: number, onLanded?: (clipTime: number) => void) => void;
   // The CURRENT per-clip playback time (s) — read where a seek actually landed.
   clipTime: () => number;
+  // Buffer up to `seconds` into the current clip even past back-pressure (so a far
+  // seek target can buffer); 0 restores normal back-pressure.
+  setBufferGoal: (seconds: number) => void;
   // Two-way scrubber↔text seam. The reading view publishes the current clip's
   // sentence-start times (`snaps`) so the MiniPlayer can snap the drag to sentence
   // boundaries; the MiniPlayer publishes the snapped sentence index while dragging
@@ -243,6 +246,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     fade: (to, ms) => engineRef.current?.fade(to, ms),
     fadeInAfterSeek: (to, ms, onLanded) => engineRef.current?.fadeInAfterSeek(to, ms, onLanded),
     clipTime: () => engineRef.current?.currentClipTime() ?? 0,
+    setBufferGoal: (seconds) => engineRef.current?.setBufferGoal(seconds),
     seekUi,
     setSeekUi,
   };

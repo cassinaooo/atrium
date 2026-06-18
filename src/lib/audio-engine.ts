@@ -86,6 +86,9 @@ export interface AudioEngine {
   // Fade in only AFTER the element finishes seeking (mutes the brief pre-seek
   // position so a sentence-seek doesn't leak a blip of the wrong audio on resume).
   fadeInAfterSeek(to: number, ms: number, onLanded?: (clipTime: number) => void): void;
+  // Buffer up to `seconds` into the current clip even past back-pressure (lets a
+  // far sentence-seek target actually buffer). 0 restores normal back-pressure.
+  setBufferGoal(seconds: number): void;
   prefetch(url: string | null): void;
   destroy(): void;
 }
@@ -143,6 +146,10 @@ interface GaplessState {
   abort: AbortController | null;
   warmed: Set<string>; // clip URLs already look-ahead warmed (dedupe)
   stalled: boolean; // a fatal append/media error stopped feeding this queue
+  // Timeline second the pump must buffer UP TO even past MAX_BUFFER_AHEAD — set
+  // while a far sentence-seek waits for its (beyond-90s) target, so back-pressure
+  // doesn't cap the buffer below the seek target and strand it. 0 = normal.
+  bufferGoal: number;
 }
 
 // How many clips ahead of the in-order append to pre-synthesize/cache. The
@@ -359,6 +366,7 @@ class Engine implements AudioEngine {
       abort,
       warmed: new Set(),
       stalled: false,
+      bufferGoal: 0,
     };
 
     ms.addEventListener(
@@ -471,7 +479,10 @@ class Engine implements AudioEngine {
       // behind the playhead to evict (READER-APP-2). The chunk stays in `pending`
       // (at most one clip's worth, since we don't advance to the next clip until
       // this one drains) and onTime re-drives the pump as playback catches up.
-      if (this.bufferedAhead() > MAX_BUFFER_AHEAD) return;
+      // Keep appending past MAX_BUFFER_AHEAD when a far seek needs the buffer to
+      // reach `bufferGoal` (else back-pressure strands a >90s-ahead target — even
+      // on a cache hit where the bytes are right here).
+      if (this.bufferedAhead() > MAX_BUFFER_AHEAD && bufferedEnd(g.sb) >= g.bufferGoal) return;
       // Peek, don't shift: if appendBuffer throws we must NOT lose the chunk —
       // dropping a fragment corrupts the fMP4 byte stream and the element later
       // fails to decode (MEDIA_ERR_DECODE).
@@ -652,6 +663,22 @@ class Engine implements AudioEngine {
       this.warmAhead(this.gap.baseIndex + k);
       this.pump();
     }
+  }
+
+  // Ask the pump to buffer up to `seconds` into the CURRENT clip even past the
+  // MAX_BUFFER_AHEAD back-pressure cap — so a far sentence-seek target (beyond 90s
+  // ahead of a parked playhead) can actually buffer instead of being stranded.
+  // `seconds` is per-clip; 0 restores normal back-pressure. Re-drives the pump.
+  setBufferGoal(seconds: number): void {
+    const g = this.gap;
+    if (!g) return;
+    if (seconds <= 0) {
+      g.bufferGoal = 0;
+      return;
+    }
+    const k = g.lastNotified - g.baseIndex;
+    g.bufferGoal = (g.clipStarts[k] ?? 0) + seconds; // per-clip → timeline
+    this.pump();
   }
 
   // Current per-clip playback time — the timeline playhead mapped back into the

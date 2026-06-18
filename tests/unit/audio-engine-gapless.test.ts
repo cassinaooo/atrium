@@ -839,6 +839,30 @@ describe("audio-engine — gapless forward-buffer back-pressure", () => {
     expect(sb.appended).toEqual([10000, 10000, 10000]);
     expect(lastMS!.endOfStream).toHaveBeenCalledTimes(1);
   });
+
+  it("setBufferGoal appends PAST the cap so a far seek target can buffer (the 70s-wait fix)", async () => {
+    const el = fakeAudio();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, callbacks());
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+    const sb = lastMS!.sourceBuffers[0];
+    expect(sb.appended).toEqual([10000]); // playhead 0 → capped at 90s, clip 1 held
+
+    // A far sentence-seek needs ~150s buffered. Raising the goal must lift
+    // back-pressure so the pump appends past 90s toward it (without this, the
+    // target beyond 90s could NEVER buffer and the seek waited out the ceiling).
+    engine.setBufferGoal(150);
+    await flush();
+    expect(sb.appended).toEqual([10000, 10000]); // clip 1 now appended (200s >= goal)
+
+    // Clearing the goal restores normal back-pressure (clip 2 stays held at 0 playhead).
+    engine.setBufferGoal(0);
+    await flush();
+    expect(sb.appended).toEqual([10000, 10000]);
+    expect(lastMS!.endOfStream).not.toHaveBeenCalled();
+  });
 });
 
 // A clip fetch that fails with a transient network error (offline blip, reset,
