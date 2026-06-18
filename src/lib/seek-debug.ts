@@ -12,9 +12,10 @@
 // pull and verify against its waveform (scripts/audio-boundaries.mjs).
 
 export interface SeekRecord {
-  kind: "tap" | "immediate" | "deferred" | "resolved" | "timeout" | "scrub-touch" | "scrub-drag" | "scrub-commit";
+  kind: "tap" | "immediate" | "deferred" | "resolved" | "timeout" | "scrub-touch" | "scrub-drag" | "scrub-commit" | "highlight";
   seg: number; // paragraph index
   sentence: number; // sentence index within the paragraph
+  source?: "override" | "hold" | "estimate"; // (highlight) what drove the highlight
   frac?: number; // the clicked sentence's START fraction within the clip (0..1) —
   // known AT TAP TIME (from the paragraph's sentence weights) even before the
   // clip's duration is; × duration = the start time in seconds.

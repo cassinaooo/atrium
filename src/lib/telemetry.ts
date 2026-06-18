@@ -65,6 +65,11 @@ export type TelemetryEvent =
   | "seek.tap"
   | "seek.resolved"
   | "seek.timeout"
+  // The sentence currently HIGHLIGHTED changed — with its source (a user
+  // tap/drag `override`/`hold` vs the time `estimate`). Lets us see in the logs
+  // when the estimate briefly lights the wrong (e.g. previous) sentence after a
+  // tap, distinct from what the user clicked.
+  | "seek.highlight"
   // Scrubber gesture lifecycle (phase=touch|drag|release in props/info), with the
   // sentence under the seeker — so a drag-seek is replayable like a text tap.
   | "seek.scrub"
