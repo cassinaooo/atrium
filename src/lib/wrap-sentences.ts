@@ -1,4 +1,4 @@
-import { sentenceRanges } from "./sentence-split";
+import { sentenceRanges, spokenWeight } from "./sentence-split";
 
 // Wrap each sentence of a rendered paragraph in a <span data-sentence="k"> so the
 // active sentence can be highlighted (and dimmed siblings) without re-rendering
@@ -44,7 +44,7 @@ export function wrapSentencesInElement(root: HTMLElement): number[] {
     // Snapshot global index + weight for each range before mutating the DOM.
     const indexed = ranges.map((r) => {
       const gi = globalIndex++;
-      weights.push(Math.max(1, r.text.trim().length));
+      weights.push(spokenWeight(r.text));
       return { ...r, gi };
     });
 
@@ -125,13 +125,14 @@ function collectBlocks(root: HTMLElement): HTMLElement[] {
 }
 
 function readWeights(root: HTMLElement): number[] {
-  const byIndex = new Map<number, number>();
+  // Accumulate each sentence's full TEXT (a sentence may span multiple spans), then
+  // weight by SPOKEN length so the re-derived weights match the freshly-wrapped ones.
+  const byIndex = new Map<number, string>();
   for (const span of root.querySelectorAll<HTMLElement>("[data-sentence]")) {
     const gi = Number(span.getAttribute("data-sentence"));
-    const len = (span.textContent ?? "").trim().length;
-    byIndex.set(gi, (byIndex.get(gi) ?? 0) + len);
+    byIndex.set(gi, (byIndex.get(gi) ?? "") + (span.textContent ?? ""));
   }
   return [...byIndex.keys()]
     .sort((a, b) => a - b)
-    .map((gi) => Math.max(1, byIndex.get(gi) ?? 1));
+    .map((gi) => spokenWeight(byIndex.get(gi) ?? ""));
 }

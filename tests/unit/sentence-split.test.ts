@@ -3,6 +3,7 @@ import {
   sentenceRanges,
   splitSentences,
   sentenceWeights,
+  spokenWeight,
   activeSentence,
   sentenceStartFractions,
   sentenceStartFraction,
@@ -35,6 +36,27 @@ describe("sentenceRanges", () => {
   it("treats a single sentence (no terminal punctuation) as one range", () => {
     expect(sentenceRanges("just a fragment with no period")).toHaveLength(1);
   });
+
+  it("folds a leading section-number label into the first real sentence", () => {
+    // "32." is a numbered-paragraph label, not its own sentence — without folding,
+    // the first real sentence becomes index 1 at fraction ~0, so tapping the first
+    // visible line lands at the very start / the bare number gets highlighted.
+    const t = "32. In the year of the council. Then more text here.";
+    const r = sentenceRanges(t);
+    expect(r).toHaveLength(2);
+    expect(r[0].text.trim().startsWith("32. In the year")).toBe(true);
+    // Still contiguous + lossless.
+    expect(r[0].start).toBe(0);
+    expect(r.map((x) => t.slice(x.start, x.end)).join("")).toBe(t);
+    // And the first VISIBLE sentence is index 0 (fraction 0), not a phantom index 1.
+    expect(sentenceStartFraction(sentenceWeights(t), 0)).toBe(0);
+  });
+
+  it("does NOT fold a leading number that is part of a real sentence", () => {
+    // "32 cats" is not a label (no terminating period after the number alone).
+    const r = sentenceRanges("32 cats ran fast. Then they slept.");
+    expect(r).toHaveLength(2);
+  });
 });
 
 describe("splitSentences", () => {
@@ -57,6 +79,30 @@ describe("sentenceWeights", () => {
     expect(w).toHaveLength(2);
     expect(w[1]).toBeGreaterThan(w[0]);
     expect(Math.min(...w)).toBeGreaterThanOrEqual(1);
+  });
+});
+
+describe("spokenWeight", () => {
+  it("counts a number as its SPOKEN length, not its digit count", () => {
+    // "1962" speaks as ~"nineteen sixty-two": a digit-heavy fragment must weigh far
+    // more than its 4 chars, or the duration estimate reads ~half the truth and a
+    // late-sentence seek lands mid-clip.
+    const plain = spokenWeight("In the year");
+    const dated = spokenWeight("In the year 1962");
+    expect(dated - plain).toBeGreaterThanOrEqual(16); // +4 chars + 4×4 for the digits
+  });
+
+  it("adds a pause budget for punctuation (silence isn't in the character stream)", () => {
+    expect(spokenWeight("Yes, indeed.")).toBeGreaterThan("Yes indeed".length);
+    // an end mark (~0.6s) weighs more than a comma (~0.27s)
+    expect(spokenWeight("Done.") - spokenWeight("Done")).toBeGreaterThan(
+      spokenWeight("a, b") - spokenWeight("a b")
+    );
+  });
+
+  it("never returns less than 1", () => {
+    expect(spokenWeight("")).toBe(1);
+    expect(spokenWeight("   ")).toBe(1);
   });
 });
 
