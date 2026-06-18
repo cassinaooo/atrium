@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   sentenceRanges,
+  chunkRanges,
   splitSentences,
   sentenceWeights,
   spokenWeight,
@@ -56,6 +57,51 @@ describe("sentenceRanges", () => {
     // "32 cats" is not a label (no terminating period after the number alone).
     const r = sentenceRanges("32 cats ran fast. Then they slept.");
     expect(r).toHaveLength(2);
+  });
+});
+
+describe("chunkRanges (sub-floor sentence merge)", () => {
+  // A sentence comfortably above the ~10s (≈150 weight) floor.
+  const long = (label: string) =>
+    `${label} ` + "this clause keeps rolling along and on ".repeat(6) + "to the very end.";
+
+  it("merges several SHORT sentences into one chunk (whole paragraph, lossless)", () => {
+    const t = "The cat sat. The dog ran. Birds flew.";
+    const r = chunkRanges(t);
+    expect(r).toHaveLength(1);
+    expect(r[0].text).toBe(t);
+  });
+
+  it("keeps ABOVE-floor sentences as their own chunks", () => {
+    const r = chunkRanges(`${long("A")} ${long("B")}`);
+    expect(r).toHaveLength(2);
+  });
+
+  it("collapses a short sentence FORWARD into the following one", () => {
+    const r = chunkRanges(`Short. ${long("B")} ${long("C")}`);
+    expect(r).toHaveLength(2); // [Short.+B][C]
+    expect(r[0].text.trim().startsWith("Short.")).toBe(true);
+    expect(r[0].text).toContain("B this clause");
+  });
+
+  it("merges a trailing short remainder BACKWARD into the previous chunk", () => {
+    const r = chunkRanges(`${long("A")} ${long("B")} Tiny tail.`);
+    expect(r).toHaveLength(2); // [A][B+Tiny tail.]
+    expect(r[r.length - 1].text.trim().endsWith("Tiny tail.")).toBe(true);
+  });
+
+  it("stays contiguous + lossless after merging", () => {
+    const t = `Short one. ${long("B")} mid bit. ${long("C")} tail.`;
+    const r = chunkRanges(t);
+    expect(r[0].start).toBe(0);
+    expect(r[r.length - 1].end).toBe(t.length);
+    for (let i = 1; i < r.length; i++) expect(r[i].start).toBe(r[i - 1].end);
+    expect(r.map((x) => t.slice(x.start, x.end)).join("")).toBe(t);
+  });
+
+  it("leaves a single sentence alone (nothing to merge)", () => {
+    expect(chunkRanges("Just this one short line.")).toHaveLength(1);
+    expect(chunkRanges(long("A"))).toHaveLength(1);
   });
 });
 

@@ -73,6 +73,63 @@ export function sentenceRanges(text: string): SentenceRange[] {
   return merged;
 }
 
+// Sentence ranges with SHORT ones merged into a neighbour — the unit the reading
+// view actually seeks/highlights/marks (so a tap target is never a tiny sliver and
+// the highlight never flashes through a 2-word sentence). Built on `sentenceRanges`
+// so raw splitting stays its own concern; the reading-view seam (`wrap-sentences`)
+// uses THIS, so every downstream consumer (weights, spans, snaps, seek targets)
+// sees the same chunks. Forward-greedy with a backward trailing merge — see
+// `mergeShortChunks`.
+export function chunkRanges(text: string): SentenceRange[] {
+  return mergeShortChunks(text, sentenceRanges(text));
+}
+
+// The smallest unit the reading view treats as a seekable/highlightable "sentence",
+// in estimated SPOKEN seconds. Below it, a tap target is so narrow that the ~15%
+// duration-estimate drift overshoots it and the highlight just flashes through —
+// so we merge it into a neighbour. Tuned to the user's dense long-form prose
+// (encyclical-style), whose sentences run ~12–15s; a 10s floor sits just below
+// that, so it only pulls up genuinely-short sentences/fragments and leaves normal
+// ones individually tappable. Expressed in seconds so it maps straight to REAL
+// seconds once forced alignment replaces the char estimate.
+const MIN_CHUNK_SECONDS = 10;
+const CHARS_PER_SEC = 15; // matches effectiveDuration (smooth-follow.ts)
+const MIN_CHUNK_WEIGHT = MIN_CHUNK_SECONDS * CHARS_PER_SEC;
+
+// Collapse short ranges so no chunk is below the floor. FORWARD-greedy: a short
+// chunk absorbs following sentences until the combined chunk clears the floor; the
+// trailing remainder (no next neighbour) collapses BACKWARD into the previous
+// chunk. Long sentences are left untouched. Ranges stay contiguous (every char in
+// exactly one chunk) so the DOM wrapper still re-slices without dropping text. A
+// paragraph that's one short sentence (or whose sentences all sum below the floor)
+// collapses to a SINGLE chunk — the player then shows no sentence markers for it.
+function mergeShortChunks(text: string, ranges: SentenceRange[]): SentenceRange[] {
+  if (ranges.length <= 1) return ranges;
+  const out: SentenceRange[] = [];
+  let cur: SentenceRange | null = null;
+  for (const r of ranges) {
+    if (cur == null) {
+      cur = { ...r };
+    } else if (spokenWeight(cur.text) < MIN_CHUNK_WEIGHT) {
+      cur.end = r.end; // still short — absorb this sentence forward
+      cur.text = text.slice(cur.start, cur.end);
+    } else {
+      out.push(cur); // cleared the floor — start a fresh chunk
+      cur = { ...r };
+    }
+  }
+  if (cur) {
+    if (out.length && spokenWeight(cur.text) < MIN_CHUNK_WEIGHT) {
+      const prev = out[out.length - 1]; // trailing short remainder → merge backward
+      prev.end = cur.end;
+      prev.text = text.slice(prev.start, prev.end);
+    } else {
+      out.push(cur);
+    }
+  }
+  return out;
+}
+
 // Trimmed, non-empty sentence strings (for display/inspection).
 export function splitSentences(text: string): string[] {
   return sentenceRanges(text)
