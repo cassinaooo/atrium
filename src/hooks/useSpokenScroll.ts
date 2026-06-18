@@ -40,6 +40,11 @@ interface Options {
   // audio for is being synthesized/sought — the highlight moves AT ONCE, then
   // playback resumes there once it's ready and the override is cleared.
   override?: { segment: number; index: number } | null;
+  // Fired when the HIGHLIGHTED sentence changes, with whether it came from an
+  // `override` (a user tap/drag/hold) or the time `estimate`. Lets the caller log
+  // the highlight track (so a "previous sentence lit up after a tap" is visible in
+  // the logs, distinct from what the user clicked). Change-gated already.
+  onHighlight?: (h: { segment: number; index: number; source: "override" | "estimate" }) => void;
 }
 
 type Scroller = {
@@ -60,12 +65,13 @@ export function useSpokenScroll({
   isPlaying,
   weights,
   override,
+  onHighlight,
 }: Options): void {
   // Live state mirrored into a ref so the rAF loop reads fresh values without
   // re-subscribing every render. (Mirrored in an effect, not during render.)
-  const live = useRef({ activeSegment, duration, isPlaying, weights, override });
+  const live = useRef({ activeSegment, duration, isPlaying, weights, override, onHighlight });
   useEffect(() => {
-    live.current = { activeSegment, duration, isPlaying, weights, override };
+    live.current = { activeSegment, duration, isPlaying, weights, override, onHighlight };
   });
 
   // Last known time + the timestamp we learned it, for extrapolation.
@@ -97,6 +103,7 @@ export function useSpokenScroll({
     let nudgingKey: string | null = null; // sentence currently being eased toward top
     let scroller: Scroller | null = null;
     let userAt = -Infinity;
+    let lastHlKey: string | null = null; // last highlight reported to onHighlight (dedupe)
 
     // ANY user pointer/scroll/key action releases auto-scroll (and cancels an
     // in-flight nudge); we re-engage only after USER_IDLE_MS of quiet. Our own
@@ -112,13 +119,14 @@ export function useSpokenScroll({
 
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
-      const { activeSegment: seg, duration: rawDur, isPlaying: playing, weights: w, override: ov } = live.current;
+      const { activeSegment: seg, duration: rawDur, isPlaying: playing, weights: w, override: ov, onHighlight } = live.current;
       scroller ??= makeScroller(body);
 
       // Which sentence is highlighted right now: a tap/drag override pins it,
       // otherwise estimate it from per-paragraph playback progress.
       let aseg: number;
       let index: number;
+      const source: "override" | "estimate" = ov ? "override" : "estimate";
       if (ov) {
         aseg = ov.segment;
         index = ov.index;
@@ -140,6 +148,12 @@ export function useSpokenScroll({
       applyHighlight(body, aseg, index);
 
       const key = `${aseg}:${index}`;
+      // Report the highlight on CHANGE (incl. its source), so the logs show when the
+      // estimate briefly lit a different sentence than the user's tap.
+      if (key !== lastHlKey) {
+        lastHlKey = key;
+        onHighlight?.({ segment: aseg, index, source });
+      }
 
       // User in control — leave the scroll completely alone, and keep `eased`
       // synced to where they are so the next nudge starts from there (no jump).

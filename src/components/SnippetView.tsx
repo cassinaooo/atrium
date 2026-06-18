@@ -17,7 +17,7 @@ import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 import { seekTargetSeconds, sentenceSnapSeconds } from "@/lib/sentence-seek";
-import { sentenceStartFraction } from "@/lib/sentence-split";
+import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock } from "./atrium-icons";
@@ -152,14 +152,48 @@ export default function SnippetView({
   // A deferred (not-ready) sentence seek in flight: the tapped {seg, sentence}.
   // Drives the override highlight (below) + the resolver effect (further down).
   const [pendingSeek, setPendingSeek] = useState<{ seg: number; sentence: number } | null>(null);
-  // PIN the highlight: to the tapped sentence while a seek is rendering, OR to the
-  // sentence currently UNDER THE SCRUBBER while the MiniPlayer drag previews it
-  // (two-way text↔seeker sync). Either way the rAF hook glides it into view.
+  // RESPECT-THE-CLICK: right after a seek LANDS, keep the highlight pinned to the
+  // sentence the user tapped until the time-estimate actually catches up to it.
+  // Without this, the moment the seek resolves the estimate takes over — and if the
+  // landed timestamp reads a touch BEHIND the tapped sentence (heuristic drift), it
+  // lights the PREVIOUS sentence for a beat then walks forward, which looks like the
+  // tap was ignored. The hold releases as soon as the estimate reaches the tapped
+  // sentence (seamless hand-off) or after a short timeout (a capped/way-off landing).
+  const [postSeekHold, setPostSeekHold] = useState<{ seg: number; sentence: number } | null>(null);
+  // The hold is RELEASED (derived, no setState) the instant the time-estimate
+  // reaches the tapped sentence — then the estimate continues forward seamlessly
+  // with no backward jump. (The state itself is dropped by the timeout effect
+  // below; this just stops applying it the moment playback catches up.)
+  const holdActive =
+    postSeekHold != null &&
+    !(() => {
+      if (activeSegment !== postSeekHold.seg) return false;
+      const sw = wrapped?.[activeSegment]?.weights ?? [];
+      const dur = effectiveDuration(state.duration, sw);
+      const progress = dur > 0 ? Math.min(1, Math.max(0, state.currentTime / dur)) : 0;
+      return activeSentence(sw, progress).index >= postSeekHold.sentence;
+    })();
+  // PIN the highlight, in priority order: (1) the tapped sentence while a seek is
+  // rendering, (2) the sentence UNDER THE SCRUBBER while the MiniPlayer drag previews
+  // it (active gesture beats a passive hold), (3) the just-tapped sentence we're
+  // holding post-land. Otherwise the rAF estimate drives it. The hook glides it in.
   const seekOverride = pendingSeek
     ? { segment: pendingSeek.seg, index: pendingSeek.sentence }
     : seekUi.previewSentence != null && activeSegment != null
       ? { segment: activeSegment, index: seekUi.previewSentence }
-      : null;
+      : holdActive && postSeekHold
+        ? { segment: postSeekHold.seg, index: postSeekHold.sentence }
+        : null;
+
+  // Safety net: never hold the highlight hostage. The hold normally stops applying
+  // the moment the estimate catches up (holdActive above); this drops the stale
+  // state after a timeout in case it never does (a capped far seek, or a badly-off
+  // duration estimate) so playback's real position can light up.
+  useEffect(() => {
+    if (!postSeekHold) return;
+    const id = setTimeout(() => setPostSeekHold(null), 4000);
+    return () => clearTimeout(id);
+  }, [postSeekHold]);
 
   // Tell the player a seek is being prepared (so the MiniPlayer shows its loading
   // state — gradient bars, hidden knob, spinner — even when the target is a cache
@@ -182,6 +216,21 @@ export default function SnippetView({
     setSeekUi({ snaps: activeSnaps });
   }, [activeSnaps, setSeekUi]);
 
+  // Log the highlight track (queryable + local), so a "previous sentence lit up
+  // for a beat after I tapped" is visible after the fact — `src=override` is what
+  // the user pinned (tap/drag/hold), `src=estimate` is the time-driven guess.
+  const onHighlight = useCallback(
+    (h: { segment: number; index: number; source: "override" | "estimate" }) => {
+      const clip = segments[h.segment]?.audioVersion;
+      logSeek({ kind: "highlight", seg: h.segment, sentence: h.index, source: h.source, clip, duration: state.duration });
+      trackEvent("seek.highlight", {
+        info: `${seekInfo({ seg: h.segment, sentence: h.index, duration: state.duration, clip })} src=${h.source}`,
+        seg: h.segment, sentence: h.index, source: h.source, clip: clip ?? null,
+      });
+    },
+    [segments, state.duration]
+  );
+
   useSpokenScroll({
     bodyRef,
     activeSegment,
@@ -190,6 +239,7 @@ export default function SnippetView({
     isPlaying: state.isPlaying,
     weights: wrapped?.map((w) => w.weights) ?? [],
     override: seekOverride,
+    onHighlight,
   });
 
   function play() {
@@ -251,6 +301,7 @@ export default function SnippetView({
       const target = seekTargetSeconds(w, sentence, state.duration);
       if (target != null && state.buffered + 0.2 >= target) {
         seek(target);
+        setPostSeekHold({ seg, sentence }); // respect the click until the estimate catches up
         // Queryable (Sentry logs) — indices/timings/clip only; text stays local.
         trackEvent("seek.tap", {
           info: seekInfo({ seg, sentence, frac, target, duration: state.duration, cached: state.cached, clip }),
@@ -326,6 +377,10 @@ export default function SnippetView({
       resumePlayback();
       setBufferGoal(0); // landed — playhead is at the target, normal back-pressure resumes
       setPendingSeek(null);
+      // Respect the click: pin the highlight to the tapped sentence until the
+      // estimate catches up — UNLESS we capped short of it (couldn't buffer that far),
+      // where playback genuinely starts earlier and pinning ahead would mislead.
+      if (!capped) setPostSeekHold({ seg: pendingSeek.seg, sentence: pendingSeek.sentence });
       // Log the resolve IMMEDIATELY (robust — never lost to a later tap/unmount).
       const common = { seg: pendingSeek.seg, sentence: pendingSeek.sentence, target, duration: dur, buffered, cached };
       const info = seekInfo({ ...common, elapsedMs, clip }) + (estimated ? " est=1" : "") + (capped ? " capped=1" : "");
