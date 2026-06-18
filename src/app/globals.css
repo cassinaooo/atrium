@@ -25,6 +25,12 @@
   --rule-soft: #c8bda3;
   /* TTS highlight: a soft, translucent wash of the accent (tracks --accent) */
   --lamp: rgba(167, 94, 12, 0.2);
+  /* Seek-bar tones (three tiers): unplayed AHEAD of the playhead (subtle), played
+     BEHIND it (a touch darker but still subtle), and the sentence-start MARKERS
+     (solid ink) which must read clearly against both. */
+  --bar-ahead: rgba(38, 34, 25, 0.16);
+  --bar-behind: rgba(38, 34, 25, 0.34);
+  --bar-mark: var(--ink);
   --shadow-sm: 0 1px 2px rgba(30, 28, 22, 0.05);
   --shadow-md: 0 10px 34px rgba(30, 28, 22, 0.12);
   --shadow-lift: 0 16px 44px rgba(30, 28, 22, 0.18);
@@ -655,8 +661,8 @@ textarea.field {
   border-radius: 0;
   background: repeating-linear-gradient(
     90deg,
-    rgba(38, 34, 25, 0.22) 0,
-    rgba(38, 34, 25, 0.22) 2px,
+    var(--bar-ahead) 0,
+    var(--bar-ahead) 2px,
     transparent 2px,
     transparent 8px
   );
@@ -674,23 +680,23 @@ textarea.field {
   bottom: 0;
   background: repeating-linear-gradient(
     90deg,
-    rgba(38, 34, 25, 0.58) 0,
-    rgba(38, 34, 25, 0.58) 2px,
+    var(--bar-behind) 0,
+    var(--bar-behind) 2px,
     transparent 2px,
     transparent 8px
   );
   /* No CSS transition: MiniPlayer drives width/left imperatively from a 60fps
      rAF loop reading the live audio time — a transition would lag behind it. */
 }
-/* A sentence-start marker: one solid-black 2px tick at the sentence's timestamp,
-   sitting above both the played + unplayed bars so the chapter stops read clearly. */
+/* A sentence-start marker: one solid-ink 2px tick, positioned (by MiniPlayer) on
+   the nearest bar of the 8px grid so it lines up with the existing equally-spaced
+   bars rather than floating between them. Sits above the played + unplayed bars. */
 .scrub-marker {
   position: absolute;
   top: 0;
   bottom: 0;
   width: 2px;
-  background: var(--ink);
-  transform: translateX(-1px);
+  background: var(--bar-mark);
 }
 .scrub-knob {
   position: absolute;
@@ -712,8 +718,8 @@ textarea.field {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  background-color: rgba(38, 34, 25, 0.22);
-  background-image: linear-gradient(90deg, rgba(38, 34, 25, 0.22), var(--ink));
+  background-color: var(--bar-ahead);
+  background-image: linear-gradient(90deg, var(--bar-ahead), var(--bar-mark));
   background-size: 30% 100%;
   background-repeat: no-repeat;
   -webkit-mask: repeating-linear-gradient(90deg, #000 0, #000 2px, transparent 2px, transparent 8px);
