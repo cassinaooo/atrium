@@ -228,10 +228,20 @@ export default function SnippetView({
   const onHighlight = useCallback(
     (h: { segment: number; index: number; source: "override" | "estimate" }) => {
       const clip = segments[h.segment]?.audioVersion;
-      logSeek({ kind: "highlight", seg: h.segment, sentence: h.index, source: h.source, clip, duration: state.duration });
+      // TEMP (PII): include the highlighted sentence's text so the logs show what
+      // actually lit up vs. what was tapped (the tap-mapping gap diagnosis).
+      let text: string | undefined;
+      try {
+        text =
+          document.querySelector(`[data-testid="seg-${h.segment}"] [data-sentence="${h.index}"]`)?.textContent?.trim() ||
+          undefined;
+      } catch {
+        /* DOM query guard */
+      }
+      logSeek({ kind: "highlight", seg: h.segment, sentence: h.index, source: h.source, clip, text, duration: state.duration });
       trackEvent("seek.highlight", {
-        info: `${seekInfo({ seg: h.segment, sentence: h.index, duration: state.duration, clip })} src=${h.source}`,
-        seg: h.segment, sentence: h.index, source: h.source, clip: clip ?? null,
+        info: `${seekInfo({ seg: h.segment, sentence: h.index, duration: state.duration, clip, text })} src=${h.source}`,
+        seg: h.segment, sentence: h.index, source: h.source, clip: clip ?? null, text: text ?? null,
       });
     },
     [segments, state.duration]
@@ -281,16 +291,24 @@ export default function SnippetView({
   // highlight every frame — the flicker). So its onClick must be REFERENTIALLY
   // STABLE: route through a ref that always holds the latest closure.
 
-  function sentenceOf(e: { target: EventTarget | null }): { index: number; text?: string } {
+  function sentenceOf(e: { target: EventTarget | null }): { index: number; text?: string; hit: boolean } {
     const el = e.target instanceof Element ? e.target.closest("[data-sentence]") : null;
-    const k = el ? Number((el as HTMLElement).dataset.sentence) : 0;
+    if (!el) {
+      // No sentence span under the tap → we fall back to index 0 (paragraph start).
+      // Capture what WAS hit (the clicked element's own text) so the telemetry shows
+      // whether this was a genuine gap tap or real sentence text that wasn't wrapped
+      // (the "tapped a sentence, played from the first" report).
+      const raw = e.target instanceof Element ? e.target.textContent?.trim() || undefined : undefined;
+      return { index: 0, text: raw, hit: false };
+    }
+    const k = Number((el as HTMLElement).dataset.sentence);
     const index = Number.isFinite(k) && k >= 0 ? k : 0;
-    return { index, text: el?.textContent?.trim() || undefined };
+    return { index, text: el.textContent?.trim() || undefined, hit: true };
   }
 
   const tapRef = useRef<(seg: number, e: MouseEvent) => void>(() => {});
   tapRef.current = (seg, e) => {
-    const { index: sentence, text } = sentenceOf(e);
+    const { index: sentence, text, hit } = sentenceOf(e);
     const clip = segments[seg]?.audioVersion;
     // The clicked sentence's START fraction within its paragraph (0..1). Known
     // right now from the weights — the client has them for EVERY paragraph — even
@@ -309,10 +327,11 @@ export default function SnippetView({
       if (target != null && state.buffered + 0.2 >= target) {
         seek(target);
         setPostSeekHold({ seg, sentence }); // respect the click until the estimate catches up
-        // Queryable (Sentry logs) — indices/timings/clip only; text stays local.
+        // TEMP: tapped text + hit flag now go to Sentry too (PII, intentionally — to
+        // catch the tap-mapping gap where hit=0 falls back to s=0); re-gate later.
         trackEvent("seek.tap", {
-          info: seekInfo({ seg, sentence, frac, target, duration: state.duration, cached: state.cached, clip }),
-          seg, sentence, frac, target, deferred: false, cached: state.cached, clip: clip ?? null,
+          info: seekInfo({ seg, sentence, frac, target, duration: state.duration, cached: state.cached, clip, text, hit }),
+          seg, sentence, frac, target, deferred: false, cached: state.cached, clip: clip ?? null, hit, text: text ?? null,
         });
         logSeek({ kind: "immediate", seg, sentence, frac, clip, text, target, duration: state.duration });
         return;
@@ -335,8 +354,8 @@ export default function SnippetView({
     fade(0, 500); // ease the sound down (buffering continues while paused)
     pause();
     trackEvent("seek.tap", {
-      info: seekInfo({ seg, sentence, frac, clip }),
-      seg, sentence, frac, deferred: true, clip: clip ?? null,
+      info: seekInfo({ seg, sentence, frac, clip, text, hit }),
+      seg, sentence, frac, deferred: true, clip: clip ?? null, hit, text: text ?? null,
     });
     logSeek({ kind: "deferred", seg, sentence, frac, clip, text });
   };

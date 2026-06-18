@@ -66,9 +66,17 @@ export function seekInfo(rec: {
   elapsedMs?: number;
   cached?: boolean; // served from a complete buffer (cache hit) vs a cold stream
   clip?: string;
+  // TEMPORARY diagnostic (PII): the tapped/highlighted sentence text + whether a
+  // sentence span was actually under the tap (`hit=0` ⇒ closest() found none, so the
+  // index fell back to 0 / paragraph start — the "tapped a sentence, played from the
+  // first" bug). Normally text is kept OUT of Sentry (it lives in window.__seekLog);
+  // re-gate behind consent once the tap-mapping gap is understood.
+  text?: string;
+  hit?: boolean;
 }): string {
   const parts = [`seg=${rec.seg}`, `s=${rec.sentence}`];
   if (rec.phase) parts.push(`phase=${rec.phase}`);
+  if (rec.hit != null) parts.push(`hit=${rec.hit ? 1 : 0}`);
   if (rec.cached != null) parts.push(`cache=${rec.cached ? "hit" : "cold"}`);
   // Always-available start indicator (0..1): where the clicked sentence begins in
   // the clip. × duration = start seconds (also logged as `target` once known).
@@ -81,5 +89,11 @@ export function seekInfo(rec: {
   if (rec.buffered != null) parts.push(`buf=${Math.round(rec.buffered)}`);
   if (rec.elapsedMs != null) parts.push(`elapsed=${Math.round(rec.elapsedMs)}ms`);
   if (rec.clip) parts.push(`clip=${rec.clip}`);
+  // Append LAST (it has spaces): quoted + collapsed + truncated so it can't break
+  // the space-separated `key=val` parsing of the rest of the string.
+  if (rec.text != null) {
+    const t = rec.text.replace(/\s+/g, " ").trim().slice(0, 60).replace(/"/g, "'");
+    parts.push(`text="${t}"`);
+  }
   return parts.join(" ");
 }
