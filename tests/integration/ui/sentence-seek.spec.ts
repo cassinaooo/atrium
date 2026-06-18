@@ -296,11 +296,14 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
       position: 1,
     });
 
-    // seg-0 serves instantly; seg-1 is DELAYED so tapping it hits the not-ready
-    // path (CI's instant stub otherwise never exercises the rendering flow).
+    // seg-0 serves instantly; seg-1 is GATED on a promise the test releases — so
+    // the not-ready/rendering window is DETERMINISTIC (a fixed delay races CI
+    // startup: under load the pre-tap setup outran a 1.2s timer, so seg-1 was
+    // already ready and the rendering path never fired).
+    let releaseSeg1: () => void = () => {};
+    const seg1Gate = new Promise<void>((res) => (releaseSeg1 = res));
     await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
-      const isSeg1 = /[?&]seg=1(&|$)/.test(r.request().url());
-      if (isSeg1) await new Promise((res) => setTimeout(res, 1200));
+      if (/[?&]seg=1(&|$)/.test(r.request().url())) await seg1Gate;
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
@@ -336,8 +339,9 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
       })
       .toBe(lastIdx);
 
-    // RESOLVES: once the clip is ready the indicator clears and playback lands on
-    // the last-tapped sentence (stable: it's the final sentence).
+    // RESOLVES: now let seg-1 finish loading; the indicator clears and playback
+    // lands on the last-tapped sentence (stable: it's the final sentence).
+    releaseSeg1();
     await expect(page.getByTestId("seek-rendering")).toBeHidden({ timeout: 15_000 });
     await expect(page.getByTestId("seg-1")).toHaveAttribute("data-active", "true");
     await expect
@@ -381,9 +385,13 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
       body_markdown: TWO_PARTS,
       position: 1,
     });
-    // Delay seg-1 so the not-ready/loading window is observable.
+    // GATE seg-1 on a promise the test releases, so the loading window is
+    // deterministic (a fixed delay races CI startup under load — see the
+    // newest-tap-wins test).
+    let releaseSeg1: () => void = () => {};
+    const seg1Gate = new Promise<void>((res) => (releaseSeg1 = res));
     await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
-      if (/[?&]seg=1(&|$)/.test(r.request().url())) await new Promise((res) => setTimeout(res, 1500));
+      if (/[?&]seg=1(&|$)/.test(r.request().url())) await seg1Gate;
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
     await page.goto(`/snippets/${id}`);
@@ -398,7 +406,9 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
     await expect(page.getByTestId("mini-play")).toBeDisabled();
     await expect(page.getByTestId("mini-play")).toHaveAttribute("aria-busy", "true");
 
-    // …and recovers: once it resolves, the loading state clears and the seeker re-enables.
+    // …and recovers: once seg-1 finishes loading, the loading state clears and the
+    // seeker re-enables.
+    releaseSeg1();
     await expect(page.getByTestId("scrub")).not.toHaveAttribute("data-loading", "true", {
       timeout: 15_000,
     });
