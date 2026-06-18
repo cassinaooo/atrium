@@ -97,6 +97,36 @@ describe("wrapSentencesInElement", () => {
     expect(el.textContent).toBe(text);
   });
 
+  it("skips a bare footnote/marker block (no phantom sentence, no off-by-one)", () => {
+    // A leaf block that is ONLY a marker ("[4]") must NOT become its own sentence —
+    // it would shift every later index and be a tiny seek target.
+    const el = build(`<p>${S("First")}</p><p>[4]</p><p>${S("Second")}</p>`);
+    const weights = wrapSentencesInElement(el);
+    expect(weights).toHaveLength(2); // the marker is not counted as a sentence
+    const idxs = [...new Set([...el.querySelectorAll("[data-sentence]")].map((s) => s.getAttribute("data-sentence")))];
+    expect(idxs).toEqual(["0", "1"]); // contiguous — the marker ate no index
+    // The marker's <p> has no sentence span, but its text is untouched.
+    const ps = el.querySelectorAll("p");
+    expect(ps[1].querySelector("[data-sentence]")).toBeNull();
+    expect(el.textContent).toContain("[4]");
+  });
+
+  it("treats bracketed / dotted number markers as non-sentences", () => {
+    for (const m of ["[12]", "(4)", "5.", "7)"]) {
+      const el = build(`<p>${S("Lead")}</p><p>${m}</p><p>${S("Tail")}</p>`);
+      expect(wrapSentencesInElement(el)).toHaveLength(2);
+    }
+  });
+
+  it("keeps an INLINE marker as part of its sentence (only standalone blocks skip)", () => {
+    // Segmenter never isolates an inline "[4]"; the block has real text, so it wraps.
+    const el = build(`<p>Some real ${"padding words ".repeat(8)}sentence [4] continues to the end here.</p>`);
+    const weights = wrapSentencesInElement(el);
+    expect(weights.length).toBeGreaterThanOrEqual(1);
+    expect(el.querySelectorAll("[data-sentence]").length).toBeGreaterThan(0);
+    expect(el.textContent).toContain("[4]");
+  });
+
   it("handles bare text with no block element", () => {
     const text = `${S("Just text here")} ${S("And more")}`;
     const el = build(text);
