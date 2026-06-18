@@ -33,6 +33,12 @@ interface Options {
   activeSegment: number | null; // playing paragraph index, or null when not this snippet
   currentTime: number; // per-track playback time (s)
   duration: number; // per-track duration (s); 0/NaN until known
+  // Whether `duration` is FINAL (server header / known boundary / endOfStream) vs a
+  // provisional live `bufferedEnd` that still GROWS as a cold clip streams in. When
+  // false we must NOT divide currentTime by it — the growing denominator makes the
+  // estimated sentence slide BACKWARD (the paragraph-75 "highlight walks back" bug);
+  // use the stable char estimate instead until the real length lands.
+  durationFinal: boolean;
   isPlaying: boolean;
   weights: number[][]; // per-segment sentence weights (index === segment index)
   // When set, PIN the highlight to this exact sentence and glide it into view,
@@ -62,6 +68,7 @@ export function useSpokenScroll({
   activeSegment,
   currentTime,
   duration,
+  durationFinal,
   isPlaying,
   weights,
   override,
@@ -69,9 +76,9 @@ export function useSpokenScroll({
 }: Options): void {
   // Live state mirrored into a ref so the rAF loop reads fresh values without
   // re-subscribing every render. (Mirrored in an effect, not during render.)
-  const live = useRef({ activeSegment, duration, isPlaying, weights, override, onHighlight });
+  const live = useRef({ activeSegment, duration, durationFinal, isPlaying, weights, override, onHighlight });
   useEffect(() => {
-    live.current = { activeSegment, duration, isPlaying, weights, override, onHighlight };
+    live.current = { activeSegment, duration, durationFinal, isPlaying, weights, override, onHighlight };
   });
 
   // Last known time + the timestamp we learned it, for extrapolation.
@@ -119,7 +126,7 @@ export function useSpokenScroll({
 
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
-      const { activeSegment: seg, duration: rawDur, isPlaying: playing, weights: w, override: ov, onHighlight } = live.current;
+      const { activeSegment: seg, duration: rawDur, durationFinal: durFinal, isPlaying: playing, weights: w, override: ov, onHighlight } = live.current;
       scroller ??= makeScroller(body);
 
       // Which sentence is highlighted right now: a tap/drag override pins it,
@@ -132,7 +139,11 @@ export function useSpokenScroll({
         index = ov.index;
       } else if (seg != null) {
         const sw = w[seg] ?? [];
-        const dur = effectiveDuration(rawDur, sw);
+        // Use the live per-clip duration ONLY when it's final; while a cold clip
+        // streams (durationFinal false, rawDur = a growing bufferedEnd), fall back
+        // to the stable char estimate so the highlight advances monotonically
+        // instead of walking backward as the denominator grows.
+        const dur = effectiveDuration(durFinal ? rawDur : NaN, sw);
         const elapsed = playing && clock.current.at ? (t - clock.current.at) / 1000 : 0;
         const estT = clock.current.time + Math.min(Math.max(0, elapsed), MAX_EXTRAPOLATION_S);
         const progress = dur > 0 ? Math.min(1, Math.max(0, estT / dur)) : 0;

@@ -12,7 +12,7 @@ import { segmentMarkdown } from "@/lib/markdown-segments";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
 import { apiFetch } from "@/lib/api-fetch";
-import { trackEvent, captureError } from "@/lib/telemetry";
+import { trackEvent, captureError, breadcrumb } from "@/lib/telemetry";
 import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
@@ -64,7 +64,7 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, seekUi, setSeekUi } =
+  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, rebuildCurrent, seekUi, setSeekUi } =
     usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
@@ -169,9 +169,15 @@ export default function SnippetView({
     !(() => {
       if (activeSegment !== postSeekHold.seg) return false;
       const sw = wrapped?.[activeSegment]?.weights ?? [];
-      const dur = effectiveDuration(state.duration, sw);
+      // Same stable-denominator rule as the highlight: a non-final (cold, growing)
+      // duration would make the estimate overshoot, so use the char estimate then.
+      const dur = effectiveDuration(state.durationFinal ? state.duration : NaN, sw);
       const progress = dur > 0 ? Math.min(1, Math.max(0, state.currentTime / dur)) : 0;
-      return activeSentence(sw, progress).index >= postSeekHold.sentence;
+      const caught = activeSentence(sw, progress).index;
+      // Release when playback reaches the tapped sentence. While the length isn't
+      // final yet, require an EXACT match — an early overshoot (estimate briefly
+      // past the tap) must NOT release the hold, or it defeats "respect the click".
+      return state.durationFinal ? caught >= postSeekHold.sentence : caught === postSeekHold.sentence;
     })();
   // PIN the highlight, in priority order: (1) the tapped sentence while a seek is
   // rendering, (2) the sentence UNDER THE SCRUBBER while the MiniPlayer drag previews
@@ -236,6 +242,7 @@ export default function SnippetView({
     activeSegment,
     currentTime: state.currentTime,
     duration: state.duration,
+    durationFinal: state.durationFinal,
     isPlaying: state.isPlaying,
     weights: wrapped?.map((w) => w.weights) ?? [],
     override: seekOverride,
@@ -401,6 +408,7 @@ export default function SnippetView({
 
     let lastBuf = 0;
     let lastProgressAt = startedAt;
+    let recovered = false; // one-shot wedged-source rebuild (see below)
     const id = setInterval(() => {
       const s = seekStateRef.current;
       const now = performance.now();
@@ -414,8 +422,20 @@ export default function SnippetView({
         lastBuf = s.buffered;
         lastProgressAt = now;
       }
+      // WEDGED-SOURCE RECOVERY: a deferred seek whose clip NEVER buffers (buffered
+      // stuck at ~0 for seconds — the seg=45 `buf=0` 60s timeout, a torn-down /
+      // aborted MediaSource feeding nothing). The keep-alive pump can't revive a
+      // dead source, so force ONE clean gapless rebuild at this clip; the fresh
+      // source streams from scratch and the next tick re-raises the buffer goal.
+      if (!recovered && s.buffered < 1 && now - lastProgressAt > 4_000) {
+        recovered = true;
+        lastProgressAt = now;
+        breadcrumb("audio", "seek.recover_rebuild", { seg: pendingSeek.seg, sentence: pendingSeek.sentence });
+        rebuildCurrent();
+        return;
+      }
       const wedged = now - lastProgressAt > 8_000 && !s.durationFinal;
-      if (wedged || now - startedAt > 60_000) {
+      if (wedged || now - startedAt > 30_000) {
         clearInterval(id);
         land("timeout", s.durationFinal ? s.duration : estDur(), !s.durationFinal);
         return;
