@@ -609,6 +609,7 @@ class Engine implements AudioEngine {
   private teardownSource(): void {
     this.fetchAbort?.abort();
     this.fetchAbort = null;
+    this.stopGoalDriver();
     this.gap = null;
     const hadSource = this.objectUrl != null || !!this.el?.src;
     if (this.objectUrl) {
@@ -674,11 +675,44 @@ class Engine implements AudioEngine {
     if (!g) return;
     if (seconds <= 0) {
       g.bufferGoal = 0;
+      this.stopGoalDriver();
       return;
     }
     const k = g.lastNotified - g.baseIndex;
     g.bufferGoal = (g.clipStarts[k] ?? 0) + seconds; // per-clip → timeline
     this.pump();
+    // CRITICAL while PAUSED: a deferred sentence-seek pauses the element and waits
+    // for the target to buffer, but the append pump is normally re-driven only by
+    // `timeupdate` (dead while paused) and `updateend` (only fires DURING an append
+    // — so once back-pressure makes pump() return without appending, the chain
+    // dies). That stranded buffering at 0 for 60s on a paused far seek (the seg=45
+    // `buf=0` timeout). While a goal is set, drive the pump on a timer regardless of
+    // play state until the goal is reached / the stream ends / it stalls.
+    this.startGoalDriver();
+  }
+
+  private goalTimer: ReturnType<typeof setInterval> | null = null;
+  private startGoalDriver(): void {
+    if (this.goalTimer != null || typeof setInterval !== "function") return;
+    this.goalTimer = setInterval(() => {
+      const g = this.gap;
+      if (!g || g.stalled || g.bufferGoal <= 0) {
+        this.stopGoalDriver();
+        return;
+      }
+      // Reached the goal, or the whole stream is in — nothing left to drive.
+      if (bufferedEnd(g.sb!) >= g.bufferGoal || (g.streamDone && g.appendingIndex >= g.tracks.length - 1 && !g.pending.length)) {
+        this.stopGoalDriver();
+        return;
+      }
+      this.pump();
+    }, 250);
+  }
+  private stopGoalDriver(): void {
+    if (this.goalTimer != null) {
+      clearInterval(this.goalTimer);
+      this.goalTimer = null;
+    }
   }
 
   // Current per-clip playback time — the timeline playhead mapped back into the

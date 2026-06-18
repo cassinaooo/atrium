@@ -42,6 +42,10 @@ interface PlayerContextValue {
   // Buffer up to `seconds` into the current clip even past back-pressure (so a far
   // seek target can buffer); 0 restores normal back-pressure.
   setBufferGoal: (seconds: number) => void;
+  // Force a fresh gapless rebuild of the current queue position — recovery for a
+  // wedged MediaSource (e.g. a deferred seek whose clip never buffered: a torn-down
+  // / aborted source feeding nothing). Re-issues setQueue at the current index.
+  rebuildCurrent: () => void;
   // Two-way scrubber↔text seam. The reading view publishes the current clip's
   // sentence-start times (`snaps`) so the MiniPlayer can snap the drag to sentence
   // boundaries; the MiniPlayer publishes the snapped sentence index while dragging
@@ -248,6 +252,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     fadeInAfterSeek: (to, ms, onLanded) => engineRef.current?.fadeInAfterSeek(to, ms, onLanded),
     clipTime: () => engineRef.current?.currentClipTime() ?? 0,
     setBufferGoal: (seconds) => engineRef.current?.setBufferGoal(seconds),
+    rebuildCurrent: () => {
+      const engine = engineRef.current;
+      if (!engine || !engine.gapless || !state.tracks.length) return;
+      engineIndexRef.current = state.currentIndex;
+      engine.setQueue(state.tracks, state.currentIndex);
+      if (playingRef.current) engine.play();
+    },
     seekUi,
     setSeekUi,
   };
