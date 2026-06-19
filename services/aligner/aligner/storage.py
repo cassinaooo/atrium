@@ -52,13 +52,15 @@ class AlignStorage:
         r.raise_for_status()
         return r.content
 
-    def alignment_exists(self, audio_key: str, version: int = config.ALIGNER_VERSION) -> bool:
-        url = self._object_url(config.align_object_key(audio_key, version))
+    def alignment_exists(self, audio_key: str, offsets_tag: str, version: int = config.ALIGNER_VERSION) -> bool:
+        url = self._object_url(config.align_object_key(audio_key, offsets_tag, version))
         r = self._client.head(url, headers=self._headers())
         return r.status_code == 200
 
-    def put_alignment(self, audio_key: str, payload: dict, version: int = config.ALIGNER_VERSION) -> str:
-        path = config.align_object_key(audio_key, version)
+    def put_alignment(
+        self, audio_key: str, payload: dict, offsets_tag: str, version: int = config.ALIGNER_VERSION
+    ) -> str:
+        path = config.align_object_key(audio_key, offsets_tag, version)
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         r = self._client.post(
             self._object_url(path),

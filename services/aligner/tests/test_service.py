@@ -1,5 +1,6 @@
 """Service orchestration logic — fakes storage + the aligner (no network/torch)."""
 
+import aligner.config as config
 import aligner.service as service
 
 
@@ -11,8 +12,8 @@ class FakeStorage:
         self.alignment = None
         self.ready = None
 
-    def alignment_exists(self, key, version=1):
-        self.calls.append(("exists", key))
+    def alignment_exists(self, key, offsets_tag, version=1):
+        self.calls.append(("exists", key, offsets_tag))
         return self._exists
 
     def get_audio(self, key):
@@ -22,9 +23,9 @@ class FakeStorage:
     def put_manifest(self, key, speech_text, sentence_offsets):
         self.manifest = (key, speech_text, sentence_offsets)
 
-    def put_alignment(self, key, payload, version=1):
-        self.alignment = (key, payload)
-        return f"{key}.align.v1.json"
+    def put_alignment(self, key, payload, offsets_tag, version=1):
+        self.alignment = (key, payload, offsets_tag)
+        return f"{key}.align.v1.{offsets_tag}.json"
 
     def insert_alignment_ready(self, snippet_id, seg, key, version=1):
         self.ready = (snippet_id, seg, key)
@@ -55,6 +56,9 @@ def test_align_key_writes_manifest_alignment_and_ready_row(monkeypatch):
     assert st.manifest == ("KEY", "hello world", [0])  # manifest persisted for backfill
     assert st.alignment[0] == "KEY"
     assert "_timing" not in st.alignment[1]  # internal timing stripped from on-disk schema
+    # The alignment object is pinned to the sentence partition (offsets_tag), so a
+    # re-chunk of the same audio writes to a DIFFERENT object instead of overwriting.
+    assert st.alignment[2] == config.offsets_tag([0])
     assert st.ready == ("snip", 2, "KEY")  # reactive push fired
 
 

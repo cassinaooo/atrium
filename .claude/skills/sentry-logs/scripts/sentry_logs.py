@@ -85,7 +85,7 @@ def main() -> None:
         out = {"ts": row.get("timestamp"), "env": row.get("environment"), "msg": row.get("message")}
         for name, key in requested:
             v = row.get(key)
-            out[name] = (v[:240] if isinstance(v, str) else v)
+            out[name] = (v[:6000] if isinstance(v, str) else v)
         print(json.dumps(out, default=str))
     if not rows:
         print("(no results)", file=sys.stderr)
