@@ -11,6 +11,25 @@ def test_log_emits_structured_json_to_stdout(capsys):
     assert rec == {"event": "align.done", "audio_key": "abc", "rtf": 5.0, "quality_ok": True}
 
 
+def test_sentry_attrs_keeps_primitives_drops_none_stringifies_rest():
+    attrs = telemetry._sentry_attrs(
+        {
+            "seg": 3,
+            "rtf": 5.0,
+            "quality_ok": True,
+            "audio_key": "abc",
+            "low_conf_from_index": None,  # dropped (Sentry attrs reject null)
+            "preview": [{"i": 0, "start": 0.3, "text": "Hi."}],  # stringified
+        }
+    )
+    assert attrs["seg"] == 3
+    assert attrs["rtf"] == 5.0
+    assert attrs["quality_ok"] is True
+    assert attrs["audio_key"] == "abc"
+    assert "low_conf_from_index" not in attrs  # None dropped
+    assert isinstance(attrs["preview"], str) and "start" in attrs["preview"]  # JSON string
+
+
 def test_init_telemetry_is_noop_without_dsn(monkeypatch):
     monkeypatch.delenv("SENTRY_DSN", raising=False)
     assert telemetry.init_telemetry() is False
