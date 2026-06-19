@@ -92,11 +92,16 @@ jobs:
       - name: Deploy Cloud Run revision (live)
         run: |
           IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/${SERVICE}:${GITHUB_SHA}"
+          # Set SENTRY_ENVIRONMENT explicitly (merge — preserves the secret/Supabase
+          # envs) so a prior tagged-preview deploy can't leave the service template
+          # on 'preview' and mislabel this live revision. tagged previews set
+          # 'preview' below; the live revision is always 'production'.
           gcloud run deploy "${SERVICE}" \
             --image "${IMAGE}" \
             --region "${REGION}" \
             --project "${PROJECT}" \
             --no-allow-unauthenticated \
+            --update-env-vars SENTRY_ENVIRONMENT=production \
             --quiet
 
   # TAGGED preview revision (no traffic): a PR that changes the service (tag=pr<N>),
@@ -147,11 +152,15 @@ jobs:
         id: deploy
         run: |
           IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/${SERVICE}:${GITHUB_SHA}"
+          # Tag this preview revision as SENTRY_ENVIRONMENT=preview so its aligner
+          # logs/errors don't pollute prod (the live revision resets it to
+          # production). Merge so the SENTRY_DSN/Supabase secret envs are preserved.
           gcloud run deploy "${SERVICE}" \
             --image "${IMAGE}" \
             --region "${REGION}" \
             --project "${PROJECT}" \
             --no-allow-unauthenticated \
+            --update-env-vars SENTRY_ENVIRONMENT=preview \
             --tag "${{ steps.tag.outputs.tag }}" \
             --no-traffic \
             --quiet
