@@ -179,6 +179,28 @@ export default function SnippetView({
     [segments, alignments]
   );
 
+  // Full visibility into whether the estimate actually upgraded to real timestamps:
+  // when a paragraph's alignment first arrives, log how it was applied — `aligned`
+  // (real times, whole paragraph), `partial` (real up to the low-confidence tail,
+  // estimate after), or `estimate` (alignment present but unusable → char estimate).
+  // Once per segment; no transcript text (indices/timings/quality only).
+  const appliedReported = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    if (activeSegment == null) return;
+    const a = alignments[activeSegment];
+    if (!a || appliedReported.current.has(activeSegment)) return;
+    appliedReported.current.add(activeSegment);
+    const real = alignedWeights(segments[activeSegment]?.weights ?? [], a) != null;
+    trackEvent("align.applied", {
+      seg: activeSegment,
+      mode: !real ? "estimate" : a.quality.low_conf_from_index != null ? "partial" : "aligned",
+      quality_ok: a.quality.ok,
+      low_conf_from_index: a.quality.low_conf_from_index,
+      audio_sec: a.audio_sec,
+      n_sentences: a.sentences.length,
+    });
+  }, [activeSegment, alignments, segments]);
+
   // A deferred (not-ready) sentence seek in flight: the tapped {seg, sentence}.
   // Drives the override highlight (below) + the resolver effect (further down).
   const [pendingSeek, setPendingSeek] = useState<{ seg: number; sentence: number } | null>(null);

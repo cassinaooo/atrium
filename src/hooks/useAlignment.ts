@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
 import { createBrowserClient } from "@/lib/supabase";
+import { trackEvent, breadcrumb, captureError } from "@/lib/telemetry";
 import type { Alignment } from "@/lib/alignment";
 
 // Fetches forced-alignment for the paragraphs being read and keeps it fresh. The
@@ -41,19 +42,40 @@ export function useAlignment({
 
   const requestSeg = useCallback(function run(seg: number, attempt = 0): void {
     if (got.current.has(seg)) return;
+    breadcrumb("alignment", "fetch", { seg, attempt });
+    const t0 = performance.now();
     void (async () => {
       try {
         const res = await apiFetch(`/api/snippets/${snippetIdRef.current}/align?seg=${seg}`);
+        const ms = Math.round(performance.now() - t0);
         if (res.status === 200) {
           const a = (await res.json()) as Alignment;
           got.current.add(seg);
           setAlignments((m) => ({ ...m, [seg]: a }));
-        } else if (res.status === 204 && attempt < RETRY_DELAYS_MS.length) {
-          clearTimeout(timers.current.get(seg));
-          timers.current.set(seg, setTimeout(() => run(seg, attempt + 1), RETRY_DELAYS_MS[attempt]));
+          trackEvent("align.hit", {
+            seg,
+            attempt,
+            ms,
+            n_sentences: a.sentences.length,
+            audio_sec: a.audio_sec,
+            quality_ok: a.quality.ok,
+            low_conf_from_index: a.quality.low_conf_from_index,
+            mean_score: a.quality.mean_score,
+          });
+        } else if (res.status === 204) {
+          const willRetry = attempt < RETRY_DELAYS_MS.length;
+          trackEvent("align.miss", { seg, attempt, ms, will_retry: willRetry });
+          if (willRetry) {
+            clearTimeout(timers.current.get(seg));
+            timers.current.set(seg, setTimeout(() => run(seg, attempt + 1), RETRY_DELAYS_MS[attempt]));
+          } else {
+            // Exhausted the bounded poll — the paragraph stays on the estimate.
+            trackEvent("align.exhausted", { seg, attempts: attempt + 1 });
+          }
         }
-      } catch {
-        /* alignment is optional — stay on the estimate */
+      } catch (err) {
+        // Alignment is optional — stay on the estimate, but surface the error.
+        captureError(err, { context: "alignment.fetch", seg, attempt });
       }
     })();
   }, []);
@@ -78,6 +100,7 @@ export function useAlignment({
           (payload: { new: { seg?: number } }) => {
             const seg = payload.new?.seg;
             if (typeof seg === "number") {
+              trackEvent("align.realtime", { seg });
               got.current.delete(seg);
               requestSeg(seg);
             }

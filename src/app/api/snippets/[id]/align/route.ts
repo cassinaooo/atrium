@@ -48,6 +48,14 @@ export const GET = withLogging(async (req, ctx) => {
   // Serve a stored alignment whether or not the flag is on (it's correct + free).
   const alignment = await getStoredAlignment(key);
   if (alignment) {
+    logger.info("align.hit", {
+      id,
+      seg,
+      n_sentences: alignment.sentences.length,
+      audio_sec: alignment.audio_sec,
+      quality_ok: alignment.quality.ok,
+      low_conf_from_index: alignment.quality.low_conf_from_index,
+    });
     return NextResponse.json(alignment, {
       status: 200,
       // Content-addressed → safe to cache hard; a text edit changes the key.
