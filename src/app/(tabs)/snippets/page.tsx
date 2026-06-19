@@ -1,13 +1,8 @@
-import { SnippetsProvider } from "@/context/SnippetsContext";
-import SnippetList from "@/components/SnippetList";
+import { redirect } from "next/navigation";
 
-// Snippets list. Shell provided by `(tabs)/layout.tsx`. (Detail/editor screens
-// live under `app/snippets/[id]` and `app/snippets/new`, outside this group, so
-// they render their own back-header without the tab bar.)
+// The standalone Snippets tab is gone — snippets now live in the merged
+// "Collection" home alongside links. Keep this route as a permanent redirect so
+// old deep links / the PWA share-target landing on /snippets still work.
 export default function SnippetsPage() {
-  return (
-    <SnippetsProvider initialView="active">
-      <SnippetList />
-    </SnippetsProvider>
-  );
+  redirect("/");
 }

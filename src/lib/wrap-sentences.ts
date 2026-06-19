@@ -1,4 +1,4 @@
-import { sentenceRanges } from "./sentence-split";
+import { chunkRanges, spokenWeight, estimateSeconds } from "./sentence-split";
 
 // Wrap each sentence of a rendered paragraph in a <span data-sentence="k"> so the
 // active sentence can be highlighted (and dimmed siblings) without re-rendering
@@ -9,6 +9,15 @@ import { sentenceRanges } from "./sentence-split";
 
 const SENTENCE_CLASS = "ssh-sentence";
 const WRAPPED_ATTR = "data-ssh-wrapped";
+
+// A leaf block this short (estimated spoken seconds) is too brief to be its own
+// seekable/highlightable sentence — a footnote ref ("[5]" ≈ 0.5s), a stray marker,
+// a one-word line. Instead of minting a phantom seek stop (the off-by-one), it folds
+// into the PREVIOUS sentence. Purely size-based (no footnote pattern-matching); well
+// below the ~10s sentence floor so genuine short list items / headings keep their
+// own index. Only bites in MULTI-block segments — a standalone short paragraph/
+// heading is the first (only) block, so there's nothing to fold it into.
+const TINY_BLOCK_SECONDS = 3;
 
 // Block-level leaves whose inline text we segment. Sentences never cross one of
 // these (so a list item / heading is its own sentence stream).
@@ -35,18 +44,32 @@ export function wrapSentencesInElement(root: HTMLElement): number[] {
   const blocks = collectBlocks(root);
   const weights: number[] = [];
   let globalIndex = 0;
+  let lastIndex = -1; // last assigned sentence index, for folding a tiny block into
 
   for (const block of blocks) {
     const full = block.textContent ?? "";
-    const ranges = sentenceRanges(full);
-    if (ranges.length === 0) continue;
+    if (!full.trim()) continue;
 
-    // Snapshot global index + weight for each range before mutating the DOM.
-    const indexed = ranges.map((r) => {
-      const gi = globalIndex++;
-      weights.push(Math.max(1, r.text.trim().length));
-      return { ...r, gi };
-    });
+    let indexed: { start: number; end: number; text: string; gi: number }[];
+    if (estimateSeconds(full) < TINY_BLOCK_SECONDS && lastIndex >= 0) {
+      // Too short to be its own sentence (see TINY_BLOCK_SECONDS) and there's a
+      // previous sentence to fold into: the WHOLE block joins that sentence's index
+      // (its spans highlight with it; its weight adds to it). No phantom seek stop,
+      // no off-by-one — and generic, so any tiny block (footnote, stray glyph) is
+      // handled the same way without pattern-matching.
+      indexed = [{ start: 0, end: full.length, text: full, gi: lastIndex }];
+      weights[lastIndex] += spokenWeight(full);
+    } else {
+      const ranges = chunkRanges(full); // merge sub-floor sentences (see chunkRanges)
+      if (ranges.length === 0) continue;
+      // Snapshot global index + weight for each range before mutating the DOM.
+      indexed = ranges.map((r) => {
+        const gi = globalIndex++;
+        weights.push(spokenWeight(r.text));
+        lastIndex = gi;
+        return { ...r, gi };
+      });
+    }
 
     // Collect text nodes with their absolute offset within the block's text.
     const nodes: { node: Text; start: number; end: number }[] = [];
@@ -125,13 +148,14 @@ function collectBlocks(root: HTMLElement): HTMLElement[] {
 }
 
 function readWeights(root: HTMLElement): number[] {
-  const byIndex = new Map<number, number>();
+  // Accumulate each sentence's full TEXT (a sentence may span multiple spans), then
+  // weight by SPOKEN length so the re-derived weights match the freshly-wrapped ones.
+  const byIndex = new Map<number, string>();
   for (const span of root.querySelectorAll<HTMLElement>("[data-sentence]")) {
     const gi = Number(span.getAttribute("data-sentence"));
-    const len = (span.textContent ?? "").trim().length;
-    byIndex.set(gi, (byIndex.get(gi) ?? 0) + len);
+    byIndex.set(gi, (byIndex.get(gi) ?? "") + (span.textContent ?? ""));
   }
   return [...byIndex.keys()]
     .sort((a, b) => a - b)
-    .map((gi) => Math.max(1, byIndex.get(gi) ?? 1));
+    .map((gi) => spokenWeight(byIndex.get(gi) ?? ""));
 }

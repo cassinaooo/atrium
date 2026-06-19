@@ -11,6 +11,11 @@ async function seed(uid: string, rows: Record<string, unknown>[]): Promise<{ id:
 
 const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
 
+// Long enough (>~30s) to clear the paragraph-coalescing floor so the two paragraphs
+// stay TWO clips (this exercises the multi-clip gapless transition).
+const longPara = (lead: string) =>
+  `${lead} ` + "This clause pads the paragraph past the coalescing floor so it stays its own clip. ".repeat(6);
+
 // Record the <audio> element's lifecycle events in-page so we can prove what
 // happened across a clip transition. 'emptied' is the teardown signature: the
 // per-clip engine does removeAttribute('src')+load() between clips, which fires
@@ -41,7 +46,7 @@ test.describe("Background-audio continuity", () => {
   // "{title} - {n}/2".
   async function startQueueOfTwo(page: Page, uid: string) {
     const [snip] = await seed(uid, [
-      { user_id: uid, title: "Two Para Snippet", body_markdown: "First paragraph.\n\nSecond paragraph.", position: 1 },
+      { user_id: uid, title: "Two Para Snippet", body_markdown: `${longPara("First paragraph.")}\n\n${longPara("Second paragraph.")}`, position: 1 },
     ]);
     await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (route) => {
       await route.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });

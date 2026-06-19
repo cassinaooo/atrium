@@ -19,7 +19,16 @@ import type { QueueTrack } from "./snippet-audio";
 //     whole queue up front, so it needs no separate prefetch).
 
 export interface EngineCallbacks {
-  onTime(currentTime: number, duration: number): void;
+  // `durationFinal` is true when `duration` came from a TRUSTWORTHY source (the
+  // server's X-Audio-Duration, a known next-clip boundary, or el.duration after
+  // endOfStream) — vs a provisional live `bufferedEnd` estimate that can plateau
+  // mid-stream. A deferred sentence-seek must not resolve until it's true, or it
+  // can land against a partial duration (the "tapped the last sentence, played a
+  // middle one" bug on a cold stream).
+  // `cached` is true when this clip was served from a COMPLETE buffer (cache hit /
+  // buffered synth — it carried X-Audio-Duration) vs a cold stream. Lets telemetry
+  // record cache hit/cold per seek (a cold clip is the slow, drift-prone path).
+  onTime(currentTime: number, duration: number, durationFinal: boolean, cached: boolean): void;
   onBuffered(end: number): void;
   onEnded(): void;
   onPlaying(): void;
@@ -66,6 +75,20 @@ export interface AudioEngine {
   play(): void;
   pause(): void;
   seek(seconds: number): void;
+  // The element's CURRENT per-clip playback time (s). Lets a seek caller read where
+  // playback ACTUALLY landed (vs the intended target) — e.g. to detect a clamp when
+  // a seek targeted unbuffered audio. 0 when not ready.
+  currentClipTime(): number;
+  // Ramp the element volume to `to` (0..1) over `ms` (rAF). ms<=0 sets it
+  // instantly. Used by the sentence-seek "rendering" wait to ease the sound DOWN
+  // while a tapped clip synthesizes (instead of a hard cut) and back UP on resume.
+  fade(to: number, ms: number): void;
+  // Fade in only AFTER the element finishes seeking (mutes the brief pre-seek
+  // position so a sentence-seek doesn't leak a blip of the wrong audio on resume).
+  fadeInAfterSeek(to: number, ms: number, onLanded?: (clipTime: number) => void): void;
+  // Buffer up to `seconds` into the current clip even past back-pressure (lets a
+  // far sentence-seek target actually buffer). 0 restores normal back-pressure.
+  setBufferGoal(seconds: number): void;
   prefetch(url: string | null): void;
   destroy(): void;
 }
@@ -113,10 +136,20 @@ interface GaplessState {
   appendingIndex: number; // queue index currently being streamed in
   streamDone: boolean; // current clip's fetch fully read
   clipStarts: number[];
+  // TRUE per-clip duration (s) from the server's X-Audio-Duration header, indexed
+  // like clipStarts (local clip index = queueIndex - baseIndex). Authoritative —
+  // used instead of guessing a clip's length from buffering progress, which reads
+  // far short while the clip streams and lands sentence-seeks near the paragraph
+  // start. Absent on a cold streamed miss → we fall back to the buffering estimate.
+  clipDur: number[];
   lastNotified: number; // last queue index reported via onTrackChange
   abort: AbortController | null;
   warmed: Set<string>; // clip URLs already look-ahead warmed (dedupe)
   stalled: boolean; // a fatal append/media error stopped feeding this queue
+  // Timeline second the pump must buffer UP TO even past MAX_BUFFER_AHEAD — set
+  // while a far sentence-seek waits for its (beyond-90s) target, so back-pressure
+  // doesn't cap the buffer below the seek target and strand it. 0 = normal.
+  bufferGoal: number;
 }
 
 // How many clips ahead of the in-order append to pre-synthesize/cache. The
@@ -172,6 +205,13 @@ class Engine implements AudioEngine {
     this.cb = cb;
     el.addEventListener("timeupdate", this.onTime);
     el.addEventListener("durationchange", this.onTime);
+    // A seek into not-yet-buffered audio STALLS, and `timeupdate` doesn't fire
+    // while stalled — so without these the scrubber/highlight froze at the OLD
+    // position even though the seek landed. Reporting time on the seek/stall
+    // transitions jumps the UI to the seeked spot immediately.
+    el.addEventListener("seeking", this.onTime);
+    el.addEventListener("seeked", this.onTime);
+    el.addEventListener("waiting", this.onTime);
     el.addEventListener("progress", this.onProgress);
     el.addEventListener("ended", this.onEnded);
     el.addEventListener("playing", this.onPlaying);
@@ -194,14 +234,19 @@ class Engine implements AudioEngine {
         this.cb?.onTrackChange?.(queueIndex);
       }
       const start = this.gap.clipStarts[k];
-      this.cb?.onTime(Math.max(0, t - start), this.clipDuration(k));
+      // cached: this clip carried a server X-Audio-Duration (complete-buffer
+      // response) → cache hit / buffered synth, not a cold stream.
+      this.cb?.onTime(Math.max(0, t - start), this.clipDuration(k), this.isClipDurationFinal(k), this.gap.clipDur[k] != null);
       // Re-drive the append pump as playback drains the buffer: when forward-buffer
       // back-pressure has paused appends, no updateend fires, so timeupdate is the
       // only thing that resumes feeding once we're back under MAX_BUFFER_AHEAD.
       this.pump();
       return;
     }
-    this.cb?.onTime(this.el.currentTime, this.el.duration);
+    // Native: el.duration is the clip's real length once metadata/Range loads. The
+    // native path always requests the complete buffered (Range) response, so treat
+    // a known duration as "cached" for telemetry purposes.
+    this.cb?.onTime(this.el.currentTime, this.el.duration, Number.isFinite(this.el.duration), Number.isFinite(this.el.duration));
   };
   private onProgress = () => {
     if (!this.el) return;
@@ -274,6 +319,8 @@ class Engine implements AudioEngine {
   // at a time; the provider advances via the reducer's ENDED.
   load(track: QueueTrack): void {
     if (!this.el) return;
+    this.cancelFade();
+    this.el.volume = 1; // a prior clip may have faded out for a render
     this.teardownSource();
     this.el.src = this.resolveUrl(track.url);
     this.el.load();
@@ -283,6 +330,8 @@ class Engine implements AudioEngine {
   // every clip appended in order so the element never stops between clips. ---
   private loadGapless(tracks: QueueTrack[], startIndex: number): void {
     const el = this.el!;
+    this.cancelFade();
+    el.volume = 1; // a prior session may have faded out for a render
     const Ctor = getMediaSourceCtor();
     if (!Ctor) {
       // Shouldn't happen (gapless implies a MediaSource), but stay safe.
@@ -312,10 +361,12 @@ class Engine implements AudioEngine {
       appendingIndex: startIndex,
       streamDone: false,
       clipStarts: [0],
+      clipDur: [],
       lastNotified: startIndex,
       abort,
       warmed: new Set(),
       stalled: false,
+      bufferGoal: 0,
     };
 
     ms.addEventListener(
@@ -377,6 +428,15 @@ class Engine implements AudioEngine {
       try {
         const res = await fetch(url, { signal: g.abort!.signal });
         if (!res.ok || !res.body) throw new Error(`TTS fetch failed: ${res.status}`);
+        // The server advertises this clip's EXACT length (any complete buffer —
+        // cache hit or buffered synth). Trust it over the buffering estimate so the
+        // per-clip duration + every sentence-seek target is right even while the
+        // clip is still streaming in. Absent on a cold streamed miss → estimate.
+        const durHeader = res.headers?.get?.("x-audio-duration");
+        if (durHeader) {
+          const d = parseFloat(durHeader);
+          if (Number.isFinite(d) && d > 0) g.clipDur[queueIndex - g.baseIndex] = d;
+        }
         const reader = res.body.getReader();
         for (;;) {
           const { done, value } = await reader.read();
@@ -419,7 +479,10 @@ class Engine implements AudioEngine {
       // behind the playhead to evict (READER-APP-2). The chunk stays in `pending`
       // (at most one clip's worth, since we don't advance to the next clip until
       // this one drains) and onTime re-drives the pump as playback catches up.
-      if (this.bufferedAhead() > MAX_BUFFER_AHEAD) return;
+      // Keep appending past MAX_BUFFER_AHEAD when a far seek needs the buffer to
+      // reach `bufferGoal` (else back-pressure strands a >90s-ahead target — even
+      // on a cache hit where the bytes are right here).
+      if (this.bufferedAhead() > MAX_BUFFER_AHEAD && bufferedEnd(g.sb) >= g.bufferGoal) return;
       // Peek, don't shift: if appendBuffer throws we must NOT lose the chunk —
       // dropping a fragment corrupts the fMP4 byte stream and the element later
       // fails to decode (MEDIA_ERR_DECODE).
@@ -508,23 +571,45 @@ class Engine implements AudioEngine {
     return k;
   }
 
-  // Duration of local clip `k`: distance to the next boundary, or to the timeline
-  // end for the last clip. NaN while the next boundary isn't appended yet.
+  // Duration of local clip `k`. Most authoritative: the server's EXACT length
+  // (X-Audio-Duration), known the moment the clip's fetch begins — so the per-clip
+  // duration is right even while the clip is still streaming in (this is what stops
+  // sentence-seeks landing near the paragraph start). Else a KNOWN next boundary is
+  // exact; else fall back to el.duration (last clip, endOfStream landed) or the live
+  // buffered end. CRITICAL: never return NaN while there's buffered audio — a NaN/0
+  // per-clip duration freezes the scrubber pointer at 0, breaks the time mapping,
+  // and desyncs the highlight from playback even though the audio plays fine.
   private clipDuration(k: number): number {
     const g = this.gap!;
+    const known = g.clipDur[k];
+    if (known != null && known > 0) return known;
     const start = g.clipStarts[k];
-    const lastLocal = g.tracks.length - 1 - g.baseIndex;
-    if (k >= lastLocal) {
-      const total = this.el?.duration ?? NaN;
-      return Number.isFinite(total) ? total - start : NaN;
-    }
     const next = g.clipStarts[k + 1];
-    return next != null ? next - start : NaN;
+    if (next != null) return next - start;
+    // No known next boundary (true last clip, OR a non-last clip whose successor
+    // isn't appended yet — the streaming frontier a far-paragraph seek creates).
+    const total = this.el?.duration ?? NaN;
+    if (Number.isFinite(total)) return Math.max(0, total - start);
+    const buffered = g.sb ? bufferedEnd(g.sb) : NaN;
+    return Number.isFinite(buffered) ? Math.max(0, buffered - start) : NaN;
+  }
+
+  // Whether clipDuration(k) is FINAL (a trustworthy length) vs a provisional live
+  // `bufferedEnd` estimate that can still grow. Mirrors clipDuration's source
+  // order: server header, a known next boundary, or el.duration after endOfStream
+  // are final; the bufferedEnd fallback is NOT. A deferred sentence-seek waits for
+  // this before landing so it can't resolve against a mid-stream plateau.
+  private isClipDurationFinal(k: number): boolean {
+    const g = this.gap!;
+    if (g.clipDur[k] != null && g.clipDur[k] > 0) return true; // X-Audio-Duration
+    if (g.clipStarts[k + 1] != null) return true; // next clip's start is known
+    return Number.isFinite(this.el?.duration); // endOfStream landed the real total
   }
 
   private teardownSource(): void {
     this.fetchAbort?.abort();
     this.fetchAbort = null;
+    this.stopGoalDriver();
     this.gap = null;
     const hadSource = this.objectUrl != null || !!this.el?.src;
     if (this.objectUrl) {
@@ -568,6 +653,79 @@ class Engine implements AudioEngine {
     } catch {
       /* seeking before metadata is ready */
     }
+    // Seeking forward into an unbuffered / back-pressured region DEADLOCKS the
+    // gapless append pump: it's re-driven only by `timeupdate` (which stops when
+    // the element stalls with no data) and `updateend` (which doesn't fire while a
+    // chunk is held under back-pressure). Nothing un-sticks it → a frozen scrubber
+    // AND a sentence-seek that never resumes. Re-drive the pump toward the new
+    // playhead, and warm the clips around the target so the data actually arrives.
+    if (this.gap) {
+      const k = this.localClip(target);
+      this.warmAhead(this.gap.baseIndex + k);
+      this.pump();
+    }
+  }
+
+  // Ask the pump to buffer up to `seconds` into the CURRENT clip even past the
+  // MAX_BUFFER_AHEAD back-pressure cap — so a far sentence-seek target (beyond 90s
+  // ahead of a parked playhead) can actually buffer instead of being stranded.
+  // `seconds` is per-clip; 0 restores normal back-pressure. Re-drives the pump.
+  setBufferGoal(seconds: number): void {
+    const g = this.gap;
+    if (!g) return;
+    if (seconds <= 0) {
+      g.bufferGoal = 0;
+      this.stopGoalDriver();
+      return;
+    }
+    const k = g.lastNotified - g.baseIndex;
+    g.bufferGoal = (g.clipStarts[k] ?? 0) + seconds; // per-clip → timeline
+    this.pump();
+    // CRITICAL while PAUSED: a deferred sentence-seek pauses the element and waits
+    // for the target to buffer, but the append pump is normally re-driven only by
+    // `timeupdate` (dead while paused) and `updateend` (only fires DURING an append
+    // — so once back-pressure makes pump() return without appending, the chain
+    // dies). That stranded buffering at 0 for 60s on a paused far seek (the seg=45
+    // `buf=0` timeout). While a goal is set, drive the pump on a timer regardless of
+    // play state until the goal is reached / the stream ends / it stalls.
+    this.startGoalDriver();
+  }
+
+  private goalTimer: ReturnType<typeof setInterval> | null = null;
+  private startGoalDriver(): void {
+    if (this.goalTimer != null || typeof setInterval !== "function") return;
+    this.goalTimer = setInterval(() => {
+      const g = this.gap;
+      if (!g || g.stalled || g.bufferGoal <= 0) {
+        this.stopGoalDriver();
+        return;
+      }
+      // Reached the goal, or the whole stream is in — nothing left to drive.
+      if (bufferedEnd(g.sb!) >= g.bufferGoal || (g.streamDone && g.appendingIndex >= g.tracks.length - 1 && !g.pending.length)) {
+        this.stopGoalDriver();
+        return;
+      }
+      this.pump();
+    }, 250);
+  }
+  private stopGoalDriver(): void {
+    if (this.goalTimer != null) {
+      clearInterval(this.goalTimer);
+      this.goalTimer = null;
+    }
+  }
+
+  // Current per-clip playback time — the timeline playhead mapped back into the
+  // current clip (gapless), or el.currentTime (native). Used to log where a seek
+  // ACTUALLY landed vs the intended target (a clamp shows up as actual≪target).
+  currentClipTime(): number {
+    if (!this.el) return 0;
+    if (this.gap) {
+      const t = this.el.currentTime;
+      const k = this.localClip(t);
+      return Math.max(0, t - (this.gap.clipStarts[k] ?? 0));
+    }
+    return this.el.currentTime;
   }
 
   prefetch(url: string | null): void {
@@ -587,11 +745,15 @@ class Engine implements AudioEngine {
 
   destroy(): void {
     this.prefetchAbort?.abort();
+    this.cancelFade();
     this.teardownSource();
     const el = this.el;
     if (el) {
       el.removeEventListener("timeupdate", this.onTime);
       el.removeEventListener("durationchange", this.onTime);
+      el.removeEventListener("seeking", this.onTime);
+      el.removeEventListener("seeked", this.onTime);
+      el.removeEventListener("waiting", this.onTime);
       el.removeEventListener("progress", this.onProgress);
       el.removeEventListener("ended", this.onEnded);
       el.removeEventListener("playing", this.onPlaying);
@@ -600,6 +762,59 @@ class Engine implements AudioEngine {
     }
     this.el = null;
     this.cb = null;
+  }
+
+  // --- Volume fade (sentence-seek "rendering" ease) ------------------------
+  private fadeRaf: number | null = null;
+
+  private cancelFade(): void {
+    if (this.fadeRaf != null && typeof cancelAnimationFrame === "function") {
+      cancelAnimationFrame(this.fadeRaf);
+    }
+    this.fadeRaf = null;
+  }
+
+  fade(to: number, ms: number): void {
+    const el = this.el;
+    if (!el) return;
+    this.cancelFade();
+    const target = Math.min(1, Math.max(0, to));
+    // Instant when no time given, or when rAF isn't available (SSR / unit env) —
+    // so a test/SSR fade is a deterministic immediate set, never a dangling timer.
+    if (ms <= 0 || typeof requestAnimationFrame !== "function" || typeof performance === "undefined") {
+      el.volume = target;
+      return;
+    }
+    const from = el.volume;
+    const t0 = performance.now();
+    const step = () => {
+      const p = Math.min(1, (performance.now() - t0) / ms);
+      el.volume = from + (target - from) * p;
+      if (p < 1) this.fadeRaf = requestAnimationFrame(step);
+      else this.fadeRaf = null;
+    };
+    this.fadeRaf = requestAnimationFrame(step);
+  }
+
+  // Fade the volume to `to` only ONCE the element has finished seeking (the next
+  // 'seeked'). A deferred sentence-seek mutes through the seek and calls this so
+  // the brief pre-seek position (the gapless rebuild resets volume to 1) doesn't
+  // leak a blip of the wrong audio before the playhead lands. `onLanded` reports
+  // the actual per-clip time we settled at. A seek to the CURRENT position fires
+  // no 'seeked', so a short fallback timer fades in regardless.
+  fadeInAfterSeek(to: number, ms: number, onLanded?: (clipTime: number) => void): void {
+    const el = this.el;
+    if (!el) return;
+    let done = false;
+    const fire = () => {
+      if (done) return;
+      done = true;
+      el.removeEventListener("seeked", fire);
+      this.fade(to, ms);
+      onLanded?.(this.currentClipTime());
+    };
+    el.addEventListener("seeked", fire, { once: true });
+    if (typeof setTimeout === "function") setTimeout(fire, 300);
   }
 }
 

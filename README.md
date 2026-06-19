@@ -2,14 +2,20 @@
 
 A personal reading list app. Save links to read later, and keep text **snippets**
 (pasted or shared rich text) to revisit, and **share** either with other people by
-email. Four tabs: **Links**, **Snippets**, **Archive**, and **Shared with me**.
+email. Four bottom-nav tabs: **Collection** (one merged list of links + snippets,
+shown as *Articles* and *Passages*), **Inbox** (received shares — the `/shared`
+route), **Archive**, and **Settings**.
+
+> The UI vocabulary ("Article" = a saved link/item, "Passage" = a snippet,
+> "Collection" = the merged home, "Inbox" = shared-with-me) is **labels only** —
+> the tables, routes, types, and components keep their original names.
 
 ## Snippets
 
 Snippets are text clippings — distinct from the reading list (articles to open) —
 meant to be read or listened to via TTS.
 
-- **Add:** open the **Snippets** tab and tap the **+** button, then paste or type.
+- **Add:** tap the compose **FAB** on the **Collection** tab, then paste or type.
   Pasting rich content (bold, italic, headings, lists, blockquotes, links) keeps
   its formatting — the HTML is converted to Markdown for editing, and the original
   HTML is preserved as an immutable archive.
@@ -273,14 +279,16 @@ src/
 │   │   ├── profile/          # GET, PATCH — read / update the user's display name
 │   │   └── auth/[...nextauth]/ # NextAuth handler
 │   ├── login/                # Login page (Google OAuth)
-│   ├── snippets/             # Snippets list, /new, /[id] viewer, /[id]/edit editor
-│   ├── archive/              # Archive tab — archived items + snippets (unified)
-│   ├── shared/               # "Shared with me" tab — received shares
-│   ├── settings/             # Settings page (Profile: display name)
-│   └── page.tsx              # Home — reading list dashboard
-├── components/               # AddItemBar, ItemCard, ItemList, MainNav, AppHeader,
-│                             #   CardThumbnail, CardActionsMenu (3-dots),
-│                             #   Snippet{Card,List,Editor,View}, ArchiveView,
+│   ├── snippets/             # /new, /[id] viewer, /[id]/edit editor (the /snippets list
+│   │                         #   redirects to the merged Collection)
+│   ├── (tabs)/               # Tab shell: page.tsx (Collection), archive/, shared/ (Inbox),
+│   │                         #   settings/ — share one masthead + bottom nav
+│   ├── api/collection/reorder/ # POST — cross-type reorder (writes collection_position)
+│   └── page.tsx              # (tabs)/page.tsx — the merged Collection home
+├── components/               # AddItemBar, CollectionList, CollectionRow (merged rows),
+│                             #   MainNav (bottom nav), AppHeader (masthead),
+│                             #   CardActionsMenu (3-dots), atrium-icons,
+│                             #   SnippetEditor, SnippetView, ArchiveView,
 │                             #   UserMenu, ProfileSettings, ShareSheet, Shared{Card,List}
 ├── context/
 │   ├── ItemsContext.tsx      # Reading-list state (items, add, remove, toggleRead, reorder)

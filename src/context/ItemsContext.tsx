@@ -10,6 +10,7 @@ import React, {
 import type { Item } from "@/lib/db";
 import { trackEvent } from "@/lib/telemetry";
 import { apiFetch } from "@/lib/api-fetch";
+import { between } from "@/lib/positions";
 import { useConfirm } from "@/context/ConfirmProvider";
 
 export type ItemsView = "active" | "archived";
@@ -25,6 +26,9 @@ interface ItemsContextValue {
   unarchiveItem: (id: string) => Promise<void>;
   toggleRead: (id: string) => Promise<void>;
   reorderItem: (id: string, prevPosition: number | null, nextPosition: number | null) => Promise<void>;
+  // Reorder this link within the MERGED Collection list (writes collection_position
+  // via the cross-type endpoint). Neighbours may be of either type. See collection.ts.
+  reorderInCollection: (id: string, prevPosition: number | null, nextPosition: number | null) => Promise<void>;
 }
 
 const ItemsContext = createContext<ItemsContextValue | null>(null);
@@ -168,9 +172,34 @@ export function ItemsProvider({
     [items]
   );
 
+  const reorderInCollection = useCallback(
+    async (id: string, prevPosition: number | null, nextPosition: number | null) => {
+      const snapshot = items.slice();
+      const optimistic = between(prevPosition, nextPosition);
+      setItems((prev) =>
+        prev.map((i) => (i.id === id ? { ...i, collection_position: optimistic } : i))
+      );
+      try {
+        const res = await apiFetch("/api/collection/reorder", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, type: "article", prevPosition, nextPosition }),
+        });
+        if (!res.ok) throw new Error("reorder failed");
+        const { collection_position } = await res.json();
+        setItems((prev) =>
+          prev.map((i) => (i.id === id ? { ...i, collection_position } : i))
+        );
+      } catch {
+        setItems(snapshot);
+      }
+    },
+    [items]
+  );
+
   return (
     <ItemsContext.Provider
-      value={{ items, loading, view, setView, addLink, removeItem, archiveItem, unarchiveItem, toggleRead, reorderItem }}
+      value={{ items, loading, view, setView, addLink, removeItem, archiveItem, unarchiveItem, toggleRead, reorderItem, reorderInCollection }}
     >
       {children}
     </ItemsContext.Provider>

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
@@ -12,9 +12,15 @@ import { segmentMarkdown } from "@/lib/markdown-segments";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
 import { apiFetch } from "@/lib/api-fetch";
-import { trackEvent, captureError } from "@/lib/telemetry";
+import { trackEvent, captureError, breadcrumb } from "@/lib/telemetry";
+import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
+import { seekTargetSeconds, sentenceSnapSeconds } from "@/lib/sentence-seek";
+import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
+import { effectiveDuration } from "@/lib/smooth-follow";
+import { countWords, listenMinutes } from "@/lib/snippet-stats";
+import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock } from "./atrium-icons";
 
 interface Segment {
   html: string; // server-rendered + sanitized HTML for this paragraph
@@ -58,7 +64,8 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, playSnippet, goTo } = usePlayer();
+  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, rebuildCurrent, registerScrubCommit, seekUi, setSeekUi } =
+    usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
 
@@ -142,13 +149,115 @@ export default function SnippetView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contentKey]);
 
+  // A deferred (not-ready) sentence seek in flight: the tapped {seg, sentence}.
+  // Drives the override highlight (below) + the resolver effect (further down).
+  const [pendingSeek, setPendingSeek] = useState<{ seg: number; sentence: number } | null>(null);
+  // RESPECT-THE-CLICK: right after a seek LANDS, keep the highlight pinned to the
+  // sentence the user tapped until the time-estimate actually catches up to it.
+  // Without this, the moment the seek resolves the estimate takes over — and if the
+  // landed timestamp reads a touch BEHIND the tapped sentence (heuristic drift), it
+  // lights the PREVIOUS sentence for a beat then walks forward, which looks like the
+  // tap was ignored. The hold releases as soon as the estimate reaches the tapped
+  // sentence (seamless hand-off) or after a short timeout (a capped/way-off landing).
+  const [postSeekHold, setPostSeekHold] = useState<{ seg: number; sentence: number } | null>(null);
+  // The hold is RELEASED (derived, no setState) the instant the time-estimate
+  // reaches the tapped sentence — then the estimate continues forward seamlessly
+  // with no backward jump. (The state itself is dropped by the timeout effect
+  // below; this just stops applying it the moment playback catches up.)
+  const holdActive =
+    postSeekHold != null &&
+    !(() => {
+      if (activeSegment !== postSeekHold.seg) return false;
+      const sw = wrapped?.[activeSegment]?.weights ?? [];
+      // Same stable-denominator rule as the highlight: a non-final (cold, growing)
+      // duration would make the estimate overshoot, so use the char estimate then.
+      const dur = effectiveDuration(state.durationFinal ? state.duration : NaN, sw);
+      const progress = dur > 0 ? Math.min(1, Math.max(0, state.currentTime / dur)) : 0;
+      const caught = activeSentence(sw, progress).index;
+      // Release when playback reaches the tapped sentence. While the length isn't
+      // final yet, require an EXACT match — an early overshoot (estimate briefly
+      // past the tap) must NOT release the hold, or it defeats "respect the click".
+      return state.durationFinal ? caught >= postSeekHold.sentence : caught === postSeekHold.sentence;
+    })();
+  // PIN the highlight, in priority order: (1) the tapped sentence while a seek is
+  // rendering, (2) the sentence UNDER THE SCRUBBER while the MiniPlayer drag previews
+  // it (active gesture beats a passive hold), (3) the just-tapped sentence we're
+  // holding post-land. Otherwise the rAF estimate drives it. The hook glides it in.
+  const seekOverride = pendingSeek
+    ? { segment: pendingSeek.seg, index: pendingSeek.sentence }
+    : seekUi.previewSentence != null && activeSegment != null
+      ? { segment: activeSegment, index: seekUi.previewSentence }
+      : holdActive && postSeekHold
+        ? { segment: postSeekHold.seg, index: postSeekHold.sentence }
+        : null;
+
+  // Safety net: never hold the highlight hostage. The hold normally stops applying
+  // the moment the estimate catches up (holdActive above); this drops the stale
+  // state after a timeout in case it never does (a capped far seek, or a badly-off
+  // duration estimate) so playback's real position can light up.
+  useEffect(() => {
+    if (!postSeekHold) return;
+    const id = setTimeout(() => setPostSeekHold(null), 4000);
+    return () => clearTimeout(id);
+  }, [postSeekHold]);
+
+  // Tell the player a seek is being prepared (so the MiniPlayer shows its loading
+  // state — gradient bars, hidden knob, spinner — even when the target is a cache
+  // hit whose length is already final).
+  useEffect(() => {
+    setSeekUi({ rendering: pendingSeek != null });
+  }, [pendingSeek, setSeekUi]);
+
+  // Publish the CURRENT clip's sentence-start times so the MiniPlayer can snap the
+  // drag to sentence boundaries (chapter stops). Recompute when the playing
+  // paragraph, its trustworthy duration, or its sentence weights change.
+  const activeSnaps = useMemo(
+    () =>
+      activeSegment != null
+        ? sentenceSnapSeconds(wrapped?.[activeSegment]?.weights ?? [], state.duration)
+        : [],
+    [activeSegment, wrapped, state.duration]
+  );
+  useEffect(() => {
+    setSeekUi({ snaps: activeSnaps });
+  }, [activeSnaps, setSeekUi]);
+
+  // Log the highlight track (queryable + local), so a "previous sentence lit up
+  // for a beat after I tapped" is visible after the fact — `src=override` is what
+  // the user pinned (tap/drag/hold), `src=estimate` is the time-driven guess.
+  const onHighlight = useCallback(
+    (h: { segment: number; index: number; source: "override" | "estimate" }) => {
+      const clip = segments[h.segment]?.audioVersion;
+      // TEMP (PII): include the highlighted sentence's text so the logs show what
+      // actually lit up vs. what was tapped (the tap-mapping gap diagnosis).
+      let text: string | undefined;
+      try {
+        text =
+          document.querySelector(`[data-testid="seg-${h.segment}"] [data-sentence="${h.index}"]`)?.textContent?.trim() ||
+          undefined;
+      } catch {
+        /* DOM query guard */
+      }
+      logSeek({ kind: "highlight", seg: h.segment, sentence: h.index, source: h.source, clip, text, duration: state.duration });
+      trackEvent("seek.highlight", {
+        info: `${seekInfo({ seg: h.segment, sentence: h.index, duration: state.duration, clip, text })} src=${h.source}`,
+        seg: h.segment, sentence: h.index, source: h.source, clip: clip ?? null, text: text ?? null,
+      });
+    },
+    [segments, state.duration]
+  );
+
   useSpokenScroll({
     bodyRef,
     activeSegment,
     currentTime: state.currentTime,
     duration: state.duration,
+    durationFinal: state.durationFinal,
     isPlaying: state.isPlaying,
     weights: wrapped?.map((w) => w.weights) ?? [],
+    override: seekOverride,
+    seeking: seekUi.seeking,
+    onHighlight,
   });
 
   function play() {
@@ -161,18 +270,262 @@ export default function SnippetView({
       });
   }
 
-  // Tap a paragraph: jump within this snippet's queue, or start it there. The
-  // body list is memoized so it survives the ~4Hz timeupdate re-renders (else
-  // React re-commits the paragraph HTML and wipes the imperatively-applied
-  // sentence highlight every frame — the flicker). That means its onClick must
-  // be REFERENTIALLY STABLE, so route through a ref that always holds the latest
-  // closure (player context callbacks aren't guaranteed stable).
-  const jumpRef = useRef<(i: number) => void>(() => {});
-  jumpRef.current = (i: number) => {
-    if (currentTrack?.groupId === snippet.id) goTo(i);
-    else if (tracks.length) playQueue(tracks, i);
+  // Tap a SENTENCE: jump playback to the start of the tapped sentence. A tap that
+  // lands on a sentence span seeks to that sentence's start time (its length-
+  // weighted start fraction × the clip's TRUE duration — see sentence-seek.ts /
+  // the X-Audio-Duration header that makes the duration trustworthy). A tap on the
+  // gap (or sentence 0) resolves to the paragraph start, preserving the old
+  // tap-a-paragraph-to-play behavior.
+  //
+  // Two cases:
+  //  • Same paragraph, already playing, duration known → seek IMMEDIATELY.
+  //  • Otherwise (a different paragraph, or this snippet isn't playing yet, or its
+  //    duration isn't trustworthy yet — a cold stream) → it's NOT READY. Be honest:
+  //    pin the highlight to the tapped sentence AT ONCE (the `override`), fade the
+  //    sound DOWN and PAUSE (don't blast the paragraph from its top while we wait),
+  //    switch to that track, and a resolver lands the seek EXACTLY at the sentence
+  //    the moment its duration is FINAL (stopped growing + fully buffered — see
+  //    evalSeekResolve). Single slot: a newer tap replaces it (newest tap wins).
+  //
+  // The body list is memoized so it survives the ~4Hz timeupdate re-renders (else
+  // React re-commits the paragraph HTML and wipes the imperatively-applied sentence
+  // highlight every frame — the flicker). So its onClick must be REFERENTIALLY
+  // STABLE: route through a ref that always holds the latest closure.
+
+  function sentenceOf(e: { target: EventTarget | null }): { index: number; text?: string; hit: boolean } {
+    const el = e.target instanceof Element ? e.target.closest("[data-sentence]") : null;
+    if (!el) {
+      // No sentence span under the tap → we fall back to index 0 (paragraph start).
+      // Capture what WAS hit (the clicked element's own text) so the telemetry shows
+      // whether this was a genuine gap tap or real sentence text that wasn't wrapped
+      // (the "tapped a sentence, played from the first" report).
+      const raw = e.target instanceof Element ? e.target.textContent?.trim() || undefined : undefined;
+      return { index: 0, text: raw, hit: false };
+    }
+    const k = Number((el as HTMLElement).dataset.sentence);
+    const index = Number.isFinite(k) && k >= 0 ? k : 0;
+    return { index, text: el.textContent?.trim() || undefined, hit: true };
+  }
+
+  // Core "play from this sentence" — shared by a TEXT TAP and a SCRUBBER RELEASE
+  // (`via`). `resume` is set by the scrubber, which fades+pauses while you drag, so
+  // the immediate path must fade back in and resume (a tap is already playing).
+  function seekToSentence(
+    seg: number,
+    sentence: number,
+    opts: { via: "tap" | "scrub"; resume?: boolean; text?: string; hit?: boolean }
+  ): void {
+    const { via, resume, text, hit = true } = opts;
+    const clip = segments[seg]?.audioVersion;
+    // The sentence's START fraction within its paragraph (0..1), known right now
+    // from the weights even before the target clip's duration loads. × duration =
+    // the start time in seconds.
+    const w = wrapped?.[seg]?.weights ?? [];
+    const frac = sentenceStartFraction(w, sentence);
+    const playingThis = currentTrack?.groupId === snippet.id;
+    const sameClip = playingThis && activeSegment === seg;
+    const viaSuffix = via === "scrub" ? " via=scrub" : "";
+    if (sameClip && state.durationFinal) {
+      // Same clip, TRUSTWORTHY length: seek now — but ONLY if the target is already
+      // buffered. Seeking into not-yet-buffered MSE audio clamps to the seekable
+      // start (~0) and plays from the beginning, so an unbuffered target must take
+      // the deferred path (which waits for buffering) instead.
+      const target = seekTargetSeconds(w, sentence, state.duration);
+      if (target != null && state.buffered + 0.2 >= target) {
+        if (resume) fade(0, 0); // mute THROUGH the seek (the drag faded out)
+        seek(target);
+        setPostSeekHold({ seg, sentence }); // respect the click until the estimate catches up
+        // TEMP: tapped text + hit flag now go to Sentry too (PII, intentionally — to
+        // catch the tap-mapping gap where hit=0 falls back to s=0); re-gate later.
+        trackEvent("seek.tap", {
+          info: seekInfo({ seg, sentence, frac, target, duration: state.duration, cached: state.cached, clip, text, hit }) + viaSuffix,
+          seg, sentence, frac, target, deferred: false, cached: state.cached, clip: clip ?? null, hit, text: text ?? null,
+        });
+        logSeek({ kind: "immediate", seg, sentence, frac, clip, text, target, duration: state.duration });
+        // Scrubber release: we were faded+paused for the drag — resume and fade back
+        // in only once the playhead LANDS (no pre-seek blip), like the resolver does.
+        if (resume) {
+          resumePlayback();
+          fadeInAfterSeek(1, 200, (actual) =>
+            logSeek({ kind: "resolved", seg, sentence, frac, clip, text, target, actual, duration: state.duration })
+          );
+        }
+        return;
+      }
+    }
+    // NOT READY (other paragraph, or a current clip whose length isn't final yet /
+    // whose target isn't buffered — e.g. a forward scrub into unbuffered audio): pin
+    // + fade-down + pause; the resolver lands it once the target is buffered (and
+    // resumes playback there). Setting pendingSeek drives the `override` highlight
+    // and (re)starts the resolver — a newer tap/release just overwrites it. Switch
+    // tracks FIRST, then pause LAST: goTo/playQueue run startTrack/SET_QUEUE which
+    // force isPlaying:true, so pausing BEFORE the switch gets clobbered and the
+    // rebuilt clip plays from its start through the render ("played from start").
+    setPendingSeek({ seg, sentence });
+    if (!sameClip) {
+      if (playingThis) goTo(seg);
+      else if (tracks.length) playQueue(tracks, seg);
+    }
+    fade(0, 500); // ease the sound down (buffering continues while paused)
+    pause();
+    trackEvent("seek.tap", {
+      info: seekInfo({ seg, sentence, frac, clip, text, hit }) + viaSuffix,
+      seg, sentence, frac, deferred: true, clip: clip ?? null, hit, text: text ?? null,
+    });
+    logSeek({ kind: "deferred", seg, sentence, frac, clip, text });
+  }
+
+  // Stable onClick for the memoized body: route through a ref holding the latest
+  // closure (the body is memoized to survive ~4Hz timeupdate re-renders).
+  const tapRef = useRef<(seg: number, e: MouseEvent) => void>(() => {});
+  tapRef.current = (seg, e) => {
+    const { index: sentence, text, hit } = sentenceOf(e);
+    seekToSentence(seg, sentence, { via: "tap", text, hit });
   };
-  const onJump = useCallback((i: number) => jumpRef.current(i), []);
+  const onTap = useCallback((seg: number, e: MouseEvent) => tapRef.current(seg, e), []);
+
+  // SCRUBBER RELEASE → play the sentence under the seeker exactly as a tap would
+  // (reusing seekToSentence: same-clip seek + postSeekHold, or the deferred
+  // resolver). The scrubber only moves within the CURRENT clip, so `seg` is the
+  // active segment. Registered through a stable wrapper reading the latest closure.
+  const scrubCommitRef = useRef<(sentence: number) => void>(() => {});
+  scrubCommitRef.current = (sentence) => {
+    if (activeSegment == null) return;
+    const text =
+      document.querySelector(`[data-testid="seg-${activeSegment}"] [data-sentence="${sentence}"]`)?.textContent?.trim() ||
+      undefined;
+    seekToSentence(activeSegment, sentence, { via: "scrub", resume: true, text });
+  };
+  useEffect(() => {
+    registerScrubCommit((s) => scrubCommitRef.current(s));
+    return () => registerScrubCommit(null);
+  }, [registerScrubCommit]);
+
+  // Resolver for a deferred (not-ready) seek. Polls — NOT a dep-driven effect — so
+  // it still fires for an already-fully-buffered clip that emits no more `progress`
+  // events. It reads the latest player state via a ref, and lands the seek only
+  // once the target track is current AND its per-clip duration is FINAL (stopped
+  // growing + fully buffered, via evalSeekResolve): a streaming clip's duration
+  // grows toward the real length, so resolving early would seek to frac × a tiny
+  // duration ≈ the paragraph start (the "tapped sentence 2, played from 0" bug). A
+  // 12s watchdog force-resolves so a wedged stream can't hang the UI forever.
+  const seekStateRef = useRef({ duration: state.duration, durationFinal: state.durationFinal, cached: state.cached, buffered: state.buffered, activeSegment });
+  seekStateRef.current = { duration: state.duration, durationFinal: state.durationFinal, cached: state.cached, buffered: state.buffered, activeSegment };
+  useEffect(() => {
+    if (!pendingSeek) return;
+    const startedAt = performance.now();
+    const w = wrapped?.[pendingSeek.seg]?.weights ?? [];
+    const clip = segments[pendingSeek.seg]?.audioVersion;
+    let trackActiveSince: number | null = null;
+    // Char-estimate of the FULL clip length (chars / ~15-per-sec, the same model
+    // the highlight uses), for when no trustworthy length is available yet.
+    const estDur = () => effectiveDuration(NaN, w);
+
+    const land = (event: "resolved" | "timeout", dur: number, estimated: boolean) => {
+      const buffered = seekStateRef.current.buffered;
+      const cached = seekStateRef.current.cached;
+      const target = seekTargetSeconds(w, pendingSeek.sentence, dur) ?? 0;
+      const elapsedMs = performance.now() - startedAt;
+      // Never seek PAST the buffered region — seeking into unbuffered MSE audio
+      // clamps to ~0 and plays from the start (observed at the watchdog on a cold
+      // far seek: target 99s, only 35s buffered → played from the beginning). Land
+      // at the furthest buffered point instead; `capped` flags that we couldn't
+      // reach the intended sentence (the clip hadn't streamed that far yet).
+      const reachable = Math.max(0, buffered - 0.3);
+      const capped = target > reachable && buffered > 0;
+      const seekTo = capped ? reachable : target;
+      // Mute THROUGH the seek, then fade in only once the playhead has LANDED. A
+      // cross-paragraph rebuild resets el.volume to 1, so resuming before the seek
+      // applies leaks a brief blip of the pre-seek position (the clip start) — this
+      // silences it. `onLanded` reports where we actually settled.
+      fade(0, 0);
+      seek(seekTo);
+      resumePlayback();
+      setBufferGoal(0); // landed — playhead is at the target, normal back-pressure resumes
+      setPendingSeek(null);
+      // Respect the click: pin the highlight to the tapped sentence until the
+      // estimate catches up — UNLESS we capped short of it (couldn't buffer that far),
+      // where playback genuinely starts earlier and pinning ahead would mislead.
+      if (!capped) setPostSeekHold({ seg: pendingSeek.seg, sentence: pendingSeek.sentence });
+      // Log the resolve IMMEDIATELY (robust — never lost to a later tap/unmount).
+      const common = { seg: pendingSeek.seg, sentence: pendingSeek.sentence, target, duration: dur, buffered, cached };
+      const info = seekInfo({ ...common, elapsedMs, clip }) + (estimated ? " est=1" : "") + (capped ? " capped=1" : "");
+      trackEvent(event === "timeout" ? "seek.timeout" : "seek.resolved", {
+        info, ...common, elapsedMs, estimated, capped, clip: clip ?? null,
+      });
+      if (event === "timeout") {
+        captureError(new Error("sentence_seek.timeout"), {
+          context: "sentence-seek", seg: pendingSeek.seg, sentence: pendingSeek.sentence, duration: dur, target,
+        });
+      }
+      // Fade in at the target + record where playback ACTUALLY landed (on-device,
+      // best-effort) — a clamp/cap shows as actual << target.
+      fadeInAfterSeek(1, 350, (actual) =>
+        logSeek({ kind: event === "timeout" ? "timeout" : "resolved", clip, ...common, actual, elapsedMs })
+      );
+    };
+
+    let lastBuf = 0;
+    let lastProgressAt = startedAt;
+    let recovered = false; // one-shot wedged-source rebuild (see below)
+    const id = setInterval(() => {
+      const s = seekStateRef.current;
+      const now = performance.now();
+      // Reaching a FAR target in a long cold clip needs the stream to buffer up to
+      // it (~target/3.5 s) — far longer than a flat 12s. So don't bail on a fixed
+      // timeout: keep waiting (the "rendering" state is honest) as long as the
+      // buffer is still GROWING toward the target. Only give up if the stream
+      // genuinely WEDGES (no progress for STALL_MS) or hits a hard ceiling — then
+      // land() caps the seek to the buffered end so it can't clamp to the start.
+      if (s.buffered > lastBuf + 0.5) {
+        lastBuf = s.buffered;
+        lastProgressAt = now;
+      }
+      // WEDGED-SOURCE RECOVERY: a deferred seek whose clip NEVER buffers (buffered
+      // stuck at ~0 for seconds — the seg=45 `buf=0` 60s timeout, a torn-down /
+      // aborted MediaSource feeding nothing). The keep-alive pump can't revive a
+      // dead source, so force ONE clean gapless rebuild at this clip; the fresh
+      // source streams from scratch and the next tick re-raises the buffer goal.
+      if (!recovered && s.buffered < 1 && now - lastProgressAt > 4_000) {
+        recovered = true;
+        lastProgressAt = now;
+        breadcrumb("audio", "seek.recover_rebuild", { seg: pendingSeek.seg, sentence: pendingSeek.sentence });
+        rebuildCurrent();
+        return;
+      }
+      const wedged = now - lastProgressAt > 8_000 && !s.durationFinal;
+      if (wedged || now - startedAt > 30_000) {
+        clearInterval(id);
+        land("timeout", s.durationFinal ? s.duration : estDur(), !s.durationFinal);
+        return;
+      }
+      if (s.activeSegment !== pendingSeek.seg) return; // wait for the target track
+      trackActiveSince ??= now;
+      // Target from the TRUSTWORTHY length when we have it (cache hit / header /
+      // endOfStream), else the fixed char ESTIMATE (never the live, still-growing
+      // bufferedEnd — that landed a tapped last sentence mid-clip).
+      const dur = s.durationFinal ? s.duration : estDur();
+      const target = seekTargetSeconds(w, pendingSeek.sentence, dur) ?? 0;
+      // Lift back-pressure so the buffer can actually REACH a far target (else it
+      // caps ~90s ahead of the parked playhead and strands a beyond-90s sentence —
+      // even on a cache hit, the 70s-wait bug).
+      setBufferGoal(target + 1);
+      // Land once the length is known (or we've settled on the cold estimate) AND
+      // the target is BUFFERED — seeking past the buffer clamps to ~0 / the start.
+      const ready = s.durationFinal || now - trackActiveSince > 1500;
+      if (ready && s.buffered + 0.3 >= target) {
+        clearInterval(id);
+        land("resolved", dur, !s.durationFinal);
+      }
+    }, 120);
+    return () => {
+      clearInterval(id);
+      setBufferGoal(0); // a replaced/cancelled seek must not leave the goal raised
+    };
+    // pendingSeek identity (a new tap) restarts the resolver; seek/play/fade are
+    // stable context callbacks. wrapped is read fresh via closure at land() time.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pendingSeek]);
 
   // ----- Refine actions ----------------------------------------------------
 
@@ -352,7 +705,7 @@ export default function SnippetView({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ archival_status: "archived" }),
     });
-    router.push("/snippets");
+    router.push("/");
     router.refresh();
   }
 
@@ -365,12 +718,11 @@ export default function SnippetView({
     if (!ok) return;
     setBusy(true);
     await fetch(`/api/snippets/${snippet.id}`, { method: "DELETE" });
-    router.push("/snippets");
+    router.push("/");
     router.refresh();
   }
 
-  const proseClass =
-    "prose prose-sm max-w-none text-gray-800 [&_a]:text-blue-600 [&_blockquote]:border-l-4 [&_blockquote]:border-gray-200 [&_blockquote]:pl-3 [&_blockquote]:text-gray-500 [&_h1]:font-bold [&_h2]:font-bold [&_h3]:font-semibold [&_li]:ml-5 [&_li]:list-disc [&_p]:my-2";
+  const proseClass = "prose";
 
   // The reading paragraphs, MEMOIZED so this subtree is referentially stable
   // across the ~4Hz timeupdate re-renders (currentTime/duration/isPlaying drive
@@ -388,165 +740,167 @@ export default function SnippetView({
             key={i}
             data-testid={`seg-${i}`}
             data-active={activeSegment === i ? "true" : undefined}
-            onClick={() => onJump(i)}
-            title="Tap to play from here"
-            className={`-mx-2 cursor-pointer rounded-md px-2 transition-colors ${
-              activeSegment === i ? "" : "hover:bg-gray-50"
-            }`}
+            onClick={(e) => onTap(i, e)}
+            title="Tap a sentence to play from there"
+            style={{ cursor: "pointer", margin: "0 -8px", padding: "0 8px", borderRadius: 2 }}
             dangerouslySetInnerHTML={{ __html: wrapped?.[i]?.html ?? seg.html }}
           />
         ))}
       </div>
     ),
-    [segments, wrapped, activeSegment, onJump, proseClass]
+    [segments, wrapped, activeSegment, onTap, proseClass]
   );
 
+  const isThisPlaying =
+    currentTrack?.groupId === snippet.id && state.isPlaying;
+  const minutes = listenMinutes(countWords(snippet.body_markdown));
+
   return (
-    <div className="mx-auto w-full max-w-2xl flex-1 py-4 pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))]">
-      <div className="min-w-0">
-        <h1 className="text-xl font-bold leading-snug text-gray-900 break-words">
-          {title}
-        </h1>
-        {snippet.source_url && (
-          <p className="mt-1 truncate text-xs text-gray-400">Source: {snippet.source_url}</p>
+    <>
+      <h1 className="read-title">{title}</h1>
+      <div className="read-meta">
+        <Clock />
+        <span>{minutes} min listen</span>
+        {snippet.refined_markdown && (
+          <>
+            <span className="dot" />
+            <span style={{ color: "var(--accent)" }}>refined for reading</span>
+          </>
+        )}
+      </div>
+      {snippet.source_url && (
+        <p style={{ marginTop: -12, marginBottom: 16, fontSize: 12, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          Source: {snippet.source_url}
+        </p>
+      )}
+
+      {/* Primary actions: bronze Listen + ghost Refine. */}
+      <div className="read-actions">
+        <button
+          type="button"
+          onClick={isThisPlaying ? toggle : play}
+          data-testid="snippet-play"
+          aria-label="Play snippet audio"
+          className="btn btn-brass btn-lg"
+        >
+          {isThisPlaying ? <Pause /> : <Play />}
+          {isThisPlaying ? "Pause" : "Listen"}
+        </button>
+        {!refining && phase !== "panel" && (
+          <button
+            type="button"
+            onClick={() => {
+              setIterate(false);
+              setRefineError(null);
+              setPhase("panel");
+            }}
+            data-testid="snippet-refine"
+            aria-label="Refine for listening"
+            className="btn btn-ghost btn-lg"
+          >
+            <Sparkle /> Refine
+          </button>
         )}
       </div>
 
-      {/* Quick-actions block: Edit + Refine + Archive + Share + Delete on the
-          left (icon-only, circular), Play on the right. */}
-      <div className="mt-3 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Link
-            href={`/snippets/${snippet.id}/edit`}
-            data-testid="snippet-edit-button"
-            aria-label="Edit snippet"
-            title="Edit"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 text-lg text-gray-700 hover:bg-gray-50"
-          >
-            ✏️
-          </Link>
-          {!refining && phase !== "panel" && (
-            <button
-              type="button"
-              onClick={() => {
-                setIterate(false);
-                setRefineError(null);
-                setPhase("panel");
-              }}
-              data-testid="snippet-refine"
-              aria-label="Refine for listening"
-              title="Refine for listening"
-              className="flex h-10 w-10 items-center justify-center rounded-full border border-violet-300 text-lg text-violet-700 hover:bg-violet-50"
-            >
-              ✨
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={archive}
-            disabled={busy}
-            data-testid="snippet-archive"
-            aria-label="Archive snippet"
-            title="Archive"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 text-lg text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-          >
-            📦
-          </button>
-          <button
-            type="button"
-            onClick={() => openShare({ type: "snippet", id: snippet.id, title })}
-            data-testid="snippet-share"
-            aria-label="Share snippet"
-            title="Share"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-gray-300 text-lg text-gray-700 hover:bg-gray-50"
-          >
-            🔗
-          </button>
-          <button
-            type="button"
-            onClick={remove}
-            disabled={busy}
-            data-testid="snippet-delete"
-            aria-label="Delete snippet"
-            title="Delete"
-            className="flex h-10 w-10 items-center justify-center rounded-full border border-red-200 text-lg text-red-600 hover:bg-red-50 disabled:opacity-50"
-          >
-            🗑
-          </button>
-        </div>
+      {/* Secondary actions (edit / share / archive / delete). */}
+      <div style={{ display: "flex", gap: 2, marginBottom: 4 }}>
+        <Link
+          href={`/snippets/${snippet.id}/edit`}
+          data-testid="snippet-edit-button"
+          aria-label="Edit snippet"
+          title="Edit"
+          className="icon-btn"
+        >
+          <Pencil />
+        </Link>
         <button
           type="button"
-          onClick={play}
-          data-testid="snippet-play"
-          aria-label="Play snippet audio"
-          title="Play"
-          className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-600 text-lg text-white hover:bg-blue-700"
+          onClick={() => openShare({ type: "snippet", id: snippet.id, title })}
+          data-testid="snippet-share"
+          aria-label="Share snippet"
+          title="Share"
+          className="icon-btn"
         >
-          ▶
+          <Share />
+        </button>
+        <button
+          type="button"
+          onClick={archive}
+          disabled={busy}
+          data-testid="snippet-archive"
+          aria-label="Archive snippet"
+          title="Archive"
+          className="icon-btn"
+        >
+          <ArchiveDown />
+        </button>
+        <button
+          type="button"
+          onClick={remove}
+          disabled={busy}
+          data-testid="snippet-delete"
+          aria-label="Delete snippet"
+          title="Delete"
+          className="icon-btn"
+          style={{ color: "var(--danger)" }}
+        >
+          <Trash />
         </button>
       </div>
 
       {/* Refined-active banner: instant lossless revert + iterate. */}
       {snippet.refined_markdown && phase === "idle" && (
-        <div className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-violet-200 bg-violet-50 p-2">
-          <p className="text-xs text-gray-700">✨ Refined for listening</p>
-          <span className="flex shrink-0 gap-2">
-            <button
-              type="button"
-              onClick={() => {
-                setIterate(true);
-                setRefineError(null);
-                setPhase("panel");
-              }}
-              data-testid="refine-iterate-open"
-              className="rounded-lg border border-violet-300 bg-white px-3 py-1 text-xs font-medium text-violet-700 hover:bg-violet-50"
-            >
-              ↻ Refine further
-            </button>
-            <button
-              type="button"
-              onClick={revert}
-              disabled={busy}
-              data-testid="refine-revert"
-              className="rounded-lg border border-gray-300 bg-white px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
-            >
-              Revert to original
-            </button>
-          </span>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8 }}>
+          <button
+            type="button"
+            onClick={() => {
+              setIterate(true);
+              setRefineError(null);
+              setPhase("panel");
+            }}
+            data-testid="refine-iterate-open"
+            style={{ fontSize: 13, color: "var(--accent)" }}
+          >
+            ↻ Refine further
+          </button>
+          <button
+            type="button"
+            onClick={revert}
+            disabled={busy}
+            data-testid="refine-revert"
+            style={{ fontSize: 13, color: "var(--muted)" }}
+          >
+            Revert to original
+          </button>
         </div>
       )}
 
       {/* Instructions panel (fresh run or iterate). */}
       {phase === "panel" && (
-        <div className="mt-3 rounded-lg border border-gray-200 bg-white p-3">
-          <p className="text-xs text-gray-500">
+        <div className="refine">
+          <div className="sheet-title" style={{ fontSize: 16 }}>
+            {iterate ? "Refine further" : "Refine for listening"}
+          </div>
+          <p style={{ color: "var(--muted)", fontSize: 13, margin: "4px 0 12px" }}>
             {iterate
               ? "Run another pass on the current refined text, guided by new instructions."
-              : "Prepare this snippet for listening: header cues, code-block summaries, repaired formatting, page chrome removed. Your words are never changed — and you can revert anytime."}
+              : "Tidies pasted text for the ear — header cues, code-block summaries, repaired formatting, page chrome removed — while keeping your words. Revert anytime."}
           </p>
           <textarea
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
             placeholder="Extra instructions (optional)… e.g. Skip the footnotes section."
             data-testid="refine-instructions"
-            className="mt-2 h-16 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-violet-500"
+            className="field"
+            rows={2}
           />
-          <div className="mt-2 flex justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => setPhase("idle")}
-              data-testid="refine-cancel"
-              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50"
-            >
-              Cancel
+          <div style={{ display: "flex", gap: 10, marginTop: 12 }}>
+            <button type="button" onClick={runRefine} data-testid="refine-run" className="btn btn-brass">
+              <Sparkle /> {iterate ? "Refine further" : "Refine"}
             </button>
-            <button
-              type="button"
-              onClick={runRefine}
-              data-testid="refine-run"
-              className="rounded-lg bg-violet-600 px-4 py-2 text-sm font-medium text-white hover:bg-violet-700"
-            >
-              {iterate ? "↻ Refine further" : "✨ Refine"}
+            <button type="button" onClick={() => setPhase("idle")} data-testid="refine-cancel" className="btn btn-ghost">
+              Cancel
             </button>
           </div>
         </div>
@@ -555,23 +909,12 @@ export default function SnippetView({
       {/* Waiting card: the model reads the whole document before emitting, so
           there's a real multi-second gap before the first section. */}
       {phase === "streaming" && !streamText && (
-        <div
-          data-testid="refine-waiting"
-          className="mt-3 flex items-center justify-between gap-2 rounded-lg border border-gray-200 bg-white p-3"
-        >
-          <div className="flex items-center gap-2">
-            <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-violet-600 border-t-transparent" />
-            <p className="text-xs text-gray-500">
-              Refining… the first sections appear once the model has read the
-              whole snippet (10–20s for long ones).
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => abortRef.current?.abort()}
-            data-testid="refine-stop"
-            className="shrink-0 rounded-lg border border-gray-300 px-3 py-1.5 text-xs font-medium text-gray-700 hover:bg-gray-50"
-          >
+        <div className="refine" data-testid="refine-waiting" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+          <p style={{ color: "var(--muted)", fontSize: 13 }}>
+            Refining… the first sections appear once the model has read the whole
+            passage (10–20s for long ones).
+          </p>
+          <button type="button" onClick={() => abortRef.current?.abort()} data-testid="refine-stop" className="btn btn-ghost" style={{ flexShrink: 0, padding: "8px 12px" }}>
             Cancel
           </button>
         </div>
@@ -579,26 +922,18 @@ export default function SnippetView({
 
       {/* Streaming progress header. */}
       {refining && streamText && (
-        <div className="mt-3 flex items-center justify-between gap-2">
-          <p className="text-xs text-gray-500">
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 12 }}>
+          <div className="label">
             {phase === "streaming"
               ? `Refining… ${completeCount} section${completeCount === 1 ? "" : "s"} ready — tap one to listen`
               : phase === "applying"
-                ? "Saving the refined version…"
+                ? "Saving…"
                 : "Refinement not saved"}
-          </p>
+          </div>
           {phase === "streaming" && (
-            <span className="flex shrink-0 items-center gap-2">
-              <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-violet-600 border-t-transparent" />
-              <button
-                type="button"
-                onClick={() => abortRef.current?.abort()}
-                data-testid="refine-stop"
-                className="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
-              >
-                Cancel
-              </button>
-            </span>
+            <button type="button" onClick={() => abortRef.current?.abort()} data-testid="refine-stop" className="btn btn-ghost" style={{ flexShrink: 0, padding: "6px 12px" }}>
+              Cancel
+            </button>
           )}
           {phase === "error" && (
             <button
@@ -609,7 +944,8 @@ export default function SnippetView({
                 setPhase("idle");
               }}
               data-testid="refine-dismiss"
-              className="rounded-lg border border-gray-300 px-3 py-1 text-xs font-medium text-gray-700 hover:bg-gray-50"
+              className="btn btn-ghost"
+              style={{ flexShrink: 0, padding: "6px 12px" }}
             >
               Dismiss
             </button>
@@ -617,12 +953,40 @@ export default function SnippetView({
         </div>
       )}
 
-      {refineError && <p className="mt-2 text-sm text-red-600">{refineError}</p>}
+      {refineError && <p style={{ marginTop: 8, fontSize: 14, color: "var(--danger)" }}>{refineError}</p>}
+
+      <div className="rule-flourish">◦</div>
+
+      {/* "Not ready" indicator: while a tapped sentence is being prepared, the
+          highlight is already pinned there (override) and the sound has eased
+          down — this just says so, instead of leaving the wait unexplained. */}
+      {pendingSeek && (
+        <div
+          data-testid="seek-rendering"
+          role="status"
+          aria-live="polite"
+          style={{
+            position: "sticky",
+            top: 8,
+            zIndex: 2,
+            margin: "0 auto 12px",
+            width: "fit-content",
+            padding: "6px 14px",
+            borderRadius: 999,
+            fontSize: 13,
+            color: "var(--muted)",
+            background: "var(--surface-2)",
+            boxShadow: "0 1px 6px rgba(0,0,0,0.12)",
+          }}
+        >
+          just a moment… {state.cached ? "fetching" : "rendering"}
+        </div>
+      )}
 
       {/* Body: streamed refined sections while refining (same reading layout,
           tappable as they complete); otherwise the standard server-rendered
           paragraphs with the full queue/highlight interaction. */}
-      <div ref={bodyRef} className="mt-5">
+      <div ref={bodyRef}>
         {refining && streamText ? (
           <div data-testid="refine-stream" className={proseClass}>
             {streamSegments.map((seg, i) => {
@@ -634,9 +998,15 @@ export default function SnippetView({
                   onClick={complete ? () => playStreamSegment(i) : undefined}
                   title={complete ? "Tap to play this section" : undefined}
                   data-active={activeStreamSeg === i ? "true" : undefined}
-                  className={`-mx-2 rounded-md px-2 transition-colors ${
-                    complete ? "cursor-pointer hover:bg-violet-50" : "opacity-60"
-                  } ${activeStreamSeg === i ? "bg-amber-100" : loadingSeg === i ? "bg-violet-100" : ""}`}
+                  style={{
+                    margin: "0 -8px",
+                    padding: "0 8px",
+                    borderRadius: 2,
+                    cursor: complete ? "pointer" : "default",
+                    opacity: complete ? 1 : 0.6,
+                    background: activeStreamSeg === i ? "var(--lamp)" : loadingSeg === i ? "var(--surface-2)" : undefined,
+                    transition: "background-color 0.3s ease",
+                  }}
                   dangerouslySetInnerHTML={{ __html: renderMarkdownClient(seg.raw) }}
                 />
               );
@@ -652,7 +1022,6 @@ export default function SnippetView({
           />
         )}
       </div>
-
-    </div>
+    </>
   );
 }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { updateItem, deleteItem, getTopPosition, type ArchivalStatus } from "@/lib/db";
+import { updateItem, deleteItem, getTopPosition, topCollectionPosition, type ArchivalStatus } from "@/lib/db";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
 
@@ -37,6 +37,9 @@ export const PATCH = withLogging(async (req, ctx) => {
   // getTopPosition mechanism; skip it if the caller set an explicit position.
   if (patch.archival_status === "active" && typeof patch.position !== "number") {
     patch.position = await getTopPosition(session.user.id);
+    // Restore to the top of the merged Collection too (mirrors a new row's
+    // default), not the stale pre-archive collection slot.
+    patch.collection_position = topCollectionPosition();
   }
 
   logger.info("item.patch", { fields: Object.keys(patch) });

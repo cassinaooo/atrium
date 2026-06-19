@@ -1,21 +1,15 @@
-import { CARD_RADIUS } from "@/lib/nested-radius";
-
 // Shared loading skeletons. Used both by route-level loading.tsx (instant shell
 // on navigation) and by list components while their client fetch is in flight,
-// so the placeholder matches the real card geometry (4px radius, ~64px row).
+// so the placeholder matches the real card geometry. The `.skeleton` class
+// carries the warm fill + pulse (see globals.css).
 
 export function CardSkeleton() {
-  return (
-    <div
-      style={{ borderRadius: CARD_RADIUS }}
-      className="h-[68px] border border-gray-200 bg-gray-200 skeleton"
-    />
-  );
+  return <div className="skeleton" style={{ height: 68, borderRadius: 2 }} />;
 }
 
 export function ListSkeleton({ count = 4 }: { count?: number }) {
   return (
-    <div data-testid="list-skeleton" className="flex flex-col gap-3 p-4">
+    <div data-testid="list-skeleton" style={{ display: "flex", flexDirection: "column", gap: 12 }}>
       {Array.from({ length: count }).map((_, i) => (
         <CardSkeleton key={i} />
       ))}
@@ -24,43 +18,31 @@ export function ListSkeleton({ count = 4 }: { count?: number }) {
 }
 
 // Full content-area fallback for a tab list route (the bare list, no top bar).
-// Shared by the per-tab loading.tsx files so they don't drift; the Links tab
-// wraps this below its AddItemBar placeholder.
 export function ListPageSkeleton() {
-  return (
-    <div className="flex-1 max-w-2xl w-full mx-auto">
-      <ListSkeleton />
-    </div>
-  );
+  return <ListSkeleton />;
 }
 
-// Static top-bar placeholder (matches AppHeader's height/border) for route
-// loading fallbacks, which can't await the real async AppHeader.
+// Static top-bar placeholder (matches the masthead) for route loading fallbacks,
+// which can't await the real async AppHeader.
 export function HeaderSkeleton() {
   return (
-    <div className="flex items-center justify-between border-b border-gray-200 bg-white px-4 py-3">
+    <div className="masthead">
       <span />
-      <div className="h-8 w-8 skeleton rounded-full bg-gray-300" />
+      <div className="skeleton" style={{ height: 34, width: 34, borderRadius: "50%" }} />
     </div>
   );
 }
 
-// The snippet reading view, pre-content: title + action buttons + a few
-// paragraph lines. Shown instantly on open while the server loads the snippet.
+// The reading view, pre-content: title + a few paragraph lines. Shown instantly
+// on open while the server loads the snippet.
 export function SnippetViewSkeleton() {
   return (
-    <div data-testid="snippet-skeleton" className="mx-auto w-full max-w-2xl flex-1 p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="h-7 w-3/5 skeleton rounded bg-gray-300" />
-        <div className="h-9 w-9 flex-shrink-0 skeleton rounded-lg bg-gray-300" />
-      </div>
-      <div className="mt-6 space-y-3">
-        {Array.from({ length: 6 }).map((_, i) => (
-          <div
-            key={i}
-            className="h-4 skeleton rounded bg-gray-200"
-            style={{ width: `${[100, 96, 88, 100, 72, 90][i]}%` }}
-          />
+    <div data-testid="snippet-skeleton">
+      <div className="skeleton" style={{ height: 28, width: "70%", borderRadius: 2, marginTop: 8 }} />
+      <div className="skeleton" style={{ height: 44, width: 160, borderRadius: 2, marginTop: 18 }} />
+      <div style={{ marginTop: 24, display: "flex", flexDirection: "column", gap: 12 }}>
+        {[100, 96, 88, 100, 72, 90].map((w, i) => (
+          <div key={i} className="skeleton" style={{ height: 14, width: `${w}%`, borderRadius: 2 }} />
         ))}
       </div>
     </div>

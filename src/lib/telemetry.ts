@@ -58,6 +58,21 @@ export type TelemetryEvent =
   | "notif.explainer.allowed"
   | "notif.explainer.denied"
   | "notif.settings.saved"
+  // Sentence-seek lifecycle → Structured Logs (queryable after the fact; a silent
+  // seek bug captures no error, so breadcrumbs alone wouldn't be retrievable). The
+  // sentence TEXT is kept OUT of these (only indices/timings/clip hash); the text
+  // lives in the local window.__seekLog. See seek-debug.ts.
+  | "seek.tap"
+  | "seek.resolved"
+  | "seek.timeout"
+  // The sentence currently HIGHLIGHTED changed — with its source (a user
+  // tap/drag `override`/`hold` vs the time `estimate`). Lets us see in the logs
+  // when the estimate briefly lights the wrong (e.g. previous) sentence after a
+  // tap, distinct from what the user clicked.
+  | "seek.highlight"
+  // Scrubber gesture lifecycle (phase=touch|drag|release in props/info), with the
+  // sentence under the seeker — so a drag-seek is replayable like a text tap.
+  | "seek.scrub"
   // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
   | "app.launched"
   | "app.installed"

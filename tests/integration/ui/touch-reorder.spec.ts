@@ -8,10 +8,12 @@ import { test, expect, supaInsert } from "./_fixtures";
 // Per-worker isolation (see _fixtures.ts): `uid` is this worker's own user with a
 // clean slate per test, so no delete-all and no serial mode are needed.
 async function seedItems(uid: string) {
+  // Seed collection_position so the merged Collection's order is deterministic
+  // (it sorts by collection_position, not the per-type position).
   await supaInsert("items", [
-    { user_id: uid, type: "link", title: "Alpha card", url: "https://a.example.com", position: 1, is_read: false, archival_status: "active" },
-    { user_id: uid, type: "link", title: "Beta card", url: "https://b.example.com", position: 2, is_read: false, archival_status: "active" },
-    { user_id: uid, type: "link", title: "Gamma card", url: "https://c.example.com", position: 3, is_read: false, archival_status: "active" },
+    { user_id: uid, type: "link", title: "Alpha card", url: "https://a.example.com", position: 1, collection_position: 1, is_read: false, archival_status: "active" },
+    { user_id: uid, type: "link", title: "Beta card", url: "https://b.example.com", position: 2, collection_position: 2, is_read: false, archival_status: "active" },
+    { user_id: uid, type: "link", title: "Gamma card", url: "https://c.example.com", position: 3, collection_position: 3, is_read: false, archival_status: "active" },
   ]);
 }
 

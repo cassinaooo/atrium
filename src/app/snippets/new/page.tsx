@@ -9,13 +9,15 @@ export default async function NewSnippetPage() {
   if (!session?.user) redirect("/login");
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col overflow-x-hidden">
-      <AppHeader back />
-      {/* SnippetEditor uses useSearchParams (?draft=…) so it needs a Suspense
-          boundary. */}
-      <Suspense>
-        <SnippetEditor />
-      </Suspense>
+    <div className="screen">
+      <AppHeader back section="New Passage" />
+      <main className="content">
+        {/* SnippetEditor uses useSearchParams (?draft=…) so it needs a Suspense
+            boundary. */}
+        <Suspense>
+          <SnippetEditor />
+        </Suspense>
+      </main>
     </div>
   );
 }

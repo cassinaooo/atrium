@@ -129,7 +129,7 @@ export default function NotificationSettings() {
   const statusMeta = STATUS_META[status];
 
   return (
-    <div data-testid="notification-settings" className="flex flex-col gap-4">
+    <div data-testid="notification-settings" style={{ display: "flex", flexDirection: "column", gap: 16, padding: 15 }}>
       {/* Effective state — so granted-but-muted / blocked / unsupported aren't
           invisible behind a single toggle. */}
       <p
@@ -146,18 +146,12 @@ export default function NotificationSettings() {
       {showInstallGuidance && <NotificationInstallGuidance />}
       {showDeniedGuidance && <NotificationDeniedGuidance />}
 
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          data-testid="notif-save"
-          onClick={save}
-          disabled={saving || !dirty}
-          className="self-start rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-40"
-        >
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+        <button type="button" data-testid="notif-save" onClick={save} disabled={saving || !dirty} className="btn btn-brass">
           {saving ? "Saving…" : "Save"}
         </button>
         {saved && !showDeniedGuidance && (
-          <span data-testid="notif-saved" className="text-sm text-green-600">
+          <span data-testid="notif-saved" style={{ fontSize: 13, color: "var(--accent)" }}>
             Saved
           </span>
         )}

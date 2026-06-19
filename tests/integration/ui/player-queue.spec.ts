@@ -11,6 +11,11 @@ async function seed(rows: Record<string, unknown>[]): Promise<{ id: string }[]> 
 // Real (decodable) fMP4 audio the stub returns — same fixture as snippet-tts.spec.
 const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
 
+// A paragraph long enough (>~30s estimated) to clear the paragraph-coalescing floor,
+// so distinct paragraphs stay distinct clips (the multi-clip queue assertions).
+const longPara = (lead: string) =>
+  `${lead} ` + "This clause pads the paragraph past the coalescing floor so it stays its own clip. ".repeat(6);
+
 test.describe("Audio queue player", () => {
   test.beforeEach(async () => {
     test.setTimeout(90_000);
@@ -20,7 +25,7 @@ test.describe("Audio queue player", () => {
     // A snippet with TWO paragraphs → a two-clip queue (replaces the removed
     // "Listen to all"). Status reads "{title} - {n}/2".
     await seed([
-      { user_id: uid, title: "Queue Test", body_markdown: "First paragraph.\n\nSecond paragraph.", position: 1 },
+      { user_id: uid, title: "Queue Test", body_markdown: `${longPara("First paragraph.")}\n\n${longPara("Second paragraph.")}`, position: 1 },
     ]);
 
     // Stub every /tts request with the fixture audio — never hit Vertex.
@@ -59,13 +64,20 @@ test.describe("Audio queue player", () => {
     await page.getByTestId("seg-0").click();
     await expect(page.getByTestId("mini-status")).toContainText("1/2");
 
-    // The player persists across client-side navigation (it lives in the root
-    // layout). Back to the list (the snippet screen has no tabs), then a tab.
+    // The docked player is reading-screen only: it HIDES on the Collection and
+    // the other tabs (so it can't cover the FAB), but the queue state persists in
+    // the root PlayerProvider. Back to the Collection → the bar is gone…
     await page.getByTestId("back-button").click();
-    await expect(page).toHaveURL(/\/snippets$/, { timeout: 20_000 });
-    await expect(page.getByTestId("mini-player")).toBeVisible();
+    await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
+    await expect(page.getByTestId("mini-player")).toBeHidden();
     await page.getByTestId("tab-archive").click();
     await expect(page).toHaveURL(/\/archive$/, { timeout: 20_000 });
+    await expect(page.getByTestId("mini-player")).toBeHidden();
+
+    // …and re-opening the passage brings it back with the same queue still cued.
+    await page.getByTestId("tab-active").click();
+    await page.getByTestId("snippet-card-link").first().click();
+    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 20_000 });
     await expect(page.getByTestId("mini-player")).toBeVisible();
     await expect(page.getByTestId("mini-status")).toContainText("Queue Test");
   });

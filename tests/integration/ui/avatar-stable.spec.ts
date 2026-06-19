@@ -49,11 +49,11 @@ test.describe("Avatar is stable across tab navigation (no shell remount)", () =>
     // Navigate the tabs via the in-app links (client-side routing) — NOT
     // page.goto, which is a full document load and would legitimately remount.
     for (const [testid, url] of [
-      ["tab-snippets", /\/snippets$/],
-      ["tab-archive", /\/archive$/],
       ["tab-shared", /\/shared$/],
+      ["tab-archive", /\/archive$/],
+      ["tab-settings", /\/settings$/],
       ["tab-active", /\/$/],
-      ["tab-snippets", /\/snippets$/],
+      ["tab-shared", /\/shared$/],
     ] as const) {
       await page.getByTestId(testid).click();
       await expect(page).toHaveURL(url, { timeout: 30_000 });

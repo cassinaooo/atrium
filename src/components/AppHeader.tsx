@@ -2,11 +2,21 @@ import { auth, signOut } from "@/auth";
 import { getUserProfile } from "@/lib/db";
 import UserMenu from "./UserMenu";
 import BackButton from "./BackButton";
+import MastheadTitle from "./MastheadTitle";
 
-// Shared top bar (user menu, optional back button) used across the app. The
-// "Reader" word-mark was dropped — the tabs below already orient the user, and
-// detail screens get a back button (`back`) in its place for iOS a11y.
-export default async function AppHeader({ back = false }: { back?: boolean }) {
+// Shared top bar — ONE treatment on every screen (the `.masthead`: fully opaque
+// with a short opacity gradient below it and no divider). The page title lives
+// IN the bar as "Atrium · {Section}" (derived from the route on tab screens,
+// passed via `section` on detail screens). Detail screens also pass `back` for
+// the in-app ‹ (the only back affordance in an installed iOS PWA). The
+// avatar/user-menu sits on the right.
+export default async function AppHeader({
+  back = false,
+  section,
+}: {
+  back?: boolean;
+  section?: string;
+}) {
   const session = await auth();
   const profile = session?.user?.id ? await getUserProfile(session.user.id) : null;
   const displayName =
@@ -19,9 +29,12 @@ export default async function AppHeader({ back = false }: { back?: boolean }) {
   }
 
   return (
-    <nav className="bg-white border-b border-gray-200 px-4 py-3 flex items-center justify-between">
-      {back ? <BackButton /> : <span aria-hidden />}
+    <header className="masthead">
+      <div className="masthead-left">
+        {back && <BackButton />}
+        <MastheadTitle section={section} brand={!back} />
+      </div>
       <UserMenu name={displayName} avatarUrl={avatarUrl} signOutAction={doSignOut} />
-    </nav>
+    </header>
   );
 }

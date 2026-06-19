@@ -1,0 +1,192 @@
+"use client";
+
+import { useRef, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useItems } from "@/context/ItemsContext";
+import { useSnippets } from "@/context/SnippetsContext";
+import { useShare } from "@/context/ShareProvider";
+import { countWords, listenMinutes } from "@/lib/snippet-stats";
+import type { CollectionEntry } from "@/lib/collection";
+import CardActionsMenu, { type CardAction } from "./CardActionsMenu";
+import { Play, Restore, Trash } from "./atrium-icons";
+
+function hostOf(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+function safeHref(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const p = new URL(url);
+    return ["http:", "https:"].includes(p.protocol) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+// One row of the merged Collection. An "Article" (link) opens its URL externally
+// and has no play-ring (links have no in-app reader/TTS); a "Passage" (snippet)
+// opens the in-app reading view and gets a play-ring → autoplay. Tag + thumb/
+// glyph tell the two apart. Optimistic archive/restore animates the row out
+// (.exit) before the context drops it; delete is gated by the confirm dialog.
+export default function CollectionRow({
+  entry,
+  variant = "active",
+}: {
+  entry: CollectionEntry;
+  variant?: "active" | "archived";
+}) {
+  const items = useItems();
+  const snippets = useSnippets();
+  const { openShare } = useShare();
+  const router = useRouter();
+  const [leaving, setLeaving] = useState(false);
+  const [faviconFailed, setFaviconFailed] = useState(false);
+  const archived = variant === "archived";
+
+  // Tap opens the row; a hold-then-drag (dnd-kit reorder) must NOT also open it.
+  const movedRef = useRef(false);
+  const downPos = useRef<{ x: number; y: number } | null>(null);
+
+  const isArticle = entry.kind === "article";
+  const title =
+    (isArticle ? entry.item.title : entry.snippet.title) ||
+    (isArticle ? "Untitled link" : "Untitled passage");
+
+  const animateOut = (fn: () => void) => {
+    setLeaving(true);
+    setTimeout(fn, 320);
+  };
+
+  function onArchive() {
+    if (isArticle) animateOut(() => items.archiveItem(entry.id));
+    else animateOut(() => snippets.archiveSnippet(entry.id));
+  }
+  function onRestore() {
+    if (isArticle) animateOut(() => items.unarchiveItem(entry.id));
+    else animateOut(() => snippets.unarchiveSnippet(entry.id));
+  }
+  function onDelete() {
+    // removeItem/removeSnippet open the confirm dialog themselves.
+    if (isArticle) items.removeItem(entry.id);
+    else snippets.removeSnippet(entry.id);
+  }
+  function onShareCard() {
+    openShare({ type: isArticle ? "link" : "snippet", id: entry.id, title });
+  }
+
+  // Archived rows: Restore (testid card-menu-archive, as before) + Delete; active
+  // rows use the default Share / Archive / Delete trio.
+  const archivedActions: CardAction[] = [
+    { label: "Restore", testid: "card-menu-archive", onClick: onRestore, icon: <Restore /> },
+    { label: "Delete", testid: "card-menu-delete", onClick: onDelete, danger: true, icon: <Trash /> },
+  ];
+
+  function handleClick() {
+    if (movedRef.current) {
+      movedRef.current = false;
+      return;
+    }
+    if (isArticle) {
+      const href = safeHref(entry.item.url);
+      if (href) window.open(href, "_blank", "noopener,noreferrer");
+    } else {
+      router.push(`/snippets/${entry.id}`);
+    }
+  }
+
+  // Meta line: ARTICLE · host  |  PASSAGE · ~N min listen
+  let meta: string | null;
+  if (isArticle) {
+    meta = hostOf(entry.item.url);
+  } else {
+    const minutes = listenMinutes(countWords(entry.snippet.body_markdown));
+    meta = `${minutes} min listen`;
+  }
+
+  const favicon = isArticle ? entry.item.favicon_url : null;
+
+  return (
+    <article
+      className={`card ${leaving ? "exit" : ""}`}
+      data-testid={isArticle ? "item-card" : "snippet-card"}
+      data-kind={entry.kind}
+    >
+      {favicon && !faviconFailed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img className="thumb" src={favicon} alt="" referrerPolicy="no-referrer" onError={() => setFaviconFailed(true)} />
+      ) : (
+        // No site logo (or it failed): a minimal gallery glyph tile, on-brand —
+        // ▢ for an article, ¶ for a passage. (Avoids the off-brand app-glyph.)
+        <div className="thumb-glyph">{isArticle ? "▢" : "¶"}</div>
+      )}
+
+      <div
+        role="link"
+        tabIndex={0}
+        aria-label={`Open ${isArticle ? "article" : "passage"}: ${title}`}
+        data-testid={isArticle ? undefined : "snippet-card-link"}
+        className="card-body"
+        onClick={handleClick}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            handleClick();
+          }
+        }}
+        onPointerDown={(e) => {
+          movedRef.current = false;
+          downPos.current = { x: e.clientX, y: e.clientY };
+        }}
+        onPointerMove={(e) => {
+          if (!downPos.current) return;
+          if (Math.hypot(e.clientX - downPos.current.x, e.clientY - downPos.current.y) > 10) {
+            movedRef.current = true;
+          }
+        }}
+        style={{ cursor: "pointer" }}
+      >
+        <div className="card-title">{title}</div>
+        <div className="card-meta" style={{ flexWrap: "nowrap", overflow: "hidden" }}>
+          <span className="type-tag">{isArticle ? "Article" : "Passage"}</span>
+          {meta && (
+            <>
+              <span className="dot" />
+              <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{meta}</span>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className={`card-actions ${isArticle || archived ? "center" : ""}`}>
+        {!isArticle && !archived && (
+          <Link
+            href={`/snippets/${entry.id}?play=1`}
+            className="play-chip"
+            aria-label="Listen"
+            prefetch={false}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Play />
+          </Link>
+        )}
+        {archived ? (
+          <CardActionsMenu actions={archivedActions} />
+        ) : (
+          <CardActionsMenu
+            onShare={onShareCard}
+            onArchive={onArchive}
+            onDelete={onDelete}
+            archiveLabel="Archive"
+          />
+        )}
+      </div>
+    </article>
+  );
+}

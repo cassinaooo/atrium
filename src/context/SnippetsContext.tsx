@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import type { Snippet } from "@/lib/snippets-db";
 import { apiFetch } from "@/lib/api-fetch";
+import { between } from "@/lib/positions";
 import { useConfirm } from "@/context/ConfirmProvider";
 
 export type SnippetsView = "active" | "archived";
@@ -21,6 +22,13 @@ interface SnippetsContextValue {
   archiveSnippet: (id: string) => Promise<void>;
   unarchiveSnippet: (id: string) => Promise<void>;
   reorderSnippet: (
+    id: string,
+    prevPosition: number | null,
+    nextPosition: number | null
+  ) => Promise<void>;
+  // Reorder this snippet within the MERGED Collection list (writes
+  // collection_position via the cross-type endpoint). See collection.ts.
+  reorderInCollection: (
     id: string,
     prevPosition: number | null,
     nextPosition: number | null
@@ -132,9 +140,34 @@ export function SnippetsProvider({
     [snippets]
   );
 
+  const reorderInCollection = useCallback(
+    async (id: string, prevPosition: number | null, nextPosition: number | null) => {
+      const snapshot = snippets.slice();
+      const optimistic = between(prevPosition, nextPosition);
+      setSnippets((prev) =>
+        prev.map((s) => (s.id === id ? { ...s, collection_position: optimistic } : s))
+      );
+      try {
+        const res = await apiFetch("/api/collection/reorder", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ id, type: "passage", prevPosition, nextPosition }),
+        });
+        if (!res.ok) throw new Error("reorder failed");
+        const { collection_position } = await res.json();
+        setSnippets((prev) =>
+          prev.map((s) => (s.id === id ? { ...s, collection_position } : s))
+        );
+      } catch {
+        setSnippets(snapshot);
+      }
+    },
+    [snippets]
+  );
+
   return (
     <SnippetsContext.Provider
-      value={{ snippets, loading, view, removeSnippet, archiveSnippet, unarchiveSnippet, reorderSnippet }}
+      value={{ snippets, loading, view, removeSnippet, archiveSnippet, unarchiveSnippet, reorderSnippet, reorderInCollection }}
     >
       {children}
     </SnippetsContext.Provider>

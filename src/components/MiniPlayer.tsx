@@ -1,8 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { usePathname } from "next/navigation";
 import { usePlayer } from "@/context/PlayerProvider";
 import { currentPosition, formatPlayerStatus } from "@/lib/player-status";
+import { nearestSnap, nearestSnapIndex } from "@/lib/sentence-seek";
+import { trackEvent } from "@/lib/telemetry";
+import { logSeek, seekInfo } from "@/lib/seek-debug";
+import { Play, Pause, Prev, Next } from "./atrium-icons";
 
 function fmt(s: number): string {
   if (!Number.isFinite(s) || s < 0) return "0:00";
@@ -11,95 +16,343 @@ function fmt(s: number): string {
   return `${m}:${sec.toString().padStart(2, "0")}`;
 }
 
-// Global playback bar. Mounted by PlayerProvider; renders nothing until a queue
-// is active. Pared down to just play/pause + seek (no prev/next/paragraph
-// controls); the status line reads "{title} - {current}/{total}".
+// Reading-screen only: the docked player shows on `/snippets/<id>` (the reading
+// view) — never on `/snippets/new` / `…/edit` or any tab — so it can't cover the
+// Collection FAB. Audio keeps playing across navigation; you return to the
+// passage to control it.
+function isReadingRoute(pathname: string): boolean {
+  return /^\/snippets\/[^/]+$/.test(pathname) && pathname !== "/snippets/new";
+}
+
+// Docked waveform player (`.mini`). Pinned flush to the viewport bottom so a
+// collapsing mobile toolbar can't clip it. Round accent play/pause, title + sub,
+// prev/next, and a waveform seek bar (played = solid ink, unplayed = faded ink,
+// bronze seeker). Mounted by PlayerProvider; renders nothing until a queue is
+// active AND we're on the reading screen.
 export default function MiniPlayer() {
-  const { state, toggle, seek } = usePlayer();
+  const { state, toggle, play, pause, fade, next, prev, canNext, canPrev, seekUi, setSeekUi, scrubCommit } = usePlayer();
   const [drag, setDrag] = useState<number | null>(null);
+  const pathname = usePathname();
+
+  // Smooth the seeker. The engine reports PER-CLIP time via `state.currentTime`
+  // only on `timeupdate` (~4Hz) — and we must use that, not the raw <audio>
+  // element, because the gapless engine plays the whole queue from one
+  // MediaSource (the element's currentTime/duration is the global timeline, often
+  // Infinity). So a rAF loop EXTRAPOLATES between the 4Hz samples with wall-clock
+  // (same trick as useSpokenScroll) and moves the fill/knob imperatively at 60fps.
+  const fillRef = useRef<HTMLDivElement>(null);
+  const knobRef = useRef<HTMLDivElement>(null);
+  const scrubRef = useRef<HTMLDivElement>(null);
+  const [scrubW, setScrubW] = useState(0); // measured bar-track width, to grid-align markers
+  const dragRef = useRef<number | null>(null);
+  const lastScrubIdx = useRef<number>(-1); // last sentence logged during a drag (dedupe)
+  const sampleRef = useRef({ time: 0, at: 0 });
+  const durRef = useRef(0);
+  const playingRef = useRef(false);
+  // After release, HOLD the knob at the seeked target until the live playhead
+  // catches up — else the rAF loop draws it at the stale pre-seek currentTime for a
+  // tick and it visibly snaps back (the user's "flicks then snaps back" report).
+  const commitHoldRef = useRef<{ target: number; at: number } | null>(null);
+  // Batched drag instrumentation: buffer every %-change while dragging and flush
+  // ONE summary log every ~200ms (so we can replay the gesture without flooding).
+  const dragSamplesRef = useRef<Array<{ pct: number; bar: number; s: number }>>([]);
+  const flushTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const wasPlayingRef = useRef(false); // play state when the drag began (restore on a no-move release)
+  useEffect(() => {
+    dragRef.current = drag;
+  }, [drag]);
+  useEffect(() => {
+    sampleRef.current = { time: state.currentTime, at: typeof performance !== "undefined" ? performance.now() : 0 };
+    durRef.current = state.duration;
+    playingRef.current = state.isPlaying;
+  }, [state.currentTime, state.duration, state.isPlaying]);
 
   const track = state.tracks[state.currentIndex];
-  if (!track) return null;
+  const show = !!track && isReadingRoute(pathname);
+
+  useEffect(() => {
+    if (!show) return;
+    let raf = 0;
+    const tick = () => {
+      const dur = durRef.current;
+      const s = sampleRef.current;
+      const live = playingRef.current ? s.time + (performance.now() - s.at) / 1000 : s.time;
+      let t: number;
+      if (dragRef.current != null) {
+        t = dragRef.current; // finger down — follow the drag
+      } else if (commitHoldRef.current != null) {
+        // Just released: keep the knob at the target until the playhead converges
+        // (no snap-back), with a safety release so it can't get stuck on a far seek.
+        const { target, at } = commitHoldRef.current;
+        if (Math.abs(live - target) < 0.5 || performance.now() - at > 5000) {
+          commitHoldRef.current = null;
+          t = live;
+        } else {
+          t = target;
+        }
+      } else {
+        t = live;
+      }
+      t = Math.max(0, Math.min(dur || 0, t));
+      const p = dur > 0 ? (t / dur) * 100 : 0;
+      if (fillRef.current) fillRef.current.style.width = `${p}%`;
+      if (knobRef.current) knobRef.current.style.left = `${p}%`;
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [show]);
+
+  // Measure the scrub track width so sentence markers can snap to the SAME 8px
+  // bar grid the rest of the seek UI uses (rounding their px offset to /8) —
+  // otherwise a percentage-based marker lands between bars and reads as misaligned.
+  useEffect(() => {
+    if (!show) return;
+    const el = scrubRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => setScrubW(el.clientWidth));
+    ro.observe(el);
+    setScrubW(el.clientWidth);
+    return () => ro.disconnect();
+  }, [show]);
+
+  // Never leak the drag-flush interval (e.g. unmount mid-drag).
+  useEffect(() => () => {
+    if (flushTimerRef.current != null) clearInterval(flushTimerRef.current);
+  }, []);
+
+  if (!show) return null;
 
   const pos = currentPosition(state.tracks, state.currentIndex);
   const hasDuration = Number.isFinite(state.duration) && state.duration > 0;
   const sliderPos = drag ?? state.currentTime;
-  const bufferedPct = hasDuration ? Math.min(100, (state.buffered / state.duration) * 100) : 0;
-  const commit = () => {
-    if (drag != null) {
-      seek(drag);
-      setDrag(null);
+  const pct = hasDuration ? Math.min(100, Math.max(0, (sliderPos / state.duration) * 100)) : 0;
+  // The seeker moves in SENTENCE chunks ("chapter stops"): snap the raw drag to
+  // the current clip's sentence-start times the reading view published, and tell
+  // the reading view which sentence is under the scrubber so it can light it up.
+  const snaps = seekUi.snaps;
+  // LOADING: we don't yet know the clip's final length (cold stream, duration still
+  // expanding) OR a seek is being prepared. While loading we can't place a
+  // meaningful playhead, so: hide the knob, disable the seeker, breathe the bars,
+  // spinner on play, and say what we're doing — "fetching" (cache hit, downloading
+  // the stored clip) vs "rendering" (cold TTS synthesis).
+  const loading = !!track && (!state.durationFinal || seekUi.rendering);
+  const loadingWord = state.cached ? "fetching" : "rendering";
+  const seekDisabled = loading || !hasDuration;
+  // seg + clip hash for the current track (the hash is the URL's ?v= cache token).
+  const trackMeta = (): { seg: number; clip?: string } => {
+    const tr = state.tracks[state.currentIndex];
+    let clip: string | undefined;
+    try {
+      clip = tr ? new URL(tr.url, location.href).searchParams.get("v") ?? undefined : undefined;
+    } catch {
+      /* relative URL parse guard */
     }
+    return { seg: tr?.segmentIndex ?? -1, clip };
+  };
+  const pctOf = (sec: number) => (state.duration > 0 ? Math.min(100, Math.max(0, (sec / state.duration) * 100)) : 0);
+  // Which 8px grid bar a % maps to (the visual tick under the seeker) — for the logs.
+  const barOf = (p: number) => (scrubW > 0 ? Math.round((p / 100) * (scrubW / 8)) : -1);
+
+  // Instrument the scrubber gesture with %-of-bar + grid-bar + sentence #, so a
+  // drag-seek is replayable. touch/release log one event each; drag is BATCHED
+  // (flushed every ~200ms) so a fast drag doesn't flood the logs. (Text → local
+  // window.__seekLog only.)
+  const scrubLog = (phase: "touch" | "release", sentence: number, targetSec: number) => {
+    const { seg, clip } = trackMeta();
+    if (sentence < 0) return;
+    const p = pctOf(targetSec);
+    const frac = state.duration > 0 ? targetSec / state.duration : undefined;
+    const common = { seg, sentence, phase, target: targetSec, duration: state.duration, frac, pct: p, bar: barOf(p) };
+    trackEvent("seek.scrub", { info: seekInfo({ ...common, clip }), ...common, clip: clip ?? null });
+    let text: string | undefined;
+    try {
+      text =
+        document.querySelector(`[data-testid="seg-${seg}"] [data-sentence="${sentence}"]`)?.textContent?.trim() ||
+        undefined;
+    } catch {
+      /* DOM query guard */
+    }
+    logSeek({ kind: phase === "touch" ? "scrub-touch" : "scrub-commit", seg, sentence, frac, clip, text, target: targetSec, duration: state.duration });
+  };
+
+  // Flush the buffered drag samples as ONE event: the %/bar swept and the sentences
+  // crossed in this ~200ms window (the detailed trail goes to window.__seekLog).
+  const flushDrag = () => {
+    const samples = dragSamplesRef.current;
+    if (!samples.length) return;
+    dragSamplesRef.current = [];
+    const { seg, clip } = trackMeta();
+    const first = samples[0];
+    const last = samples[samples.length - 1];
+    const sentences = [...new Set(samples.map((x) => x.s))].join(",");
+    const info = `phase=drag n=${samples.length} pct=${first.pct.toFixed(0)}>${last.pct.toFixed(0)} bar=${first.bar}>${last.bar} s=${sentences}` + (clip ? ` clip=${clip}` : "");
+    trackEvent("seek.scrub", { info, phase: "drag", seg, sentence: last.s, pct: last.pct, bar: last.bar, clip: clip ?? null });
+    logSeek({ kind: "scrub-drag", seg, sentence: last.s, frac: last.pct / 100, clip, text: samples.map((x) => x.pct.toFixed(0)).join(" ").slice(0, 80), duration: state.duration });
+  };
+
+  const scrubStart = () => {
+    if (!snaps.length) return;
+    // Pause + fade the currently-playing audio while you hold the seeker, and tell
+    // the reading view we're SEEKING (it fast-follows the previewed sentence).
+    wasPlayingRef.current = state.isPlaying;
+    fade(0, 100);
+    pause();
+    const i = nearestSnapIndex(snaps, state.currentTime);
+    lastScrubIdx.current = i;
+    // Enter seeking mode, but DON'T seed previewSentence from the playhead: right
+    // after a prior seek `state.currentTime` still lags at the old position, so
+    // seeding it would flash the highlight back to a stale sentence on a quick
+    // re-grab. The first onDrag sets the preview from the finger instead.
+    setSeekUi({ seeking: true });
+    scrubLog("touch", i, snaps[i] ?? state.currentTime);
+    dragSamplesRef.current = [];
+    if (flushTimerRef.current == null && typeof setInterval === "function") {
+      flushTimerRef.current = setInterval(flushDrag, 200);
+    }
+  };
+  const onDrag = (raw: number) => {
+    const snapped = snaps.length ? nearestSnap(snaps, raw) : raw;
+    setDrag(snapped);
+    const i = snaps.length ? nearestSnapIndex(snaps, raw) : null;
+    setSeekUi({ previewSentence: i });
+    if (i != null) {
+      lastScrubIdx.current = i;
+      const p = pctOf(snapped);
+      dragSamplesRef.current.push({ pct: p, bar: barOf(p), s: i }); // batched (flushDrag)
+    }
+  };
+  const commit = () => {
+    if (flushTimerRef.current != null) {
+      clearInterval(flushTimerRef.current);
+      flushTimerRef.current = null;
+    }
+    flushDrag();
+    if (drag != null && snaps.length) {
+      const i = nearestSnapIndex(snaps, drag);
+      scrubLog("release", i, drag);
+      commitHoldRef.current = { target: drag, at: performance.now() }; // hold the knob until the playhead lands
+      setDrag(null);
+      // Play the released sentence EXACTLY as a tap would (seek + postSeekHold + fade
+      // back in, or the deferred resolver) — the reading view owns that logic.
+      scrubCommit(i);
+    } else if (wasPlayingRef.current) {
+      // No movement (a bare grab): just undo the pause/fade we applied on start.
+      play();
+      fade(1, 150);
+    }
+    lastScrubIdx.current = -1;
+    setSeekUi({ previewSentence: null, seeking: false });
   };
 
   return (
-    <div
-      data-testid="mini-player"
-      // Horizontal padding respects the safe-area insets (and keeps a 1rem
-      // minimum) so the play/pause button at the left never sits under the
-      // rounded bottom corner on iOS; the bottom inset clears the home indicator.
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-gray-200 bg-white/95 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pl-[max(1rem,env(safe-area-inset-left))] pr-[max(1rem,env(safe-area-inset-right))] shadow-[0_-2px_10px_rgba(0,0,0,0.06)] backdrop-blur"
-    >
-      <div className="mx-auto flex max-w-2xl items-center gap-3">
-        {/* Play / pause — ~30% smaller than before (was h-12). */}
+    <div data-testid="mini-player" className="mini" role="region" aria-label="Now playing">
+      <div className="mini-row">
         <button
           type="button"
           data-testid="mini-play"
           onClick={toggle}
-          aria-label={state.isPlaying ? "Pause" : "Play"}
-          className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-blue-600 text-base text-white active:bg-blue-700"
+          disabled={loading}
+          aria-label={loading ? loadingWord : state.isPlaying ? "Pause" : "Play"}
+          aria-busy={loading || undefined}
+          className="mini-btn"
         >
-          {state.isPlaying ? "⏸" : "▶"}
+          {/* No play/pause while nothing's playing yet — spinner until audio starts. */}
+          {loading ? <span className="mini-spinner" aria-hidden /> : state.isPlaying ? <Pause /> : <Play />}
         </button>
 
-        <div className="min-w-0 flex-1">
-          {/* Status: "{title} - {current}/{total}". The title truncates (CSS) so
-              the counter — appended as a non-shrinking suffix — stays visible;
-              i.e. the ellipsis lands before the dash. */}
+        <div className="min-w-0" style={{ flex: 1, minWidth: 0 }}>
+          {/* Status: "{title} - {current}/{total}" (the counter is a non-shrinking
+              suffix so the title's ellipsis lands before the dash). */}
           <div
             data-testid="mini-status"
             aria-label={pos ? formatPlayerStatus(pos) : track.title}
-            className="flex items-center text-sm font-medium text-gray-900"
+            className="mini-title"
+            style={{ display: "flex" }}
           >
-            <span className="truncate">{pos ? pos.title : track.title}</span>
+            <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              {pos ? pos.title : track.title}
+            </span>
             {pos && (
-              <span className="flex-shrink-0 whitespace-nowrap text-gray-500">
-                {" - "}
+              <span style={{ flexShrink: 0, whiteSpace: "nowrap" }}>
+                {" - "}
                 {pos.current}/{pos.total}
               </span>
             )}
           </div>
-          <div className="mt-1 flex items-center gap-2">
-            <span className="w-8 text-right text-[10px] tabular-nums text-gray-400">{fmt(sliderPos)}</span>
-            <div className="relative flex-1">
-              <div className="absolute left-0 top-1/2 h-1 w-full -translate-y-1/2 rounded-full bg-gray-200" />
-              <div
-                className="absolute left-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-gray-300"
-                style={{ width: `${bufferedPct}%` }}
-              />
-              <input
-                type="range"
-                data-testid="mini-seek"
-                min={0}
-                max={hasDuration ? state.duration : 0}
-                step={0.1}
-                value={hasDuration ? sliderPos : 0}
-                disabled={!hasDuration}
-                onChange={(e) => setDrag(Number(e.target.value))}
-                onPointerUp={commit}
-                onKeyUp={commit}
-                aria-label="Seek"
-                className="relative block w-full cursor-pointer appearance-none bg-transparent accent-blue-600 disabled:cursor-default"
-              />
-            </div>
-            <span className="w-8 text-[10px] tabular-nums text-gray-400">{hasDuration ? fmt(state.duration) : "–:–"}</span>
-          </div>
+          <div className="mini-sub">{loading ? loadingWord : state.isPlaying ? "reading aloud" : "paused"}</div>
         </div>
+
+        <button type="button" className="mini-step" onClick={prev} disabled={!canPrev} aria-label="Previous">
+          <Prev />
+        </button>
+        <button type="button" className="mini-step" onClick={next} disabled={!canNext} aria-label="Next">
+          <Next />
+        </button>
+      </div>
+
+      {/* Waveform seek bar. LOADING (no final length / preparing a seek): the bars
+          breathe a grey→black sweep, no knob, seeker disabled. STABLE: dark-grey
+          played bars over light-grey unplayed, black sentence markers, bronze knob. */}
+      <div
+        ref={scrubRef}
+        className={`scrub${loading ? " scrub-loading" : ""}`}
+        data-testid="scrub"
+        data-loading={loading || undefined}
+        style={{ position: "relative" }}
+      >
+        {/* fill/knob positions are driven imperatively by the rAF loop above
+            (read live audio time @60fps); rendered only when we have a real
+            position to show. */}
+        {!loading && <div ref={fillRef} className="scrub-fill" style={{ width: `${pct}%` }} />}
+        {/* Sentence-start markers — only when the clip actually has MULTIPLE
+            sentence chunks. A single-chunk paragraph (one sentence, or short
+            sentences merged to one by the chunk floor) has no internal boundaries,
+            so a lone marker at 0% would be noise. */}
+        {!loading &&
+          hasDuration &&
+          snaps.length > 1 &&
+          snaps.map((s, i) => {
+            const frac = Math.min(1, Math.max(0, s / state.duration));
+            // Snap to the 8px bar grid once we've measured the track; until then
+            // fall back to a plain percentage so markers still render on first paint.
+            const left = scrubW > 0 ? `${Math.round((frac * scrubW) / 8) * 8}px` : `${frac * 100}%`;
+            return <div key={i} className="scrub-marker" style={{ left }} />;
+          })}
+        {!loading && <div ref={knobRef} className="scrub-knob" style={{ left: `${pct}%` }} />}
+        <input
+          type="range"
+          data-testid="mini-seek"
+          min={0}
+          max={hasDuration ? state.duration : 0}
+          step={0.1}
+          value={hasDuration ? sliderPos : 0}
+          disabled={seekDisabled}
+          onPointerDown={scrubStart}
+          onChange={(e) => onDrag(Number(e.target.value))}
+          onPointerUp={commit}
+          onKeyUp={commit}
+          aria-label="Seek"
+          style={{
+            position: "absolute",
+            inset: 0,
+            width: "100%",
+            height: "100%",
+            margin: 0,
+            opacity: 0,
+            cursor: seekDisabled ? "default" : "pointer",
+          }}
+        />
+      </div>
+
+      <div className="time">
+        <span>{fmt(sliderPos)}</span>
+        <span>{hasDuration ? fmt(state.duration) : "–:–"}</span>
       </div>
 
       {state.status === "error" && (
-        <p data-testid="mini-error" className="mt-1 text-center text-xs text-red-600">
-          Couldn&apos;t play this snippet.
+        <p data-testid="mini-error" style={{ marginTop: 6, textAlign: "center", fontSize: 12, color: "var(--danger)" }}>
+          Couldn&apos;t play this passage.
         </p>
       )}
     </div>
