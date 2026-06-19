@@ -60,8 +60,16 @@ export const GET = withLogging(async (req, ctx) => {
     });
     return NextResponse.json(alignment, {
       status: 200,
-      // Content-addressed → safe to cache hard; a text edit changes the key.
-      headers: { "Cache-Control": "private, max-age=31536000, immutable" },
+      // DON'T cache in the browser. The URL (`/align?seg=N`) is NOT content-addressed
+      // — the same URL returns a DIFFERENT alignment after a re-chunk (same text, new
+      // sentence offsets → the server object key changes via offsetsTag, but the URL
+      // doesn't). An `immutable, max-age=1y` here pinned the STALE alignment in the
+      // browser cache across reloads/deploys, masking a re-chunk forever (the bug that
+      // made paragraph 11 keep falling back to the estimate). The `useAlignment` hook
+      // already caches per session in memory (`got`), so no-store costs only a cheap
+      // re-fetch of small JSON on reload — and the server object cache means the
+      // aligner is never re-run. Correctness over a marginal cross-reload cache.
+      headers: { "Cache-Control": "private, no-store" },
     });
   }
 
