@@ -31,10 +31,7 @@ class FakeStorage:
 
 
 def _patch_align(monkeypatch, audio_sec=10.0):
-    monkeypatch.setattr(service.audiolib, "probe_duration_sec", lambda b: audio_sec)
     monkeypatch.setattr(service.audiolib, "decode_m4a_to_16k_mono", lambda b: "WAV")
-    monkeypatch.setattr(service.audiolib, "duration_matches", lambda wav, src: True)
-    monkeypatch.setattr(service.audiolib, "duration_sec", lambda wav: audio_sec)
     monkeypatch.setattr(
         service,
         "align_waveform",

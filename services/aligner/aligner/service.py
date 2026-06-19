@@ -63,16 +63,13 @@ def align_key(
     storage.put_manifest(audio_key, speech_text, sentence_offsets)
 
     audio_bytes = storage.get_audio(audio_key)
-    source_sec = audiolib.probe_duration_sec(audio_bytes)
     wav = audiolib.decode_m4a_to_16k_mono(audio_bytes)
-    dur_ok = audiolib.duration_matches(wav, source_sec)
-    if not dur_ok:
-        _log(
-            "align.duration_mismatch",
-            audio_key=audio_key,
-            decoded_sec=round(audiolib.duration_sec(wav), 3),
-            source_sec=round(source_sec, 3) if source_sec else None,
-        )
+    # NOTE: we deliberately do NOT cross-check against an ffprobe "source duration".
+    # The audio is FRAGMENTED MP4, whose moov carries no overall duration, so
+    # `ffprobe format=duration` reports only the first fragment (~1.024s) regardless
+    # of the real length — which made the old check fire on EVERY clip (confirmed in
+    # prod Sentry: source_sec=1.024 vs decoded_sec=54–116s). The decode is
+    # authoritative, and audio≠text/truncation is caught by the confidence gate.
 
     result = align_waveform(wav, speech_text, sentence_offsets)
     payload = _clean_payload(result)
@@ -94,7 +91,6 @@ def align_key(
         mean_score=result["quality"]["mean_score"],
         span_coverage=result["quality"]["span_coverage"],
         rtf=round(rtf, 2),
-        duration_ok=dur_ok,
         ms_total=round((time.time() - t0) * 1000),
         snippet_id=snippet_id,
         seg=seg,

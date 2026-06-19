@@ -103,6 +103,30 @@ describe("wrapSentencesByCounts", () => {
     expect(el.textContent).toBe(text);
   });
 
+  it("counts a word that SPANS text nodes (inline link + adjacent punctuation) as ONE", () => {
+    // Regression (the §23 highlight drift): an inline <a> immediately followed by a
+    // comma puts "First" and "," in SEPARATE text nodes. planSegment counts the
+    // flattened spoken text where "First," is one word, so the DOM walk must too —
+    // else every later sentence's span shifts by one. Flattened sentences here:
+    //   s0 = "First, alpha beta gamma delta."  (5 words: First, alpha beta gamma delta.)
+    //   s1 = "Second epsilon zeta eta theta."  (5 words)
+    const el = build(`<p><a href="#">First</a>, alpha beta gamma delta. Second epsilon zeta eta theta.</p>`);
+    wrapSentencesByCounts(el, [5, 5]);
+    const byIdx: Record<string, string> = {};
+    el.querySelectorAll("[data-sentence]").forEach((s) => {
+      const k = s.getAttribute("data-sentence")!;
+      byIdx[k] = (byIdx[k] ?? "") + s.textContent;
+    });
+    // The comma continues "First" (same sentence 0), and sentence 0 reaches "delta."
+    // (it would stop at "gamma" with the per-node off-by-one bug).
+    expect(byIdx["0"]).toContain("First");
+    expect(byIdx["0"]).toContain("delta.");
+    expect(byIdx["0"]).not.toContain("Second");
+    expect(byIdx["1"]).toContain("Second");
+    expect(byIdx["1"]).not.toContain("delta.");
+    expect(el.textContent).toBe("First, alpha beta gamma delta. Second epsilon zeta eta theta.");
+  });
+
   it("no counts → no spans (degrades to plain text)", () => {
     const el = build(`<p>${S("Lonely")}</p>`);
     wrapSentencesByCounts(el, []);
