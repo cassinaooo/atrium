@@ -22,6 +22,16 @@ export interface AlignRequestBody {
   seg?: number;
 }
 
+// Cloud Run TAG URLs — `https://<tag>---<svc>-<hash>.<region>.run.app`, used by the
+// branch-preview aligner (aligner.yml deploy-tagged) — REJECT an ID token whose
+// audience is the tag URL ("access token could not be verified"). The audience must
+// be the service's ROOT URL; the request still goes to the tag URL (that's what
+// routes to the no-traffic revision). Strip the `<tag>---` host prefix for the
+// audience only. A non-tagged (prod root) URL has no `---`, so this is a no-op there.
+export function tokenAudience(base: string): string {
+  return base.replace(/^(https?:\/\/)[^./]*---/, "$1");
+}
+
 let cachedClient: { base: string; client: IdTokenClient } | undefined;
 
 // The active trace's propagation headers (`sentry-trace` + `baggage`), or {} when
@@ -42,7 +52,9 @@ async function idClientFor(base: string): Promise<IdTokenClient> {
   if (cachedClient && cachedClient.base === base) return cachedClient.client;
   const raw = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
   const auth = raw && raw.trim() ? new GoogleAuth({ credentials: JSON.parse(raw) }) : new GoogleAuth();
-  const client = await auth.getIdTokenClient(base);
+  // Audience = the ROOT service URL (tag URLs reject a tag-URL audience); the request
+  // itself still targets `base` (the tag URL) so it reaches the tagged revision.
+  const client = await auth.getIdTokenClient(tokenAudience(base));
   cachedClient = { base, client };
   return client;
 }
