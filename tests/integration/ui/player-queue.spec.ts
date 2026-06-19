@@ -11,6 +11,11 @@ async function seed(rows: Record<string, unknown>[]): Promise<{ id: string }[]> 
 // Real (decodable) fMP4 audio the stub returns — same fixture as snippet-tts.spec.
 const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
 
+// A paragraph long enough (>~30s estimated) to clear the paragraph-coalescing floor,
+// so distinct paragraphs stay distinct clips (the multi-clip queue assertions).
+const longPara = (lead: string) =>
+  `${lead} ` + "This clause pads the paragraph past the coalescing floor so it stays its own clip. ".repeat(6);
+
 test.describe("Audio queue player", () => {
   test.beforeEach(async () => {
     test.setTimeout(90_000);
@@ -20,7 +25,7 @@ test.describe("Audio queue player", () => {
     // A snippet with TWO paragraphs → a two-clip queue (replaces the removed
     // "Listen to all"). Status reads "{title} - {n}/2".
     await seed([
-      { user_id: uid, title: "Queue Test", body_markdown: "First paragraph.\n\nSecond paragraph.", position: 1 },
+      { user_id: uid, title: "Queue Test", body_markdown: `${longPara("First paragraph.")}\n\n${longPara("Second paragraph.")}`, position: 1 },
     ]);
 
     // Stub every /tts request with the fixture audio — never hit Vertex.
