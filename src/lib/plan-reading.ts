@@ -81,20 +81,26 @@ export function planReading(markdown: string): ReadingSegment[] {
       continue;
     }
 
-    // Over the cap: split into runs of whole chunks, each ≤ cap (never mid-chunk).
-    // A split piece renders from its spoken slice (plain text) — markdown formatting
-    // is dropped only for the rare paragraph long enough to need splitting.
-    const startOf = (i: number) => c.offsets[i];
-    const endOf = (i: number) => (i + 1 < c.count ? c.offsets[i + 1] : spoken.length);
+    // Over the cap: split into the FEWEST whole-chunk pieces of roughly EQUAL length
+    // (not greedy-fill, which leaves a tiny tail). N = ceil(total/cap) pieces; fill
+    // each toward target = total/N but NEVER exceed the cap (so cutting near target
+    // keeps pieces balanced, and the cap check guarantees ≤ cap even when a chunk
+    // would overshoot). A single chunk over the cap can't be split → its own piece.
+    const N = Math.max(1, Math.ceil(total / MAX_SEGMENT_SECONDS));
+    const target = total / N;
+    const startOf = (idx: number) => c.offsets[idx];
+    const endOf = (idx: number) => (idx < c.count ? c.offsets[idx] : spoken.length);
     let i = 0;
     while (i < c.count) {
       let j = i;
       let sec = 0;
-      while (j < c.count && (j === i || sec + c.seconds[j] <= MAX_SEGMENT_SECONDS)) {
-        sec += c.seconds[j];
+      while (j < c.count) {
+        const sj = c.seconds[j];
+        if (j > i && (sec + sj > MAX_SEGMENT_SECONDS || sec >= target)) break;
+        sec += sj;
         j++;
       }
-      const slice = spoken.slice(startOf(i), endOf(j - 1)).trim();
+      const slice = spoken.slice(startOf(i), endOf(j)).trim();
       const sub = chunkSpoken(slice); // rebase offsets to 0 for this piece
       out.push({ raw: slice, spoken: slice, offsets: sub.offsets, wordCounts: sub.wordCounts, weights: sub.weights });
       i = j;
