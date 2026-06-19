@@ -188,6 +188,13 @@ export function spokenWeight(text: string): number {
   return Math.max(1, Math.round(w));
 }
 
+// Estimated SPOKEN seconds for a block of text — the shared text-only reading-time
+// heuristic (spoken weight ÷ chars-per-second). Used by the sentence chunk floor AND
+// the paragraph coalescer so both size things on the same scale.
+export function estimateSeconds(text: string): number {
+  return spokenWeight(text) / CHARS_PER_SEC;
+}
+
 // One weight per range (aligned 1:1 with sentenceRanges / the wrapped spans),
 // proportional to SPOKEN length. Min 1 so a terse sentence still gets airtime.
 export function sentenceWeights(text: string): number[] {
