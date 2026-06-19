@@ -49,6 +49,46 @@ interface Segment {
 
 type RefinePhase = "idle" | "panel" | "streaming" | "applying" | "error";
 
+// Resolve the text node directly under a pointer (browser quirk: the spec method
+// is caretPositionFromPoint, Chromium/WebKit historically expose caretRangeFromPoint).
+// Returns null where neither exists (jsdom) — callers fall back to geometry.
+function caretNodeFromPoint(x: number, y: number): Node | null {
+  const d = document as Document & {
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node } | null;
+  };
+  if (typeof d.caretRangeFromPoint === "function") return d.caretRangeFromPoint(x, y)?.startContainer ?? null;
+  if (typeof d.caretPositionFromPoint === "function") return d.caretPositionFromPoint(x, y)?.offsetNode ?? null;
+  return null;
+}
+
+// The sentence span geometrically nearest a point within `segEl`. Used when a tap
+// lands OUTSIDE every span (a trailing line-end, an inter-sentence gap, the seg
+// div's 8px padding, or the bare <p>) — there `e.target` is the block element, not a
+// glyph, so closest() finds nothing. We pick the span whose rect is nearest the
+// pointer rather than wrongly defaulting to sentence 0 (which seeks to the paragraph
+// TOP — the "tapped a sentence, played from the first" bug). Line proximity dominates
+// horizontal distance (×1000) so tapping past the end of a line picks THAT line's
+// sentence, not a horizontally-closer one above/below. A span can wrap lines, so we
+// scan all of its client rects.
+function nearestSentenceSpan(segEl: Element | null, x: number, y: number): Element | null {
+  if (!segEl) return null;
+  let best: Element | null = null;
+  let bestDist = Infinity;
+  for (const span of segEl.querySelectorAll<HTMLElement>("[data-sentence]")) {
+    for (const r of span.getClientRects()) {
+      const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+      const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      const dist = dy * 1000 + dx;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = span;
+      }
+    }
+  }
+  return best;
+}
+
 export default function SnippetView({
   snippet,
   renderedHtml,
@@ -344,13 +384,35 @@ export default function SnippetView({
   // highlight every frame — the flicker). So its onClick must be REFERENTIALLY
   // STABLE: route through a ref that always holds the latest closure.
 
-  function sentenceOf(e: { target: EventTarget | null }): { index: number; text?: string; hit: boolean } {
-    const el = e.target instanceof Element ? e.target.closest("[data-sentence]") : null;
+  function sentenceOf(e: {
+    target: EventTarget | null;
+    clientX?: number;
+    clientY?: number;
+  }): { index: number; text?: string; hit: boolean } {
+    // 1. Direct hit: the tap landed on a glyph inside a sentence span.
+    let el = e.target instanceof Element ? e.target.closest("[data-sentence]") : null;
+
+    // 2. Miss: the tap landed off any span — a trailing line-end, an inter-sentence
+    //    whitespace gap, the seg div's 8px padding, or the bare <p>. There e.target is
+    //    the BLOCK element (textContent = the whole paragraph), so closest() finds
+    //    nothing and we'd wrongly fall to sentence 0 → seek to the paragraph TOP (the
+    //    "tapped paragraph 21, started from the top" bug). Resolve what's actually
+    //    under the pointer instead: first the caret's text node, then — if that's a
+    //    bare gap node with no span ancestor — the geometrically nearest span.
+    if (!el && typeof e.clientX === "number" && typeof e.clientY === "number") {
+      const caret = caretNodeFromPoint(e.clientX, e.clientY);
+      const caretEl = caret instanceof Element ? caret : caret?.parentElement ?? null;
+      el = caretEl?.closest("[data-sentence]") ?? null;
+      if (!el) {
+        const segEl = e.target instanceof Element ? e.target.closest('[data-testid^="seg-"]') : null;
+        el = nearestSentenceSpan(segEl, e.clientX, e.clientY);
+      }
+    }
+
     if (!el) {
-      // No sentence span under the tap → we fall back to index 0 (paragraph start).
-      // Capture what WAS hit (the clicked element's own text) so the telemetry shows
-      // whether this was a genuine gap tap or real sentence text that wasn't wrapped
-      // (the "tapped a sentence, played from the first" report).
+      // Genuinely no span resolvable (e.g. a single-chunk paragraph with no markers,
+      // where sentence 0 IS the whole paragraph). Keep index 0 + hit=false so the
+      // telemetry still distinguishes this from a real hit.
       const raw = e.target instanceof Element ? e.target.textContent?.trim() || undefined : undefined;
       return { index: 0, text: raw, hit: false };
     }

@@ -10,10 +10,10 @@ async function insert(uid: string, row: object): Promise<string> {
 
 const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
 
-// The reading view now MERGES sentences below a ~10s estimated-speech floor into
+// The reading view MERGES sentences below a ~3s estimated-speech floor into
 // a neighbour (sentence-split `mergeShortChunks`), so a seekable "sentence" is
-// never a tiny target. These fixtures therefore use LONG sentences (each well over
-// the floor) so every one survives as its own chunk — keeping the per-sentence
+// never a tiny target. These fixtures use LONG sentences (each well over the
+// floor) so every one survives as its own chunk — keeping the per-sentence
 // seek/highlight/marker assertions meaningful. (Short-sentence prose would collapse
 // to a single chunk; that case is covered by the unit tests + the single-chunk
 // no-markers behaviour.)
@@ -154,6 +154,67 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
     await expect
       .poll(async () => (await sentenceWindow(page, 0, 0)).cur, { timeout: 10_000 })
       .toBeLessThan(0.05);
+  });
+
+  test("tapping the GAP beside a sentence (line-end / padding) lands on THAT sentence, not the top", async ({
+    page,
+    uid,
+  }) => {
+    // Regression: a tap that misses every <span data-sentence> — the seg div's 8px
+    // padding, line-end whitespace, an inter-sentence gap — used to make e.target the
+    // block element and collapse to sentence 0, seeking to the paragraph TOP ("tapped
+    // paragraph 21, started from the top"). sentenceOf now resolves the nearest span
+    // by caret/geometry, so a gap tap lands on the sentence it sits beside.
+    const id = await insert(uid, {
+      title: "Lighthouse gap",
+      body_markdown: LIGHTHOUSE,
+      position: 1,
+    });
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
+    });
+
+    await page.goto(`/snippets/${id}`);
+    await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
+    const sentences = page.locator('[data-testid="seg-0"] [data-sentence]');
+    await expect.poll(() => sentences.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
+
+    await page.getByTestId("snippet-play").click();
+    await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("seg-0")).toHaveAttribute("data-active", "true");
+    await page.waitForFunction(() => {
+      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+      return !!a && Number.isFinite(a.duration) && a.duration > 0;
+    });
+    await page.waitForTimeout(400);
+    await page.evaluate(() =>
+      (document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement).pause()
+    );
+
+    // A point in the seg's LEFT PADDING (left of all text) at the vertical band of a
+    // MIDDLE line of sentence 2 (index 1) — a full-width line owned entirely by that
+    // sentence, so the point is on no span but unambiguously beside sentence 2.
+    const pt = await page.evaluate(() => {
+      const seg = document.querySelector('[data-testid="seg-0"]') as HTMLElement;
+      const span = seg.querySelector('[data-sentence="1"]') as HTMLElement;
+      const rects = Array.from(span.getClientRects());
+      const mid = rects[Math.floor(rects.length / 2)] ?? rects[0];
+      const segBox = seg.getBoundingClientRect();
+      return { x: segBox.left + 2, y: mid.top + mid.height / 2, lines: rects.length };
+    });
+    expect(pt.lines).toBeGreaterThanOrEqual(2); // sentence wraps, so a middle line exists
+
+    await page.mouse.click(pt.x, pt.y);
+
+    // It lands inside sentence 1's window, and is NOT collapsed toward the top.
+    await expect
+      .poll(async () => {
+        const w = await sentenceWindow(page, 0, 1);
+        return w.cur >= w.start - 0.02 && w.cur < w.end + 0.02;
+      }, { timeout: 10_000 })
+      .toBe(true);
+    const w1 = await sentenceWindow(page, 0, 1);
+    expect(w1.cur).toBeGreaterThan(w1.dur * 0.05);
   });
 
   test("tapping a sentence in ANOTHER paragraph switches to it and lands on that sentence", async ({
