@@ -31,7 +31,7 @@ import urllib.request
 ORG = "<sentry-org>"
 REGION = "https://us.sentry.io"
 GCP_PROJECT = "<gcp-project>"
-SECRET = "SENTRY_CI_AUTH_TOKEN"  # read token (org:read/project:read/event:read) in Secret Manager
+SECRET = "SENTRY_DEBUG_TOKEN"  # narrow read token in Secret Manager (claude-vps has access)
 
 
 def _token() -> str:
@@ -51,6 +51,10 @@ def main() -> None:
                     help="comma list of attribute names; suffix :string for string attrs (default number)")
     ap.add_argument("--prefix", default="message.parameter.",
                     help="attribute namespace prefix. Default = the Python aligner; pass --prefix '' for the TS app's bare keys.")
+    ap.add_argument("-e", "--env",
+                    help="environment filter, e.g. preview / production / development. "
+                         "App (TS) events are tagged by Vercel env; the aligner's live revision "
+                         "reports 'production' and its tagged preview revisions report 'preview'.")
     ap.add_argument("-p", "--period", default="1h", help="statsPeriod, e.g. 1h, 24h, 7d")
     ap.add_argument("-n", "--limit", type=int, default=10)
     ap.add_argument("--project", default="-1", help="numeric project id, or -1 for all")
@@ -59,8 +63,10 @@ def main() -> None:
     params = [
         ("dataset", "ourlogs"), ("statsPeriod", args.period), ("per_page", str(args.limit)),
         ("project", args.project), ("sort", "-timestamp"), ("query", args.query),
-        ("field", "timestamp"), ("field", "message"),
+        ("field", "timestamp"), ("field", "message"), ("field", "environment"),
     ]
+    if args.env:
+        params.append(("environment", args.env))
     requested = []  # (display_name, api_key)
     for f in (x.strip() for x in args.fields.split(",") if x.strip()):
         name, _, typ = f.partition(":")
@@ -76,7 +82,7 @@ def main() -> None:
         raise SystemExit(f"Sentry API {e.code}: {e.read().decode('utf-8','replace')[:300]}")
 
     for row in rows:
-        out = {"ts": row.get("timestamp"), "msg": row.get("message")}
+        out = {"ts": row.get("timestamp"), "env": row.get("environment"), "msg": row.get("message")}
         for name, key in requested:
             v = row.get(key)
             out[name] = (v[:240] if isinstance(v, str) else v)
