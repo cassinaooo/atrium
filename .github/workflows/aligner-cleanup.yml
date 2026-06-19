@@ -49,3 +49,21 @@ jobs:
           else
             echo "No revision found for tag ${TAG} (nothing to delete)."
           fi
+      - name: Remove the branch-scoped Vercel ALIGNER_URL
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          # Drop the branch-scoped ALIGNER_URL that deploy-tagged set, so the branch
+          # stops overriding the live aligner. Best-effort; harmless if absent.
+          ID="$(curl -fsS "https://api.vercel.com/v9/projects/${VERCEL_PROJECT_ID}/env?teamId=${VERCEL_ORG_ID}" \
+            -H "Authorization: Bearer ${VERCEL_TOKEN}" \
+            | jq -r --arg b "${BRANCH}" '.envs[] | select(.key=="ALIGNER_URL" and .gitBranch==$b) | .id' | head -1)"
+          if [ -n "${ID}" ] && [ "${ID}" != "null" ]; then
+            curl -fsS -X DELETE "https://api.vercel.com/v9/projects/${VERCEL_PROJECT_ID}/env/${ID}?teamId=${VERCEL_ORG_ID}" \
+              -H "Authorization: Bearer ${VERCEL_TOKEN}" >/dev/null && echo "removed branch-scoped ALIGNER_URL for '${BRANCH}'"
+          else
+            echo "No branch-scoped ALIGNER_URL for '${BRANCH}' (nothing to remove)."
+          fi
