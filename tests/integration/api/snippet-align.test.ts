@@ -55,11 +55,14 @@ beforeEach(() => {
 });
 
 describe("GET /api/snippets/[id]/align", () => {
-  it("hit: returns the stored alignment JSON (200, immutable) without enqueuing", async () => {
+  it("hit: returns the stored alignment JSON (200, no-store) without enqueuing", async () => {
     vi.mocked(getStoredAlignment).mockResolvedValueOnce(ALIGNMENT);
     const res = await GET(req(1), CTX());
     expect(res.status).toBe(200);
-    expect(res.headers.get("cache-control")).toContain("immutable");
+    // Must NOT be browser-cached: the URL isn't content-addressed, so a re-chunk
+    // returns a different body at the same URL — an immutable cache pinned stale
+    // alignment (see the route comment). The hook caches per session in memory.
+    expect(res.headers.get("cache-control")).toContain("no-store");
     expect(await res.json()).toEqual(ALIGNMENT);
     expect(requestAlign).not.toHaveBeenCalled();
   });
