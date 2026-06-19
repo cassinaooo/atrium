@@ -1,6 +1,9 @@
 [tool.pytest.ini_options]
-# Run from services/aligner/; the package dir is importable from the rootdir.
+# Run from services/aligner/. `pythonpath = ["."]` puts the rootdir on sys.path so
+# `import aligner` works whether pytest is invoked as `pytest` (CI) or `python -m
+# pytest` (local) — without it, a bare `pytest` can't find the package.
 testpaths = ["tests"]
+pythonpath = ["."]
 addopts = "-ra"
 
 [tool.ruff]
