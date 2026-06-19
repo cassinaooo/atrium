@@ -2,8 +2,6 @@ import json
 import os
 
 import pytest
-import soundfile as sf
-import torch
 
 FIXTURE_DIR = os.environ.get("ALIGNER_FIXTURE_DIR", "/home/claude/aligner-fixtures")
 
@@ -20,6 +18,11 @@ def fixture():
     meta_path = os.path.join(FIXTURE_DIR, "meta.json")
     if not (os.path.exists(wav_path) and os.path.exists(meta_path)):
         pytest.skip(f"no fixture at {FIXTURE_DIR} (run bench/make_fixture.py)")
+    # Imported lazily so the torch-free CI job (which installs neither) can load
+    # this conftest for the pure-logic tests without pulling soundfile/torch.
+    import soundfile as sf
+    import torch
+
     data, sr = sf.read(wav_path, dtype="float32")
     assert sr == 16000, sr
     meta = json.load(open(meta_path))
