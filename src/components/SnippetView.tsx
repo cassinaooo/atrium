@@ -8,7 +8,7 @@ import { usePlayer } from "@/context/PlayerProvider";
 import { useShare } from "@/context/ShareProvider";
 import { useConfirm } from "@/context/ConfirmProvider";
 import { snippetAudioUrl, segmentTracks } from "@/lib/snippet-audio";
-import { segmentMarkdown } from "@/lib/markdown-segments";
+import { planReading } from "@/lib/plan-reading";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
 import { apiFetch } from "@/lib/api-fetch";
@@ -28,7 +28,7 @@ import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock } from "
 interface Segment {
   html: string; // server-rendered + sanitized HTML for this paragraph
   audioVersion: string; // content hash of this paragraph's spoken text
-  // The sentence partition, computed ONCE server-side (planSegment): word counts
+  // The sentence partition, computed ONCE server-side (planReading): word counts
   // place the <span data-sentence=k> spans, weights drive the estimate. The aligner
   // folds by the same partition, so spans ↔ aligned timestamps line up 1:1.
   wordCounts: number[];
@@ -48,6 +48,46 @@ interface Segment {
 // snippet's paragraph queue will hit — preview listening pre-warms playback.
 
 type RefinePhase = "idle" | "panel" | "streaming" | "applying" | "error";
+
+// Resolve the text node directly under a pointer (browser quirk: the spec method
+// is caretPositionFromPoint, Chromium/WebKit historically expose caretRangeFromPoint).
+// Returns null where neither exists (jsdom) — callers fall back to geometry.
+function caretNodeFromPoint(x: number, y: number): Node | null {
+  const d = document as Document & {
+    caretRangeFromPoint?: (x: number, y: number) => Range | null;
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node } | null;
+  };
+  if (typeof d.caretRangeFromPoint === "function") return d.caretRangeFromPoint(x, y)?.startContainer ?? null;
+  if (typeof d.caretPositionFromPoint === "function") return d.caretPositionFromPoint(x, y)?.offsetNode ?? null;
+  return null;
+}
+
+// The sentence span geometrically nearest a point within `segEl`. Used when a tap
+// lands OUTSIDE every span (a trailing line-end, an inter-sentence gap, the seg
+// div's 8px padding, or the bare <p>) — there `e.target` is the block element, not a
+// glyph, so closest() finds nothing. We pick the span whose rect is nearest the
+// pointer rather than wrongly defaulting to sentence 0 (which seeks to the paragraph
+// TOP — the "tapped a sentence, played from the first" bug). Line proximity dominates
+// horizontal distance (×1000) so tapping past the end of a line picks THAT line's
+// sentence, not a horizontally-closer one above/below. A span can wrap lines, so we
+// scan all of its client rects.
+function nearestSentenceSpan(segEl: Element | null, x: number, y: number): Element | null {
+  if (!segEl) return null;
+  let best: Element | null = null;
+  let bestDist = Infinity;
+  for (const span of segEl.querySelectorAll<HTMLElement>("[data-sentence]")) {
+    for (const r of span.getClientRects()) {
+      const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+      const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+      const dist = dy * 1000 + dx;
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = span;
+      }
+    }
+  }
+  return best;
+}
 
 export default function SnippetView({
   snippet,
@@ -102,7 +142,7 @@ export default function SnippetView({
   // Streamed sections (re-segmented per chunk). While streaming, the LAST one
   // is usually mid-generation — only the ones before it are complete/playable.
   const streamSegments = useMemo(
-    () => (streamText ? segmentMarkdown(streamText) : []),
+    () => (streamText ? planReading(streamText) : []),
     [streamText]
   );
   const completeCount =
@@ -152,7 +192,7 @@ export default function SnippetView({
     // must differ from the SSR HTML, so computing it during render would cause a
     // hydration mismatch — deferring to a post-mount setState is the correct shape.
     // The sentence partition (word counts) is the server's, applied here — the
-    // client never re-segments (see sentence-segmentation.ts / wrap-sentences.ts).
+    // client never re-segments (see plan-reading.ts / wrap-sentences.ts).
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setWrapped(segments.length ? segments.map((s) => wrapSentencesHtml(s.html, s.wordCounts)) : null);
     // contentKey already captures the only relevant change in `segments`.
@@ -165,7 +205,25 @@ export default function SnippetView({
   // (highlight, scrubber snaps, tap-to-seek) use the real ~16 ms times with no
   // other change. A miss / low-confidence span falls back to the estimate.
   const alignmentEnabled = isAlignmentEnabled();
-  const alignments = useAlignment({ snippetId: snippet.id, activeSegment, enabled: alignmentEnabled });
+  // A deferred (not-ready) sentence seek in flight: the tapped {seg, sentence}.
+  // Drives the override highlight (below), the resolver effect (further down), AND
+  // alignment warming (a tapped cold segment must start aligning at TAP time, not
+  // when it becomes active, so its timestamps can land during the buffering wait).
+  const [pendingSeek, setPendingSeek] = useState<{ seg: number; sentence: number } | null>(null);
+  // Segments to keep aligned: the active paragraph, a small warm-ahead window (the
+  // next clips the queue will play — mirrors the audio warm-ahead so their real
+  // timestamps are ready before we reach them), and the pending-seek target (a cold
+  // cross-paragraph tap). Deduped + clamped; `useAlignment` no-ops on ones it has.
+  const ALIGN_WARM_AHEAD = 2;
+  const alignWarm = useMemo(() => {
+    const set = new Set<number>();
+    if (activeSegment != null) {
+      for (let d = 0; d <= ALIGN_WARM_AHEAD; d++) set.add(activeSegment + d);
+    }
+    if (pendingSeek) set.add(pendingSeek.seg);
+    return [...set].filter((s) => s >= 0 && s < segments.length);
+  }, [activeSegment, pendingSeek, segments.length]);
+  const alignments = useAlignment({ snippetId: snippet.id, segments: alignWarm, enabled: alignmentEnabled });
   const weightsBySegment = useMemo(
     () =>
       segments.map((s, i) => {
@@ -201,9 +259,6 @@ export default function SnippetView({
     });
   }, [activeSegment, alignments, segments]);
 
-  // A deferred (not-ready) sentence seek in flight: the tapped {seg, sentence}.
-  // Drives the override highlight (below) + the resolver effect (further down).
-  const [pendingSeek, setPendingSeek] = useState<{ seg: number; sentence: number } | null>(null);
   // RESPECT-THE-CLICK: right after a seek LANDS, keep the highlight pinned to the
   // sentence the user tapped until the time-estimate actually catches up to it.
   // Without this, the moment the seek resolves the estimate takes over — and if the
@@ -344,13 +399,35 @@ export default function SnippetView({
   // highlight every frame — the flicker). So its onClick must be REFERENTIALLY
   // STABLE: route through a ref that always holds the latest closure.
 
-  function sentenceOf(e: { target: EventTarget | null }): { index: number; text?: string; hit: boolean } {
-    const el = e.target instanceof Element ? e.target.closest("[data-sentence]") : null;
+  function sentenceOf(e: {
+    target: EventTarget | null;
+    clientX?: number;
+    clientY?: number;
+  }): { index: number; text?: string; hit: boolean } {
+    // 1. Direct hit: the tap landed on a glyph inside a sentence span.
+    let el = e.target instanceof Element ? e.target.closest("[data-sentence]") : null;
+
+    // 2. Miss: the tap landed off any span — a trailing line-end, an inter-sentence
+    //    whitespace gap, the seg div's 8px padding, or the bare <p>. There e.target is
+    //    the BLOCK element (textContent = the whole paragraph), so closest() finds
+    //    nothing and we'd wrongly fall to sentence 0 → seek to the paragraph TOP (the
+    //    "tapped paragraph 21, started from the top" bug). Resolve what's actually
+    //    under the pointer instead: first the caret's text node, then — if that's a
+    //    bare gap node with no span ancestor — the geometrically nearest span.
+    if (!el && typeof e.clientX === "number" && typeof e.clientY === "number") {
+      const caret = caretNodeFromPoint(e.clientX, e.clientY);
+      const caretEl = caret instanceof Element ? caret : caret?.parentElement ?? null;
+      el = caretEl?.closest("[data-sentence]") ?? null;
+      if (!el) {
+        const segEl = e.target instanceof Element ? e.target.closest('[data-testid^="seg-"]') : null;
+        el = nearestSentenceSpan(segEl, e.clientX, e.clientY);
+      }
+    }
+
     if (!el) {
-      // No sentence span under the tap → we fall back to index 0 (paragraph start).
-      // Capture what WAS hit (the clicked element's own text) so the telemetry shows
-      // whether this was a genuine gap tap or real sentence text that wasn't wrapped
-      // (the "tapped a sentence, played from the first" report).
+      // Genuinely no span resolvable (e.g. a single-chunk paragraph with no markers,
+      // where sentence 0 IS the whole paragraph). Keep index 0 + hit=false so the
+      // telemetry still distinguishes this from a real hit.
       const raw = e.target instanceof Element ? e.target.textContent?.trim() || undefined : undefined;
       return { index: 0, text: raw, hit: false };
     }

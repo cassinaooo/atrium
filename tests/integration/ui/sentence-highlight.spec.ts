@@ -20,7 +20,7 @@ test.describe("Spoken-sentence highlight", () => {
     uid,
   }) => {
     // One paragraph, four clearly-separated sentences. Each is LONG (well over the
-    // ~10s chunk floor) so it survives as its own chunk — short prose would merge to
+    // ~3s chunk floor) so it survives as its own chunk — short prose would merge to
     // a single chunk (see sentence-split chunkRanges).
     const id = await insert(uid, {
       title: "Lighthouse",

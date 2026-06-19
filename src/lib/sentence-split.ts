@@ -87,12 +87,14 @@ export function chunkRanges(text: string): SentenceRange[] {
 // The smallest unit the reading view treats as a seekable/highlightable "sentence",
 // in estimated SPOKEN seconds. Below it, a tap target is so narrow that the ~15%
 // duration-estimate drift overshoots it and the highlight just flashes through —
-// so we merge it into a neighbour. Tuned to the user's dense long-form prose
-// (encyclical-style), whose sentences run ~12–15s; a 10s floor sits just below
-// that, so it only pulls up genuinely-short sentences/fragments and leaves normal
-// ones individually tappable. Expressed in seconds so it maps straight to REAL
-// seconds once forced alignment replaces the char estimate.
-const MIN_CHUNK_SECONDS = 10;
+// so we merge it into a neighbour. A 3s floor only pulls up genuinely-tiny
+// fragments (a stray clause, a one-line heading, a footnote ref) and leaves normal
+// sentences individually tappable/highlightable; the earlier 10s floor was visibly
+// over-coalescing — folding ordinary 5–9s sentences into their neighbours so a tap
+// highlighted a whole run of text the reader didn't expect. Forced alignment gives
+// real per-sentence times now, so the estimate drift that motivated a large floor
+// is gone. Expressed in seconds so it maps straight to REAL seconds (weight ÷ CHARS_PER_SEC).
+const MIN_CHUNK_SECONDS = 3;
 // Exported so forced-alignment can express real per-sentence DURATIONS in the same
 // unit the estimate uses (weights ÷ CHARS_PER_SEC ≈ seconds), letting aligned
 // times flow through the SAME weight-based consumers (highlight, scrubber, seek).
@@ -137,8 +139,8 @@ function mergeShortChunks(text: string, ranges: SentenceRange[]): SentenceRange[
 // seekable/highlightable sentence — a footnote ref ("[5]"), a stray marker, a
 // one-word line. It folds into the PREVIOUS sentence instead of minting a phantom
 // index. Shared by the DOM wrapper (`wrap-sentences`) and the server-side
-// `sentence-segmentation` planner so both segment blocks the SAME way (and so
-// alignment sentence k lines up 1:1 with span k).
+// `plan-reading` planner so both chunk text the SAME way (and so alignment
+// sentence k lines up 1:1 with span k).
 export const TINY_BLOCK_SECONDS = 3;
 
 // Trimmed, non-empty sentence strings (for display/inspection).

@@ -39,7 +39,7 @@ re-derive it.**
                                   ▼
                        Supabase Realtime  alignment_ready(key) ──► client refetch
 ```
-- **Key:** alignment is keyed **identically to the audio** — `key = sha256(model voice format speech_text)` (from `audio-cache.ts`), object `{key}.align.v{ALIGNER_VERSION}.json` in the **`snippet-audio`** bucket. Same audio ⇒ same alignment ⇒ shares/re-reads are free.
+- **Key:** the audio key is `key = sha256(model voice format speech_text)` (from `audio-cache.ts`); the alignment object is `{key}.align.v{ALIGNER_VERSION}.{offsets_tag}.json` in the **`snippet-audio`** bucket, where `offsets_tag` is a short content hash of the `sentence_offsets` (PR #114). The alignment's per-sentence folding depends on the offsets, so a **re-chunk** (same audio, different partition) must bust the alignment while the audio cache (spoken-text keyed) stays valid — keying on the audio key alone served a stale folding and the app silently fell back to the estimate. Same audio + same partition ⇒ same alignment ⇒ shares/re-reads are free.
 - **The estimate is never removed.** It's the instant floor (`sentence-split.ts`); alignment is an upgrade fed to the same consumer (`useSpokenScroll`, the scrubber).
 - **The join is free:** the server derives `speech_text` (`markdownToSpeakableText(segmentMarkdown[N])`) and `sentence_offsets` (`sentenceRanges`) — the *same* functions the client uses to wrap `<span data-sentence=k>` — so alignment sentence index `k` maps 1:1 to span `k`.
 

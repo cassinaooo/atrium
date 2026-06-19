@@ -4,9 +4,13 @@ Every value here is grounded in the PoC (see ALIGNMENT_SERVICE_SPEC.md §0/§23)
 Do not "tune" these without re-running the bench — they are evidence, not taste.
 """
 
+import hashlib
+
 # Bumping this invalidates every cached alignment object (the cache key embeds it
-# as `{key}.align.v{ALIGNER_VERSION}.json`). Bump when the model, normalization,
-# or output schema changes in a way that should re-align existing audio.
+# as `{key}.align.v{ALIGNER_VERSION}.{offsets_tag}.json`). Bump when the model,
+# normalization, or output schema changes in a way that should re-align existing
+# audio. A SEGMENTATION change (different sentence offsets, same audio) busts
+# automatically via the offsets_tag below — no version bump needed for that.
 ALIGNER_VERSION = 1
 
 # MIT-licensed English model (NOT MMS_FA — that is CC-BY-NC). Same algorithm
@@ -50,9 +54,25 @@ MAX_WORDS = 4000
 BUCKET = "snippet-audio"
 
 
-def align_object_key(audio_key: str, version: int = ALIGNER_VERSION) -> str:
-    """Storage object path for an audio key's alignment, version-pinned."""
-    return f"{audio_key}.align.v{version}.json"
+def offsets_tag(sentence_offsets: list[int]) -> str:
+    """Short content hash of the sentence partition (the per-sentence char offsets).
+
+    Folded into the alignment object key so a CHUNKING change (different offsets,
+    SAME spoken text → SAME audio key) busts the cached alignment. The alignment's
+    per-sentence folding is a function of these offsets, but the audio cache is keyed
+    on spoken text only — so without this, a re-chunk silently serves an alignment
+    folded by the OLD partition (wrong sentence count/bounds → the app drops back to
+    the char estimate). MUST match the app's `offsetsTag` (src/lib/alignment.ts)
+    byte-for-byte: comma-joined decimal ints, sha256, first 12 hex chars.
+    """
+    raw = ",".join(str(int(o)) for o in sentence_offsets)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:12]
+
+
+def align_object_key(audio_key: str, offsets_tag: str, version: int = ALIGNER_VERSION) -> str:
+    """Storage object path for an audio key's alignment, pinned to the aligner
+    version AND the sentence partition (offsets_tag) that produced it."""
+    return f"{audio_key}.align.v{version}.{offsets_tag}.json"
 
 
 def frame_to_sec(frame: float, ratio: float) -> float:
