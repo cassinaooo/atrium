@@ -1,4 +1,4 @@
-import { chunkRanges, spokenWeight } from "./sentence-split";
+import { chunkRanges, spokenWeight, isMarkerOnly } from "./sentence-split";
 
 // Wrap each sentence of a rendered paragraph in a <span data-sentence="k"> so the
 // active sentence can be highlighted (and dimmed siblings) without re-rendering
@@ -9,13 +9,6 @@ import { chunkRanges, spokenWeight } from "./sentence-split";
 
 const SENTENCE_CLASS = "ssh-sentence";
 const WRAPPED_ATTR = "data-ssh-wrapped";
-
-// A block that is ONLY a footnote/section marker — a bracketed/parenthesized number
-// ("[4]", "(4)") or a bare number with optional trailing "." / ")" ("12.", "5)").
-// Such a block is reference chrome, not a spoken sentence; we skip wrapping it so it
-// never becomes its own seekable/highlightable unit. (Inline markers stay part of
-// their sentence — Intl.Segmenter never splits them out.)
-const FOOTNOTE_MARKER = /^[[(]?\s*\d{1,4}\s*[.\])]?$/;
 
 // Block-level leaves whose inline text we segment. Sentences never cross one of
 // these (so a list item / heading is its own sentence stream).
@@ -51,7 +44,8 @@ export function wrapSentencesInElement(root: HTMLElement): number[] {
     // (off-by-one) and a ~0.2s target that the highlight flashes through. The chunk
     // floor can't catch it (it's alone in its block, nothing to merge with), so drop
     // it here — leave the text as-is, just don't give it a sentence index/weight.
-    if (FOOTNOTE_MARKER.test(full.trim())) continue;
+    // (Same footnote criterion the audio path uses to strip it from spoken text.)
+    if (isMarkerOnly(full)) continue;
     const ranges = chunkRanges(full); // merge sub-floor sentences (see chunkRanges)
     if (ranges.length === 0) continue;
 
