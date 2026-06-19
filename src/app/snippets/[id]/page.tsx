@@ -5,6 +5,7 @@ import { renderMarkdownToSafeHtml } from "@/lib/render-markdown";
 import { readingMarkdown } from "@/lib/reading-markdown";
 import { audioVersionForSnippet, audioCacheKey } from "@/lib/audio-cache";
 import { segmentMarkdown } from "@/lib/markdown-segments";
+import { planSegment } from "@/lib/sentence-segmentation";
 import { DEFAULT_VOICE, TTS_MODEL } from "@/lib/tts-config";
 import AppHeader from "@/components/AppHeader";
 import SnippetView from "@/components/SnippetView";
@@ -38,10 +39,20 @@ export default async function SnippetPage({
   // Per-paragraph segments: each rendered (for highlightable display) with its
   // own audio version (?v= hash of that paragraph's spoken text). The segmenter
   // is shared with the TTS route so seg N's ?v= matches the route's cache key.
-  const segments = segmentMarkdown(activeMarkdown).map((s) => ({
-    html: renderMarkdownToSafeHtml(s.raw),
-    audioVersion: audioCacheKey(s.spoken, DEFAULT_VOICE, TTS_MODEL),
-  }));
+  // Each segment also carries its sentence PLAN (computed once here, server-side):
+  // the per-sentence word counts the client uses to place <span data-sentence=k>
+  // and the per-sentence weights for the estimate — the SAME segmentation the
+  // aligner folds by, so spans and aligned timestamps line up 1:1 (sentence-
+  // segmentation.ts). The client never re-segments.
+  const segments = segmentMarkdown(activeMarkdown).map((s) => {
+    const plan = planSegment(s.spoken);
+    return {
+      html: renderMarkdownToSafeHtml(s.raw),
+      audioVersion: audioCacheKey(s.spoken, DEFAULT_VOICE, TTS_MODEL),
+      wordCounts: plan.wordCounts,
+      weights: plan.weights,
+    };
+  });
 
   return (
     <div className="screen">

@@ -16,6 +16,9 @@ const eslintConfig = defineConfig([
     "src/lib/vendor/vo-aac.mjs",
     // Reference/scratch PoC (Python + standalone Node scripts) — not app code, not linted.
     "prototypes/**",
+    // The forced-alignment service is self-contained Python — out of the Node
+    // toolchain entirely (it has its own pytest CI in aligner.yml).
+    "services/**",
   ]),
 ]);
 

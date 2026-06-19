@@ -1,0 +1,165 @@
+"""Orchestration: fetch audio → decode → align → write sidecar. Idempotent.
+
+Shared by the HTTP handler and the `--backfill` CLI. Logs structured JSON to
+stdout (one line per event) — alignment text is loggable, but audio bytes and the
+service key are NEVER logged (spec §6).
+"""
+
+import json
+import sys
+import time
+
+from . import audio as audiolib
+from . import config
+from .align import align_waveform
+from .storage import AlignStorage
+
+
+def _log(event: str, **fields) -> None:
+    print(json.dumps({"event": event, **fields}), flush=True)
+
+
+def _clean_payload(result: dict) -> dict:
+    """The on-disk schema — drop internal timing."""
+    return {
+        "aligner_version": result["aligner_version"],
+        "audio_sec": result["audio_sec"],
+        "sentences": result["sentences"],
+        "words": result["words"],
+        "quality": result["quality"],
+    }
+
+
+def align_key(
+    storage: AlignStorage,
+    audio_key: str,
+    speech_text: str,
+    sentence_offsets: list[int],
+    force: bool = False,
+    snippet_id: str | None = None,
+    seg: int | None = None,
+) -> dict:
+    """Produce (or reuse) the alignment object for one audio key. Returns a summary.
+
+    When `snippet_id`/`seg` are given, also fires the reactive `alignment_ready`
+    row so a client reading that paragraph refetches the moment it lands.
+    """
+    t0 = time.time()
+
+    if not force and storage.alignment_exists(audio_key):
+        _log("align.skip_exists", audio_key=audio_key, version=config.ALIGNER_VERSION)
+        if snippet_id is not None and seg is not None:
+            storage.insert_alignment_ready(snippet_id, seg, audio_key)
+        return {"audio_key": audio_key, "cached": True, "object": config.align_object_key(audio_key)}
+
+    # Persist the inputs first so a later --backfill can recover them verbatim.
+    storage.put_manifest(audio_key, speech_text, sentence_offsets)
+
+    audio_bytes = storage.get_audio(audio_key)
+    source_sec = audiolib.probe_duration_sec(audio_bytes)
+    wav = audiolib.decode_m4a_to_16k_mono(audio_bytes)
+    dur_ok = audiolib.duration_matches(wav, source_sec)
+    if not dur_ok:
+        _log(
+            "align.duration_mismatch",
+            audio_key=audio_key,
+            decoded_sec=round(audiolib.duration_sec(wav), 3),
+            source_sec=round(source_sec, 3) if source_sec else None,
+        )
+
+    result = align_waveform(wav, speech_text, sentence_offsets)
+    payload = _clean_payload(result)
+    obj = storage.put_alignment(audio_key, payload)
+    if snippet_id is not None and seg is not None:
+        storage.insert_alignment_ready(snippet_id, seg, audio_key)
+
+    timing = result["_timing"]
+    rtf = result["audio_sec"] / max(timing["emit_sec"] + timing["align_sec"], 1e-6)
+    _log(
+        "align.done",
+        audio_key=audio_key,
+        object=obj,
+        audio_sec=result["audio_sec"],
+        n_sentences=len(result["sentences"]),
+        n_words=len(result["words"]),
+        quality_ok=result["quality"]["ok"],
+        low_conf_from_index=result["quality"]["low_conf_from_index"],
+        mean_score=result["quality"]["mean_score"],
+        rtf=round(rtf, 2),
+        duration_ok=dur_ok,
+        ms_total=round((time.time() - t0) * 1000),
+    )
+    return {
+        "audio_key": audio_key,
+        "cached": False,
+        "object": obj,
+        "audio_sec": result["audio_sec"],
+        "n_sentences": len(result["sentences"]),
+        "quality": result["quality"],
+    }
+
+
+def backfill(storage: AlignStorage, force: bool = False) -> None:
+    """Align every cached audio key missing an up-to-date alignment.
+
+    NOTE: backfill needs each key's speech_text + sentence_offsets, which it cannot
+    re-derive (Python must not re-segment — spec §8). It reads a sidecar manifest
+    `{key}.align.src.json` ({speech_text, sentence_offsets}) written by the app's
+    eager-warm path, so backfill is self-describing. Keys without a manifest are
+    skipped (logged) — they get aligned on their next play via the read-through.
+    """
+    keys = storage.list_audio_keys()
+    _log("backfill.start", n_keys=len(keys), force=force)
+    aligned = skipped = failed = 0
+    for key in keys:
+        try:
+            if not force and storage.alignment_exists(key):
+                skipped += 1
+                continue
+            manifest = _read_manifest(storage, key)
+            if manifest is None:
+                _log("backfill.no_manifest", audio_key=key)
+                skipped += 1
+                continue
+            align_key(storage, key, manifest["speech_text"], manifest["sentence_offsets"], force=force)
+            aligned += 1
+        except Exception as e:  # noqa: BLE001 — backfill must not abort on one key
+            failed += 1
+            _log("backfill.failed", audio_key=key, error=str(e)[:200])
+    _log("backfill.done", aligned=aligned, skipped=skipped, failed=failed)
+
+
+def _read_manifest(storage: AlignStorage, audio_key: str) -> dict | None:
+    import httpx
+
+    url = storage._object_url(f"{audio_key}.align.src.json")  # noqa: SLF001 — internal helper
+    try:
+        r = storage._client.get(url, headers=storage._headers())  # noqa: SLF001
+        if r.status_code != 200:
+            return None
+        m = r.json()
+        if "speech_text" in m and "sentence_offsets" in m:
+            return m
+        return None
+    except (httpx.HTTPError, ValueError):
+        return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(description="Forced-alignment backfill / one-off align")
+    ap.add_argument("--backfill", action="store_true", help="align all cached audio keys missing alignment")
+    ap.add_argument("--force", action="store_true", help="re-align even if an alignment exists")
+    args = ap.parse_args(argv)
+
+    storage = AlignStorage()
+    if args.backfill:
+        backfill(storage, force=args.force)
+        return 0
+    print("nothing to do (pass --backfill)", file=sys.stderr)
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

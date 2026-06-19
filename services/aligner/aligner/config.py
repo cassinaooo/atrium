@@ -1,0 +1,63 @@
+"""Measured constants for the forced-alignment service.
+
+Every value here is grounded in the PoC (see ALIGNMENT_SERVICE_SPEC.md §0/§23).
+Do not "tune" these without re-running the bench — they are evidence, not taste.
+"""
+
+# Bumping this invalidates every cached alignment object (the cache key embeds it
+# as `{key}.align.v{ALIGNER_VERSION}.json`). Bump when the model, normalization,
+# or output schema changes in a way that should re-align existing audio.
+ALIGNER_VERSION = 1
+
+# MIT-licensed English model (NOT MMS_FA — that is CC-BY-NC). Same algorithm
+# (torchaudio.functional.forced_align), equivalent English accuracy, faster +
+# smaller. See FEASIBILITY_REPORT.md "License (decisive)".
+MODEL_PIPELINE = "WAV2VEC2_ASR_BASE_960H"
+
+# The aligner operates at 16 kHz mono — what wav2vec2 was trained on.
+SAMPLE_RATE = 16000
+
+# wav2vec2 emits one frame per 320 input samples = 20 ms @ 16 kHz. Used to turn
+# frame indices into seconds and to size streaming windows.
+FRAME_SAMPLES = 320
+FRAME_MS = 20
+
+# --- Streaming constants (Phase 2 producer; proven here in Phase 1 tests) ------
+# Frame-aligned chunked emission needs this much context overlap to match a full
+# pass exactly (poc23.py: 0 ms degrades, 100 ms suffices).
+CHUNK_OVERLAP_MS = 100
+# Online CTC Viterbi commits each token at this fixed lag; at 200 ms (10 frames)
+# committed times equal offline forced_align exactly (poc3.py: 0/2100 mismatch).
+COMMIT_LAG_MS = 200
+COMMIT_LAG_FRAMES = COMMIT_LAG_MS // FRAME_MS  # 10
+
+# --- Confidence gate (TTS audio≠text / tail-truncation detector) ---------------
+# Per-word alignment score below this is "bad" (good audio ≈ 0.96, audio≠text ≈
+# 0.01). A trailing run of bad words flags TTS tail-truncation.
+CONFIDENCE_FLOOR = 0.5
+# A trailing low-confidence run at least this long (sentences) trips the gate.
+LOW_CONF_RUN = 1
+# If the aligned span covers less than this fraction of the audio, the transcript
+# and audio disagree on length → flag.
+MIN_SPAN_COVERAGE = 0.6
+
+# --- Blow-up / hard caps (spec §5) ---------------------------------------------
+# Per-paragraph scope keeps these comfortable; they are a backstop, not a target.
+MAX_AUDIO_SECONDS = 180.0  # refuse a single request longer than this
+MAX_WORDS = 4000
+
+# Decode duration must match the source within this (AAC priming pad ≈ 8 ms).
+DURATION_TOLERANCE_S = 0.010
+
+# Storage bucket — alignment lives beside the audio it describes.
+BUCKET = "snippet-audio"
+
+
+def align_object_key(audio_key: str, version: int = ALIGNER_VERSION) -> str:
+    """Storage object path for an audio key's alignment, version-pinned."""
+    return f"{audio_key}.align.v{version}.json"
+
+
+def frame_to_sec(frame: float, ratio: float) -> float:
+    """Emission frame index -> seconds, given samples-per-frame `ratio`."""
+    return frame * ratio / SAMPLE_RATE

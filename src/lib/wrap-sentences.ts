@@ -1,161 +1,116 @@
-import { chunkRanges, spokenWeight, estimateSeconds } from "./sentence-split";
-
-// Wrap each sentence of a rendered paragraph in a <span data-sentence="k"> so the
-// active sentence can be highlighted (and dimmed siblings) without re-rendering
-// the server HTML. Browser-only: uses the DOM globals (document/TreeWalker), NOT
-// the jsdom package — so it stays clear of the no-jsdom-in-src rule and runs only
-// in the client (and jsdom-env unit tests). Returns per-sentence weights aligned
-// 1:1 with the spans (and with sentence-split's activeSentence).
+// Apply a server-computed sentence partition to a rendered paragraph: wrap each
+// sentence's words in <span data-sentence="k"> so the active sentence can be
+// highlighted (and siblings dimmed) without re-rendering the server HTML.
+//
+// The PARTITION is decided ONCE, server-side, by `planSegment` (sentence-
+// segmentation.ts) and handed in as per-sentence WORD COUNTS — so the spans and
+// the forced-alignment offsets come from the same source and can't drift, and this
+// module never re-segments. Word counts are substrate-independent: we walk the
+// rendered DOM's words in document order and cut at the cumulative counts, so block
+// boundaries and tiny-block folds (already baked into the counts) fall out for free
+// without mapping char offsets between the spoken text and the DOM.
+//
+// Browser-only: uses the DOM globals (DOMParser/TreeWalker), NOT the jsdom package,
+// so it stays clear of the no-jsdom-in-src rule and runs in the client (and
+// jsdom-env unit tests).
 
 const SENTENCE_CLASS = "ssh-sentence";
 const WRAPPED_ATTR = "data-ssh-wrapped";
 
-// A leaf block this short (estimated spoken seconds) is too brief to be its own
-// seekable/highlightable sentence — a footnote ref ("[5]" ≈ 0.5s), a stray marker,
-// a one-word line. Instead of minting a phantom seek stop (the off-by-one), it folds
-// into the PREVIOUS sentence. Purely size-based (no footnote pattern-matching); well
-// below the ~10s sentence floor so genuine short list items / headings keep their
-// own index. Only bites in MULTI-block segments — a standalone short paragraph/
-// heading is the first (only) block, so there's nothing to fold it into.
-const TINY_BLOCK_SECONDS = 3;
-
-// Block-level leaves whose inline text we segment. Sentences never cross one of
-// these (so a list item / heading is its own sentence stream).
-const BLOCK_SELECTOR = "p,li,blockquote,h1,h2,h3,h4,h5,h6,dd,dt,figcaption,td,th";
-
-// String form: parse rendered paragraph HTML, wrap its sentences, and return the
-// wrapped HTML + weights. SnippetView renders this wrapped HTML directly (so the
-// spans live in React's managed tree and survive re-renders) and feeds the
-// weights to useSpokenScroll. Browser/jsdom only (DOMParser).
-export function wrapSentencesHtml(html: string): { html: string; weights: number[] } {
+// String form: parse rendered paragraph HTML, wrap its sentences per `wordCounts`,
+// and return the wrapped HTML. SnippetView renders this directly (so the spans live
+// in React's managed tree and survive re-renders). Browser/jsdom only (DOMParser).
+export function wrapSentencesHtml(html: string, wordCounts: number[]): { html: string } {
   const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
   const root = doc.body.firstElementChild as HTMLElement | null;
-  if (!root) return { html, weights: [] };
-  const weights = wrapSentencesInElement(root);
-  return { html: root.innerHTML, weights };
+  if (!root) return { html };
+  wrapSentencesByCounts(root, wordCounts);
+  return { html: root.innerHTML };
 }
 
-export function wrapSentencesInElement(root: HTMLElement): number[] {
-  // Idempotent: re-derive weights from existing spans instead of double-wrapping.
-  if (root.hasAttribute(WRAPPED_ATTR)) {
-    return readWeights(root);
+export function wrapSentencesByCounts(root: HTMLElement, wordCounts: number[]): void {
+  // Idempotent: a React re-render may re-run this on already-wrapped HTML.
+  if (root.hasAttribute(WRAPPED_ATTR)) return;
+  if (!wordCounts.length) {
+    root.setAttribute(WRAPPED_ATTR, "1");
+    return;
   }
 
-  const blocks = collectBlocks(root);
-  const weights: number[] = [];
-  let globalIndex = 0;
-  let lastIndex = -1; // last assigned sentence index, for folding a tiny block into
+  // Cumulative word-index bounds → the sentence a given global word belongs to.
+  const bounds: number[] = [];
+  let acc = 0;
+  for (const c of wordCounts) {
+    acc += c;
+    bounds.push(acc);
+  }
+  const total = acc;
+  const sentenceOf = (wi: number): number => {
+    const w = Math.min(wi, total - 1);
+    for (let k = 0; k < bounds.length; k++) if (w < bounds[k]) return k;
+    return bounds.length - 1;
+  };
 
-  for (const block of blocks) {
-    const full = block.textContent ?? "";
-    if (!full.trim()) continue;
+  // Snapshot text nodes before mutating (we replace them as we go).
+  const textNodes: Text[] = [];
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  let node: Node | null;
+  while ((node = walker.nextNode())) textNodes.push(node as Text);
 
-    let indexed: { start: number; end: number; text: string; gi: number }[];
-    if (estimateSeconds(full) < TINY_BLOCK_SECONDS && lastIndex >= 0) {
-      // Too short to be its own sentence (see TINY_BLOCK_SECONDS) and there's a
-      // previous sentence to fold into: the WHOLE block joins that sentence's index
-      // (its spans highlight with it; its weight adds to it). No phantom seek stop,
-      // no off-by-one — and generic, so any tiny block (footnote, stray glyph) is
-      // handled the same way without pattern-matching.
-      indexed = [{ start: 0, end: full.length, text: full, gi: lastIndex }];
-      weights[lastIndex] += spokenWeight(full);
-    } else {
-      const ranges = chunkRanges(full); // merge sub-floor sentences (see chunkRanges)
-      if (ranges.length === 0) continue;
-      // Snapshot global index + weight for each range before mutating the DOM.
-      indexed = ranges.map((r) => {
-        const gi = globalIndex++;
-        weights.push(spokenWeight(r.text));
-        lastIndex = gi;
-        return { ...r, gi };
-      });
-    }
+  let wi = 0; // global word cursor across the whole segment, in document order
+  for (const textNode of textNodes) {
+    const value = textNode.nodeValue ?? "";
+    const tokens = value.match(/\S+|\s+/g);
+    if (!tokens) continue;
 
-    // Collect text nodes with their absolute offset within the block's text.
-    const nodes: { node: Text; start: number; end: number }[] = [];
-    const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
-    let offset = 0;
-    let n: Node | null;
-    while ((n = walker.nextNode())) {
-      const text = n as Text;
-      const len = text.nodeValue?.length ?? 0;
-      nodes.push({ node: text, start: offset, end: offset + len });
-      offset += len;
-    }
-
-    // Replace each text node with sentence-sliced spans. Offsets were computed
-    // before any mutation and each node is replaced independently, so they stay
-    // valid throughout.
-    for (const { node, start, end } of nodes) {
-      const overlaps = indexed.filter((r) => r.start < end && r.end > start);
-      if (overlaps.length === 0) continue;
-      const value = node.nodeValue ?? "";
-      const frag = document.createDocumentFragment();
-      for (const r of overlaps) {
-        const absStart = Math.max(r.start, start);
-        const absEnd = Math.min(r.end, end);
-        const piece = value.slice(absStart - start, absEnd - start);
-        if (!piece) continue;
-
-        // Keep the sentence's OUTER whitespace out of the highlighted span so the
-        // amber tint ends at the last visible glyph and never bleeds across the
-        // inter-sentence gap. Peel leading space only on the piece that holds the
-        // range start, trailing space only on the piece that holds the range end;
-        // emit the peeled whitespace as a bare text node so no character is lost.
-        let lead = "";
-        let core = piece;
-        if (absStart === r.start) {
-          const m = /^\s+/.exec(core);
-          if (m) {
-            lead = m[0];
-            core = core.slice(lead.length);
-          }
-        }
-        let trail = "";
-        if (absEnd === r.end) {
-          const m = /\s+$/.exec(core);
-          if (m) {
-            trail = m[0];
-            core = core.slice(0, core.length - trail.length);
-          }
-        }
-
-        if (lead) frag.appendChild(document.createTextNode(lead));
-        if (core) {
-          const span = document.createElement("span");
-          span.setAttribute("data-sentence", String(r.gi));
-          span.className = SENTENCE_CLASS;
-          span.textContent = core;
-          frag.appendChild(span);
-        }
-        if (trail) frag.appendChild(document.createTextNode(trail));
+    const frag = document.createDocumentFragment();
+    // Accumulate a maximal run of same-sentence content (incl. its internal
+    // whitespace) within this text node, then emit it as ONE span with the OUTER
+    // whitespace peeled — so the highlight tint stops at the last glyph and the
+    // inter-sentence gap stays a bare text node (no char is ever dropped).
+    let runIndex: number | null = null;
+    let runText = "";
+    const flush = () => {
+      if (runIndex == null) return;
+      const lead = /^\s+/.exec(runText)?.[0] ?? "";
+      const afterLead = runText.slice(lead.length);
+      const trail = /\s+$/.exec(afterLead)?.[0] ?? "";
+      const core = afterLead.slice(0, afterLead.length - trail.length);
+      if (lead) frag.appendChild(document.createTextNode(lead));
+      if (core) {
+        const span = document.createElement("span");
+        span.setAttribute("data-sentence", String(runIndex));
+        span.className = SENTENCE_CLASS;
+        span.textContent = core;
+        frag.appendChild(span);
       }
-      node.parentNode?.replaceChild(frag, node);
+      if (trail) frag.appendChild(document.createTextNode(trail));
+      runIndex = null;
+      runText = "";
+    };
+
+    for (const tok of tokens) {
+      if (!/\S/.test(tok)) {
+        // Whitespace: internal to the current run, or (if no run yet) a bare gap.
+        if (runIndex == null) frag.appendChild(document.createTextNode(tok));
+        else runText += tok;
+        continue;
+      }
+      const k = total > 0 ? sentenceOf(wi) : 0;
+      wi++;
+      if (runIndex == null) {
+        runIndex = k;
+        runText = tok;
+      } else if (k === runIndex) {
+        runText += tok;
+      } else {
+        flush();
+        runIndex = k;
+        runText = tok;
+      }
     }
+    flush();
+    textNode.parentNode?.replaceChild(frag, textNode);
   }
 
   root.setAttribute(WRAPPED_ATTR, "1");
-  return weights;
-}
-
-function collectBlocks(root: HTMLElement): HTMLElement[] {
-  const found = Array.from(root.querySelectorAll<HTMLElement>(BLOCK_SELECTOR)).filter(
-    // Leaf blocks only — skip a block that itself contains another block (e.g. a
-    // blockquote wrapping <p>); the inner one is segmented instead.
-    (el) => !el.querySelector(BLOCK_SELECTOR)
-  );
-  return found.length ? found : [root];
-}
-
-function readWeights(root: HTMLElement): number[] {
-  // Accumulate each sentence's full TEXT (a sentence may span multiple spans), then
-  // weight by SPOKEN length so the re-derived weights match the freshly-wrapped ones.
-  const byIndex = new Map<number, string>();
-  for (const span of root.querySelectorAll<HTMLElement>("[data-sentence]")) {
-    const gi = Number(span.getAttribute("data-sentence"));
-    byIndex.set(gi, (byIndex.get(gi) ?? "") + (span.textContent ?? ""));
-  }
-  return [...byIndex.keys()]
-    .sort((a, b) => a - b)
-    .map((gi) => spokenWeight(byIndex.get(gi) ?? ""));
 }

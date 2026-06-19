@@ -6,6 +6,9 @@ import { audioCacheKey, getCachedAudio, putCachedAudio, spokenTextForSnippet } f
 import { readingMarkdown } from "@/lib/reading-markdown";
 import { bufferedAudioResponse, wantsBufferedAudio, streamAudioHeaders } from "@/lib/tts-http";
 import { segmentMarkdown } from "@/lib/markdown-segments";
+import { planSegment } from "@/lib/sentence-segmentation";
+import { requestAlign } from "@/lib/aligner-client";
+import { isAlignmentEnabled } from "@/lib/alignment-flag";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
 
@@ -46,6 +49,7 @@ export const GET = withLogging(async (req, ctx) => {
   // reading-markdown.ts). Otherwise speak the whole snippet (override-aware).
   const segParam = new URL(req.url).searchParams.get("seg");
   let text: string;
+  let segIndex: number | null = null;
   if (segParam !== null) {
     const i = Number(segParam);
     const segments = segmentMarkdown(readingMarkdown(snippet));
@@ -53,6 +57,7 @@ export const GET = withLogging(async (req, ctx) => {
       return NextResponse.json({ error: "No such segment" }, { status: 400 });
     }
     text = segments[i].spoken;
+    segIndex = i;
   } else {
     text = spokenTextForSnippet(snippet);
   }
@@ -65,6 +70,21 @@ export const GET = withLogging(async (req, ctx) => {
   try {
     const key = audioCacheKey(text, DEFAULT_VOICE, TTS_MODEL);
 
+    // Eager-warm forced alignment for this paragraph: once the audio exists, fire
+    // a non-blocking align request so a cold synth warms alignment too (spec §3e)
+    // — no second visit needed. Per-paragraph only, and only when the feature is
+    // on. Best-effort; never affects the audio response.
+    const warmAlign = () => {
+      if (!isAlignmentEnabled() || segIndex === null) return;
+      void requestAlign({
+        audio_key: key,
+        speech_text: text,
+        sentence_offsets: planSegment(text).offsets,
+        snippet_id: id,
+        seg: segIndex,
+      });
+    };
+
     // Cache hit: serve the stored fMP4 buffered (no Gemini), Range-aware.
     const cached = await getCachedAudio(key);
     const tCacheGet = performance.now();
@@ -76,6 +96,9 @@ export const GET = withLogging(async (req, ctx) => {
         ms_cache_get: Math.round(tCacheGet - tText),
         ms_total: Math.round(performance.now() - t0),
       });
+      // Audio is cached but its alignment might not be (e.g. pre-feature cache, or
+      // a version bump) — warm it so the next read is a hit.
+      warmAlign();
       return bufferedAudioResponse(cached, req);
     }
 
@@ -90,6 +113,7 @@ export const GET = withLogging(async (req, ctx) => {
         cached: false, streamed: false, buffered: true,
         ms_db: Math.round(tDb - tAuth), ms_total: Math.round(performance.now() - t0),
       });
+      warmAlign();
       return bufferedAudioResponse(audio, req);
     }
 
@@ -102,6 +126,7 @@ export const GET = withLogging(async (req, ctx) => {
       marks,
       onComplete: async (audio) => {
         await putCachedAudio(key, audio); // within the stream lifecycle -> lands before freeze
+        warmAlign(); // warm alignment off the same fresh audio
         logger.info("snippet.tts", {
           id, chars: text.length, bytes: audio.length, voice: DEFAULT_VOICE,
           cached: false, streamed: true,

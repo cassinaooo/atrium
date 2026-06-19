@@ -1,0 +1,59 @@
+import { GoogleAuth, type IdTokenClient } from "google-auth-library";
+import { logger } from "./logger";
+
+// Server-only: fires a NON-BLOCKING align request to the Cloud Run aligner with a
+// Google ID token (spec §2.4). Cloud Run is deployed --no-allow-unauthenticated;
+// Vercel runs as the runtime SA which holds run.invoker, so an ID token minted for
+// the service's audience is accepted. No shared secret.
+//
+// Pulls google-auth-library, so keep it out of any client-reachable import chain
+// (only the TTS route's onComplete + the align read-through route call it).
+
+export interface AlignRequestBody {
+  audio_key: string;
+  speech_text: string;
+  sentence_offsets: number[];
+  snippet_id?: string;
+  seg?: number;
+}
+
+let cachedClient: { base: string; client: IdTokenClient } | undefined;
+
+async function idClientFor(base: string): Promise<IdTokenClient> {
+  if (cachedClient && cachedClient.base === base) return cachedClient.client;
+  const raw = process.env.GOOGLE_APPLICATION_CREDENTIALS_JSON;
+  const auth = raw && raw.trim() ? new GoogleAuth({ credentials: JSON.parse(raw) }) : new GoogleAuth();
+  const client = await auth.getIdTokenClient(base);
+  cachedClient = { base, client };
+  return client;
+}
+
+// Fire-and-forget: requests alignment for an audio key. Resolves quickly (short
+// timeout) and NEVER throws — alignment is an upgrade, never on the critical path.
+// No-op (returns false) when ALIGNER_URL isn't configured (feature off / not yet
+// bootstrapped), so nothing breaks before the service exists.
+export async function requestAlign(body: AlignRequestBody): Promise<boolean> {
+  const base = process.env.ALIGNER_URL?.replace(/\/$/, "");
+  if (!base) return false;
+  try {
+    const client = await idClientFor(base);
+    await client.request({
+      url: `${base}/align`,
+      method: "POST",
+      data: body,
+      // Don't wait for the (multi-second) alignment to finish — we just need the
+      // job enqueued; the result lands in Storage + fires alignment_ready.
+      timeout: 4000,
+      headers: { "content-type": "application/json" },
+    });
+    return true;
+  } catch (err) {
+    // A timeout is EXPECTED (the work outlives the request) and harmless; only log
+    // genuine wiring errors at warn.
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!/timeout|aborted|ECONNABORTED/i.test(msg)) {
+      logger.warn("align.request_failed", { error: msg });
+    }
+    return false;
+  }
+}
