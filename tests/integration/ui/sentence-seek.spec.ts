@@ -32,7 +32,7 @@ const TWO_PARTS =
   "\n\n" +
   [
     "Now the second paragraph begins in earnest, picking up the thread with another lengthy sentence whose only real job here is to be long enough to remain its own distinct chunk after segmentation.",
-    "It carries on with a further roomy sentence, piling on plenty of detail about the characters and their surroundings so that the estimated spoken duration sits comfortably above the ten second floor.",
+    "It carries on with a further roomy sentence, piling on plenty of detail about the characters and their surroundings so that the estimated spoken duration sits comfortably above the minimum chunk floor.",
     "And here at last is its final sentence, deliberately placed at the very end so that a tap on the closing line lands somewhere unmistakably far from the paragraph's beginning.",
   ].join(" ");
 
