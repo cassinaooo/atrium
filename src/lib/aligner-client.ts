@@ -34,7 +34,11 @@ async function idClientFor(base: string): Promise<IdTokenClient> {
 // bootstrapped), so nothing breaks before the service exists.
 export async function requestAlign(body: AlignRequestBody): Promise<boolean> {
   const base = process.env.ALIGNER_URL?.replace(/\/$/, "");
-  if (!base) return false;
+  if (!base) {
+    logger.info("align.request_skipped", { reason: "no_aligner_url", seg: body.seg ?? null });
+    return false;
+  }
+  const t0 = performance.now();
   try {
     const client = await idClientFor(base);
     await client.request({
@@ -46,13 +50,26 @@ export async function requestAlign(body: AlignRequestBody): Promise<boolean> {
       timeout: 4000,
       headers: { "content-type": "application/json" },
     });
+    logger.info("align.requested", {
+      audio_key: body.audio_key,
+      seg: body.seg ?? null,
+      n_sentences: body.sentence_offsets.length,
+      ms: Math.round(performance.now() - t0),
+    });
     return true;
   } catch (err) {
-    // A timeout is EXPECTED (the work outlives the request) and harmless; only log
-    // genuine wiring errors at warn.
+    // A timeout is EXPECTED — the alignment outlives the 4s wait — so it means the
+    // job was dispatched and is processing (the result lands in Storage + fires
+    // alignment_ready). Log it at info for visibility; genuine wiring errors warn.
     const msg = err instanceof Error ? err.message : String(err);
-    if (!/timeout|aborted|ECONNABORTED/i.test(msg)) {
-      logger.warn("align.request_failed", { error: msg });
+    if (/timeout|aborted|ECONNABORTED/i.test(msg)) {
+      logger.info("align.request_dispatched", {
+        audio_key: body.audio_key,
+        seg: body.seg ?? null,
+        ms: Math.round(performance.now() - t0),
+      });
+    } else {
+      logger.warn("align.request_failed", { error: msg, seg: body.seg ?? null });
     }
     return false;
   }

@@ -73,6 +73,18 @@ export type TelemetryEvent =
   // Scrubber gesture lifecycle (phase=touch|drag|release in props/info), with the
   // sentence under the seeker — so a drag-seek is replayable like a text tap.
   | "seek.scrub"
+  // Forced-alignment upgrade lifecycle (full visibility into estimate→real). All
+  // props are indices/counts/timings/quality — NO transcript text. `align.applied`
+  // is the one that matters most: did the active paragraph actually upgrade to real
+  // timestamps (mode=aligned), partially (partial, low-conf tail), or stay on the
+  // estimate (estimate)? `align.fetch`/`hit`/`miss`/`exhausted` trace the fetch +
+  // bounded-retry, `align.realtime` a Realtime nudge.
+  | "align.fetch"
+  | "align.hit"
+  | "align.miss"
+  | "align.exhausted"
+  | "align.realtime"
+  | "align.applied"
   // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
   | "app.launched"
   | "app.installed"
