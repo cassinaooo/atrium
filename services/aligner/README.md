@@ -34,8 +34,12 @@ the bad span.
   calls with a Google ID token (the runtime SA holds `run.invoker`). No shared
   secret; the app verifies nothing — Cloud Run's front end already did.
 - **Supabase:** `SUPABASE_URL` + `SUPABASE_SERVICE_KEY` from env (operator loads
-  the key into Secret Manager → Cloud Run). **Never logged**; audio bytes are
-  never logged either.
+  the key into Secret Manager → Cloud Run). The key is **never logged**; audio
+  bytes are never logged either.
+- **Telemetry:** `SENTRY_DSN` (+ `SENTRY_ENVIRONMENT`, default `production`) opt in
+  to Sentry errors + structured logs (`telemetry.py`), tagged `service=aligner`.
+  No DSN ⇒ pure stdout JSON logs (still in Cloud Run logs). PII (transcript text in
+  the `align.done` preview) is logged for now and will be pruned post-MVP.
 
 ## Local development
 
