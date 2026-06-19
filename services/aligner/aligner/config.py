@@ -46,9 +46,6 @@ MIN_SPAN_COVERAGE = 0.6
 MAX_AUDIO_SECONDS = 180.0  # refuse a single request longer than this
 MAX_WORDS = 4000
 
-# Decode duration must match the source within this (AAC priming pad ≈ 8 ms).
-DURATION_TOLERANCE_S = 0.010
-
 # Storage bucket — alignment lives beside the audio it describes.
 BUCKET = "snippet-audio"
 
