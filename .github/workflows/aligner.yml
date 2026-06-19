@@ -168,13 +168,36 @@ jobs:
             --format=json | jq -r --arg t "${{ steps.tag.outputs.tag }}" '.status.traffic[] | select(.tag==$t) | .url' | head -1)"
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "Tagged preview URL: $URL"
+
+      # Auto-wire: set a BRANCH-SCOPED Vercel `ALIGNER_URL` for this PR's branch, so
+      # the branch's preview deploys hit ITS aligner revision automatically. Prod and
+      # every other preview keep the terraform-wired live URL (a branch-scoped env var
+      # overrides the environment-level one only for that branch). Removed on PR close
+      # by aligner-cleanup.yml. Vercel snapshots env vars at build time, so it takes
+      # effect on the branch's NEXT preview build (the tag URL is stable across pushes).
+      - name: Wire branch preview → this aligner revision
+        if: github.event_name == 'pull_request' && steps.deploy.outputs.url != ''
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          BRANCH: ${{ github.head_ref }}
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          curl -fsS -X POST \
+            "https://api.vercel.com/v10/projects/${VERCEL_PROJECT_ID}/env?teamId=${VERCEL_ORG_ID}&upsert=true" \
+            -H "Authorization: Bearer ${VERCEL_TOKEN}" -H "Content-Type: application/json" \
+            -d "{\"key\":\"ALIGNER_URL\",\"value\":\"${URL}\",\"type\":\"encrypted\",\"target\":[\"preview\"],\"gitBranch\":\"${BRANCH}\"}" \
+            >/dev/null
+          echo "branch-scoped ALIGNER_URL set for '${BRANCH}' → ${URL}"
+
       - name: Comment the preview URL on the PR
         if: github.event_name == 'pull_request' && steps.deploy.outputs.url != ''
         uses: actions/github-script@v7
         with:
           script: |
             const url = '${{ steps.deploy.outputs.url }}';
-            const body = `🧩 **Aligner preview revision deployed** (no traffic)\n\n\`${url}\`\n\nSet a Vercel preview's \`ALIGNER_URL\` to this to exercise the branch's aligner code. It's IAM-gated, so only the app (runtime SA) can call it.`;
+            const body = `🧩 **Aligner preview revision deployed** (no traffic) and wired to this branch.\n\n\`${url}\`\n\nThis branch's preview deploys now point at it automatically (a branch-scoped \`ALIGNER_URL\`); it takes effect on your **next push** to the branch (Vercel snapshots env at build). Prod and other previews are unaffected. Removed automatically when the PR closes.`;
             await github.rest.issues.createComment({
               issue_number: context.issue.number, owner: context.repo.owner, repo: context.repo.repo, body,
             });
