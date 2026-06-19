@@ -54,13 +54,30 @@ def init_telemetry() -> bool:
 
 
 def log(event: str, **fields) -> None:
-    """Structured event → stdout (always) + Sentry structured log (if enabled)."""
+    """Structured event → stdout (always) + Sentry structured log (if enabled).
+
+    stdout carries the FULL payload (incl. None + nested structures). Sentry log
+    ATTRIBUTES must be primitives, so we sanitize for the Sentry call only: drop
+    None (an absent attribute reads cleaner than a "null"), and JSON-stringify
+    anything non-primitive (e.g. the `preview` list). Without this, a single
+    non-primitive/None kwarg makes the whole event's attributes non-queryable.
+    """
     print(json.dumps({"event": event, **fields}, default=str), flush=True)
     if _enabled and _sentry_logger is not None:
         try:
-            _sentry_logger.info(event, **fields)
+            _sentry_logger.info(event, **_sentry_attrs(fields))
         except Exception:  # pragma: no cover
             pass
+
+
+def _sentry_attrs(fields: dict) -> dict:
+    """Coerce fields to primitive, queryable Sentry log attributes."""
+    out = {}
+    for k, v in fields.items():
+        if v is None:
+            continue
+        out[k] = v if isinstance(v, (str, int, float, bool)) else json.dumps(v, default=str)
+    return out
 
 
 def capture(error: BaseException, **context) -> None:

@@ -67,11 +67,14 @@ def align_key(
     wav = audiolib.decode_m4a_to_16k_mono(audio_bytes)
     dur_ok = audiolib.duration_matches(wav, source_sec)
     if not dur_ok:
+        decoded_sec = audiolib.duration_sec(wav)
         _log(
             "align.duration_mismatch",
             audio_key=audio_key,
-            decoded_sec=round(audiolib.duration_sec(wav), 3),
+            decoded_sec=round(decoded_sec, 3),
             source_sec=round(source_sec, 3) if source_sec else None,
+            delta_ms=round(abs(decoded_sec - source_sec) * 1000, 1) if source_sec else None,
+            tolerance_ms=round(config.DURATION_TOLERANCE_S * 1000, 1),
         )
 
     result = align_waveform(wav, speech_text, sentence_offsets)
