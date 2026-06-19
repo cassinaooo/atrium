@@ -11,6 +11,7 @@ WORKDIR /app
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     ALIGNER_THREADS=4 \
+    PYTHONPATH=/app \
     TORCH_HOME=/app/.torch
 
 # Torch first (CPU wheel index), then the rest from PyPI — layered so a dep bump
