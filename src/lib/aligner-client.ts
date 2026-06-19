@@ -65,8 +65,11 @@ export async function requestAlign(body: AlignRequestBody): Promise<boolean> {
       method: "POST",
       data: body,
       // Don't wait for the (multi-second) alignment to finish — we just need the
-      // job enqueued; the result lands in Storage + fires alignment_ready.
+      // job enqueued; the result lands in Storage + fires alignment_ready. The
+      // gaxios `timeout` alone wasn't bounding the wait in prod (observed 4–28s,
+      // likely retries), so also hard-cap with an AbortSignal.
       timeout: 4000,
+      signal: AbortSignal.timeout(4000),
       headers: {
         "content-type": "application/json",
         // Forward the active Sentry trace so the aligner's FastAPI integration
