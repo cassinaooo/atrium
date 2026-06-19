@@ -1,8 +1,10 @@
 """Supabase Storage access for the aligner (httpx REST — no supabase-py).
 
 Reads the generated audio (`{key}.m4a`) and writes the alignment sidecar
-(`{key}.align.v{V}.json`) in the SAME `snippet-audio` bucket the app's audio cache
-uses, so alignment is content-addressed exactly like the audio. The service key is
+(`{key}.align.v{V}.{offsets_tag}.json`) in the SAME `snippet-audio` bucket the app's
+audio cache uses, so alignment is content-addressed on the audio AND the sentence
+partition that produced its folding (a re-chunk busts only the alignment, not the
+audio — see config.offsets_tag). The service key is
 read from env at runtime (loaded by the operator into Secret Manager → Cloud Run);
 it is NEVER logged and audio bytes are NEVER logged (spec §6).
 """

@@ -22,7 +22,9 @@ deliberately OUT of the Node toolchain** (no package.json/eslint/tsc/playwright 
 existing audio keys (uses the `{key}.align.src.json` manifest written on first
 align, so it never re-segments).
 
-Output schema (`{key}.align.v1.json`): `{ aligner_version, audio_sec, sentences:
+Output schema (`{key}.align.v{V}.{offsets_tag}.json` — pinned to the aligner version
+AND the sentence partition, so a re-chunk re-aligns; see config.offsets_tag): `{
+aligner_version, audio_sec, sentences:
 [{i,start,end,score}], words:[{w,start,end,score}], quality:{ok,
 low_conf_from_index, mean_score, span_coverage} }`. The confidence gate flags
 TTS tail-truncation (audio ≠ text) so the client falls back to the estimate for
