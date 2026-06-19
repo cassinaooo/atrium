@@ -15,7 +15,11 @@ locals {
   aligner_repo_id  = "aligner"
 }
 
-# Artifact Registry repo for the image (CI builds → pushes here).
+# Artifact Registry repo for the image (CI builds → pushes here). Every deploy
+# (live + tagged previews) pushes a :${SHA} image, so a cleanup policy keeps the
+# repo from growing forever: keep the most-recent images, delete the rest once
+# they age out. keep_count is evaluated first, so the live/recent images are always
+# protected regardless of age.
 resource "google_artifact_registry_repository" "aligner" {
   count         = local.aligner_enabled
   location      = var.aligner_region
@@ -23,6 +27,24 @@ resource "google_artifact_registry_repository" "aligner" {
   format        = "DOCKER"
   description   = "Forced-alignment service images"
   project       = var.gcp_project_id
+
+  cleanup_policy_dry_run = false
+
+  cleanup_policies {
+    id     = "keep-recent"
+    action = "KEEP"
+    most_recent_versions {
+      keep_count = 10
+    }
+  }
+
+  cleanup_policies {
+    id     = "delete-old"
+    action = "DELETE"
+    condition {
+      older_than = "2592000s" # 30 days
+    }
+  }
 }
 
 # The Supabase SERVICE key the aligner reads at runtime. The operator creates the
