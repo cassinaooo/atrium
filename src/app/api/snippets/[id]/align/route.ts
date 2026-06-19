@@ -4,8 +4,7 @@ import { getSnippet } from "@/lib/snippets-db";
 import { DEFAULT_VOICE, TTS_MODEL } from "@/lib/tts-config";
 import { audioCacheKey } from "@/lib/audio-cache";
 import { readingMarkdown } from "@/lib/reading-markdown";
-import { segmentMarkdown } from "@/lib/markdown-segments";
-import { planSegment } from "@/lib/sentence-segmentation";
+import { planReading } from "@/lib/plan-reading";
 import { getStoredAlignment } from "@/lib/alignment";
 import { requestAlign } from "@/lib/aligner-client";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
@@ -36,8 +35,8 @@ export const GET = withLogging(async (req, ctx) => {
 
   const segParam = new URL(req.url).searchParams.get("seg");
   const seg = Number(segParam);
-  // Alignment is per-paragraph only (spec §5); a segment index is required.
-  const segments = segmentMarkdown(readingMarkdown(snippet));
+  // Alignment is per-segment only (spec §5); a segment index is required.
+  const segments = planReading(readingMarkdown(snippet));
   if (segParam === null || !Number.isInteger(seg) || seg < 0 || seg >= segments.length) {
     return NextResponse.json({ error: "No such segment" }, { status: 400 });
   }
@@ -66,7 +65,7 @@ export const GET = withLogging(async (req, ctx) => {
   // Miss: enqueue alignment (best-effort, non-blocking) only when enabled, then
   // tell the client "not yet" so it stays on the estimate and refetches later.
   if (isAlignmentEnabled()) {
-    const offsets = planSegment(speechText).offsets;
+    const offsets = segments[seg].offsets;
     void requestAlign({
       audio_key: key,
       speech_text: speechText,

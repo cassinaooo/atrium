@@ -8,11 +8,11 @@ function build(html: string): HTMLElement {
   return el;
 }
 
-// Whitespace-word count of a sentence (the unit `planSegment` hands the wrapper).
+// Whitespace-word count of a sentence (the unit `planReading` hands the wrapper).
 const wc = (s: string) => s.trim().split(/\s+/).length;
 
 // The wrapper no longer SEGMENTS — it APPLIES a server-computed partition expressed
-// as per-sentence word counts (see sentence-segmentation.ts). These tests build the
+// as per-sentence word counts (see plan-reading.ts). These tests build the
 // counts from known sentence texts and assert the DOM is wrapped to match.
 const pad = "with plenty of additional padding words inserted here to comfortably clear the chunk floor";
 const S = (lead: string) => `${lead} ${pad} ${pad}.`;
@@ -41,7 +41,7 @@ describe("wrapSentencesByCounts", () => {
   it("never lets a sentence span cross a block (list item) boundary", () => {
     const a = S("Alpha"), b = S("Beta"), g = S("Gamma");
     const el = build(`<ul><li>${a} ${b}</li><li>${g}</li></ul>`);
-    // Counts align to block word totals (planSegment guarantees this), so the global
+    // Counts align to block word totals (planReading guarantees this), so the global
     // word walk lands sentence boundaries exactly on the <li> boundary.
     wrapSentencesByCounts(el, [wc(a), wc(b), wc(g)]);
     const lis = el.querySelectorAll("li");
@@ -74,7 +74,7 @@ describe("wrapSentencesByCounts", () => {
   });
 
   it("applies a tiny-block fold given by the counts (footnote ref joins the previous sentence)", () => {
-    // planSegment folds a tiny "[4]" block into the previous sentence, so its word is
+    // planReading folds a tiny "[4]" block into the previous sentence, so its word is
     // part of sentence 0's count. The wrapper must then wrap "[4]" with index 0.
     const first = S("First"), second = S("Second");
     const el = build(`<p>${first}</p><p>[4]</p><p>${second}</p>`);
@@ -105,7 +105,7 @@ describe("wrapSentencesByCounts", () => {
 
   it("counts a word that SPANS text nodes (inline link + adjacent punctuation) as ONE", () => {
     // Regression (the §23 highlight drift): an inline <a> immediately followed by a
-    // comma puts "First" and "," in SEPARATE text nodes. planSegment counts the
+    // comma puts "First" and "," in SEPARATE text nodes. planReading counts the
     // flattened spoken text where "First," is one word, so the DOM walk must too —
     // else every later sentence's span shifts by one. Flattened sentences here:
     //   s0 = "First, alpha beta gamma delta."  (5 words: First, alpha beta gamma delta.)
