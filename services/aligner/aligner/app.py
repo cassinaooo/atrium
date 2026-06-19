@@ -15,6 +15,7 @@ from . import config
 from .model import warm
 from .service import align_key, backfill
 from .storage import AlignStorage
+from .telemetry import capture, init_telemetry, log
 
 app = FastAPI(title="reader-app aligner", version=str(config.ALIGNER_VERSION))
 
@@ -31,6 +32,9 @@ def _store() -> AlignStorage:
 
 @app.on_event("startup")
 def _startup() -> None:
+    # Sentry (errors + structured logs) when SENTRY_DSN is set; no-op otherwise.
+    on = init_telemetry()
+    log("aligner.startup", aligner_version=config.ALIGNER_VERSION, sentry=on)
     # Pre-load weights unless explicitly skipped (tests set ALIGNER_SKIP_WARM=1).
     if os.environ.get("ALIGNER_SKIP_WARM") != "1":
         warm()
@@ -64,8 +68,12 @@ def align(req: AlignRequest) -> dict:
         )
     except ValueError as e:
         # Transcript/audio mismatch, caps, empty text — client falls back to estimate.
+        # Expected, not an error: log for visibility, don't capture to Sentry.
+        log("align.rejected", audio_key=req.audio_key, seg=req.seg, reason=str(e))
         raise HTTPException(status_code=422, detail=str(e))
     except Exception as e:  # noqa: BLE001
+        capture(e, audio_key=req.audio_key, snippet_id=req.snippet_id, seg=req.seg)
+        log("align.failed", audio_key=req.audio_key, seg=req.seg, error=str(e)[:300])
         raise HTTPException(status_code=500, detail=str(e))
 
 

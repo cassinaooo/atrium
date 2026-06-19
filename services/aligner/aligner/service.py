@@ -5,7 +5,6 @@ stdout (one line per event) — alignment text is loggable, but audio bytes and 
 service key are NEVER logged (spec §6).
 """
 
-import json
 import sys
 import time
 
@@ -13,10 +12,18 @@ from . import audio as audiolib
 from . import config
 from .align import align_waveform
 from .storage import AlignStorage
+from .telemetry import capture
+from .telemetry import log as _log
 
 
-def _log(event: str, **fields) -> None:
-    print(json.dumps({"event": event, **fields}), flush=True)
+def _sentence_preview(speech_text: str, offsets: list[int], sentences: list[dict], cap: int = 8) -> list[dict]:
+    """First few sentences as {i, start, text} for log-side alignment eyeballing."""
+    bounds = list(offsets) + [len(speech_text)]
+    out = []
+    for k, s in enumerate(sentences[:cap]):
+        text = speech_text[bounds[k] : bounds[k + 1]].strip() if k < len(offsets) else ""
+        out.append({"i": s["i"], "start": s["start"], "text": text})
+    return out
 
 
 def _clean_payload(result: dict) -> dict:
@@ -85,9 +92,16 @@ def align_key(
         quality_ok=result["quality"]["ok"],
         low_conf_from_index=result["quality"]["low_conf_from_index"],
         mean_score=result["quality"]["mean_score"],
+        span_coverage=result["quality"]["span_coverage"],
         rtf=round(rtf, 2),
         duration_ok=dur_ok,
         ms_total=round((time.time() - t0) * 1000),
+        snippet_id=snippet_id,
+        seg=seg,
+        # PII (allowed for now): a per-sentence preview (start + text) so alignment
+        # quality is eyeballable straight from the logs. Capped so a long paragraph
+        # doesn't blow up the line; the full per-word data is in the stored object.
+        preview=_sentence_preview(speech_text, sentence_offsets, result["sentences"]),
     )
     return {
         "audio_key": audio_key,
@@ -126,6 +140,7 @@ def backfill(storage: AlignStorage, force: bool = False) -> None:
         except Exception as e:  # noqa: BLE001 — backfill must not abort on one key
             failed += 1
             _log("backfill.failed", audio_key=key, error=str(e)[:200])
+            capture(e, audio_key=key, phase="backfill")
     _log("backfill.done", aligned=aligned, skipped=skipped, failed=failed)
 
 
