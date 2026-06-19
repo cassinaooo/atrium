@@ -10,22 +10,35 @@ import type { Alignment } from "@/lib/alignment";
 // NEVER blocks the UI: a miss just leaves the estimate in place.
 //
 // Delivery is layered (spec §3e):
-//   1. fetch the active paragraph's alignment when it becomes active (200 → use it);
+//   1. fetch alignment for every paragraph "of interest" (`segments`) — the active
+//      one PLUS a warm-ahead window and the pending-seek target — so the bounded
+//      poll is already climbing by the time a cold clip finishes synthesizing;
 //   2. on a 204 (miss, enqueued server-side), retry a few times — alignment lands a
 //      few seconds after synth (~RTF), so a short bounded poll catches the cold path;
 //   3. Supabase Realtime refetches the instant alignment_ready lands (best-effort —
 //      under the app's non-Supabase auth the browser may receive no rows, so the
 //      bounded retries are the reliable fallback, not realtime).
+//
+// WHY warm a SET, not just the active segment: batch alignment can only run AFTER a
+// clip's audio is fully synthesized + cached (the aligner downloads the finished
+// clip), so it always trails first-audio. A cold cross-paragraph TAP already waits
+// several seconds while the target clip buffers to the seek point; if we start that
+// segment's align poll the instant it's tapped (not when it becomes "active"), the
+// alignment often lands DURING that existing wait, and the deferred resolver — which
+// reads alignment-derived weights — lands the playhead on real timestamps for free.
+// No artificial play-stagger; the buffering wait doubles as the alignment wait.
+// (Exact cold middle-of-segment landing still needs Phase 2 streaming alignment.)
 
 const RETRY_DELAYS_MS = [2500, 4000, 6000, 9000, 13000];
 
 export function useAlignment({
   snippetId,
-  activeSegment,
+  segments,
   enabled,
 }: {
   snippetId: string;
-  activeSegment: number | null;
+  /** Segments to keep aligned (active + warm-ahead + pending-seek target), deduped. */
+  segments: number[];
   enabled: boolean;
 }): Record<number, Alignment> {
   const [alignments, setAlignments] = useState<Record<number, Alignment>>({});
@@ -80,11 +93,19 @@ export function useAlignment({
     })();
   }, []);
 
-  // Fetch the active paragraph's alignment as it becomes active.
+  // Warm alignment for every segment of interest (active + warm-ahead + the tapped
+  // pending-seek target). `requestSeg` dedups via `got`, so re-requesting a segment
+  // we already have is a no-op; the join key keeps the effect stable across renders
+  // that don't change the set.
+  const segKey = segments.join(",");
   useEffect(() => {
-    if (!enabled || activeSegment == null) return;
-    requestSeg(activeSegment);
-  }, [enabled, activeSegment, requestSeg]);
+    if (!enabled) return;
+    for (const seg of segments) {
+      if (Number.isInteger(seg) && seg >= 0) requestSeg(seg);
+    }
+    // segKey captures the segment set; `segments` identity churns each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, segKey, requestSeg]);
 
   // Realtime nudge (best-effort).
   useEffect(() => {
