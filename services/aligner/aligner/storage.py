@@ -13,6 +13,7 @@ import os
 import httpx
 
 from . import config
+from .telemetry import log as _log
 
 
 class StorageError(RuntimeError):
@@ -104,12 +105,11 @@ class AlignStorage:
             )
             if r.status_code >= 300:
                 # Table may not exist yet (pre-migration) — log, don't fail the align.
-                print(
-                    json.dumps({"event": "align.ready_insert_failed", "status": r.status_code}),
-                    flush=True,
-                )
+                _log("align.ready_insert_failed", status=r.status_code, snippet_id=snippet_id, seg=seg)
+            else:
+                _log("align.ready_inserted", snippet_id=snippet_id, seg=seg, audio_key=audio_key)
         except httpx.HTTPError as e:
-            print(json.dumps({"event": "align.ready_insert_error", "error": str(e)[:200]}), flush=True)
+            _log("align.ready_insert_error", error=str(e)[:200], snippet_id=snippet_id, seg=seg)
 
     def list_audio_keys(self, limit: int = 1000) -> list[str]:
         """All `{key}.m4a` object names in the bucket -> their `{key}` (for backfill)."""

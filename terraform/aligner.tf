@@ -42,6 +42,22 @@ resource "google_secret_manager_secret_iam_member" "aligner_secret_accessor" {
   member    = "serviceAccount:${var.aligner_runtime_service_account}"
 }
 
+# Sentry DSN (reuses the app's existing SENTRY_DSN secret) so the service ships its
+# errors + structured logs to the same Sentry org, tagged service=aligner. Mounted
+# as an env var via secret_key_ref (never in tfstate); runtime SA gets accessor.
+data "google_secret_manager_secret" "aligner_sentry_dsn" {
+  count     = local.aligner_enabled
+  secret_id = "SENTRY_DSN"
+  project   = var.gcp_project_id
+}
+
+resource "google_secret_manager_secret_iam_member" "aligner_sentry_accessor" {
+  count     = local.aligner_enabled
+  secret_id = data.google_secret_manager_secret.aligner_sentry_dsn[0].id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${var.aligner_runtime_service_account}"
+}
+
 # The service. Runs as the runtime SA, no public access (IAM-gated invocation).
 resource "google_cloud_run_v2_service" "aligner" {
   count               = local.aligner_enabled
@@ -89,6 +105,19 @@ resource "google_cloud_run_v2_service" "aligner" {
           }
         }
       }
+      env {
+        name  = "SENTRY_ENVIRONMENT"
+        value = "production"
+      }
+      env {
+        name = "SENTRY_DSN"
+        value_source {
+          secret_key_ref {
+            secret  = data.google_secret_manager_secret.aligner_sentry_dsn[0].secret_id
+            version = "latest"
+          }
+        }
+      }
     }
   }
 
@@ -97,7 +126,10 @@ resource "google_cloud_run_v2_service" "aligner" {
     ignore_changes = [template[0].containers[0].image, client, client_version]
   }
 
-  depends_on = [google_secret_manager_secret_iam_member.aligner_secret_accessor]
+  depends_on = [
+    google_secret_manager_secret_iam_member.aligner_secret_accessor,
+    google_secret_manager_secret_iam_member.aligner_sentry_accessor,
+  ]
 }
 
 # Vercel (running as the runtime SA) may invoke the service → ID-token auth.
