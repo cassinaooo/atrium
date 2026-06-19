@@ -55,11 +55,11 @@ describe("planReading", () => {
     const sentences = Array.from({ length: 16 }, (_, i) => S(`Sentence number ${i + 1}`));
     const segs = planReading(sentences.join(" "));
     expect(segs.length).toBeGreaterThan(1); // got split
-    // Every split piece is within the cap (weight/15 ≈ seconds).
-    for (const seg of segs) {
-      const sec = seg.weights.reduce((a, b) => a + b, 0) / 15;
-      expect(sec).toBeLessThanOrEqual(180);
-    }
+    const secs = segs.map((s) => s.weights.reduce((a, b) => a + b, 0) / 15);
+    // Every piece is within the cap...
+    for (const sec of secs) expect(sec).toBeLessThanOrEqual(180);
+    // ...and roughly BALANCED — no tiny tail (greedy-fill would give ~180 + ~12).
+    expect(Math.min(...secs)).toBeGreaterThan(0.6 * Math.max(...secs));
     // No chunk was lost across the split.
     const totalChunks = segs.reduce((a, s) => a + s.offsets.length, 0);
     expect(totalChunks).toBe(16);
