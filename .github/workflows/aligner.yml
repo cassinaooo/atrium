@@ -55,8 +55,9 @@ jobs:
       - name: Install (no torch — pure-logic tests only)
         run: pip install num2words==0.5.14 pytest==9.1.0
       - name: Test
-        # These three files import no torch/audio — the heavy gates run locally.
-        run: pytest tests/test_normalize.py tests/test_fold.py tests/test_confidence.py -q
+        # These files import no torch/audio — the heavy gates (+ test_service, which
+        # imports the torch-backed aligner) run locally.
+        run: pytest tests/test_normalize.py tests/test_fold.py tests/test_confidence.py tests/test_config.py -q
 
   # LIVE deploy (takes prod traffic): push to main, or a manual dispatch with NO tag.
   deploy:

@@ -1,8 +1,10 @@
 """Supabase Storage access for the aligner (httpx REST — no supabase-py).
 
 Reads the generated audio (`{key}.m4a`) and writes the alignment sidecar
-(`{key}.align.v{V}.json`) in the SAME `snippet-audio` bucket the app's audio cache
-uses, so alignment is content-addressed exactly like the audio. The service key is
+(`{key}.align.v{V}.{offsets_tag}.json`) in the SAME `snippet-audio` bucket the app's
+audio cache uses, so alignment is content-addressed on the audio AND the sentence
+partition that produced its folding (a re-chunk busts only the alignment, not the
+audio — see config.offsets_tag). The service key is
 read from env at runtime (loaded by the operator into Secret Manager → Cloud Run);
 it is NEVER logged and audio bytes are NEVER logged (spec §6).
 """
@@ -52,13 +54,15 @@ class AlignStorage:
         r.raise_for_status()
         return r.content
 
-    def alignment_exists(self, audio_key: str, version: int = config.ALIGNER_VERSION) -> bool:
-        url = self._object_url(config.align_object_key(audio_key, version))
+    def alignment_exists(self, audio_key: str, offsets_tag: str, version: int = config.ALIGNER_VERSION) -> bool:
+        url = self._object_url(config.align_object_key(audio_key, offsets_tag, version))
         r = self._client.head(url, headers=self._headers())
         return r.status_code == 200
 
-    def put_alignment(self, audio_key: str, payload: dict, version: int = config.ALIGNER_VERSION) -> str:
-        path = config.align_object_key(audio_key, version)
+    def put_alignment(
+        self, audio_key: str, payload: dict, offsets_tag: str, version: int = config.ALIGNER_VERSION
+    ) -> str:
+        path = config.align_object_key(audio_key, offsets_tag, version)
         body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
         r = self._client.post(
             self._object_url(path),

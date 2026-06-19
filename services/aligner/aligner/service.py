@@ -53,11 +53,16 @@ def align_key(
     """
     t0 = time.time()
 
-    if not force and storage.alignment_exists(audio_key):
+    # The alignment key is pinned to BOTH the aligner version and the sentence
+    # partition: a re-chunk (same audio, different offsets) must miss here and
+    # re-align with the new offsets, not serve the stale folding.
+    tag = config.offsets_tag(sentence_offsets)
+
+    if not force and storage.alignment_exists(audio_key, tag):
         _log("align.skip_exists", audio_key=audio_key, version=config.ALIGNER_VERSION)
         if snippet_id is not None and seg is not None:
             storage.insert_alignment_ready(snippet_id, seg, audio_key)
-        return {"audio_key": audio_key, "cached": True, "object": config.align_object_key(audio_key)}
+        return {"audio_key": audio_key, "cached": True, "object": config.align_object_key(audio_key, tag)}
 
     # Persist the inputs first so a later --backfill can recover them verbatim.
     storage.put_manifest(audio_key, speech_text, sentence_offsets)
@@ -73,7 +78,7 @@ def align_key(
 
     result = align_waveform(wav, speech_text, sentence_offsets)
     payload = _clean_payload(result)
-    obj = storage.put_alignment(audio_key, payload)
+    obj = storage.put_alignment(audio_key, payload, tag)
     if snippet_id is not None and seg is not None:
         storage.insert_alignment_ready(snippet_id, seg, audio_key)
 
@@ -123,12 +128,15 @@ def backfill(storage: AlignStorage, force: bool = False) -> None:
     aligned = skipped = failed = 0
     for key in keys:
         try:
-            if not force and storage.alignment_exists(key):
-                skipped += 1
-                continue
+            # Read the manifest FIRST — the exists-check needs the offsets_tag, which
+            # comes from the manifest's sentence_offsets (the alignment key embeds it).
             manifest = _read_manifest(storage, key)
             if manifest is None:
                 _log("backfill.no_manifest", audio_key=key)
+                skipped += 1
+                continue
+            tag = config.offsets_tag(manifest["sentence_offsets"])
+            if not force and storage.alignment_exists(key, tag):
                 skipped += 1
                 continue
             align_key(storage, key, manifest["speech_text"], manifest["sentence_offsets"], force=force)

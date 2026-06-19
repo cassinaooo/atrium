@@ -61,7 +61,7 @@ describe("sentenceRanges", () => {
 });
 
 describe("chunkRanges (sub-floor sentence merge)", () => {
-  // A sentence comfortably above the ~10s (≈150 weight) floor.
+  // A sentence comfortably above the 3s (≈45 weight) coalesce floor.
   const long = (label: string) =>
     `${label} ` + "this clause keeps rolling along and on ".repeat(6) + "to the very end.";
 
