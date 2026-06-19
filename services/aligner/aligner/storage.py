@@ -1,0 +1,135 @@
+"""Supabase Storage access for the aligner (httpx REST — no supabase-py).
+
+Reads the generated audio (`{key}.m4a`) and writes the alignment sidecar
+(`{key}.align.v{V}.json`) in the SAME `snippet-audio` bucket the app's audio cache
+uses, so alignment is content-addressed exactly like the audio. The service key is
+read from env at runtime (loaded by the operator into Secret Manager → Cloud Run);
+it is NEVER logged and audio bytes are NEVER logged (spec §6).
+"""
+
+import json
+import os
+
+import httpx
+
+from . import config
+
+
+class StorageError(RuntimeError):
+    pass
+
+
+def _require(name: str) -> str:
+    v = os.environ.get(name)
+    if not v:
+        raise StorageError(f"missing required env var: {name}")
+    return v
+
+
+class AlignStorage:
+    def __init__(self, url: str | None = None, service_key: str | None = None, bucket: str = config.BUCKET):
+        # Accept the app's NEXT_PUBLIC_SUPABASE_URL name as a fallback so the same
+        # secret wiring works either way.
+        self.url = (url or os.environ.get("SUPABASE_URL") or _require("NEXT_PUBLIC_SUPABASE_URL")).rstrip("/")
+        self.key = service_key or _require("SUPABASE_SERVICE_KEY")
+        self.bucket = bucket
+        self._client = httpx.Client(timeout=60)
+
+    def _headers(self, extra: dict | None = None) -> dict:
+        h = {"Authorization": f"Bearer {self.key}", "apikey": self.key}
+        if extra:
+            h.update(extra)
+        return h
+
+    def _object_url(self, path: str) -> str:
+        return f"{self.url}/storage/v1/object/{self.bucket}/{path}"
+
+    def get_audio(self, audio_key: str) -> bytes:
+        r = self._client.get(self._object_url(f"{audio_key}.m4a"), headers=self._headers())
+        if r.status_code == 404:
+            raise StorageError(f"audio not found: {audio_key}.m4a")
+        r.raise_for_status()
+        return r.content
+
+    def alignment_exists(self, audio_key: str, version: int = config.ALIGNER_VERSION) -> bool:
+        url = self._object_url(config.align_object_key(audio_key, version))
+        r = self._client.head(url, headers=self._headers())
+        return r.status_code == 200
+
+    def put_alignment(self, audio_key: str, payload: dict, version: int = config.ALIGNER_VERSION) -> str:
+        path = config.align_object_key(audio_key, version)
+        body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+        r = self._client.post(
+            self._object_url(path),
+            headers=self._headers({"content-type": "application/json", "x-upsert": "true"}),
+            content=body,
+        )
+        r.raise_for_status()
+        return path
+
+    def put_manifest(self, audio_key: str, speech_text: str, sentence_offsets: list[int]) -> None:
+        """Persist the inputs beside the audio so `--backfill` is self-describing.
+
+        Backfill must NOT re-derive sentences (spec §8); this manifest is how a
+        later re-align recovers the exact speech_text + offsets it was given.
+        """
+        path = f"{audio_key}.align.src.json"
+        body = json.dumps(
+            {"speech_text": speech_text, "sentence_offsets": sentence_offsets},
+            separators=(",", ":"),
+        ).encode("utf-8")
+        r = self._client.post(
+            self._object_url(path),
+            headers=self._headers({"content-type": "application/json", "x-upsert": "true"}),
+            content=body,
+        )
+        r.raise_for_status()
+
+    def insert_alignment_ready(
+        self, snippet_id: str, seg: int, audio_key: str, version: int = config.ALIGNER_VERSION
+    ) -> None:
+        """Insert the reactive-push row (PostgREST). Best-effort — never raises.
+
+        Carries ONLY {snippet_id, seg, key, version} — no transcript text (the
+        alignment content comes through the app's authenticated route). The app
+        subscribes to this table to refetch the moment alignment lands.
+        """
+        try:
+            r = self._client.post(
+                f"{self.url}/rest/v1/alignment_ready",
+                headers=self._headers({"content-type": "application/json", "Prefer": "return=minimal"}),
+                content=json.dumps(
+                    {"snippet_id": snippet_id, "seg": seg, "audio_key": audio_key, "aligner_version": version}
+                ),
+            )
+            if r.status_code >= 300:
+                # Table may not exist yet (pre-migration) — log, don't fail the align.
+                print(
+                    json.dumps({"event": "align.ready_insert_failed", "status": r.status_code}),
+                    flush=True,
+                )
+        except httpx.HTTPError as e:
+            print(json.dumps({"event": "align.ready_insert_error", "error": str(e)[:200]}), flush=True)
+
+    def list_audio_keys(self, limit: int = 1000) -> list[str]:
+        """All `{key}.m4a` object names in the bucket -> their `{key}` (for backfill)."""
+        keys: list[str] = []
+        offset = 0
+        while True:
+            r = self._client.post(
+                f"{self.url}/storage/v1/object/list/{self.bucket}",
+                headers=self._headers({"content-type": "application/json"}),
+                content=json.dumps({"limit": limit, "offset": offset, "prefix": ""}),
+            )
+            r.raise_for_status()
+            batch = r.json()
+            if not batch:
+                break
+            for obj in batch:
+                name = obj.get("name", "")
+                if name.endswith(".m4a"):
+                    keys.append(name[: -len(".m4a")])
+            if len(batch) < limit:
+                break
+            offset += limit
+        return keys

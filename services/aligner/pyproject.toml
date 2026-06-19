@@ -1,0 +1,9 @@
+[tool.pytest.ini_options]
+# Run from services/aligner/; the package dir is importable from the rootdir.
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+# Mirrors the repo's "services/ is out of the Node toolchain" stance — Python
+# linting is its own concern, kept lenient (line length only).
+line-length = 120

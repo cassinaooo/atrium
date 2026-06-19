@@ -15,7 +15,10 @@ import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent, captureError, breadcrumb } from "@/lib/telemetry";
 import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
+import { useAlignment } from "@/hooks/useAlignment";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
+import { alignedWeights } from "@/lib/alignment-weights";
+import { isAlignmentEnabled } from "@/lib/alignment-flag";
 import { seekTargetSeconds, sentenceSnapSeconds } from "@/lib/sentence-seek";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
@@ -25,6 +28,11 @@ import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock } from "
 interface Segment {
   html: string; // server-rendered + sanitized HTML for this paragraph
   audioVersion: string; // content hash of this paragraph's spoken text
+  // The sentence partition, computed ONCE server-side (planSegment): word counts
+  // place the <span data-sentence=k> spans, weights drive the estimate. The aligner
+  // folds by the same partition, so spans ↔ aligned timestamps line up 1:1.
+  wordCounts: number[];
+  weights: number[];
 }
 
 // The snippet reading view, with "Refine with LLM" DISSOLVED INTO IT (no
@@ -138,16 +146,38 @@ export default function SnippetView({
   // re-renders (mutating dangerouslySetInnerHTML directly gets clobbered).
   const bodyRef = useRef<HTMLDivElement>(null);
   const contentKey = useMemo(() => segments.map((s) => s.audioVersion).join("|"), [segments]);
-  const [wrapped, setWrapped] = useState<{ html: string; weights: number[] }[] | null>(null);
+  const [wrapped, setWrapped] = useState<{ html: string }[] | null>(null);
   useEffect(() => {
     // Client-only by necessity: DOMParser is browser-only AND the wrapped markup
     // must differ from the SSR HTML, so computing it during render would cause a
     // hydration mismatch — deferring to a post-mount setState is the correct shape.
+    // The sentence partition (word counts) is the server's, applied here — the
+    // client never re-segments (see sentence-segmentation.ts / wrap-sentences.ts).
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setWrapped(segments.length ? segments.map((s) => wrapSentencesHtml(s.html)) : null);
+    setWrapped(segments.length ? segments.map((s) => wrapSentencesHtml(s.html, s.wordCounts)) : null);
     // contentKey already captures the only relevant change in `segments`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contentKey]);
+
+  // Forced-alignment upgrade (feature-flagged; estimate is the default floor).
+  // Fetch real per-sentence timestamps for the paragraphs being read, then express
+  // them as per-sentence DURATION weights so the SAME estimate consumers below
+  // (highlight, scrubber snaps, tap-to-seek) use the real ~16 ms times with no
+  // other change. A miss / low-confidence span falls back to the estimate.
+  const alignmentEnabled = isAlignmentEnabled();
+  const alignments = useAlignment({ snippetId: snippet.id, activeSegment, enabled: alignmentEnabled });
+  const weightsBySegment = useMemo(
+    () =>
+      segments.map((s, i) => {
+        const a = alignments[i];
+        if (a) {
+          const w = alignedWeights(s.weights, a);
+          if (w) return w;
+        }
+        return s.weights;
+      }),
+    [segments, alignments]
+  );
 
   // A deferred (not-ready) sentence seek in flight: the tapped {seg, sentence}.
   // Drives the override highlight (below) + the resolver effect (further down).
@@ -168,7 +198,7 @@ export default function SnippetView({
     postSeekHold != null &&
     !(() => {
       if (activeSegment !== postSeekHold.seg) return false;
-      const sw = wrapped?.[activeSegment]?.weights ?? [];
+      const sw = weightsBySegment[activeSegment] ?? [];
       // Same stable-denominator rule as the highlight: a non-final (cold, growing)
       // duration would make the estimate overshoot, so use the char estimate then.
       const dur = effectiveDuration(state.durationFinal ? state.duration : NaN, sw);
@@ -214,9 +244,9 @@ export default function SnippetView({
   const activeSnaps = useMemo(
     () =>
       activeSegment != null
-        ? sentenceSnapSeconds(wrapped?.[activeSegment]?.weights ?? [], state.duration)
+        ? sentenceSnapSeconds(weightsBySegment[activeSegment] ?? [], state.duration)
         : [],
-    [activeSegment, wrapped, state.duration]
+    [activeSegment, weightsBySegment, state.duration]
   );
   useEffect(() => {
     setSeekUi({ snaps: activeSnaps });
@@ -254,7 +284,7 @@ export default function SnippetView({
     duration: state.duration,
     durationFinal: state.durationFinal,
     isPlaying: state.isPlaying,
-    weights: wrapped?.map((w) => w.weights) ?? [],
+    weights: weightsBySegment,
     override: seekOverride,
     seeking: seekUi.seeking,
     onHighlight,
@@ -320,7 +350,7 @@ export default function SnippetView({
     // The sentence's START fraction within its paragraph (0..1), known right now
     // from the weights even before the target clip's duration loads. × duration =
     // the start time in seconds.
-    const w = wrapped?.[seg]?.weights ?? [];
+    const w = weightsBySegment[seg] ?? [];
     const frac = sentenceStartFraction(w, sentence);
     const playingThis = currentTrack?.groupId === snippet.id;
     const sameClip = playingThis && activeSegment === seg;
@@ -414,7 +444,7 @@ export default function SnippetView({
   useEffect(() => {
     if (!pendingSeek) return;
     const startedAt = performance.now();
-    const w = wrapped?.[pendingSeek.seg]?.weights ?? [];
+    const w = weightsBySegment[pendingSeek.seg] ?? [];
     const clip = segments[pendingSeek.seg]?.audioVersion;
     let trackActiveSince: number | null = null;
     // Char-estimate of the FULL clip length (chars / ~15-per-sec, the same model

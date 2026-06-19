@@ -1,0 +1,166 @@
+# ── Forced-alignment service (Cloud Run, Python torch) ───────────────────────
+# All resources gated on var.enable_aligner (default false) so the auto-apply
+# terraform.yml stays green until the OPERATOR bootstraps this with elevated creds
+# (see variables.tf "enable_aligner"). The reader-app CI SA cannot create SAs /
+# Cloud Run / IAM, so it never applies these — but once bootstrapped, aligner.yml
+# redeploys the image (the CI grants below make that possible).
+#
+# Identity model (spec §2.4): the service RUNS AS the existing runtime SA, and the
+# SAME SA is what Vercel authenticates as — so granting that SA run.invoker lets
+# Vercel call the service with a Google ID token, no shared secret.
+
+locals {
+  aligner_enabled  = var.enable_aligner ? 1 : 0
+  aligner_ci_grant = (var.enable_aligner && var.aligner_ci_service_account != "") ? 1 : 0
+  aligner_repo_id  = "aligner"
+}
+
+# Artifact Registry repo for the image (CI builds → pushes here).
+resource "google_artifact_registry_repository" "aligner" {
+  count         = local.aligner_enabled
+  location      = var.aligner_region
+  repository_id = local.aligner_repo_id
+  format        = "DOCKER"
+  description   = "Forced-alignment service images"
+  project       = var.gcp_project_id
+}
+
+# The Supabase SERVICE key the aligner reads at runtime. The operator creates the
+# secret value in Secret Manager; we reference it (and mount it as an env var via
+# secret_key_ref below, so the key never lands in terraform state).
+data "google_secret_manager_secret" "aligner_supabase_key" {
+  count     = local.aligner_enabled
+  secret_id = var.aligner_supabase_secret_name
+  project   = var.gcp_project_id
+}
+
+# Runtime SA may read that secret.
+resource "google_secret_manager_secret_iam_member" "aligner_secret_accessor" {
+  count     = local.aligner_enabled
+  secret_id = data.google_secret_manager_secret.aligner_supabase_key[0].id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${var.aligner_runtime_service_account}"
+}
+
+# The service. Runs as the runtime SA, no public access (IAM-gated invocation).
+resource "google_cloud_run_v2_service" "aligner" {
+  count               = local.aligner_enabled
+  name                = "aligner"
+  location            = var.aligner_region
+  project             = var.gcp_project_id
+  deletion_protection = false
+  ingress             = "INGRESS_TRAFFIC_ALL" # IAM still required to invoke
+
+  template {
+    service_account                  = var.aligner_runtime_service_account
+    timeout                          = "300s"
+    max_instance_request_concurrency = 1 # the forward pass is CPU-heavy; one job/instance
+
+    scaling {
+      min_instance_count = 0 # scale to zero — alignment is bursty + cached
+      max_instance_count = 5
+    }
+
+    containers {
+      image = var.aligner_image
+
+      resources {
+        limits = {
+          cpu    = "4"   # int8 RTF ~5 at 4 vCPU (FEASIBILITY_REPORT)
+          memory = "4Gi" # peak ~1.6 GB at paragraph lengths, headroom for the model
+        }
+        cpu_idle = true
+      }
+
+      env {
+        name  = "ALIGNER_THREADS"
+        value = "4"
+      }
+      env {
+        name  = "SUPABASE_URL"
+        value = var.supabase_url
+      }
+      env {
+        name = "SUPABASE_SERVICE_KEY"
+        value_source {
+          secret_key_ref {
+            secret  = data.google_secret_manager_secret.aligner_supabase_key[0].secret_id
+            version = "latest"
+          }
+        }
+      }
+    }
+  }
+
+  lifecycle {
+    # CI's `gcloud run deploy` sets the real image; don't let terraform revert it.
+    ignore_changes = [template[0].containers[0].image, client, client_version]
+  }
+
+  depends_on = [google_secret_manager_secret_iam_member.aligner_secret_accessor]
+}
+
+# Vercel (running as the runtime SA) may invoke the service → ID-token auth.
+resource "google_cloud_run_v2_service_iam_member" "aligner_invoker" {
+  count    = local.aligner_enabled
+  name     = google_cloud_run_v2_service.aligner[0].name
+  location = var.aligner_region
+  project  = var.gcp_project_id
+  role     = "roles/run.invoker"
+  member   = "serviceAccount:${var.aligner_runtime_service_account}"
+}
+
+# ── CI deploy grants ─────────────────────────────────────────────────────────
+# Let the GitHub deploy workflow's SA build/push images and deploy new revisions
+# WITHOUT terraform (ongoing redeploys), and actAs the runtime SA so the deployed
+# revision can run as it. Gated on the CI SA email being provided.
+resource "google_project_iam_member" "aligner_ci_run_developer" {
+  count   = local.aligner_ci_grant
+  project = var.gcp_project_id
+  role    = "roles/run.developer"
+  member  = "serviceAccount:${var.aligner_ci_service_account}"
+}
+
+resource "google_artifact_registry_repository_iam_member" "aligner_ci_ar_writer" {
+  count      = local.aligner_ci_grant
+  location   = var.aligner_region
+  repository = google_artifact_registry_repository.aligner[0].repository_id
+  role       = "roles/artifactregistry.writer"
+  member     = "serviceAccount:${var.aligner_ci_service_account}"
+  project    = var.gcp_project_id
+}
+
+# actAs the runtime SA (required to deploy a revision that runs as it).
+resource "google_service_account_iam_member" "aligner_ci_act_as_runtime" {
+  count              = local.aligner_ci_grant
+  service_account_id = "projects/${var.gcp_project_id}/serviceAccounts/${var.aligner_runtime_service_account}"
+  role               = "roles/iam.serviceAccountUser"
+  member             = "serviceAccount:${var.aligner_ci_service_account}"
+}
+
+# ── Wire the service URL to Vercel so the app knows where to POST ─────────────
+resource "vercel_project_environment_variable" "aligner_url" {
+  count      = local.aligner_enabled
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "ALIGNER_URL"
+  value      = google_cloud_run_v2_service.aligner[0].uri
+  target     = local.prod_preview
+}
+
+# Feature flag: enable the read-through + warm + client upgrade. Estimate stays
+# the default until this is "true" (so the service can be deployed + backfilled
+# before any client traffic depends on it).
+resource "vercel_project_environment_variable" "aligner_feature_flag" {
+  count      = local.aligner_enabled
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "NEXT_PUBLIC_ALIGNMENT_ENABLED"
+  value      = "true"
+  target     = local.prod_preview
+}
+
+output "aligner_url" {
+  value       = var.enable_aligner ? google_cloud_run_v2_service.aligner[0].uri : null
+  description = "Cloud Run URL of the aligner (also wired to Vercel as ALIGNER_URL)"
+}
