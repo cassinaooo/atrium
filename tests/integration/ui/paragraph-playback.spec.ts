@@ -11,6 +11,11 @@ async function insert(uid: string, row: object): Promise<string> {
 
 const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
 
+// Long enough (>~30s) to clear the paragraph-coalescing floor so each stays its own
+// segment/clip (this test needs three distinct paragraphs).
+const longPara = (lead: string) =>
+  `${lead} ` + "This clause pads the paragraph past the coalescing floor so it stays its own clip. ".repeat(6);
+
 test.describe("Paragraph playback + highlight", () => {
   test.beforeEach(async () => {
     test.setTimeout(90_000);
@@ -20,7 +25,7 @@ test.describe("Paragraph playback + highlight", () => {
     // Three paragraphs (blank-line separated) -> three segments/tracks.
     const id = await insert(uid, {
       title: "Magnifica",
-      body_markdown: "First paragraph here.\n\nSecond paragraph here.\n\nThird paragraph here.",
+      body_markdown: `${longPara("First paragraph here.")}\n\n${longPara("Second paragraph here.")}\n\n${longPara("Third paragraph here.")}`,
       position: 1,
     });
 

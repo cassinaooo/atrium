@@ -72,7 +72,7 @@ describe("audio-engine (native strategy in jsdom)", () => {
     engine.attach(el as unknown as HTMLAudioElement, cb);
     el.currentTime = 3;
     el.emit("timeupdate");
-    expect(cb.onTime).toHaveBeenCalledWith(3, 42);
+    expect(cb.onTime).toHaveBeenCalledWith(3, 42, true, true); // native: finite duration = final & served buffered
     el.emit("progress");
     expect(cb.onBuffered).toHaveBeenCalledWith(10);
     el.emit("ended");

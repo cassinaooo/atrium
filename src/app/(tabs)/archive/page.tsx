@@ -7,9 +7,7 @@ export default function ArchivePage() {
   return (
     <ItemsProvider initialView="archived">
       <SnippetsProvider initialView="archived">
-        <div className="flex-1 max-w-2xl w-full mx-auto">
-          <ArchiveView />
-        </div>
+        <ArchiveView />
       </SnippetsProvider>
     </ItemsProvider>
   );

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { fmp4DurationSeconds } from "./fmp4-duration";
 
 // HTTP plumbing for serving TTS audio so iOS Safari's native <audio> can play it.
 // iOS can't play a chunked, Content-Length-less *stream* and won't honor the
@@ -27,6 +28,13 @@ export function bufferedAudioResponse(buf: Buffer, req: Request): Response {
     "Cache-Control": AUDIO_CACHE_CONTROL,
     "Accept-Ranges": "bytes",
   };
+  // The TRUE clip duration, parsed from the complete fMP4. The gapless engine
+  // otherwise guesses a clip's length from buffering progress — which reads far
+  // short of the truth and lands sentence-seeks near the paragraph start. With
+  // this header the engine uses the exact length for its per-clip duration + seek
+  // math. (Always the FULL duration, even on a 206 Range slice.)
+  const dur = fmp4DurationSeconds(buf);
+  if (dur > 0) base["X-Audio-Duration"] = dur.toFixed(3);
 
   const range = req.headers.get("range");
   const match = range ? /^bytes=(\d*)-(\d*)$/.exec(range.trim()) : null;

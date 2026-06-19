@@ -99,53 +99,41 @@ export default function NotificationExplainer({
   }
 
   return (
-    <div
-      data-testid="notification-explainer-backdrop"
-      className="fixed inset-0 z-[70] flex items-center justify-center bg-black/40 p-4"
-      onClick={onClose}
-    >
+    <>
+      <div data-testid="notification-explainer-backdrop" className="scrim" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="notification-explainer-title"
         data-testid="notification-explainer"
-        className="w-[min(24rem,92vw)] rounded-2xl bg-white p-5 shadow-xl"
+        className="dialog"
         onClick={(e) => e.stopPropagation()}
       >
-        <h2
-          id="notification-explainer-title"
-          className="text-base font-semibold text-gray-900"
-        >
+        <h2 id="notification-explainer-title" className="sheet-title">
           Enable notifications?
         </h2>
-        <p className="mt-1 text-sm text-gray-500">
+        <p style={{ marginTop: 2, fontSize: 14, color: "var(--muted)" }}>
           Choose what you&apos;d like to be notified about.
         </p>
 
-        <div className="mt-4">
+        <div style={{ marginTop: 16 }}>
           <NotificationToggleList prefs={prefs} onChange={change} />
         </div>
 
         {denied && (
-          <div className="mt-4">
+          <div style={{ marginTop: 16 }}>
             <NotificationDeniedGuidance />
           </div>
         )}
 
         {needsInstall && (
-          <div className="mt-4">
+          <div style={{ marginTop: 16 }}>
             <NotificationInstallGuidance />
           </div>
         )}
 
-        <div className="mt-5 flex justify-end gap-2">
-          <button
-            type="button"
-            data-testid="notif-explainer-deny"
-            onClick={deny}
-            disabled={busy}
-            className="min-h-11 rounded-lg border border-gray-300 px-4 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-40"
-          >
+        <div style={{ marginTop: 20, display: "flex", justifyContent: "flex-end", gap: 10 }}>
+          <button type="button" data-testid="notif-explainer-deny" onClick={deny} disabled={busy} className="btn btn-ghost">
             Deny
           </button>
           <button
@@ -153,12 +141,12 @@ export default function NotificationExplainer({
             data-testid="notif-explainer-allow"
             onClick={allow}
             disabled={busy || denied || needsInstall}
-            className="min-h-11 rounded-lg bg-blue-600 px-4 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-40"
+            className="btn btn-brass"
           >
             Allow
           </button>
         </div>
       </div>
-    </div>
+    </>
   );
 }

@@ -1,28 +1,34 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { activeSentence } from "@/lib/sentence-split";
-import { followTarget, easeStep, effectiveDuration } from "@/lib/smooth-follow";
+import { easeStep, effectiveDuration } from "@/lib/smooth-follow";
 
-// Drives spoken-SENTENCE highlighting + continuous follow-scroll over the
+// Drives spoken-SENTENCE highlighting + a NUDGE-TO-TOP follow scroll over the
 // paragraph blocks rendered by SnippetView. The sentence <span data-sentence=k>
 // markup is baked into the HTML React renders (see wrap-sentences); this hook
 // only reads the per-segment weights and toggles highlight/scroll imperatively.
 //
 // The audio engine only gives PER-PARAGRAPH time (no word timestamps), so the
-// active sentence is ESTIMATED: each paragraph's playback progress is mapped onto
-// its length-weighted sentences. A rAF loop extrapolates time between the ~4Hz
-// timeupdate events, moves the highlight (dimming the spoken sentence's mates),
-// and eases the scroll so the spoken line stays anchored ~1/4 down the viewport —
-// a glide, not a per-sentence jump.
+// active sentence is ESTIMATED: each paragraph's playback progress maps onto its
+// length-weighted sentences (a rAF loop extrapolates between the ~4Hz timeupdates).
+//
+// SCROLL MODEL: when the highlighted sentence CHANGES, gently nudge it to the TOP
+// of the reading area (just below the sticky bar) ONCE, then STOP — we do NOT
+// continuously re-anchor it (the old "keep it at 25%" fought the user and
+// flickered). ANY user pointer/scroll/key action interrupts and hands control
+// back; we re-engage only after USER_IDLE_MS of quiet. Every nudge starts from
+// where the view CURRENTLY is, so engaging never jumps.
 
-const ANCHOR_RATIO = 0.25; // spoken line sits ~1/4 from the top
-const TAU_MS = 220; // scroll easing time constant (smaller = snappier)
-// After a manual scroll, hand control to the user for this long before resuming
-// the auto-follow (so you can read ahead without being yanked back).
-const USER_SCROLL_GRACE_MS = 4000;
-// Cap how far we extrapolate time past the last `timeupdate`. timeupdate fires
-// ~4Hz, so a small cap smooths the gaps; without it, a streaming stall (updates
-// stop while still "playing") would let the estimate race to the paragraph's end
-// and snap back when playback resumes.
+const TAU_MS = 200; // nudge easing time constant (smaller = snappier)
+// Keep the spoken line at least this far below the sticky top bar so it's visible.
+const TOP_MARGIN_PX = 8;
+// After any user pointer/scroll/key action, leave the scroll alone for this long
+// before re-engaging the auto-nudge (so a tap/scroll isn't immediately undone).
+const USER_IDLE_MS = 2000;
+// Fast easing while the scrubber is being dragged — the preview should track the
+// finger almost immediately (the user asked for ~100ms).
+const SEEK_TAU_MS = 100;
+// Cap how far we extrapolate time past the last `timeupdate` (~4Hz) so a streaming
+// stall can't race the sentence estimate to the paragraph end and snap back.
 const MAX_EXTRAPOLATION_S = 1;
 
 interface Options {
@@ -30,8 +36,29 @@ interface Options {
   activeSegment: number | null; // playing paragraph index, or null when not this snippet
   currentTime: number; // per-track playback time (s)
   duration: number; // per-track duration (s); 0/NaN until known
+  // Whether `duration` is FINAL (server header / known boundary / endOfStream) vs a
+  // provisional live `bufferedEnd` that still GROWS as a cold clip streams in. When
+  // false we must NOT divide currentTime by it — the growing denominator makes the
+  // estimated sentence slide BACKWARD (the paragraph-75 "highlight walks back" bug);
+  // use the stable char estimate instead until the real length lands.
+  durationFinal: boolean;
   isPlaying: boolean;
   weights: number[][]; // per-segment sentence weights (index === segment index)
+  // When set, PIN the highlight to this exact sentence and glide it into view,
+  // ignoring the time estimate. Used while a tapped sentence we don't yet have
+  // audio for is being synthesized/sought — the highlight moves AT ONCE, then
+  // playback resumes there once it's ready and the override is cleared.
+  override?: { segment: number; index: number } | null;
+  // True while the user is actively DRAGGING the scrubber. The override is the
+  // previewed sentence; we fast-follow it (≈SEEK_TAU_MS) and IGNORE the user-idle
+  // suspension — the drag's own touchmoves would otherwise freeze the scroll, but a
+  // scrubber drag is a navigation gesture, not a content scroll, so it should track.
+  seeking?: boolean;
+  // Fired when the HIGHLIGHTED sentence changes, with whether it came from an
+  // `override` (a user tap/drag/hold) or the time `estimate`. Lets the caller log
+  // the highlight track (so a "previous sentence lit up after a tap" is visible in
+  // the logs, distinct from what the user clicked). Change-gated already.
+  onHighlight?: (h: { segment: number; index: number; source: "override" | "estimate" }) => void;
 }
 
 type Scroller = {
@@ -39,6 +66,9 @@ type Scroller = {
   set(v: number): void;
   viewport(): number;
   topOf(el: Element): number;
+  // Height of the sticky top bar overlapping the scroll area — the spoken line
+  // must stay BELOW it to be visible.
+  topInset(): number;
 };
 
 export function useSpokenScroll({
@@ -46,14 +76,18 @@ export function useSpokenScroll({
   activeSegment,
   currentTime,
   duration,
+  durationFinal,
   isPlaying,
   weights,
+  override,
+  seeking,
+  onHighlight,
 }: Options): void {
   // Live state mirrored into a ref so the rAF loop reads fresh values without
   // re-subscribing every render. (Mirrored in an effect, not during render.)
-  const live = useRef({ activeSegment, duration, isPlaying, weights });
+  const live = useRef({ activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, onHighlight });
   useEffect(() => {
-    live.current = { activeSegment, duration, isPlaying, weights };
+    live.current = { activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, onHighlight };
   });
 
   // Last known time + the timestamp we learned it, for extrapolation.
@@ -62,7 +96,9 @@ export function useSpokenScroll({
     clock.current = { time: currentTime, at: now() };
   }, [currentTime]);
 
-  const following = activeSegment != null;
+  // Run the loop while playing this snippet OR while an override is pinned (so a
+  // tapped sentence highlights immediately even before its track is current).
+  const following = activeSegment != null || override != null;
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -79,107 +115,135 @@ export function useSpokenScroll({
     let raf = 0;
     let lastFrame = 0;
     let eased: number | null = null;
-    let lastScrolledIdx = -1;
-    let shownSeg = -1;
+    let nudgedKey: string | null = null; // sentence already snapped to top → stop
+    let nudgingKey: string | null = null; // sentence currently being eased toward top
     let scroller: Scroller | null = null;
-    let userScrollAt = -Infinity;
+    let userAt = -Infinity;
+    let lastHlKey: string | null = null; // last highlight reported to onHighlight (dedupe)
 
-    // Manual scroll hands control to the user for a grace window. Our own
-    // programmatic scrolling fires "scroll" (not listened to) — never these — so
-    // there are no false positives.
-    const onUserScroll = () => {
-      userScrollAt = now();
+    // ANY user pointer/scroll/key action releases auto-scroll (and cancels an
+    // in-flight nudge); we re-engage only after USER_IDLE_MS of quiet. Our own
+    // programmatic scrolling fires "scroll", which we don't listen to — no false
+    // positives. (pointermove/mousemove are deliberately NOT listened to, or a
+    // desktop hover would suspend scrolling.)
+    const onUserAction = () => {
+      userAt = now();
+      nudgingKey = null;
     };
-    window.addEventListener("wheel", onUserScroll, { passive: true });
-    window.addEventListener("touchstart", onUserScroll, { passive: true });
-    window.addEventListener("touchmove", onUserScroll, { passive: true });
+    const events = ["wheel", "touchstart", "touchmove", "pointerdown", "keydown"];
+    for (const ev of events) window.addEventListener(ev, onUserAction, { passive: true });
 
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
-      const { activeSegment: seg, duration: rawDur, isPlaying: playing, weights: w } = live.current;
-      if (seg == null) return;
-
-      const sw = w[seg] ?? [];
-      const dur = effectiveDuration(rawDur, sw);
-      const elapsed = playing && clock.current.at ? (t - clock.current.at) / 1000 : 0;
-      const est = clock.current.time + Math.min(Math.max(0, elapsed), MAX_EXTRAPOLATION_S);
-      const progress = dur > 0 ? Math.min(1, Math.max(0, est / dur)) : 0;
-      const { index, fraction } = activeSentence(sw, progress);
-
-      // Re-applied every frame as a self-heal: if a React re-render ever rewrites
-      // the paragraph HTML and drops our classes, the next tick restores them.
-      // (The reading body is memoized so this normally doesn't happen — see
-      // SnippetView — but the rAF re-apply keeps it robust.)
-      applyHighlight(body, seg, index);
-
+      const { activeSegment: seg, duration: rawDur, durationFinal: durFinal, isPlaying: playing, weights: w, override: ov, seeking: seekingNow, onHighlight } = live.current;
       scroller ??= makeScroller(body);
-      // Re-baseline the eased position when the paragraph changes (tap / advance)
-      // so the glide always starts from where the view actually is.
-      if (seg !== shownSeg) {
-        eased = scroller.get();
-        shownSeg = seg;
-      }
 
-      if (!playing) {
+      // Which sentence is highlighted right now: a tap/drag override pins it,
+      // otherwise estimate it from per-paragraph playback progress.
+      let aseg: number;
+      let index: number;
+      const source: "override" | "estimate" = ov ? "override" : "estimate";
+      if (ov) {
+        aseg = ov.segment;
+        index = ov.index;
+      } else if (seg != null) {
+        const sw = w[seg] ?? [];
+        // Use the live per-clip duration ONLY when it's final; while a cold clip
+        // streams (durationFinal false, rawDur = a growing bufferedEnd), fall back
+        // to the stable char estimate so the highlight advances monotonically
+        // instead of walking backward as the denominator grows.
+        const dur = effectiveDuration(durFinal ? rawDur : NaN, sw);
+        const elapsed = playing && clock.current.at ? (t - clock.current.at) / 1000 : 0;
+        const estT = clock.current.time + Math.min(Math.max(0, elapsed), MAX_EXTRAPOLATION_S);
+        const progress = dur > 0 ? Math.min(1, Math.max(0, estT / dur)) : 0;
+        index = activeSentence(sw, progress).index;
+        aseg = seg;
+      } else {
         lastFrame = t;
         return;
       }
 
-      // User is scrolling (or just did) — don't fight them; track their position
-      // so we resume from there once the grace window lapses.
-      if (t - userScrollAt < USER_SCROLL_GRACE_MS) {
-        eased = scroller.get();
-        lastScrolledIdx = index;
+      // Re-applied every frame as a self-heal: a React re-render that rewrites the
+      // paragraph HTML drops our classes; the next tick restores them.
+      applyHighlight(body, aseg, index);
+
+      const key = `${aseg}:${index}`;
+      // Report the highlight on CHANGE (incl. its source), so the logs show when the
+      // estimate briefly lit a different sentence than the user's tap.
+      if (key !== lastHlKey) {
+        lastHlKey = key;
+        onHighlight?.({ segment: aseg, index, source });
+      }
+
+      // SEEKING: actively dragging the scrubber. Fast, CONTINUOUS follow to the
+      // previewed sentence, bypassing the user-idle suspension below (the drag's own
+      // touchmoves set userAt, which would otherwise freeze the scroll). Reset the
+      // once-nudge bookkeeping so normal follow resumes cleanly after release.
+      if (seekingNow) {
+        const el = sentenceEl(body, aseg, index);
+        if (el) {
+          const target = Math.max(0, scroller.topOf(el) - anchorOffset(scroller));
+          const dt = lastFrame ? t - lastFrame : 16;
+          eased = reduced ? target : easeStep(eased ?? scroller.get(), target, dt, SEEK_TAU_MS);
+          scroller.set(eased);
+        }
+        nudgedKey = null;
+        nudgingKey = null;
         lastFrame = t;
         return;
       }
 
-      const el = sentenceEl(body, seg, index);
+      // User in control — leave the scroll completely alone, and keep `eased`
+      // synced to where they are so the next nudge starts from there (no jump).
+      if (now() - userAt < USER_IDLE_MS) {
+        eased = scroller.get();
+        nudgingKey = null;
+        lastFrame = t;
+        return;
+      }
+
+      // Already nudged this sentence to the top → STOP (no continuous re-anchor).
+      if (key === nudgedKey) {
+        lastFrame = t;
+        return;
+      }
+
+      const el = sentenceEl(body, aseg, index);
       if (!el) {
         lastFrame = t;
         return;
       }
+      // Nudge the sentence's TOP to just below the sticky bar.
+      const target = Math.max(0, scroller.topOf(el) - anchorOffset(scroller));
 
+      // Begin a fresh nudge FROM THE CURRENT scroll position (so engaging the
+      // auto-scroll never teleports the page to a stale baseline).
+      if (key !== nudgingKey) {
+        eased = scroller.get();
+        nudgingKey = key;
+      }
       if (reduced) {
-        // Discrete instant jump on each sentence change only.
-        if (index !== lastScrolledIdx) {
-          scroller.set(
-            followTarget({
-              activeTop: scroller.topOf(el),
-              nextTop: null,
-              fraction: 0,
-              anchorPx: scroller.viewport() * ANCHOR_RATIO,
-            })
-          );
-          lastScrolledIdx = index;
-        }
+        scroller.set(target);
+        nudgedKey = key;
+        nudgingKey = null;
         lastFrame = t;
         return;
       }
-
-      // Next sentence — within this paragraph, else the next paragraph's first —
-      // so the target keeps gliding across the boundary.
-      const next = sentenceEl(body, seg, index + 1) ?? sentenceEl(body, seg + 1, 0);
-      const anchorPx = scroller.viewport() * ANCHOR_RATIO;
-      const target = followTarget({
-        activeTop: scroller.topOf(el),
-        nextTop: next ? scroller.topOf(next) : null,
-        fraction,
-        anchorPx,
-      });
-      eased ??= scroller.get();
       const dt = lastFrame ? t - lastFrame : 16;
-      eased = easeStep(eased, target, dt, TAU_MS);
+      eased = easeStep(eased ?? scroller.get(), target, dt, TAU_MS);
       scroller.set(eased);
+      if (Math.abs(eased - target) < 1) {
+        // Reached the top → mark done and stop scrolling this sentence.
+        nudgedKey = key;
+        nudgingKey = null;
+      }
       lastFrame = t;
     };
 
     raf = requestAnimationFrame(loop);
     return () => {
       cancelAnimationFrame(raf);
-      window.removeEventListener("wheel", onUserScroll);
-      window.removeEventListener("touchstart", onUserScroll);
-      window.removeEventListener("touchmove", onUserScroll);
+      for (const ev of events) window.removeEventListener(ev, onUserAction);
       applyHighlight(body, null, 0);
     };
   }, [bodyRef, following]);
@@ -222,6 +286,22 @@ function sentenceEl(body: HTMLElement, segment: number, index: number): HTMLElem
   );
 }
 
+// Where the nudged sentence sits: at the TOP of the reading area, just below the
+// sticky top bar (so it's always fully in view, never tucked behind the bar).
+function anchorOffset(scroller: Scroller): number {
+  return scroller.topInset() + TOP_MARGIN_PX;
+}
+
+// The sticky top bar (.masthead) overlays the scroll area; its bottom edge —
+// relative to the scroll area's top origin — is how far down the first visible row
+// actually starts. 0 when there's no bar.
+function mastheadInset(originTop: number): number {
+  if (typeof document === "undefined") return 0;
+  const m = document.querySelector(".masthead");
+  if (!m) return 0;
+  return Math.max(0, m.getBoundingClientRect().bottom - originTop);
+}
+
 // Find the scrollable ancestor (or fall back to the window) and expose a uniform
 // get/set/viewport/topOf interface in that scroll space.
 function makeScroller(from: HTMLElement): Scroller {
@@ -237,6 +317,7 @@ function makeScroller(from: HTMLElement): Scroller {
       set: (v) => window.scrollTo(0, v),
       viewport: () => window.innerHeight,
       topOf: (node) => node.getBoundingClientRect().top + window.scrollY,
+      topInset: () => mastheadInset(0),
     };
   }
   const container = el;
@@ -248,5 +329,6 @@ function makeScroller(from: HTMLElement): Scroller {
     viewport: () => container.clientHeight,
     topOf: (node) =>
       node.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop,
+    topInset: () => mastheadInset(container.getBoundingClientRect().top),
   };
 }

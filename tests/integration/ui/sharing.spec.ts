@@ -25,10 +25,9 @@ async function openShareMenu(card: Locator) {
   await card.getByTestId("card-menu-share").click();
 }
 
-// Open a card's 3-dots menu and click one of its items. The Shared tab moved
-// accept/reject off swipe and into this menu (parity with the other cards).
+// Inbox cards expose accept ("To collection") + dismiss (✕) as INLINE buttons
+// (the Atrium redesign), not a 3-dots menu — so a card action is a direct click.
 async function cardMenu(card: Locator, itemTestId: string) {
-  await card.getByTestId("card-menu-button").click();
   await card.getByTestId(itemTestId).click();
 }
 
@@ -116,13 +115,13 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
     ]);
   });
 
-  test("received cards show 'Shared by' first name", async ({ page }) => {
+  test("received cards show the 'from {first name}' attribution", async ({ page }) => {
     await page.goto("/shared");
     const cards = page.locator('[data-testid="shared-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
     await expect(cards).toHaveCount(2);
-    // Attribution shows only the first token of the name.
-    await expect(page.locator('[data-testid="shared-by"]').first()).toHaveText("Shared by Alice");
+    // Attribution shows only the first token of the name, in the card meta line.
+    await expect(page.locator('[data-testid="shared-by"]').first()).toHaveText("from Alice");
   });
 
   test("shared cards have no in-tab play button (accept first, then listen)", async ({ page }) => {
@@ -134,18 +133,19 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
     await expect(page.locator('[data-testid="shared-play"]')).toHaveCount(0);
   });
 
-  test("received cards use the shared UX-sweep chrome (no type badge, thumbnail + ⋯ menu)", async ({ page }) => {
+  test("received cards use the Atrium Inbox chrome (no type badge, inline accept + dismiss)", async ({ page }) => {
     await page.goto("/shared");
     const card = page.locator('[data-testid="shared-card"]').first();
     await expect(card).toBeVisible({ timeout: 10_000 });
 
-    // No type-tag badges anywhere on the Shared tab (parity with the other lists).
+    // No type-tag badges anywhere on the Inbox (parity with the other lists).
     for (const badge of ["Link", "Snippet"]) {
       await expect(page.getByText(badge, { exact: true })).toHaveCount(0);
     }
-    // Same card building blocks as Links/Snippets: a thumbnail and the 3-dots menu.
-    await expect(card.getByTestId("card-thumbnail")).toBeVisible();
-    await expect(card.getByTestId("card-menu-button")).toBeVisible();
+    // Inbox actions are inline on the card: a bronze "To collection" (accept) and
+    // an icon-only ✕ Dismiss (reject), not a 3-dots menu.
+    await expect(card.getByTestId("card-menu-accept")).toBeVisible();
+    await expect(card.getByTestId("card-menu-reject")).toBeVisible();
   });
 
   test("the ⋯ menu → Remove asks for confirmation; Cancel keeps the share", async ({ page }) => {

@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useReducer, useRef } from "react";
+import { createContext, useContext, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import {
   playerReducer,
   initialPlayerState,
@@ -26,10 +26,49 @@ interface PlayerContextValue {
   playQueue: (tracks: QueueTrack[], startIndex?: number) => void;
   playSnippet: (track: QueueTrack) => void;
   toggle: () => void;
+  play: () => void;
+  pause: () => void;
   next: () => void;
   prev: () => void;
   goTo: (index: number) => void;
   seek: (seconds: number) => void;
+  // Ease the volume to `to` (0..1) over `ms` — the sentence-seek "rendering" wait
+  // fades the sound DOWN while a tapped clip synthesizes and back UP on resume.
+  fade: (to: number, ms: number) => void;
+  // Fade in only after the seek lands (mutes the brief pre-seek blip on resume).
+  fadeInAfterSeek: (to: number, ms: number, onLanded?: (clipTime: number) => void) => void;
+  // The CURRENT per-clip playback time (s) — read where a seek actually landed.
+  clipTime: () => number;
+  // Buffer up to `seconds` into the current clip even past back-pressure (so a far
+  // seek target can buffer); 0 restores normal back-pressure.
+  setBufferGoal: (seconds: number) => void;
+  // Force a fresh gapless rebuild of the current queue position — recovery for a
+  // wedged MediaSource (e.g. a deferred seek whose clip never buffered: a torn-down
+  // / aborted source feeding nothing). Re-issues setQueue at the current index.
+  rebuildCurrent: () => void;
+  // Two-way scrubber↔text seam. The reading view publishes the current clip's
+  // sentence-start times (`snaps`) so the MiniPlayer can snap the drag to sentence
+  // boundaries; the MiniPlayer publishes the snapped sentence index while dragging
+  // (`previewSentence`) so the reading view can light it up + scroll to it. Both
+  // partial-merge through setSeekUi.
+  seekUi: SeekUi;
+  setSeekUi: (partial: Partial<SeekUi>) => void;
+  // The reading view registers how to play a sentence (its battle-tested tap
+  // logic — same-clip seek + postSeekHold, or the deferred resolver); the
+  // MiniPlayer calls `scrubCommit` on scrubber RELEASE so a let-go plays exactly
+  // as if that sentence were tapped. Registration is a ref (no render churn).
+  registerScrubCommit: (fn: ((sentence: number) => void) | null) => void;
+  scrubCommit: (sentence: number) => void;
+}
+
+// `seeking` is true while the user is actively dragging the scrubber — the audio
+// is paused/faded and the reading view fast-follows the previewed sentence,
+// bypassing the normal "leave the scroll alone after a user gesture" rule.
+interface SeekUi {
+  snaps: number[];
+  previewSentence: number | null;
+  rendering: boolean;
+  seeking: boolean;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -68,6 +107,24 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // user-driven jump (next/prev/tap — needs the engine to seek/rebuild).
   const engineIndexRef = useRef(0);
 
+  // Two-way scrubber↔text state (see PlayerContextValue.seekUi).
+  const [seekUi, setSeekUiState] = useState<SeekUi>({
+    snaps: [],
+    previewSentence: null,
+    rendering: false,
+    seeking: false,
+  });
+  const setSeekUi = useCallback(
+    (partial: Partial<SeekUi>) => setSeekUiState((prev) => ({ ...prev, ...partial })),
+    []
+  );
+  // Reading-view-registered "play this sentence" handler (see scrubCommit).
+  const scrubCommitRef = useRef<((sentence: number) => void) | null>(null);
+  const registerScrubCommit = useCallback((fn: ((sentence: number) => void) | null) => {
+    scrubCommitRef.current = fn;
+  }, []);
+  const scrubCommit = useCallback((sentence: number) => scrubCommitRef.current?.(sentence), []);
+
   // Attach the engine to the shared element once (client-only).
   useEffect(() => {
     if (!audioRef.current) return;
@@ -77,7 +134,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     // of context for the device-only audio bugs CI can't reproduce — record it.
     breadcrumb("audio", "engine.ready", { gapless: engine.gapless });
     engine.attach(audioRef.current, {
-      onTime: (currentTime, duration) => dispatch({ type: "TIME", currentTime, duration }),
+      onTime: (currentTime, duration, durationFinal, cached) =>
+        dispatch({ type: "TIME", currentTime, duration, durationFinal, cached }),
       onBuffered: (buffered) => dispatch({ type: "BUFFERED", buffered }),
       onEnded: () => dispatch({ type: "ENDED" }),
       onPlaying: () => dispatch({ type: "PLAY" }),
@@ -206,10 +264,27 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       dispatch({ type: "SET_QUEUE", tracks: [track], startIndex: 0 });
     },
     toggle: () => dispatch(state.isPlaying ? { type: "PAUSE" } : { type: "PLAY" }),
+    play: () => dispatch({ type: "PLAY" }),
+    pause: () => dispatch({ type: "PAUSE" }),
     next: () => dispatch({ type: "NEXT" }),
     prev: () => dispatch({ type: "PREV" }),
     goTo: (index) => dispatch({ type: "GO_TO", index }),
     seek: (seconds) => engineRef.current?.seek(seconds),
+    fade: (to, ms) => engineRef.current?.fade(to, ms),
+    fadeInAfterSeek: (to, ms, onLanded) => engineRef.current?.fadeInAfterSeek(to, ms, onLanded),
+    clipTime: () => engineRef.current?.currentClipTime() ?? 0,
+    setBufferGoal: (seconds) => engineRef.current?.setBufferGoal(seconds),
+    rebuildCurrent: () => {
+      const engine = engineRef.current;
+      if (!engine || !engine.gapless || !state.tracks.length) return;
+      engineIndexRef.current = state.currentIndex;
+      engine.setQueue(state.tracks, state.currentIndex);
+      if (playingRef.current) engine.play();
+    },
+    seekUi,
+    setSeekUi,
+    registerScrubCommit,
+    scrubCommit,
   };
 
   return (

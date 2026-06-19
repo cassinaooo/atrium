@@ -41,42 +41,40 @@ export default function ProfileSettings({
   }
 
   return (
-    <form onSubmit={save} className="flex flex-col gap-3">
-      <div className="flex flex-col gap-1">
-        <label htmlFor="profile-name" className="text-sm font-medium text-gray-700">
-          Display name
-        </label>
-        <input
-          id="profile-name"
-          data-testid="profile-name-input"
-          value={name}
-          onChange={(e) => {
-            setName(e.target.value);
-            setSaved(false);
-          }}
-          maxLength={100}
-          className="rounded-lg border border-gray-300 px-3 py-2 text-gray-900 focus:border-blue-500 focus:outline-none"
-        />
-        <p className="text-xs text-gray-400">
-          Shown to people you share with. {email && `Signed in as ${email}.`}
-        </p>
-      </div>
-
-      <div className="flex items-center gap-3">
+    <form onSubmit={save} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+      <label htmlFor="profile-name" className="label">
+        Display name
+      </label>
+      <input
+        id="profile-name"
+        data-testid="profile-name-input"
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value);
+          setSaved(false);
+        }}
+        maxLength={100}
+        className="field"
+      />
+      <p style={{ fontSize: 12, color: "var(--muted)" }}>
+        Shown to people you share with. {email && `Signed in as ${email}.`}
+      </p>
+      {/* Save anchored bottom-left of the section (consistent with Notifications). */}
+      <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
         <button
           type="submit"
           data-testid="profile-save"
           disabled={!trimmed || saving || !dirty}
-          className="self-start rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-40"
+          className="btn btn-brass"
         >
-          {saving ? "Saving…" : "Save"}
+          {saving ? "…" : "Save"}
         </button>
         {saved && (
-          <span data-testid="profile-saved" className="text-sm text-green-600">
+          <span data-testid="profile-saved" style={{ fontSize: 13, color: "var(--accent)", whiteSpace: "nowrap" }}>
             Saved
           </span>
         )}
-        {error && <span className="text-sm text-red-600">{error}</span>}
+        {error && <span style={{ fontSize: 13, color: "var(--danger)" }}>{error}</span>}
       </div>
     </form>
   );

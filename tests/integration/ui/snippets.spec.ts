@@ -167,7 +167,7 @@ test.describe("Snippets", () => {
     await page.goto(`/snippets/${snip.id}`);
     await expect(page.getByTestId("snippet-archive")).toBeVisible({ timeout: 20_000 });
     await page.getByTestId("snippet-archive").click();
-    await expect(page).toHaveURL(/\/snippets$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
 
     // No longer in the active list.
     await expect(page.getByText("Archive me")).toHaveCount(0);

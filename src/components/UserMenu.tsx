@@ -4,8 +4,9 @@ import Link from "next/link";
 import { useState, useRef, useEffect } from "react";
 import { avatarInitial } from "@/lib/display-name";
 
-// Avatar button: the user's Google profile photo when available, falling back
-// to an initials circle. Tapping it opens a small menu: Settings, Sign off.
+// Avatar button: the user's Google profile photo when available, falling back to
+// a graphite initials circle (the Atrium `.avatar`). Tapping it opens a small
+// menu: Settings, Sign off.
 export default function UserMenu({
   name,
   avatarUrl,
@@ -28,7 +29,7 @@ export default function UserMenu({
   }, [open]);
 
   return (
-    <div className="relative" ref={ref}>
+    <div className="relative" ref={ref} style={{ flex: "0 0 auto" }}>
       <button
         type="button"
         data-testid="user-avatar"
@@ -36,7 +37,8 @@ export default function UserMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-9 w-9 items-center justify-center overflow-hidden rounded-full bg-blue-600 text-sm font-semibold text-white select-none active:bg-blue-700"
+        className="avatar"
+        style={{ overflow: "hidden", border: "none", padding: 0 }}
       >
         {avatarUrl ? (
           // Plain <img> (not next/image) so we don't need remotePatterns config
@@ -46,7 +48,7 @@ export default function UserMenu({
             src={avatarUrl}
             alt=""
             referrerPolicy="no-referrer"
-            className="h-full w-full object-cover"
+            style={{ width: "100%", height: "100%", objectFit: "cover" }}
           />
         ) : (
           avatarInitial(name)
@@ -54,27 +56,18 @@ export default function UserMenu({
       </button>
 
       {open && (
-        <div
-          role="menu"
-          data-testid="user-menu"
-          className="absolute right-0 mt-2 w-44 overflow-hidden rounded-xl border border-gray-200 bg-white py-1 shadow-lg z-50"
-        >
+        <div role="menu" data-testid="user-menu" className="menu">
           <Link
             href="/settings"
             role="menuitem"
             data-testid="menu-settings"
             onClick={() => setOpen(false)}
-            className="block px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50"
           >
             Settings
           </Link>
+          <div className="sep" />
           <form action={signOutAction}>
-            <button
-              type="submit"
-              role="menuitem"
-              data-testid="menu-signout"
-              className="block w-full px-4 py-2.5 text-left text-sm text-gray-700 hover:bg-gray-50"
-            >
+            <button type="submit" role="menuitem" data-testid="menu-signout" style={{ width: "100%" }}>
               Sign off
             </button>
           </form>

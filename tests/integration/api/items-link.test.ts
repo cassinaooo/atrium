@@ -45,6 +45,7 @@ const MOCK_ITEM: Item = {
   excerpt: "",
   content_html: null,
   position: -1,
+  collection_position: -1,
   is_read: false,
   archival_status: "active",
   created_at: new Date().toISOString(),

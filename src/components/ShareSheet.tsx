@@ -5,6 +5,7 @@ import { isValidEmail } from "@/lib/share-payload";
 import { avatarInitial, firstName } from "@/lib/display-name";
 import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent } from "@/lib/telemetry";
+import { Check, X } from "./atrium-icons";
 import type { ShareTarget } from "@/context/ShareProvider";
 
 type Step = "email" | "confirm" | "done";
@@ -53,8 +54,8 @@ function Avatar({
   return (
     <div
       aria-hidden
-      style={{ width: size, height: size }}
-      className="flex flex-shrink-0 items-center justify-center rounded-full bg-blue-100 font-medium text-blue-700"
+      className="recip"
+      style={{ width: size, height: size, background: "var(--accent)", flex: "0 0 auto", fontSize: Math.round(size / 2.6) }}
     >
       {initial}
     </div>
@@ -157,38 +158,30 @@ export default function ShareSheet({
     }
   }
 
-  return (
-    <div
-      className="fixed inset-0 z-[60] flex items-end justify-center bg-black/40"
-      data-testid="share-sheet"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-2xl rounded-t-2xl bg-white p-5 pb-8 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="mx-auto mb-4 h-1 w-10 rounded-full bg-gray-300" />
+  const noun = target.type === "link" ? "article" : "passage";
 
-        <div className="mb-1 flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-gray-900">Share</h2>
-          <button
-            type="button"
-            data-testid="share-close"
-            aria-label="Close"
-            onClick={onClose}
-            className="text-gray-400 hover:text-gray-700"
-          >
-            ✕
+  return (
+    <>
+      <div className="scrim" data-testid="share-sheet" onClick={onClose} />
+      <div className="sheet" role="dialog" aria-label="Share" onClick={(e) => e.stopPropagation()}>
+        <div className="sheet-grip" />
+
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <div className="sheet-title">Send this {noun}</div>
+          <button type="button" className="icon-btn" data-testid="share-close" aria-label="Close" onClick={onClose}>
+            <X />
           </button>
         </div>
-        <p className="mb-4 truncate text-sm text-gray-500">{target.title}</p>
+        <p style={{ color: "var(--muted)", fontSize: 13, marginBottom: 14, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+          A copy of “{target.title}” goes to their collection.
+        </p>
 
         {step === "email" && (
-          <div className="flex flex-col gap-3">
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
             {recents.length > 0 && (
-              <div data-testid="recent-recipients" className="flex flex-col gap-2">
-                <span className="text-xs font-medium text-gray-500">Recent</span>
-                <div className="flex gap-3 overflow-x-auto pb-1">
+              <div data-testid="recent-recipients">
+                <div className="label" style={{ marginBottom: 8 }}>Recent</div>
+                <div style={{ display: "flex", gap: 16, overflowX: "auto", paddingBottom: 4 }}>
                   {recents.map((r) => (
                     <button
                       key={r.email}
@@ -197,10 +190,10 @@ export default function ShareSheet({
                       title={r.name || r.email}
                       disabled={busy}
                       onClick={() => shareWithKnown(r)}
-                      className="flex w-16 flex-shrink-0 flex-col items-center gap-1 disabled:opacity-50"
+                      style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, flex: "0 0 auto", opacity: busy ? 0.5 : 1 }}
                     >
                       <Avatar name={r.name} email={r.email} src={r.avatarUrl} size={44} />
-                      <span className="w-full truncate text-center text-[11px] text-gray-600">
+                      <span style={{ fontSize: 12, color: "var(--ink-soft)", maxWidth: 64, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                         {firstName(r.name) || r.email}
                       </span>
                     </button>
@@ -209,56 +202,45 @@ export default function ShareSheet({
               </div>
             )}
 
-            <form onSubmit={lookup} className="flex flex-col gap-3">
-              <label htmlFor="share-email" className="text-sm font-medium text-gray-700">
-                Recipient email
-              </label>
-              <input
-                id="share-email"
-                data-testid="share-email-input"
-                type="email"
-                inputMode="email"
-                autoFocus
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
-                className="rounded-lg border border-gray-300 px-3 py-2 text-gray-900 focus:border-blue-500 focus:outline-none"
-              />
-              <button
-                type="submit"
-                data-testid="share-continue"
-                disabled={!emailValid || busy}
-                className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-40"
-              >
-                {busy ? "Checking…" : "Continue"}
-              </button>
-              {error && <p className="text-sm text-red-600">{error}</p>}
+            <form onSubmit={lookup} style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              <label htmlFor="share-email" className="label">Or by email</label>
+              <div style={{ display: "flex", gap: 8 }}>
+                <input
+                  id="share-email"
+                  data-testid="share-email-input"
+                  type="email"
+                  inputMode="email"
+                  autoFocus
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="name@example.com"
+                  className="field"
+                />
+                <button type="submit" data-testid="share-continue" disabled={!emailValid || busy} className="btn btn-brass">
+                  {busy ? "…" : "Continue"}
+                </button>
+              </div>
+              {error && <p style={{ fontSize: 13, color: "var(--danger)" }}>{error}</p>}
             </form>
           </div>
         )}
 
         {step === "confirm" && recipient && (
-          <div className="flex flex-col gap-4" data-testid="share-confirm">
-            <div className="flex items-center gap-3">
-              <Avatar
-                name={recipient.name}
-                email={recipient.email}
-                src={recipient.avatarUrl}
-                size={48}
-              />
+          <div style={{ display: "flex", flexDirection: "column", gap: 16 }} data-testid="share-confirm">
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <Avatar name={recipient.name} email={recipient.email} src={recipient.avatarUrl} size={48} />
               {recipient.exists ? (
-                <p className="text-gray-800" data-testid="share-confirm-name">
-                  Share with{" "}
-                  <span className="font-semibold">{recipient.name || recipient.email}</span>?
+                <p style={{ color: "var(--ink)" }} data-testid="share-confirm-name">
+                  Share with <strong>{recipient.name || recipient.email}</strong>?
                 </p>
               ) : (
-                <p className="text-gray-800" data-testid="share-pending-msg">
-                  <span className="font-semibold">{recipient.email}</span> hasn&apos;t joined yet.
-                  We&apos;ll add this to their stack when they sign in.
+                <p style={{ color: "var(--ink-soft)", fontSize: 14 }} data-testid="share-pending-msg">
+                  <strong>{recipient.email}</strong> hasn&apos;t joined yet. We&apos;ll add this to
+                  their collection when they sign in.
                 </p>
               )}
             </div>
-            <div className="flex gap-3">
+            <div style={{ display: "flex", gap: 10 }}>
               <button
                 type="button"
                 data-testid="share-back"
@@ -266,58 +248,37 @@ export default function ShareSheet({
                   setStep("email");
                   setError(null);
                 }}
-                className="rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                className="btn btn-ghost"
               >
                 Back
               </button>
-              <button
-                type="button"
-                data-testid="share-submit"
-                onClick={submit}
-                disabled={busy}
-                className="flex-1 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-40"
-              >
+              <button type="button" data-testid="share-submit" onClick={submit} disabled={busy} className="btn btn-brass btn-block" style={{ flex: 1 }}>
                 {busy ? "Sharing…" : "Share"}
               </button>
             </div>
-            {error && <p className="text-sm text-red-600">{error}</p>}
+            {error && <p style={{ fontSize: 13, color: "var(--danger)" }}>{error}</p>}
           </div>
         )}
 
         {step === "done" && recipient && (
-          <div className="flex flex-col gap-4" data-testid="share-done">
-            <div className="flex items-center gap-3">
-              <Avatar
-                name={recipient.name}
-                email={recipient.email}
-                src={recipient.avatarUrl}
-                size={48}
-              />
-              <p className="text-gray-800">
-                {recipient.exists ? (
-                  <>
-                    Shared with{" "}
-                    <span className="font-semibold">{recipient.name || recipient.email}</span>.
-                  </>
-                ) : (
-                  <>
-                    We&apos;ll deliver this to{" "}
-                    <span className="font-semibold">{recipient.email}</span> when they join.
-                  </>
-                )}
-              </p>
+          <div style={{ textAlign: "center", padding: "12px 0 4px" }} data-testid="share-done">
+            <div className="recip" style={{ background: "var(--accent)", margin: "0 auto 14px", width: 52, height: 52 }}>
+              <Check />
             </div>
-            <button
-              type="button"
-              data-testid="share-done-close"
-              onClick={onClose}
-              className="rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-blue-700"
-            >
+            <div className="sheet-title">
+              {recipient.exists ? `Sent to ${recipient.name || recipient.email}` : `Queued for ${recipient.email}`}
+            </div>
+            <p style={{ color: "var(--muted)", fontSize: 13.5, marginBottom: 16 }}>
+              {recipient.exists
+                ? "It's waiting in their inbox."
+                : "They'll get it the first time they sign in."}
+            </p>
+            <button type="button" data-testid="share-done-close" onClick={onClose} className="btn btn-brass btn-block">
               Done
             </button>
           </div>
         )}
       </div>
-    </div>
+    </>
   );
 }

@@ -2,7 +2,11 @@
 
 import { useState } from "react";
 import { useItems } from "@/context/ItemsContext";
+import { Plus } from "./atrium-icons";
 
+// Add-link bar, pinned under the Collection header (a saved link becomes an
+// "Article" in the merged list). Atrium styling; the masthead is the only sticky
+// element so this sits in normal flow.
 export default function AddItemBar() {
   const [url, setUrl] = useState("");
   const [saving, setSaving] = useState(false);
@@ -29,26 +33,31 @@ export default function AddItemBar() {
   }
 
   return (
-    <div className="sticky top-0 z-10 bg-white border-b border-gray-200 px-4 py-3">
-      <form onSubmit={handleSubmit} className="flex gap-2">
+    // The breathing room before the first card lives here (on the add-bar) rather
+    // than as a list top-margin — so list pages without an add-bar sit closer to
+    // the top bar.
+    <div style={{ marginBottom: 12 }}>
+      <form onSubmit={handleSubmit} style={{ display: "flex", gap: 8 }}>
         <input
           type="url"
+          inputMode="url"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          placeholder="Paste a URL to save…"
-          className="flex-1 rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          placeholder="Paste a link to read later…"
+          className="field"
           disabled={saving}
         />
         <button
           type="submit"
           disabled={saving || !url.trim()}
-          className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 hover:bg-blue-700 transition-colors"
+          className="btn btn-brass"
+          aria-label="Save link"
         >
-          {saving ? "Saving…" : "Save"}
+          {saving ? "Saving…" : <Plus />}
         </button>
       </form>
       {error && (
-        <p className="mt-1 text-xs text-red-600">{error}</p>
+        <p style={{ marginTop: 6, fontSize: 12, color: "var(--danger)" }}>{error}</p>
       )}
     </div>
   );

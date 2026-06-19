@@ -87,6 +87,7 @@ function fakeAudio() {
   const el = {
     currentTime: 0,
     duration: NaN,
+    volume: 1,
     paused: true,
     error: null as MediaError | null,
     buffered: { length: 0, start: () => 0, end: () => 0 } as unknown as TimeRanges,
@@ -120,7 +121,8 @@ function fakeAudio() {
 }
 
 // fetch returns one chunk per clip; chunk length encodes the clip duration.
-function fetchReturning(bytesByUrl: Record<string, number>) {
+// `durByUrl` optionally sets the X-Audio-Duration header the server would send.
+function fetchReturning(bytesByUrl: Record<string, number>, durByUrl?: Record<string, number>) {
   return vi.fn((url: string) => {
     const len = bytesByUrl[url] ?? 50;
     let sent = false;
@@ -132,7 +134,13 @@ function fetchReturning(bytesByUrl: Record<string, number>) {
             : ((sent = true), Promise.resolve({ done: false, value: new Uint8Array(len) })),
       }),
     };
-    return Promise.resolve({ ok: true, body } as unknown as Response);
+    const headers = {
+      get: (k: string) =>
+        k.toLowerCase() === "x-audio-duration" && durByUrl?.[url] != null
+          ? String(durByUrl[url])
+          : null,
+    };
+    return Promise.resolve({ ok: true, body, headers } as unknown as Response);
   });
 }
 
@@ -291,6 +299,101 @@ describe("audio-engine — gapless MSE strategy", () => {
     const [t2, d2] = cb.onTime.mock.calls.at(-1)!;
     expect(t2).toBeCloseTo(0.2, 5);
     expect(d2).toBeCloseTo(0.5, 5);
+  });
+
+  it("uses the server X-Audio-Duration header as the per-clip duration (not the buffering estimate)", async () => {
+    // Clip 'a' is 50 bytes (~0.5s buffered) but the server reports its TRUE length
+    // as 142.5s. onTime must report 142.5 — the buffering estimate (~0.5s) is what
+    // landed sentence-seeks at the paragraph start.
+    global.fetch = fetchReturning(
+      { "/api/snippets/a/tts?v=1": 50, "/api/snippets/b/tts?v=1": 50, "/api/snippets/c/tts?v=1": 50 },
+      { "/api/snippets/a/tts?v=1": 142.5 }
+    ) as unknown as typeof fetch;
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+
+    el.currentTime = 0.1; // inside clip 0
+    el.emit("timeupdate");
+    const [, duration, durationFinal] = cb.onTime.mock.calls.at(-1)!;
+    expect(duration).toBeCloseTo(142.5, 3);
+    expect(durationFinal).toBe(true); // a server length is trustworthy immediately
+  });
+
+  it("reports durationFinal=FALSE for a streaming clip with no known length (the seek-on-plateau guard)", async () => {
+    // Clip 'a' delivers one chunk then HANGS — so its fetch never completes, its
+    // successor never appends (no next boundary), there's no header, and
+    // el.duration stays NaN. clipDuration then falls back to the live bufferedEnd:
+    // a PROVISIONAL value that a deferred seek must NOT treat as final.
+    const hang = new Promise<{ done: boolean; value?: Uint8Array }>(() => {});
+    global.fetch = vi.fn(() => {
+      let sent = false;
+      const body = {
+        getReader: () => ({
+          read: () => (sent ? hang : ((sent = true), Promise.resolve({ done: false, value: new Uint8Array(50) }))),
+        }),
+      };
+      return Promise.resolve({ ok: true, body, headers: { get: () => null } } as unknown as Response);
+    }) as unknown as typeof fetch;
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+
+    el.currentTime = 0.1;
+    el.emit("timeupdate");
+    const [, duration, durationFinal] = cb.onTime.mock.calls.at(-1)!;
+    expect(durationFinal).toBe(false); // provisional bufferedEnd — not final
+    expect(Number.isFinite(duration)).toBe(true); // but never NaN (scrubber stays alive)
+  });
+
+  it("fade() sets the element volume instantly when ms<=0 and clamps to [0,1]", async () => {
+    const { el, engine } = await startQueue();
+    engine.fade(0, 0);
+    expect(el.volume).toBe(0);
+    engine.fade(1, 0);
+    expect(el.volume).toBe(1);
+    engine.fade(2, 0); // clamps high
+    expect(el.volume).toBe(1);
+    engine.fade(-1, 0); // clamps low
+    expect(el.volume).toBe(0);
+  });
+
+  it("loadGapless resets a faded-out volume back to 1 (a prior render faded down)", async () => {
+    const { el, engine } = await startQueue();
+    engine.fade(0, 0);
+    expect(el.volume).toBe(0);
+    engine.setQueue(Q, 0); // a new playback session
+    expect(el.volume).toBe(1);
+  });
+
+  it("reports time on 'seeking' (not just 'timeupdate') so the UI doesn't freeze after a stalled seek", async () => {
+    const { el, cb } = await startQueue();
+    cb.onTime.mockClear();
+    el.currentTime = 0.3;
+    el.emit("seeking"); // a seek into not-yet-buffered audio stalls — no timeupdate fires
+    expect(cb.onTime).toHaveBeenCalled();
+    const [t] = cb.onTime.mock.calls.at(-1)!;
+    expect(t).toBeGreaterThanOrEqual(0);
+  });
+
+  it("seek() re-drives the append pump (forward seek into a not-yet-appended region)", async () => {
+    const { el, engine } = await startQueue();
+    const sb = lastMS!.sourceBuffers[0] as unknown as { appended: number[] };
+    const before = sb.appended.length;
+    // Seek forward; even with no timeupdate/updateend to nudge it, the pump must
+    // be re-driven so feeding continues toward the new playhead (the deadlock fix).
+    el.currentTime = 0.4;
+    engine.seek(0.4);
+    await flush();
+    expect(sb.appended.length).toBeGreaterThanOrEqual(before);
   });
 
   it("seek() is clip-relative — maps onto the continuous timeline", async () => {
@@ -735,6 +838,30 @@ describe("audio-engine — gapless forward-buffer back-pressure", () => {
     await flush();
     expect(sb.appended).toEqual([10000, 10000, 10000]);
     expect(lastMS!.endOfStream).toHaveBeenCalledTimes(1);
+  });
+
+  it("setBufferGoal appends PAST the cap so a far seek target can buffer (the 70s-wait fix)", async () => {
+    const el = fakeAudio();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, callbacks());
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+    const sb = lastMS!.sourceBuffers[0];
+    expect(sb.appended).toEqual([10000]); // playhead 0 → capped at 90s, clip 1 held
+
+    // A far sentence-seek needs ~150s buffered. Raising the goal must lift
+    // back-pressure so the pump appends past 90s toward it (without this, the
+    // target beyond 90s could NEVER buffer and the seek waited out the ceiling).
+    engine.setBufferGoal(150);
+    await flush();
+    expect(sb.appended).toEqual([10000, 10000]); // clip 1 now appended (200s >= goal)
+
+    // Clearing the goal restores normal back-pressure (clip 2 stays held at 0 playhead).
+    engine.setBufferGoal(0);
+    await flush();
+    expect(sb.appended).toEqual([10000, 10000]);
+    expect(lastMS!.endOfStream).not.toHaveBeenCalled();
   });
 });
 

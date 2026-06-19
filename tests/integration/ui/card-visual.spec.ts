@@ -32,42 +32,39 @@ test.describe("Card visual refresh (PR1)", () => {
     await seedItems(uid);
   });
 
-  test("link cards show a thumbnail and no 'Link' type badge", async ({ page }) => {
+  test("link cards show a thumbnail and an ARTICLE type tag (no 'Link' badge)", async ({ page }) => {
     await page.goto("/");
     const card = page.getByTestId("item-card").first();
     await expect(card).toBeVisible({ timeout: 20_000 });
 
-    // A square site-logo thumbnail is present.
-    await expect(card.getByTestId("card-thumbnail")).toBeVisible();
+    // A square thumbnail is present (favicon img, or a glyph tile on a miss).
+    await expect(card.locator(".thumb, .thumb-glyph")).toBeVisible();
 
-    // The 'Link' type badge is gone (type is inferrable from the URL footer).
+    // The old 'Link' badge is gone; the kind is shown as an ARTICLE tag + host.
     await expect(card.getByText("Link", { exact: true })).toHaveCount(0);
-    // The hostname footer still surfaces the URL.
+    await expect(card.getByText("Article", { exact: true })).toBeVisible();
     await expect(card).toContainText("example.com");
   });
 
-  test("snippet cards show a thumbnail and no 'Snippet' type badge", async ({ page }) => {
-    await page.goto("/snippets");
+  test("passage cards show a glyph and a PASSAGE type tag (no 'Snippet' badge)", async ({ page }) => {
+    await page.goto("/");
     const card = page.getByTestId("snippet-card").first();
     await expect(card).toBeVisible({ timeout: 20_000 });
 
-    await expect(card.getByTestId("card-thumbnail")).toBeVisible();
+    await expect(card.locator(".thumb, .thumb-glyph")).toBeVisible();
     await expect(card.getByText("Snippet", { exact: true })).toHaveCount(0);
-    // Stats footer (word count / listen time) stands in for the type.
+    await expect(card.getByText("Passage", { exact: true })).toBeVisible();
+    // Listen-time meta stands in for the type.
     await expect(card).toContainText("min listen");
   });
 
-  test("card title renders on a single line (truncate, no wrap)", async ({ page }) => {
+  test("card title clamps to two lines (no overflow)", async ({ page }) => {
     await page.goto("/");
-    const title = page
-      .getByTestId("item-card")
-      .first()
-      .locator("span.truncate")
-      .first();
+    const title = page.getByTestId("item-card").first().locator(".card-title").first();
     await expect(title).toBeVisible({ timeout: 20_000 });
 
-    // whitespace-nowrap (from Tailwind's `truncate`) keeps it to one line.
-    await expect(title).toHaveCSS("white-space", "nowrap");
-    await expect(title).toHaveCSS("text-overflow", "ellipsis");
+    // The Atrium card title is a 2-line clamp (-webkit-box + hidden overflow).
+    await expect(title).toHaveCSS("overflow", "hidden");
+    await expect(title).toHaveCSS("-webkit-line-clamp", "2");
   });
 });

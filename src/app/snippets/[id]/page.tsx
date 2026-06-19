@@ -44,14 +44,16 @@ export default async function SnippetPage({
   }));
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col overflow-x-hidden">
-      <AppHeader back />
-      <SnippetView
-        snippet={snippet}
-        renderedHtml={renderedHtml}
-        audioVersion={audioVersion}
-        segments={segments}
-      />
+    <div className="screen">
+      <AppHeader back section="Passage" />
+      <main className="content">
+        <SnippetView
+          snippet={snippet}
+          renderedHtml={renderedHtml}
+          audioVersion={audioVersion}
+          segments={segments}
+        />
+      </main>
     </div>
   );
 }

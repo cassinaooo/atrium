@@ -4,8 +4,8 @@
   "description": "Your personal reading list",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f9fafb",
-  "theme_color": "#2563eb",
+  "background_color": "#fdfaf7",
+  "theme_color": "#fdfaf7",
   "icons": [
     {
       "src": "/api/icon/192",

@@ -1,5 +1,5 @@
 import { createServiceClient } from "./supabase";
-import { getUserId } from "./db";
+import { getUserId, topCollectionPosition } from "./db";
 import { logger } from "./logger";
 
 export type ArchivalStatus = "active" | "archived" | "deleted";
@@ -23,6 +23,9 @@ export interface Snippet {
   raw_html: string | null;
   source_url: string | null;
   position: number;
+  // Unified ordering key for the merged "Collection" home (links + snippets in
+  // one list); see the matching field on Item and src/lib/collection.ts.
+  collection_position: number | null;
   archival_status: ArchivalStatus;
   created_at: string;
   updated_at: string;
@@ -192,6 +195,7 @@ export async function updateSnippet(
       | "raw_html"
       | "archival_status"
       | "position"
+      | "collection_position"
     >
   >
 ): Promise<void> {
@@ -225,8 +229,14 @@ export async function archiveSnippet(googleId: string, id: string): Promise<void
 export async function unarchiveSnippet(googleId: string, id: string): Promise<void> {
   // Restore lands the snippet at the top of the active list (smallest position),
   // the same place a freshly-created snippet goes — see PATCH /api/snippets/[id].
+  // Also refresh collection_position so it returns to the top of the merged
+  // Collection (mirrors the DB default for a new row).
   const position = await getTopSnippetPosition(googleId);
-  await updateSnippet(googleId, id, { archival_status: "active", position });
+  await updateSnippet(googleId, id, {
+    archival_status: "active",
+    position,
+    collection_position: topCollectionPosition(),
+  });
 }
 
 // ----------------------------------------------------------------

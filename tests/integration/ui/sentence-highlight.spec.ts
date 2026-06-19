@@ -19,11 +19,17 @@ test.describe("Spoken-sentence highlight", () => {
     page,
     uid,
   }) => {
-    // One paragraph, four clearly-separated sentences.
+    // One paragraph, four clearly-separated sentences. Each is LONG (well over the
+    // ~10s chunk floor) so it survives as its own chunk — short prose would merge to
+    // a single chunk (see sentence-split chunkRanges).
     const id = await insert(uid, {
       title: "Lighthouse",
-      body_markdown:
-        "The old lighthouse stood at the edge of the cliff. For a century it had guided ships past the rocks. Its keeper climbed the stairs each evening. He trusted the light more than people.",
+      body_markdown: [
+        "The old lighthouse stood at the very edge of the windswept cliff, where for well over a hundred years its patient beam had faithfully guided countless weary ships safely past the jagged rocks below.",
+        "Every single evening without fail the ageing keeper climbed the long spiral staircase to tend the lamp, trusting that steady golden light far more than he had ever trusted the people down in the harbour town.",
+        "When the wild autumn storms came rolling in across the cold grey northern sea he would sit beside the great glass lantern and listen to the wind howling against the thick stone walls until the first pale light of dawn.",
+        "In all of those long and solitary years he never once allowed the flame to falter or die, because he understood that somewhere far out in the darkness a frightened sailor was always counting on him to keep it burning.",
+      ].join(" "),
       position: 1,
     });
 
@@ -67,14 +73,14 @@ test.describe("Spoken-sentence highlight", () => {
     await expect.poll(activeIndex).toBe(0);
     await expect(active).toHaveCount(1);
 
-    // The active sentence resolves to the SINGLE correct style — a FILLED amber
-    // highlight, never the outline/bounding-box state (a 2px ring around
-    // un-filled text) that the decoupled box-shadow used to produce.
+    // The active sentence resolves to the SINGLE correct style — a FILLED soft
+    // accent wash (--lamp), never the outline/bounding-box state (a 2px ring
+    // around un-filled text) that the decoupled box-shadow used to produce.
     await expect
       .poll(() =>
         active.first().evaluate((el) => getComputedStyle(el).backgroundColor)
       )
-      .toBe("rgb(253, 230, 138)"); // amber-200, filled
+      .toBe("rgba(167, 94, 12, 0.2)"); // --lamp, filled
     const style = await active.first().evaluate((el) => ({
       shadow: getComputedStyle(el).boxShadow,
       text: el.textContent ?? "",
