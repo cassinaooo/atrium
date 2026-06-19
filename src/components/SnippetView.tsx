@@ -205,7 +205,25 @@ export default function SnippetView({
   // (highlight, scrubber snaps, tap-to-seek) use the real ~16 ms times with no
   // other change. A miss / low-confidence span falls back to the estimate.
   const alignmentEnabled = isAlignmentEnabled();
-  const alignments = useAlignment({ snippetId: snippet.id, activeSegment, enabled: alignmentEnabled });
+  // A deferred (not-ready) sentence seek in flight: the tapped {seg, sentence}.
+  // Drives the override highlight (below), the resolver effect (further down), AND
+  // alignment warming (a tapped cold segment must start aligning at TAP time, not
+  // when it becomes active, so its timestamps can land during the buffering wait).
+  const [pendingSeek, setPendingSeek] = useState<{ seg: number; sentence: number } | null>(null);
+  // Segments to keep aligned: the active paragraph, a small warm-ahead window (the
+  // next clips the queue will play — mirrors the audio warm-ahead so their real
+  // timestamps are ready before we reach them), and the pending-seek target (a cold
+  // cross-paragraph tap). Deduped + clamped; `useAlignment` no-ops on ones it has.
+  const ALIGN_WARM_AHEAD = 2;
+  const alignWarm = useMemo(() => {
+    const set = new Set<number>();
+    if (activeSegment != null) {
+      for (let d = 0; d <= ALIGN_WARM_AHEAD; d++) set.add(activeSegment + d);
+    }
+    if (pendingSeek) set.add(pendingSeek.seg);
+    return [...set].filter((s) => s >= 0 && s < segments.length);
+  }, [activeSegment, pendingSeek, segments.length]);
+  const alignments = useAlignment({ snippetId: snippet.id, segments: alignWarm, enabled: alignmentEnabled });
   const weightsBySegment = useMemo(
     () =>
       segments.map((s, i) => {
@@ -241,9 +259,6 @@ export default function SnippetView({
     });
   }, [activeSegment, alignments, segments]);
 
-  // A deferred (not-ready) sentence seek in flight: the tapped {seg, sentence}.
-  // Drives the override highlight (below) + the resolver effect (further down).
-  const [pendingSeek, setPendingSeek] = useState<{ seg: number; sentence: number } | null>(null);
   // RESPECT-THE-CLICK: right after a seek LANDS, keep the highlight pinned to the
   // sentence the user tapped until the time-estimate actually catches up to it.
   // Without this, the moment the seek resolves the estimate takes over — and if the
