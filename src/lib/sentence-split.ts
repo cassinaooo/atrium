@@ -130,6 +130,35 @@ function mergeShortChunks(text: string, ranges: SentenceRange[]): SentenceRange[
   return out;
 }
 
+// --- Footnote / citation reference chrome -------------------------------------
+// The SINGLE source of truth for "this is a reference marker, not content", so the
+// AUDIO (speakable-text strips it → never spoken) and the DISPLAY (wrap-sentences
+// drops a marker-only block → never a sentence) collapse footnotes the SAME way.
+// Gemini already renders "[5]" as silence, so stripping it just removes the silent
+// gap and keeps audio + the sentence weights aligned (no phantom stop, no drift).
+//
+// Bracketed numeric ref ONLY (e.g. "[5]", "[12]") — 1–3 digits, so a 4-digit year
+// in brackets and "[sic]"-style notes are NOT touched; legitimate parentheticals/
+// years in prose are likewise safe (they aren't bracketed).
+export const FOOTNOTE_REF = /\[\d{1,3}\]/g;
+// A whole block/line that is JUST a marker — a bracketed/parenthesized number or a
+// bare section number ("[5]", "(5)", "12.", "5)"). Broader than FOOTNOTE_REF because
+// a standalone block can be a section label; capped at 3 digits so a paragraph that
+// is just a year like "(2024)" isn't mistaken for one. Must match the ENTIRE text.
+const MARKER_ONLY = /^[[(]?\s*\d{1,3}\s*[.\])]?$/;
+
+// Strip inline footnote refs from spoken text (audio). Leaves surrounding
+// whitespace for the caller's normaliser to collapse.
+export function stripFootnoteRefs(text: string): string {
+  return text.replace(FOOTNOTE_REF, "");
+}
+
+// True when the trimmed text is nothing but a footnote/section marker — used to
+// drop such a block from the sentence stream (display) so it isn't a seek stop.
+export function isMarkerOnly(text: string): boolean {
+  return MARKER_ONLY.test(text.trim());
+}
+
 // Trimmed, non-empty sentence strings (for display/inspection).
 export function splitSentences(text: string): string[] {
   return sentenceRanges(text)
