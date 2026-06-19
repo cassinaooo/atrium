@@ -1,0 +1,80 @@
+import { NextResponse } from "next/server";
+import { auth } from "@/auth";
+import { getSnippet } from "@/lib/snippets-db";
+import { DEFAULT_VOICE, TTS_MODEL } from "@/lib/tts-config";
+import { audioCacheKey } from "@/lib/audio-cache";
+import { readingMarkdown } from "@/lib/reading-markdown";
+import { segmentMarkdown } from "@/lib/markdown-segments";
+import { planSegment } from "@/lib/sentence-segmentation";
+import { getStoredAlignment } from "@/lib/alignment";
+import { requestAlign } from "@/lib/aligner-client";
+import { isAlignmentEnabled } from "@/lib/alignment-flag";
+import { logger } from "@/lib/logger";
+import { withLogging } from "@/lib/with-logging";
+
+export const runtime = "nodejs";
+
+// Read-through endpoint for a paragraph's forced alignment (spec §3e).
+//   HIT  → 200 with the alignment JSON (real ~16 ms timestamps).
+//   MISS → 204, and (feature-on) fire a non-blocking align request to Cloud Run;
+//          the client keeps using the estimate and refetches on alignment_ready /
+//          track change. NEVER blocks on alignment.
+// Keyed identically to the audio (sha256 of model+voice+format+spoken-text), so a
+// hit means "this exact paragraph's audio is already aligned" — shares/re-reads
+// are free.
+export const GET = withLogging(async (req, ctx) => {
+  const session = await auth();
+  if (!session?.user?.id) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await ctx!.params!;
+  const snippet = await getSnippet(session.user.id, id);
+  if (!snippet) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  const segParam = new URL(req.url).searchParams.get("seg");
+  const seg = Number(segParam);
+  // Alignment is per-paragraph only (spec §5); a segment index is required.
+  const segments = segmentMarkdown(readingMarkdown(snippet));
+  if (segParam === null || !Number.isInteger(seg) || seg < 0 || seg >= segments.length) {
+    return NextResponse.json({ error: "No such segment" }, { status: 400 });
+  }
+
+  const speechText = segments[seg].spoken;
+  const key = audioCacheKey(speechText, DEFAULT_VOICE, TTS_MODEL);
+
+  // Serve a stored alignment whether or not the flag is on (it's correct + free).
+  const alignment = await getStoredAlignment(key);
+  if (alignment) {
+    logger.info("align.hit", {
+      id,
+      seg,
+      n_sentences: alignment.sentences.length,
+      audio_sec: alignment.audio_sec,
+      quality_ok: alignment.quality.ok,
+      low_conf_from_index: alignment.quality.low_conf_from_index,
+    });
+    return NextResponse.json(alignment, {
+      status: 200,
+      // Content-addressed → safe to cache hard; a text edit changes the key.
+      headers: { "Cache-Control": "private, max-age=31536000, immutable" },
+    });
+  }
+
+  // Miss: enqueue alignment (best-effort, non-blocking) only when enabled, then
+  // tell the client "not yet" so it stays on the estimate and refetches later.
+  if (isAlignmentEnabled()) {
+    const offsets = planSegment(speechText).offsets;
+    void requestAlign({
+      audio_key: key,
+      speech_text: speechText,
+      sentence_offsets: offsets,
+      snippet_id: id,
+      seg,
+    });
+    logger.info("align.miss_enqueued", { id, seg, n_sentences: offsets.length });
+  }
+  return new NextResponse(null, { status: 204 });
+});

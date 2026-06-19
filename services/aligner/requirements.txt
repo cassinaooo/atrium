@@ -1,0 +1,14 @@
+# Runtime deps for the forced-alignment service (CPU-only), EXCEPT torch.
+#
+# torch + torchaudio are installed separately from the PyTorch CPU wheel index
+# (they're not on PyPI as +cpu builds), see requirements-torch.txt / Dockerfile:
+#   pip install -r requirements-torch.txt --index-url https://download.pytorch.org/whl/cpu
+numpy==2.2.6
+soundfile==0.14.0
+num2words==0.5.14
+scipy==1.15.3
+fastapi==0.137.2
+uvicorn[standard]==0.49.0
+httpx==0.28.1
+pydantic==2.13.4
+sentry-sdk[fastapi]==2.63.0

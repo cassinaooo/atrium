@@ -19,12 +19,17 @@ vi.mock("@/lib/audio-cache", async () => {
   const actual = await vi.importActual<typeof import("@/lib/audio-cache")>("@/lib/audio-cache");
   return { ...actual, getCachedAudio: vi.fn(), putCachedAudio: vi.fn() };
 });
+// Eager-warm: the route fires a (mocked) align request after the audio lands.
+vi.mock("@/lib/aligner-client", () => ({ requestAlign: vi.fn() }));
+vi.mock("@/lib/alignment-flag", () => ({ isAlignmentEnabled: vi.fn() }));
 
 import { auth } from "@/auth";
 import { logger } from "@/lib/logger";
 import { getSnippet } from "@/lib/snippets-db";
 import { streamSpeechFmp4, synthesizeSpeech } from "@/lib/tts";
 import { getCachedAudio, putCachedAudio } from "@/lib/audio-cache";
+import { requestAlign } from "@/lib/aligner-client";
+import { isAlignmentEnabled } from "@/lib/alignment-flag";
 import { GET } from "@/app/api/snippets/[id]/tts/route";
 
 type OnComplete = (audio: Buffer) => void | Promise<void>;
@@ -76,6 +81,8 @@ beforeEach(() => {
   vi.mocked(synthesizeSpeech).mockResolvedValue(FAKE_AUDIO);
   vi.mocked(getCachedAudio).mockResolvedValue(null); // default: cache miss
   vi.mocked(putCachedAudio).mockResolvedValue();
+  vi.mocked(requestAlign).mockResolvedValue(true);
+  vi.mocked(isAlignmentEnabled).mockReturnValue(true);
 });
 
 describe("GET /api/snippets/[id]/tts", () => {
@@ -200,6 +207,31 @@ describe("GET /api/snippets/[id]/tts", () => {
 
     const res = await GET(segReq(99), CTX);
     expect(res.status).toBe(400);
+  });
+
+  it("eager-warms alignment for a ?seg=N request (fires align with that key + seg)", async () => {
+    const res = await GET(segReq(1), CTX);
+    await res.arrayBuffer(); // drain so onComplete (cache + warm) runs
+    expect(requestAlign).toHaveBeenCalledTimes(1);
+    const body = vi.mocked(requestAlign).mock.calls[0][0];
+    expect(body.seg).toBe(1);
+    expect(body.snippet_id).toBe(ID);
+    // Warmed off the SAME key the audio was cached under.
+    expect(body.audio_key).toBe(vi.mocked(putCachedAudio).mock.calls[0][0]);
+    expect(body.sentence_offsets[0]).toBe(0);
+  });
+
+  it("does NOT warm alignment for a whole-snippet request (alignment is per-paragraph)", async () => {
+    const res = await GET(ttsReq(), CTX);
+    await res.arrayBuffer();
+    expect(requestAlign).not.toHaveBeenCalled();
+  });
+
+  it("does NOT warm alignment when the feature is disabled", async () => {
+    vi.mocked(isAlignmentEnabled).mockReturnValue(false);
+    const res = await GET(segReq(1), CTX);
+    await res.arrayBuffer();
+    expect(requestAlign).not.toHaveBeenCalled();
   });
 
   it("404 when the snippet is not found", async () => {

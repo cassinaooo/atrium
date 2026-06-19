@@ -1,0 +1,51 @@
+name: Aligner cleanup
+
+# Retire the tagged Cloud Run preview revision a PR created (aligner.yml's
+# deploy-tagged job). Cloud Run has no TTL for tags/revisions, so we tear them down
+# when the PR closes (merged OR not): remove the pr<N> tag (frees its URL + traffic-
+# config slot) and delete the now-untagged, no-traffic revision (frees a slot toward
+# the 1000-revisions cap). Idle revisions cost nothing (scale-to-zero), so this is
+# hygiene, not cost — and it's best-effort (never fails on an already-gone tag).
+#
+# Separate workflow (not a job in aligner.yml) so the closed-PR event doesn't
+# entangle the build/test/deploy jobs' conditions. Gated on ALIGNER_DEPLOY_ENABLED.
+
+on:
+  pull_request:
+    types: [closed]
+    paths:
+      - services/aligner/**
+      - .github/workflows/aligner.yml
+
+jobs:
+  retire-tagged-revision:
+    if: vars.ALIGNER_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      REGION: us-central1
+      PROJECT: <gcp-project>
+      SERVICE: aligner
+    steps:
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Retire pr<N> tag + its revision
+        run: |
+          TAG="pr${{ github.event.pull_request.number }}"
+          echo "Retiring tag: ${TAG}"
+          # Which revision does the tag point at (if any)?
+          REV="$(gcloud run services describe "${SERVICE}" --region "${REGION}" --project "${PROJECT}" \
+            --format=json | jq -r --arg t "${TAG}" '.status.traffic[]? | select(.tag==$t) | .revisionName' | head -1)"
+          # Remove the tag (frees the URL); harmless if it's already gone.
+          gcloud run services update-traffic "${SERVICE}" --region "${REGION}" --project "${PROJECT}" \
+            --remove-tags "${TAG}" --quiet || true
+          # Delete the now-untagged, no-traffic revision.
+          if [ -n "${REV}" ] && [ "${REV}" != "null" ]; then
+            echo "Deleting revision: ${REV}"
+            gcloud run revisions delete "${REV}" --region "${REGION}" --project "${PROJECT}" --quiet || true
+          else
+            echo "No revision found for tag ${TAG} (nothing to delete)."
+          fi
