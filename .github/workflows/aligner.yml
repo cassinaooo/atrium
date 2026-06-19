@@ -1,0 +1,171 @@
+name: Aligner service
+
+# The forced-alignment service lives in services/aligner/ and is OUTSIDE the Node
+# toolchain (ci.yml/release.yml ignore it). This workflow is its own CI + deploy.
+#
+#  - test:   torch-free unit tests (normalization / folding / confidence / gate
+#            logic) on every PR + push that touches the service. The audio-dependent
+#            gates (accuracy, chunked==full, viterbi==offline) need a Vertex-synth
+#            fixture + torch and run LOCALLY (results in the PR description).
+#  - deploy:        build → push → deploy the LIVE Cloud Run revision (takes traffic).
+#                   On push to main, or a no-tag manual dispatch.
+#  - deploy-tagged: build → push → deploy a TAGGED revision with --no-traffic, so an
+#                   aligner-code branch gets its own URL (https://<tag>---aligner-…run.app)
+#                   WITHOUT touching prod traffic — point a Vercel preview's ALIGNER_URL
+#                   at it to test. On a PR that touches the service (tag=pr<N>, URL
+#                   commented on the PR), or a manual dispatch with a `tag` input.
+#  Both deploy jobs are GATED on the repo variable ALIGNER_DEPLOY_ENABLED == 'true',
+#  which the operator sets AFTER the one-time `terraform apply` bootstrap (AR repo +
+#  Cloud Run service + CI grants). Until then they no-op (green).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - services/aligner/**
+      - .github/workflows/aligner.yml
+  pull_request:
+    branches: [main]
+    paths:
+      - services/aligner/**
+      - .github/workflows/aligner.yml
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Deploy a TAGGED preview revision (no traffic) under this tag instead of going live"
+        required: false
+        type: string
+
+concurrency:
+  group: aligner-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Python unit tests (torch-free)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: services/aligner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install (no torch — pure-logic tests only)
+        run: pip install num2words==0.5.14 pytest==9.1.0
+      - name: Test
+        # These three files import no torch/audio — the heavy gates run locally.
+        run: pytest tests/test_normalize.py tests/test_fold.py tests/test_confidence.py -q
+
+  # LIVE deploy (takes prod traffic): push to main, or a manual dispatch with NO tag.
+  deploy:
+    name: Build → push → deploy LIVE (Cloud Run)
+    needs: test
+    if: >-
+      (github.event_name == 'push'
+       || (github.event_name == 'workflow_dispatch' && inputs.tag == ''))
+      && vars.ALIGNER_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      REGION: us-central1
+      PROJECT: reader-app-496702
+      REPO: aligner
+      SERVICE: aligner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+      - name: Build & push image
+        working-directory: services/aligner
+        run: |
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/${SERVICE}"
+          docker build -t "${IMAGE}:${GITHUB_SHA}" -t "${IMAGE}:latest" .
+          docker push "${IMAGE}:${GITHUB_SHA}"
+          docker push "${IMAGE}:latest"
+      - name: Deploy Cloud Run revision (live)
+        run: |
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/${SERVICE}:${GITHUB_SHA}"
+          gcloud run deploy "${SERVICE}" \
+            --image "${IMAGE}" \
+            --region "${REGION}" \
+            --project "${PROJECT}" \
+            --no-allow-unauthenticated \
+            --quiet
+
+  # TAGGED preview revision (no traffic): a PR that changes the service (tag=pr<N>),
+  # or a manual dispatch with a `tag` input. Gives the new aligner code its own URL
+  # without affecting prod — point a Vercel preview's ALIGNER_URL at it to test.
+  deploy-tagged:
+    name: Build → push → deploy TAGGED preview (no traffic)
+    needs: test
+    if: >-
+      (github.event_name == 'pull_request'
+       || (github.event_name == 'workflow_dispatch' && inputs.tag != ''))
+      && vars.ALIGNER_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write # to comment the preview URL on the PR
+    env:
+      REGION: us-central1
+      PROJECT: reader-app-496702
+      REPO: aligner
+      SERVICE: aligner
+    steps:
+      - uses: actions/checkout@v4
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }}
+      - uses: google-github-actions/setup-gcloud@v2
+      - name: Resolve revision tag
+        id: tag
+        run: |
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            T="pr${{ github.event.pull_request.number }}"
+          else
+            T="${{ inputs.tag }}"
+          fi
+          # Cloud Run tags: lowercase alphanumeric + hyphens, ≤63 chars.
+          T="$(printf '%s' "$T" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-//; s/-$//' | cut -c1-63)"
+          echo "tag=$T" >> "$GITHUB_OUTPUT"
+      - name: Configure Docker for Artifact Registry
+        run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+      - name: Build & push image
+        working-directory: services/aligner
+        run: |
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/${SERVICE}:${GITHUB_SHA}"
+          docker build -t "${IMAGE}" .
+          docker push "${IMAGE}"
+      - name: Deploy tagged revision (no traffic)
+        id: deploy
+        run: |
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT}/${REPO}/${SERVICE}:${GITHUB_SHA}"
+          gcloud run deploy "${SERVICE}" \
+            --image "${IMAGE}" \
+            --region "${REGION}" \
+            --project "${PROJECT}" \
+            --no-allow-unauthenticated \
+            --tag "${{ steps.tag.outputs.tag }}" \
+            --no-traffic \
+            --quiet
+          URL="$(gcloud run services describe "${SERVICE}" --region "${REGION}" --project "${PROJECT}" \
+            --format=json | jq -r --arg t "${{ steps.tag.outputs.tag }}" '.status.traffic[] | select(.tag==$t) | .url' | head -1)"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "Tagged preview URL: $URL"
+      - name: Comment the preview URL on the PR
+        if: github.event_name == 'pull_request' && steps.deploy.outputs.url != ''
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const url = '${{ steps.deploy.outputs.url }}';
+            const body = `🧩 **Aligner preview revision deployed** (no traffic)\n\n\`${url}\`\n\nSet a Vercel preview's \`ALIGNER_URL\` to this to exercise the branch's aligner code. It's IAM-gated, so only the app (runtime SA) can call it.`;
+            await github.rest.issues.createComment({
+              issue_number: context.issue.number, owner: context.repo.owner, repo: context.repo.repo, body,
+            });

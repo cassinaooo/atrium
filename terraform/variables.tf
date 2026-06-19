@@ -62,3 +62,50 @@ variable "enable_push" {
   type        = bool
   default     = false
 }
+
+# ── Forced-alignment service (Cloud Run) ─────────────────────────────────────
+# OFF by default so `terraform plan/apply` (the auto-apply terraform.yml) stays
+# green BEFORE the privileged resources are bootstrapped. The aligner module
+# CREATES a runtime SA binding, an Artifact Registry repo, a Cloud Run service and
+# IAM grants — privileged ops the terraform CI SA lacks. So the OPERATOR runs the
+# first apply with elevated creds: (1) create the SUPABASE_SERVICE_KEY secret in
+# Secret Manager, (2) set TF_VAR_enable_aligner=true (+ the CI SA email below),
+# (3) `terraform apply`. After that, CI redeploys the image via aligner.yml.
+variable "enable_aligner" {
+  description = "Provision the forced-alignment Cloud Run service + IAM (operator bootstraps this)"
+  type        = bool
+  default     = false
+}
+
+variable "aligner_region" {
+  description = "Cloud Run + Artifact Registry region for the aligner"
+  type        = string
+  default     = "us-central1"
+}
+
+variable "aligner_runtime_service_account" {
+  description = "Existing runtime SA the Cloud Run service runs as AND that Vercel invokes with (must equal the GOOGLE_APPLICATION_CREDENTIALS_JSON SA so the ID-token path works)"
+  type        = string
+  default     = "reader-app-runtime@reader-app-496702.iam.gserviceaccount.com"
+}
+
+variable "aligner_ci_service_account" {
+  description = "SA email the GitHub deploy workflow (aligner.yml) authenticates as; granted run.developer + artifactregistry.writer + actAs on the runtime SA. Empty = skip the CI grants (operator fills at bootstrap)."
+  type        = string
+  default     = ""
+}
+
+variable "aligner_supabase_secret_name" {
+  description = "Secret Manager secret holding the Supabase SERVICE key the aligner reads (operator creates it)"
+  type        = string
+  default     = "SUPABASE_SERVICE_KEY"
+}
+
+# Placeholder image for the FIRST apply (the real image doesn't exist until CI
+# pushes it). ignore_changes on the container image means CI's `gcloud run deploy`
+# is authoritative thereafter and terraform won't revert it.
+variable "aligner_image" {
+  description = "Initial container image for the Cloud Run service (CI overwrites it)"
+  type        = string
+  default     = "us-docker.pkg.dev/cloudrun/container/hello"
+}

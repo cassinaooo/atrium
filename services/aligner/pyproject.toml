@@ -1,0 +1,12 @@
+[tool.pytest.ini_options]
+# Run from services/aligner/. `pythonpath = ["."]` puts the rootdir on sys.path so
+# `import aligner` works whether pytest is invoked as `pytest` (CI) or `python -m
+# pytest` (local) — without it, a bare `pytest` can't find the package.
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.ruff]
+# Mirrors the repo's "services/ is out of the Node toolchain" stance — Python
+# linting is its own concern, kept lenient (line length only).
+line-length = 120

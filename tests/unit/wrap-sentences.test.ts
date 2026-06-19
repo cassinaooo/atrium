@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { describe, it, expect } from "vitest";
-import { wrapSentencesInElement, wrapSentencesHtml } from "@/lib/wrap-sentences";
+import { wrapSentencesByCounts, wrapSentencesHtml } from "@/lib/wrap-sentences";
 
 function build(html: string): HTMLElement {
   const el = document.createElement("div");
@@ -8,130 +8,104 @@ function build(html: string): HTMLElement {
   return el;
 }
 
-// The reading view merges sub-floor (~10s / ≈150-weight) sentences into a single
-// chunk before wrapping (chunkRanges). These tests exercise the WRAPPING mechanics
-// — multiple spans, inline markup, block boundaries — so each sentence must clear
-// the floor or it would collapse to one chunk. `S(lead)` builds a comfortably long
-// sentence; `pad` is the filler that pushes it over.
+// Whitespace-word count of a sentence (the unit `planSegment` hands the wrapper).
+const wc = (s: string) => s.trim().split(/\s+/).length;
+
+// The wrapper no longer SEGMENTS — it APPLIES a server-computed partition expressed
+// as per-sentence word counts (see sentence-segmentation.ts). These tests build the
+// counts from known sentence texts and assert the DOM is wrapped to match.
 const pad = "with plenty of additional padding words inserted here to comfortably clear the chunk floor";
 const S = (lead: string) => `${lead} ${pad} ${pad}.`;
 
-describe("wrapSentencesInElement", () => {
-  it("wraps each sentence of a paragraph in a data-sentence span", () => {
-    const text = `${S("One sentence")} ${S("Two sentence")} ${S("Three here")}`;
+describe("wrapSentencesByCounts", () => {
+  it("wraps each sentence's words in a data-sentence span, by count", () => {
+    const s = [S("One sentence"), S("Two sentence"), S("Three here")];
+    const text = s.join(" ");
     const el = build(`<p>${text}</p>`);
-    const weights = wrapSentencesInElement(el);
+    wrapSentencesByCounts(el, s.map(wc));
     const spans = el.querySelectorAll("[data-sentence]");
-    expect(weights).toHaveLength(3);
-    // Distinct global indices 0,1,2.
-    expect([...new Set([...spans].map((s) => s.getAttribute("data-sentence")))]).toEqual([
-      "0",
-      "1",
-      "2",
-    ]);
-    // No text is lost.
-    expect(el.textContent).toBe(text);
+    expect([...new Set([...spans].map((x) => x.getAttribute("data-sentence")))]).toEqual(["0", "1", "2"]);
+    expect(el.textContent).toBe(text); // no text lost
   });
 
   it("preserves inline markup inside a sentence", () => {
-    const long1 = `Hello <strong>brave</strong> world ${pad} ${pad} here.`;
     const plain1 = `Hello brave world ${pad} ${pad} here.`;
-    const el = build(`<p>${long1} ${S("Bye now")}</p>`);
-    const weights = wrapSentencesInElement(el);
-    expect(weights).toHaveLength(2);
+    const html1 = `Hello <strong>brave</strong> world ${pad} ${pad} here.`;
+    const s2 = S("Bye now");
+    const el = build(`<p>${html1} ${s2}</p>`);
+    wrapSentencesByCounts(el, [wc(plain1), wc(s2)]);
     expect(el.querySelector("strong")?.textContent).toBe("brave");
-    expect(el.textContent).toBe(`${plain1} ${S("Bye now")}`);
+    expect(el.textContent).toBe(`${plain1} ${s2}`);
   });
 
   it("never lets a sentence span cross a block (list item) boundary", () => {
-    const el = build(`<ul><li>${S("Alpha")} ${S("Beta")}</li><li>${S("Gamma")}</li></ul>`);
-    const weights = wrapSentencesInElement(el);
-    expect(weights).toHaveLength(3);
+    const a = S("Alpha"), b = S("Beta"), g = S("Gamma");
+    const el = build(`<ul><li>${a} ${b}</li><li>${g}</li></ul>`);
+    // Counts align to block word totals (planSegment guarantees this), so the global
+    // word walk lands sentence boundaries exactly on the <li> boundary.
+    wrapSentencesByCounts(el, [wc(a), wc(b), wc(g)]);
     const lis = el.querySelectorAll("li");
-    // First li holds sentences 0 and 1; second li holds sentence 2.
-    expect([...lis[0].querySelectorAll("[data-sentence]")].map((s) => s.getAttribute("data-sentence"))).toEqual([
-      "0",
-      "1",
-    ]);
-    expect([...lis[1].querySelectorAll("[data-sentence]")].map((s) => s.getAttribute("data-sentence"))).toEqual([
-      "2",
-    ]);
+    expect([...lis[0].querySelectorAll("[data-sentence]")].map((x) => x.getAttribute("data-sentence"))).toEqual(["0", "1"]);
+    expect([...lis[1].querySelectorAll("[data-sentence]")].map((x) => x.getAttribute("data-sentence"))).toEqual(["2"]);
   });
 
   it("is idempotent (does not double-wrap)", () => {
-    const el = build(`<p>${S("One")} ${S("Two")}</p>`);
-    const first = wrapSentencesInElement(el);
-    const second = wrapSentencesInElement(el);
-    expect(second).toEqual(first);
-    expect(el.querySelectorAll("[data-sentence]")).toHaveLength(2);
-  });
-
-  it("wrapSentencesHtml returns wrapped markup + weights from an HTML string", () => {
-    const text = `${S("One here")} ${S("Two here")} ${S("Three here")}`;
-    const { html, weights } = wrapSentencesHtml(`<p>${text}</p>`);
-    expect(weights).toHaveLength(3);
-    const probe = document.createElement("div");
-    probe.innerHTML = html;
-    expect(probe.querySelectorAll("[data-sentence]")).toHaveLength(3);
-    expect(probe.textContent).toBe(text);
+    const s = [S("One"), S("Two")];
+    const el = build(`<p>${s.join(" ")}</p>`);
+    wrapSentencesByCounts(el, s.map(wc));
+    const after1 = el.querySelectorAll("[data-sentence]").length;
+    wrapSentencesByCounts(el, s.map(wc));
+    expect(el.querySelectorAll("[data-sentence]").length).toBe(after1);
   });
 
   it("excludes inter-sentence whitespace from the highlighted span", () => {
-    const s0 = S("One sentence");
-    const text = `${s0} ${S("Two sentence")}`;
+    const s0 = S("One sentence"), s1 = S("Two sentence");
+    const text = `${s0} ${s1}`;
     const el = build(`<p>${text}</p>`);
-    wrapSentencesInElement(el);
+    wrapSentencesByCounts(el, [wc(s0), wc(s1)]);
     const spans = el.querySelectorAll<HTMLElement>("[data-sentence]");
-    // No highlighted span carries leading/trailing whitespace — the amber tint
-    // must end at the sentence's last visible glyph, not bleed across the gap.
-    for (const s of spans) {
-      expect(s.textContent).toBe((s.textContent ?? "").trim());
-    }
+    for (const s of spans) expect(s.textContent).toBe((s.textContent ?? "").trim());
     const span0 = [...spans].find((s) => s.getAttribute("data-sentence") === "0");
     expect(span0?.textContent).toBe(s0);
-    // The space survives as a bare text node (no char loss) but is NOT inside a
-    // highlighted span.
     const gap = span0?.nextSibling;
     expect(gap?.nodeType).toBe(Node.TEXT_NODE);
     expect(gap?.textContent).toBe(" ");
     expect(el.textContent).toBe(text);
   });
 
-  it("folds a TINY leaf block (e.g. a footnote ref) into the previous sentence — no phantom index", () => {
-    // A "[4]" block is too short to be its own sentence; it should NOT mint a new
-    // index (which would be a phantom seek stop / off-by-one) — it joins the
-    // previous sentence's index. Size-based, no footnote pattern.
-    const el = build(`<p>${S("First")}</p><p>[4]</p><p>${S("Second")}</p>`);
-    const weights = wrapSentencesInElement(el);
-    expect(weights).toHaveLength(2); // two real sentences; the tiny block added none
-    const idxs = [...new Set([...el.querySelectorAll("[data-sentence]")].map((s) => s.getAttribute("data-sentence")))];
-    expect(idxs).toEqual(["0", "1"]); // contiguous — the tiny block ate no index
-    // The "[4]" block IS wrapped now, but with the PREVIOUS sentence's index (0).
+  it("applies a tiny-block fold given by the counts (footnote ref joins the previous sentence)", () => {
+    // planSegment folds a tiny "[4]" block into the previous sentence, so its word is
+    // part of sentence 0's count. The wrapper must then wrap "[4]" with index 0.
+    const first = S("First"), second = S("Second");
+    const el = build(`<p>${first}</p><p>[4]</p><p>${second}</p>`);
+    wrapSentencesByCounts(el, [wc(first) + 1, wc(second)]); // +1 = the "[4]" word
     const ps = el.querySelectorAll("p");
     expect(ps[1].querySelector("[data-sentence]")?.getAttribute("data-sentence")).toBe("0");
+    expect([...new Set([...el.querySelectorAll("[data-sentence]")].map((x) => x.getAttribute("data-sentence")))]).toEqual(["0", "1"]);
     expect(el.textContent).toContain("[4]");
   });
 
-  it("folds various tiny blocks (numbers, one-word lines) the same way — purely by size", () => {
-    for (const tiny of ["[12]", "(4)", "5.", "Yes."]) {
-      const el = build(`<p>${S("Lead")}</p><p>${tiny}</p><p>${S("Tail")}</p>`);
-      expect(wrapSentencesInElement(el)).toHaveLength(2); // only the two long sentences
-    }
-  });
-
-  it("keeps an INLINE marker as part of its sentence (the block isn't tiny)", () => {
-    const el = build(`<p>Some real ${"padding words ".repeat(8)}sentence [4] continues to the end here.</p>`);
-    const weights = wrapSentencesInElement(el);
-    expect(weights.length).toBeGreaterThanOrEqual(1);
-    expect(el.querySelectorAll("[data-sentence]").length).toBeGreaterThan(0);
-    expect(el.textContent).toContain("[4]");
+  it("wrapSentencesHtml returns wrapped markup from an HTML string + counts", () => {
+    const s = [S("One here"), S("Two here"), S("Three here")];
+    const { html } = wrapSentencesHtml(`<p>${s.join(" ")}</p>`, s.map(wc));
+    const probe = document.createElement("div");
+    probe.innerHTML = html;
+    expect(probe.querySelectorAll("[data-sentence]")).toHaveLength(3);
+    expect(probe.textContent).toBe(s.join(" "));
   });
 
   it("handles bare text with no block element", () => {
-    const text = `${S("Just text here")} ${S("And more")}`;
+    const s = [S("Just text here"), S("And more")];
+    const text = s.join(" ");
     const el = build(text);
-    const weights = wrapSentencesInElement(el);
-    expect(weights).toHaveLength(2);
+    wrapSentencesByCounts(el, s.map(wc));
+    expect([...new Set([...el.querySelectorAll("[data-sentence]")].map((x) => x.getAttribute("data-sentence")))]).toEqual(["0", "1"]);
     expect(el.textContent).toBe(text);
+  });
+
+  it("no counts → no spans (degrades to plain text)", () => {
+    const el = build(`<p>${S("Lonely")}</p>`);
+    wrapSentencesByCounts(el, []);
+    expect(el.querySelectorAll("[data-sentence]")).toHaveLength(0);
   });
 });

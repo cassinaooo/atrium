@@ -1,0 +1,8 @@
+tests/
+bench/
+.venv/
+.pytest_cache/
+__pycache__/
+*.pyc
+.torch/
+README.md

@@ -1,0 +1,4 @@
+# Install with the PyTorch CPU wheel index:
+#   pip install -r requirements-torch.txt --index-url https://download.pytorch.org/whl/cpu
+torch==2.12.1
+torchaudio==2.11.0

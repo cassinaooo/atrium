@@ -93,7 +93,10 @@ export function chunkRanges(text: string): SentenceRange[] {
 // ones individually tappable. Expressed in seconds so it maps straight to REAL
 // seconds once forced alignment replaces the char estimate.
 const MIN_CHUNK_SECONDS = 10;
-const CHARS_PER_SEC = 15; // matches effectiveDuration (smooth-follow.ts)
+// Exported so forced-alignment can express real per-sentence DURATIONS in the same
+// unit the estimate uses (weights ÷ CHARS_PER_SEC ≈ seconds), letting aligned
+// times flow through the SAME weight-based consumers (highlight, scrubber, seek).
+export const CHARS_PER_SEC = 15; // matches effectiveDuration (smooth-follow.ts)
 const MIN_CHUNK_WEIGHT = MIN_CHUNK_SECONDS * CHARS_PER_SEC;
 
 // Collapse short ranges so no chunk is below the floor. FORWARD-greedy: a short
@@ -129,6 +132,14 @@ function mergeShortChunks(text: string, ranges: SentenceRange[]): SentenceRange[
   }
   return out;
 }
+
+// A leaf block this short (estimated spoken seconds) is too brief to be its own
+// seekable/highlightable sentence — a footnote ref ("[5]"), a stray marker, a
+// one-word line. It folds into the PREVIOUS sentence instead of minting a phantom
+// index. Shared by the DOM wrapper (`wrap-sentences`) and the server-side
+// `sentence-segmentation` planner so both segment blocks the SAME way (and so
+// alignment sentence k lines up 1:1 with span k).
+export const TINY_BLOCK_SECONDS = 3;
 
 // Trimmed, non-empty sentence strings (for display/inspection).
 export function splitSentences(text: string): string[] {
