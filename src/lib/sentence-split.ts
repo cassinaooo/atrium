@@ -137,8 +137,8 @@ function mergeShortChunks(text: string, ranges: SentenceRange[]): SentenceRange[
 // seekable/highlightable sentence — a footnote ref ("[5]"), a stray marker, a
 // one-word line. It folds into the PREVIOUS sentence instead of minting a phantom
 // index. Shared by the DOM wrapper (`wrap-sentences`) and the server-side
-// `sentence-segmentation` planner so both segment blocks the SAME way (and so
-// alignment sentence k lines up 1:1 with span k).
+// `plan-reading` planner so both chunk text the SAME way (and so alignment
+// sentence k lines up 1:1 with span k).
 export const TINY_BLOCK_SECONDS = 3;
 
 // Trimmed, non-empty sentence strings (for display/inspection).

@@ -8,7 +8,7 @@ import { usePlayer } from "@/context/PlayerProvider";
 import { useShare } from "@/context/ShareProvider";
 import { useConfirm } from "@/context/ConfirmProvider";
 import { snippetAudioUrl, segmentTracks } from "@/lib/snippet-audio";
-import { segmentMarkdown } from "@/lib/markdown-segments";
+import { planReading } from "@/lib/plan-reading";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
 import { apiFetch } from "@/lib/api-fetch";
@@ -28,7 +28,7 @@ import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock } from "
 interface Segment {
   html: string; // server-rendered + sanitized HTML for this paragraph
   audioVersion: string; // content hash of this paragraph's spoken text
-  // The sentence partition, computed ONCE server-side (planSegment): word counts
+  // The sentence partition, computed ONCE server-side (planReading): word counts
   // place the <span data-sentence=k> spans, weights drive the estimate. The aligner
   // folds by the same partition, so spans ↔ aligned timestamps line up 1:1.
   wordCounts: number[];
@@ -102,7 +102,7 @@ export default function SnippetView({
   // Streamed sections (re-segmented per chunk). While streaming, the LAST one
   // is usually mid-generation — only the ones before it are complete/playable.
   const streamSegments = useMemo(
-    () => (streamText ? segmentMarkdown(streamText) : []),
+    () => (streamText ? planReading(streamText) : []),
     [streamText]
   );
   const completeCount =
@@ -152,7 +152,7 @@ export default function SnippetView({
     // must differ from the SSR HTML, so computing it during render would cause a
     // hydration mismatch — deferring to a post-mount setState is the correct shape.
     // The sentence partition (word counts) is the server's, applied here — the
-    // client never re-segments (see sentence-segmentation.ts / wrap-sentences.ts).
+    // client never re-segments (see plan-reading.ts / wrap-sentences.ts).
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setWrapped(segments.length ? segments.map((s) => wrapSentencesHtml(s.html, s.wordCounts)) : null);
     // contentKey already captures the only relevant change in `segments`.

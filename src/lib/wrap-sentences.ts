@@ -2,13 +2,12 @@
 // sentence's words in <span data-sentence="k"> so the active sentence can be
 // highlighted (and siblings dimmed) without re-rendering the server HTML.
 //
-// The PARTITION is decided ONCE, server-side, by `planSegment` (sentence-
-// segmentation.ts) and handed in as per-sentence WORD COUNTS — so the spans and
-// the forced-alignment offsets come from the same source and can't drift, and this
-// module never re-segments. Word counts are substrate-independent: we walk the
-// rendered DOM's words in document order and cut at the cumulative counts, so block
-// boundaries and tiny-block folds (already baked into the counts) fall out for free
-// without mapping char offsets between the spoken text and the DOM.
+// The PARTITION is decided ONCE, server-side, by `planReading` (plan-reading.ts)
+// and handed in as per-sentence WORD COUNTS — so the spans and the forced-alignment
+// offsets come from the same source and can't drift, and this module never
+// re-segments. Word counts are substrate-independent: we walk the rendered DOM's
+// words in document order and cut at the cumulative counts, so block boundaries fall
+// out for free without mapping char offsets between the spoken text and the DOM.
 //
 // Browser-only: uses the DOM globals (DOMParser/TreeWalker), NOT the jsdom package,
 // so it stays clear of the no-jsdom-in-src rule and runs in the client (and
@@ -77,7 +76,7 @@ export function wrapSentencesByCounts(root: HTMLElement, wordCounts: number[]): 
   let wi = 0; // global word cursor across the whole segment, in document order
   // A word can SPAN adjacent text nodes when there's no whitespace between them —
   // e.g. an inline link's `</a>` immediately followed by a comma puts "Council" and
-  // "," in separate text nodes, but it's ONE word. `planSegment` counts words on the
+  // "," in separate text nodes, but it's ONE word. `planReading` counts words on the
   // flattened spoken text (where it's one), so we must too, or the counts drift and
   // every later sentence's span shifts by one. `wordOpen` tracks whether the last
   // char emitted was non-whitespace (so the next node's leading word continues it).

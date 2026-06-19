@@ -5,8 +5,7 @@ import { streamSpeechFmp4, synthesizeSpeech, DEFAULT_VOICE, TTS_MODEL, type Stre
 import { audioCacheKey, getCachedAudio, putCachedAudio, spokenTextForSnippet } from "@/lib/audio-cache";
 import { readingMarkdown } from "@/lib/reading-markdown";
 import { bufferedAudioResponse, wantsBufferedAudio, streamAudioHeaders } from "@/lib/tts-http";
-import { segmentMarkdown } from "@/lib/markdown-segments";
-import { planSegment } from "@/lib/sentence-segmentation";
+import { planReading } from "@/lib/plan-reading";
 import { requestAlign } from "@/lib/aligner-client";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
 import { logger } from "@/lib/logger";
@@ -50,13 +49,15 @@ export const GET = withLogging(async (req, ctx) => {
   const segParam = new URL(req.url).searchParams.get("seg");
   let text: string;
   let segIndex: number | null = null;
+  let segOffsets: number[] = [];
   if (segParam !== null) {
     const i = Number(segParam);
-    const segments = segmentMarkdown(readingMarkdown(snippet));
+    const segments = planReading(readingMarkdown(snippet));
     if (!Number.isInteger(i) || i < 0 || i >= segments.length) {
       return NextResponse.json({ error: "No such segment" }, { status: 400 });
     }
     text = segments[i].spoken;
+    segOffsets = segments[i].offsets;
     segIndex = i;
   } else {
     text = spokenTextForSnippet(snippet);
@@ -79,7 +80,7 @@ export const GET = withLogging(async (req, ctx) => {
       void requestAlign({
         audio_key: key,
         speech_text: text,
-        sentence_offsets: planSegment(text).offsets,
+        sentence_offsets: segOffsets,
         snippet_id: id,
         seg: segIndex,
       });

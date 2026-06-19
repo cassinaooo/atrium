@@ -5,8 +5,8 @@ import type { Alignment } from "@/lib/alignment";
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/snippets-db", () => ({ getSnippet: vi.fn() }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() } }));
-// Storage read + Cloud Run enqueue + flag mocked; audioCacheKey + segmentMarkdown +
-// planSegment stay REAL so key/offset behavior is exercised.
+// Storage read + Cloud Run enqueue + flag mocked; audioCacheKey + planReading stay
+// REAL so key/offset behavior is exercised.
 vi.mock("@/lib/alignment", async () => {
   const actual = await vi.importActual<typeof import("@/lib/alignment")>("@/lib/alignment");
   return { ...actual, getStoredAlignment: vi.fn() };
@@ -69,9 +69,9 @@ describe("GET /api/snippets/[id]/align", () => {
     // The route's key must equal audioCacheKey(spokenText) for seg 1 ("body text").
     const lookedUpKey = vi.mocked(getStoredAlignment).mock.calls[0][0];
     // Derive seg-1 spoken text the way the route does (via the real pipeline).
-    const { segmentMarkdown } = await import("@/lib/markdown-segments");
+    const { planReading } = await import("@/lib/plan-reading");
     const { readingMarkdown } = await import("@/lib/reading-markdown");
-    const spoken = segmentMarkdown(readingMarkdown(MOCK_SNIPPET))[1].spoken;
+    const spoken = planReading(readingMarkdown(MOCK_SNIPPET))[1].spoken;
     expect(lookedUpKey).toBe(audioCacheKey(spoken, DEFAULT_VOICE, TTS_MODEL));
   });
 
