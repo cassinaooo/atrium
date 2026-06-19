@@ -1,4 +1,9 @@
 import { GoogleAuth, type IdTokenClient } from "google-auth-library";
+// Server-only module (pulls google-auth-library — never reaches the client bundle),
+// so importing the Sentry SDK directly here is consistent with instrumentation.ts'
+// server usage and doesn't affect the client seam. Used only to forward the active
+// trace headers so the Cloud Run span joins the same Sentry trace.
+import { getTraceData } from "@sentry/nextjs";
 import { logger } from "./logger";
 
 // Server-only: fires a NON-BLOCKING align request to the Cloud Run aligner with a
@@ -18,6 +23,20 @@ export interface AlignRequestBody {
 }
 
 let cachedClient: { base: string; client: IdTokenClient } | undefined;
+
+// The active trace's propagation headers (`sentry-trace` + `baggage`), or {} when
+// there's no trace / Sentry is inactive. Never throws.
+function traceHeaders(): Record<string, string> {
+  try {
+    const data = getTraceData();
+    const headers: Record<string, string> = {};
+    if (data["sentry-trace"]) headers["sentry-trace"] = data["sentry-trace"];
+    if (data.baggage) headers.baggage = data.baggage;
+    return headers;
+  } catch {
+    return {};
+  }
+}
 
 async function idClientFor(base: string): Promise<IdTokenClient> {
   if (cachedClient && cachedClient.base === base) return cachedClient.client;
@@ -48,7 +67,15 @@ export async function requestAlign(body: AlignRequestBody): Promise<boolean> {
       // Don't wait for the (multi-second) alignment to finish — we just need the
       // job enqueued; the result lands in Storage + fires alignment_ready.
       timeout: 4000,
-      headers: { "content-type": "application/json" },
+      headers: {
+        "content-type": "application/json",
+        // Forward the active Sentry trace so the aligner's FastAPI integration
+        // CONTINUES it — the browser→Next→Cloud Run hop shows as one trace. The
+        // gaxios/ID-token client isn't covered by Sentry's auto fetch
+        // instrumentation, so we attach the headers explicitly. Safe no-op ({})
+        // when there's no active trace / Sentry is off.
+        ...traceHeaders(),
+      },
     });
     logger.info("align.requested", {
       audio_key: body.audio_key,

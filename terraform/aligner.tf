@@ -109,6 +109,12 @@ resource "google_cloud_run_v2_service" "aligner" {
         name  = "SENTRY_ENVIRONMENT"
         value = "production"
       }
+      # Full tracing on this low-volume backend; a continued trace still honors the
+      # head's (browser/Next) sampling decision via propagation.
+      env {
+        name  = "SENTRY_TRACES_SAMPLE_RATE"
+        value = "1.0"
+      }
       env {
         name = "SENTRY_DSN"
         value_source {

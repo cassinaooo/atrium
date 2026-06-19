@@ -36,9 +36,14 @@ def init_telemetry() -> bool:
         sentry_sdk.init(
             dsn=dsn,
             environment=os.environ.get("SENTRY_ENVIRONMENT", "production"),
-            # Errors + structured logs only; no trace sampling (the work is a
-            # one-shot batch job, not a request graph worth tracing).
-            traces_sample_rate=0.0,
+            # Distributed tracing: the FastAPI integration CONTINUES an incoming
+            # trace (sentry-trace/baggage headers the Next align route forwards), so
+            # a browser action → Next route → aligner is ONE trace in Sentry. When
+            # the request is part of a trace the head (browser/Next) already decided
+            # the sampling; this local rate only governs align requests that arrive
+            # without a sampled parent. Default 1.0 (low-volume backend; full
+            # visibility), env-overridable.
+            traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "1.0")),
             _experiments={"enable_logs": True},
         )
         sentry_sdk.set_tag("service", "aligner")
