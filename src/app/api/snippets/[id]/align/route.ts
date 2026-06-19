@@ -42,10 +42,13 @@ export const GET = withLogging(async (req, ctx) => {
   }
 
   const speechText = segments[seg].spoken;
+  const offsets = segments[seg].offsets;
   const key = audioCacheKey(speechText, DEFAULT_VOICE, TTS_MODEL);
 
   // Serve a stored alignment whether or not the flag is on (it's correct + free).
-  const alignment = await getStoredAlignment(key);
+  // Keyed on the CURRENT sentence partition (offsets) too, so a re-chunk misses the
+  // stale folding and re-aligns instead of serving wrong per-sentence times.
+  const alignment = await getStoredAlignment(key, offsets);
   if (alignment) {
     logger.info("align.hit", {
       id,
@@ -65,7 +68,6 @@ export const GET = withLogging(async (req, ctx) => {
   // Miss: enqueue alignment (best-effort, non-blocking) only when enabled, then
   // tell the client "not yet" so it stays on the estimate and refetches later.
   if (isAlignmentEnabled()) {
-    const offsets = segments[seg].offsets;
     void requestAlign({
       audio_key: key,
       speech_text: speechText,
