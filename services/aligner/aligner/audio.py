@@ -6,7 +6,6 @@ ffmpeg (libsndfile/soundfile can't read AAC); raw WAV/PCM paths use soundfile +
 torchaudio's pure-python resampler.
 """
 
-import json
 import subprocess
 
 import numpy as np
@@ -41,26 +40,6 @@ def decode_m4a_to_16k_mono(audio_bytes: bytes) -> torch.Tensor:
     return torch.from_numpy(data.copy()).unsqueeze(0)
 
 
-def probe_duration_sec(audio_bytes: bytes) -> float | None:
-    """Container duration (s) via ffprobe, or None if ffprobe is unavailable."""
-    try:
-        proc = subprocess.run(
-            [
-                "ffprobe", "-loglevel", "error", "-of", "json",
-                "-show_entries", "format=duration", "-i", "pipe:0",
-            ],
-            input=audio_bytes,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-        )
-        if proc.returncode != 0:
-            return None
-        dur = json.loads(proc.stdout)["format"]["duration"]
-        return float(dur)
-    except Exception:
-        return None
-
-
 def resample_to_16k(wav: torch.Tensor, src_sr: int) -> torch.Tensor:
     """Resample a (1, N) float32 tensor to 16 kHz (no-op if already 16 kHz)."""
     if src_sr == config.SAMPLE_RATE:
@@ -75,14 +54,3 @@ def pcm16_to_float32(pcm_bytes: bytes) -> np.ndarray:
 
 def duration_sec(wav: torch.Tensor) -> float:
     return wav.size(1) / config.SAMPLE_RATE
-
-
-def duration_matches(wav16k: torch.Tensor, source_sec: float | None) -> bool:
-    """True if decoded 16 kHz duration matches the source within tolerance.
-
-    None source (ffprobe missing) is treated as "can't check" -> True so the
-    pipeline isn't blocked locally; Docker has ffprobe so it's a real check there.
-    """
-    if source_sec is None:
-        return True
-    return abs(duration_sec(wav16k) - source_sec) <= config.DURATION_TOLERANCE_S
