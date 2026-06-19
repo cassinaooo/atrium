@@ -8,8 +8,6 @@ import {
   activeSentence,
   sentenceStartFractions,
   sentenceStartFraction,
-  stripFootnoteRefs,
-  isMarkerOnly,
 } from "@/lib/sentence-split";
 
 describe("sentenceRanges", () => {
@@ -104,27 +102,6 @@ describe("chunkRanges (sub-floor sentence merge)", () => {
   it("leaves a single sentence alone (nothing to merge)", () => {
     expect(chunkRanges("Just this one short line.")).toHaveLength(1);
     expect(chunkRanges(long("A"))).toHaveLength(1);
-  });
-});
-
-describe("footnote handling (stripFootnoteRefs / isMarkerOnly)", () => {
-  it("strips inline bracketed footnote refs (spoken text)", () => {
-    expect(stripFootnoteRefs("...energy on this.[5] Today, however")).toBe(
-      "...energy on this. Today, however"
-    );
-    expect(stripFootnoteRefs("a[1] b[22] c[333]")).toBe("a b c");
-  });
-
-  it("does NOT strip legitimate parentheticals / years / lettered refs", () => {
-    expect(stripFootnoteRefs("founded in (2024) and noted [sic] here")).toBe(
-      "founded in (2024) and noted [sic] here"
-    );
-    expect(stripFootnoteRefs("see [1:5] of the text")).toBe("see [1:5] of the text");
-  });
-
-  it("isMarkerOnly: true for a whole-string marker, false for real content", () => {
-    for (const m of ["[4]", "(4)", "5.", "7)", "  [12] "]) expect(isMarkerOnly(m)).toBe(true);
-    for (const t of ["[4] Today", "Today.", "(2024)", "[sic]"]) expect(isMarkerOnly(t)).toBe(false);
   });
 });
 

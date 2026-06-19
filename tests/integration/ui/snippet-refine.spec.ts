@@ -7,8 +7,12 @@ import { test, expect, supaInsert, supaGet } from "./_fixtures";
 // endpoint is intercepted at the browser boundary (no Gemini in CI); preview
 // TTS likewise (no synthesis in CI).
 
+// Each refined section must clear the ~30s paragraph-coalescing floor or the three
+// would merge into one streamed segment (this test taps refine-seg-1 / -2).
+const longPara = (lead: string) =>
+  `${lead} ` + "This clause pads the section past the coalescing floor so it stays its own segment. ".repeat(6);
 const BODY = "# Hello\n\nFirst paragraph.\n\nSecond paragraph.";
-const REFINED = "Title: Hello\n\nFirst paragraph.\n\nSecond paragraph.";
+const REFINED = `${longPara("Title: Hello")}\n\n${longPara("First paragraph.")}\n\n${longPara("Second paragraph.")}`;
 const FAKE_HASH = "a".repeat(64);
 
 async function seedSnippet(uid: string, extra: Record<string, unknown> = {}) {

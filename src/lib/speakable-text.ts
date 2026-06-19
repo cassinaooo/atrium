@@ -1,5 +1,4 @@
 import { marked } from "marked";
-import { stripFootnoteRefs } from "./sentence-split";
 
 // Markdown -> plain spoken text for text-to-speech.
 //
@@ -44,16 +43,10 @@ export function markdownToSpeakableText(markdown: string): string {
 
   const stripped = withBreaks.replace(/<[^>]+>/g, "");
   const decoded = decodeEntities(stripped);
-  // Drop footnote/citation refs ("[5]") so they're never spoken — the SAME
-  // criterion the display uses to drop them as sentences (sentence-split), so audio
-  // and display agree. A block/paragraph that is JUST a ref then becomes empty and
-  // segmentMarkdown drops it entirely. (Changes the spoken text → busts the audio
-  // cache; that's intended.)
-  const deFootnoted = stripFootnoteRefs(decoded);
 
   // Normalise whitespace: trim each line, collapse runs of blank lines, and
   // drop leading/trailing blank lines so TTS doesn't get odd long pauses.
-  return deFootnoted
+  return decoded
     .split("\n")
     .map((line) => line.replace(/[ \t]+/g, " ").trim())
     .join("\n")

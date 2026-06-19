@@ -97,29 +97,29 @@ describe("wrapSentencesInElement", () => {
     expect(el.textContent).toBe(text);
   });
 
-  it("skips a bare footnote/marker block (no phantom sentence, no off-by-one)", () => {
-    // A leaf block that is ONLY a marker ("[4]") must NOT become its own sentence —
-    // it would shift every later index and be a tiny seek target.
+  it("folds a TINY leaf block (e.g. a footnote ref) into the previous sentence — no phantom index", () => {
+    // A "[4]" block is too short to be its own sentence; it should NOT mint a new
+    // index (which would be a phantom seek stop / off-by-one) — it joins the
+    // previous sentence's index. Size-based, no footnote pattern.
     const el = build(`<p>${S("First")}</p><p>[4]</p><p>${S("Second")}</p>`);
     const weights = wrapSentencesInElement(el);
-    expect(weights).toHaveLength(2); // the marker is not counted as a sentence
+    expect(weights).toHaveLength(2); // two real sentences; the tiny block added none
     const idxs = [...new Set([...el.querySelectorAll("[data-sentence]")].map((s) => s.getAttribute("data-sentence")))];
-    expect(idxs).toEqual(["0", "1"]); // contiguous — the marker ate no index
-    // The marker's <p> has no sentence span, but its text is untouched.
+    expect(idxs).toEqual(["0", "1"]); // contiguous — the tiny block ate no index
+    // The "[4]" block IS wrapped now, but with the PREVIOUS sentence's index (0).
     const ps = el.querySelectorAll("p");
-    expect(ps[1].querySelector("[data-sentence]")).toBeNull();
+    expect(ps[1].querySelector("[data-sentence]")?.getAttribute("data-sentence")).toBe("0");
     expect(el.textContent).toContain("[4]");
   });
 
-  it("treats bracketed / dotted number markers as non-sentences", () => {
-    for (const m of ["[12]", "(4)", "5.", "7)"]) {
-      const el = build(`<p>${S("Lead")}</p><p>${m}</p><p>${S("Tail")}</p>`);
-      expect(wrapSentencesInElement(el)).toHaveLength(2);
+  it("folds various tiny blocks (numbers, one-word lines) the same way — purely by size", () => {
+    for (const tiny of ["[12]", "(4)", "5.", "Yes."]) {
+      const el = build(`<p>${S("Lead")}</p><p>${tiny}</p><p>${S("Tail")}</p>`);
+      expect(wrapSentencesInElement(el)).toHaveLength(2); // only the two long sentences
     }
   });
 
-  it("keeps an INLINE marker as part of its sentence (only standalone blocks skip)", () => {
-    // Segmenter never isolates an inline "[4]"; the block has real text, so it wraps.
+  it("keeps an INLINE marker as part of its sentence (the block isn't tiny)", () => {
     const el = build(`<p>Some real ${"padding words ".repeat(8)}sentence [4] continues to the end here.</p>`);
     const weights = wrapSentencesInElement(el);
     expect(weights.length).toBeGreaterThanOrEqual(1);

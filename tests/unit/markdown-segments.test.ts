@@ -39,20 +39,6 @@ describe("segmentMarkdown", () => {
     expect(segs[1].spoken).toContain("Two");
   });
 
-  it("strips inline footnote refs from spoken text (never voiced)", () => {
-    const segs = segmentMarkdown("Technology is a force.[5] Today we face a new situation.");
-    expect(segs).toHaveLength(1);
-    expect(segs[0].spoken).not.toContain("[5]");
-    expect(segs[0].spoken).toContain("Technology is a force.");
-    expect(segs[0].spoken).toContain("Today we face a new situation.");
-  });
-
-  it("drops a paragraph that is JUST a footnote marker (empty spoken → no clip)", () => {
-    const segs = segmentMarkdown(`${para("One", 40)}\n\n[5]\n\n${para("Two", 40)}`);
-    expect(segs).toHaveLength(2); // the "[5]" paragraph is gone
-    expect(segs.some((s) => s.spoken.includes("[5]"))).toBe(false);
-  });
-
   it("returns [] for empty/whitespace input", () => {
     expect(segmentMarkdown("")).toEqual([]);
     expect(segmentMarkdown("   \n  ")).toEqual([]);
