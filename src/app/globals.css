@@ -896,16 +896,42 @@ textarea.field {
 .ssh-sentence.ssh-dim {
   opacity: 0.5;
 }
+/* REFINING: the client has requested render + forced-alignment for this sentence and
+   is still waiting (the "fetching"/aligning case). It "breathes" — opacity cycling
+   between a slightly-lighter gray and the existing subtle dim (0.5) — until its
+   start/end are known with certainty, then it stabilizes on the subtle dim. Purely a
+   function of the sentence's own refinement state (data-refining), independent of
+   scroll/highlight position. The active spoken sentence overrides this (rule below). */
+@keyframes ssh-breathe {
+  0%,
+  100% {
+    opacity: 0.5;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+.ssh-sentence[data-refining="true"] {
+  animation: ssh-breathe 2s ease-in-out infinite;
+}
 /* Single atomic fill — no separate box-shadow ring (the padding/margin above
    already extends the wash slightly past the glyphs). A decoupled ring would
    reintroduce the outline-vs-fill flicker guarded by sentence-highlight.spec. */
 .ssh-sentence[data-active-sentence="true"] {
   opacity: 1;
   background: var(--lamp);
+  /* The spoken sentence is committed — never breathe it even if it's still
+     mid-refine (e.g. sequential playback reached it before alignment landed). */
+  animation: none;
 }
 @media (prefers-reduced-motion: reduce) {
   .ssh-sentence {
     transition: none;
+  }
+  /* No pulsing for reduced-motion: hold the stable subtle dim instead. */
+  .ssh-sentence[data-refining="true"] {
+    animation: none;
+    opacity: 0.5;
   }
 }
 

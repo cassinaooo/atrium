@@ -74,8 +74,15 @@ function fullAlignment(n: number, audioSec = 100) {
 }
 
 test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ context, baseURL }) => {
     test.setTimeout(90_000);
+    // Opt this spec into the alignment-ON experience (breathing + audio gate) without a
+    // separate build — isAlignmentEnabled() honors this cookie on the client. CI's
+    // estimate-mode specs don't set it, so they keep alignment off.
+    const url = new URL(baseURL ?? "http://localhost:3000");
+    await context.addCookies([
+      { name: "test-alignment", value: "1", domain: url.hostname, path: "/" },
+    ]);
   });
 
   test("a sentence pending alignment BREATHES, then stabilizes once aligned", async ({ page, uid }) => {
@@ -174,6 +181,13 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
     await page.waitForFunction(() => {
       const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
       return !!a && Number.isFinite(a.duration) && a.duration > 0;
+    });
+    // Freeze at the clip start so "did audio jump?" is unambiguous (the silent fixture
+    // is ~0.5s and would otherwise end). The seek itself works regardless of play state.
+    await page.evaluate(() => {
+      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement;
+      a.pause();
+      a.currentTime = 0;
     });
 
     // Tap the LAST sentence while alignment is NOT known. The gate must keep audio
