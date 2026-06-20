@@ -37,6 +37,11 @@ jobs:
       # (and the TF CI service account has secretAccessor on them). Flips the
       # gate in variables.tf so plan/apply wires the VAPID Vercel env vars.
       TF_VAR_enable_push: "true"
+      # Direct-Postgres data path enabled now that the DATABASE_URL secret
+      # exists in Secret Manager (TF CI SA has secretAccessor + viewer).
+      # Flips the gate in variables.tf so plan/apply wires the DATABASE_URL
+      # Vercel env var consumed by src/lib/pg.ts.
+      TF_VAR_enable_direct_pg: "true"
       # Aligner bootstrapped (operator hand-applied the privileged resources).
       # CI MUST keep these set to match state — without enable_aligner the
       # gated resources compute count=0 and plan/apply would DESTROY the live
