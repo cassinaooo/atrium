@@ -5,8 +5,9 @@ import { streamSpeechFmp4, synthesizeSpeech, DEFAULT_VOICE, TTS_MODEL, type Stre
 import { audioCacheKey, getCachedAudio, putCachedAudio, spokenTextForSnippet } from "@/lib/audio-cache";
 import { readingMarkdown } from "@/lib/reading-markdown";
 import { bufferedAudioResponse, wantsBufferedAudio, streamAudioHeaders } from "@/lib/tts-http";
+import { TTS_SAMPLE_RATE } from "@/lib/fmp4";
 import { planReading } from "@/lib/plan-reading";
-import { requestAlign } from "@/lib/aligner-client";
+import { requestAlign, startAlignStream, prewarmAligner } from "@/lib/aligner-client";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
@@ -121,13 +122,34 @@ export const GET = withLogging(async (req, ctx) => {
     // Cache miss, MSE/MMS: stream fragments from Gemini. resolveProjectAndToken
     // runs inside streamSpeechFmp4 BEFORE the stream is returned, so a credential
     // failure rejects here -> 500. Errors mid-stream surface as a media error.
+    //
+    // Phase-2 streaming alignment: tee the raw 24 kHz PCM to /align/stream so this
+    // cold paragraph's real timestamps land DURING the first play (not a play later).
+    // Per-paragraph + feature-gated; decoupled + best-effort (a dead aligner can't
+    // stall the audio). Pre-warm the scale-to-zero instance in parallel with TTFA.
+    const alignTee =
+      isAlignmentEnabled() && segIndex !== null
+        ? (prewarmAligner(),
+          startAlignStream({
+            audio_key: key,
+            speech_text: text,
+            sentence_offsets: segOffsets,
+            snippet_id: id,
+            seg: segIndex,
+            src_rate: TTS_SAMPLE_RATE,
+          }))
+        : null;
     const marks: StreamMarks = {};
     const stream = await streamSpeechFmp4(text, {
       voice: DEFAULT_VOICE,
       marks,
+      onPcm: alignTee?.onPcm,
       onComplete: async (audio) => {
+        alignTee?.end(); // EOS -> aligner writes the canonical object + final alignment_ready
         await putCachedAudio(key, audio); // within the stream lifecycle -> lands before freeze
-        warmAlign(); // warm alignment off the same fresh audio
+        // Only batch-warm when NOT streaming: the stream writes the same object itself,
+        // and a failed stream is recovered by the read-through's 204 -> batch path.
+        if (!alignTee) warmAlign();
         logger.info("snippet.tts", {
           id, chars: text.length, bytes: audio.length, voice: DEFAULT_VOICE,
           cached: false, streamed: true,

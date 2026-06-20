@@ -2,7 +2,42 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
 import { createBrowserClient } from "@/lib/supabase";
 import { trackEvent, breadcrumb, captureError } from "@/lib/telemetry";
-import type { Alignment } from "@/lib/alignment";
+import { ALIGNER_VERSION, type Alignment, type AlignedSentence } from "@/lib/alignment";
+
+// A Phase-2 streaming alignment_ready row: besides the Phase-1 nudge fields it may carry
+// a CUMULATIVE per-sentence timing array (real for finalized sentences, null for pending)
+// + the audio synthesized so far, so the client upgrades finalized sentences DURING the
+// first play without a whole-object refetch. `done=true` means the canonical object is
+// written — refetch it (Phase-1 behaviour) for the exact times + words + confidence gate.
+interface AlignmentReadyRow {
+  seg?: number;
+  done?: boolean;
+  audio_sec?: number;
+  aligner_version?: number;
+  sentences?: { i: number; start: number | null; end: number | null }[];
+}
+
+// Build a partial Alignment from a streaming row so the EXISTING alignment-weights path
+// consumes it unchanged: its null-start trust boundary uses real times for the finalized
+// prefix and the estimate for the rest. Self-contained per row (no client accumulation),
+// so a missed Realtime row can't desync — the next row carries the full picture again.
+// Exported for unit testing the wire-row → Alignment contract.
+export function partialAlignment(row: AlignmentReadyRow): Alignment | null {
+  if (!row.sentences || !row.sentences.length) return null;
+  const sentences: AlignedSentence[] = row.sentences.map((s) => ({
+    i: s.i,
+    start: s.start,
+    end: s.end,
+    score: s.start == null ? null : 1,
+  }));
+  return {
+    aligner_version: row.aligner_version ?? ALIGNER_VERSION,
+    audio_sec: row.audio_sec ?? 0,
+    sentences,
+    words: [],
+    quality: { ok: true, low_conf_from_index: null, mean_score: 1, span_coverage: 1 },
+  };
+}
 
 // Fetches forced-alignment for the paragraphs being read and keeps it fresh. The
 // reading view feeds the result through alignment-weights → the same highlight /
@@ -118,13 +153,29 @@ export function useAlignment({
         .on(
           "postgres_changes",
           { event: "INSERT", schema: "public", table: "alignment_ready", filter: `snippet_id=eq.${snippetId}` },
-          (payload: { new: { seg?: number } }) => {
-            const seg = payload.new?.seg;
-            if (typeof seg === "number") {
-              trackEvent("align.realtime", { seg });
-              got.current.delete(seg);
-              requestSeg(seg);
+          (payload: { new: AlignmentReadyRow }) => {
+            const row = payload.new;
+            const seg = row?.seg;
+            if (typeof seg !== "number") return;
+            // Incremental streaming upgrade: apply the finalized sentences in place, no
+            // refetch — but stop once we already hold the canonical object (got), so a
+            // late partial can't clobber the exact times.
+            if (row.done === false && row.sentences && !got.current.has(seg)) {
+              const partial = partialAlignment(row);
+              if (partial) {
+                trackEvent("align.stream_partial", {
+                  seg,
+                  finalized: row.sentences.filter((s) => s.start != null).length,
+                  total: row.sentences.length,
+                });
+                setAlignments((m) => ({ ...m, [seg]: partial }));
+              }
+              return;
             }
+            // Done / plain nudge → refetch the canonical object (Phase-1 path).
+            trackEvent("align.realtime", { seg });
+            got.current.delete(seg);
+            requestSeg(seg);
           }
         )
         .subscribe();

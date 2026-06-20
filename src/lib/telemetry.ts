@@ -85,6 +85,8 @@ export type TelemetryEvent =
   | "align.exhausted"
   | "align.realtime"
   | "align.applied"
+  // Phase-2 streaming: a per-sentence partial upgrade applied during the first play.
+  | "align.stream_partial"
   // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
   | "app.launched"
   | "app.installed"
