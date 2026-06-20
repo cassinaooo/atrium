@@ -67,6 +67,19 @@ resource "vercel_project_environment_variable" "supabase_secret_key" {
   sensitive  = true
 }
 
+# Supabase JWT secret for minting the browser Realtime token (revive streaming
+# alignment delivery). Gated on var.enable_realtime_alignment — until the SM secret
+# exists, /api/realtime/token returns 204 and the client stays on the bounded poll.
+resource "vercel_project_environment_variable" "supabase_jwt_secret" {
+  count      = var.enable_realtime_alignment ? 1 : 0
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "SUPABASE_JWT_SECRET"
+  value      = data.google_secret_manager_secret_version.supabase_jwt_secret[0].secret_data
+  target     = local.prod_preview
+  sensitive  = true
+}
+
 # Snippet TTS service-account key, sourced from Secret Manager (NOT a tfvar —
 # Secret Manager is the source of truth). Consumed by src/lib/tts.ts.
 resource "vercel_project_environment_variable" "google_app_credentials_json" {

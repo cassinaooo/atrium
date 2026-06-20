@@ -87,6 +87,15 @@ data "google_secret_manager_secret_version" "vapid_subject" {
   project = var.gcp_project_id
 }
 
+# Supabase JWT secret — signs the short-lived Realtime token (src/lib/realtime-token.ts)
+# so the browser's Realtime connection passes the alignment_ready RLS. Gated on
+# var.enable_realtime_alignment so `plan` stays green until the secret exists.
+data "google_secret_manager_secret_version" "supabase_jwt_secret" {
+  count   = var.enable_realtime_alignment ? 1 : 0
+  secret  = "SUPABASE_JWT_SECRET"
+  project = var.gcp_project_id
+}
+
 # Import existing project: terraform import vercel_project.reader_app <vercel-team-id>/<vercel-project-id>
 resource "vercel_project" "reader_app" {
   name      = "reader-app"
