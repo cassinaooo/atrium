@@ -45,6 +45,13 @@ jobs:
       # securityReviewer (getIamPolicy) to refresh these read-only.
       TF_VAR_enable_aligner: "true"
       TF_VAR_aligner_ci_service_account: "terraform@reader-app-496702.iam.gserviceaccount.com"
+      # Direct-Postgres data path enabled now that the DATABASE_URL secret exists
+      # in Secret Manager (the Supavisor transaction-pooler string) AND the TF CI
+      # service account has secretAccessor on it. Flips the gate in variables.tf
+      # so plan/apply wires the DATABASE_URL Vercel env var (prod + preview).
+      # PREREQUISITE: without the secretAccessor grant the gated data source read
+      # fails and apply errors — grant it before merging this.
+      TF_VAR_enable_direct_pg: "true"
 
     steps:
       - uses: actions/checkout@v4
