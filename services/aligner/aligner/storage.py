@@ -91,27 +91,51 @@ class AlignStorage:
         r.raise_for_status()
 
     def insert_alignment_ready(
-        self, snippet_id: str, seg: int, audio_key: str, version: int = config.ALIGNER_VERSION
+        self,
+        snippet_id: str,
+        seg: int,
+        audio_key: str,
+        version: int = config.ALIGNER_VERSION,
+        sentences: list[dict] | None = None,
+        done: bool = True,
+        audio_sec: float | None = None,
     ) -> None:
         """Insert the reactive-push row (PostgREST). Best-effort — never raises.
 
-        Carries ONLY {snippet_id, seg, key, version} — no transcript text (the
-        alignment content comes through the app's authenticated route). The app
-        subscribes to this table to refetch the moment alignment lands.
+        Carries {snippet_id, seg, key, version} plus, for Phase-2 streaming, the batch
+        of sentences finalized so far ({i,start,end} — timestamps only, NO transcript
+        text) and `done`/`audio_sec`. `done=false` rows are incremental upgrades the
+        client applies in place; the final `done=true` row tells it to refetch the
+        canonical object (the Phase-1 behaviour). The app subscribes to this table.
+
+        A plain Phase-1 nudge (no `sentences`, default `done`) inserts ONLY the original
+        columns — so it still works on a DB without the Phase-2 migration applied (e.g. a
+        preview env pre-merge); the new columns are sent only for streaming rows, which
+        legitimately require the migration.
         """
+        row: dict = {"snippet_id": snippet_id, "seg": seg, "audio_key": audio_key, "aligner_version": version}
+        streaming = sentences is not None or done is False or audio_sec is not None
+        if streaming:
+            if sentences is not None:
+                # Strip the internal `finalized_audio_sec` field — the client only needs timing.
+                row["sentences"] = [
+                    {"i": s["i"], "start": s.get("start"), "end": s.get("end")} for s in sentences
+                ]
+            row["done"] = done
+            if audio_sec is not None:
+                row["audio_sec"] = audio_sec
         try:
             r = self._client.post(
                 f"{self.url}/rest/v1/alignment_ready",
                 headers=self._headers({"content-type": "application/json", "Prefer": "return=minimal"}),
-                content=json.dumps(
-                    {"snippet_id": snippet_id, "seg": seg, "audio_key": audio_key, "aligner_version": version}
-                ),
+                content=json.dumps(row),
             )
             if r.status_code >= 300:
                 # Table may not exist yet (pre-migration) — log, don't fail the align.
                 _log("align.ready_insert_failed", status=r.status_code, snippet_id=snippet_id, seg=seg)
             else:
-                _log("align.ready_inserted", snippet_id=snippet_id, seg=seg, audio_key=audio_key)
+                _log("align.ready_inserted", snippet_id=snippet_id, seg=seg, audio_key=audio_key, done=done,
+                     n_sentences=len(sentences) if sentences else 0)
         except httpx.HTTPError as e:
             _log("align.ready_insert_error", error=str(e)[:200], snippet_id=snippet_id, seg=seg)
 

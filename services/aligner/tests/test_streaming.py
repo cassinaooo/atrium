@@ -11,7 +11,9 @@ import numpy as np
 from aligner.align import _tokenize
 from aligner.config import SAMPLE_RATE
 from aligner.fold import flatten_words, words_by_sentence
+from aligner.config import COMMIT_LAG_FRAMES
 from aligner.streaming import (
+    OnlineViterbi,
     emit_chunked,
     emit_full,
     offline_token_bounds,
@@ -91,3 +93,34 @@ def test_online_viterbi_commit_equals_offline(fixture):
     print(f"\nonline-commit(200ms) vs offline: mismatches={mism}/{len(offline)}")
     # poc3: 0/2100 token mismatches at this lag.
     assert mism == 0
+
+
+def test_live_incremental_viterbi_equals_offline_on_real_audio(fixture):
+    """The LIVE producer: replay the REAL TTS emission ONE FRAME AT A TIME through the
+    incremental OnlineViterbi and prove its committed bounds byte-equal the offline
+    forced alignment. This is the Phase-2 derisk on real audio — `test_streaming_online`
+    proves the same against the offline oracle on synthetic emissions in CI; here the
+    emission is the actual Gemini-TTS clip, fed incrementally as it would stream."""
+    audio = fixture["audio"]
+    tokens, _wlens, _flat = _tokens_and_word_spans(
+        fixture["spoken_text"], fixture["sentence_offsets"]
+    )
+    E = emit_full(audio)
+    offline = offline_token_bounds(E, tokens)
+
+    # Feed frames incrementally — never recomputing the DP from frame 0.
+    ov = OnlineViterbi(tokens, lag_frames=COMMIT_LAG_FRAMES)
+    for t in range(E.shape[0]):
+        ov.push_frame(E[t])
+    ov.finish()
+    live = ov.committed_bounds()
+
+    assert set(live.keys()) == set(offline.keys())
+    mism = sum(1 for u, (a, b) in offline.items() if live.get(u) != (a, b))
+    print(
+        f"\nlive incremental vs offline: token-bound mismatches={mism}/{len(offline)}  "
+        f"peak_retained_cols={ov.peak_retained_columns} (vs T={E.shape[0]})"
+    )
+    assert mism == 0
+    # Memory really is O(lag), not O(T): the whole clip never sat in the window.
+    assert ov.peak_retained_columns < E.shape[0] // 2

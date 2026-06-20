@@ -20,7 +20,11 @@ vi.mock("@/lib/audio-cache", async () => {
   return { ...actual, getCachedAudio: vi.fn(), putCachedAudio: vi.fn() };
 });
 // Eager-warm: the route fires a (mocked) align request after the audio lands.
-vi.mock("@/lib/aligner-client", () => ({ requestAlign: vi.fn() }));
+vi.mock("@/lib/aligner-client", () => ({
+  requestAlign: vi.fn(),
+  startAlignStream: vi.fn(),
+  prewarmAligner: vi.fn(),
+}));
 vi.mock("@/lib/alignment-flag", () => ({ isAlignmentEnabled: vi.fn() }));
 
 import { auth } from "@/auth";
@@ -28,7 +32,7 @@ import { logger } from "@/lib/logger";
 import { getSnippet } from "@/lib/snippets-db";
 import { streamSpeechFmp4, synthesizeSpeech } from "@/lib/tts";
 import { getCachedAudio, putCachedAudio } from "@/lib/audio-cache";
-import { requestAlign } from "@/lib/aligner-client";
+import { requestAlign, startAlignStream, prewarmAligner } from "@/lib/aligner-client";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
 import { GET } from "@/app/api/snippets/[id]/tts/route";
 
@@ -82,6 +86,7 @@ beforeEach(() => {
   vi.mocked(getCachedAudio).mockResolvedValue(null); // default: cache miss
   vi.mocked(putCachedAudio).mockResolvedValue();
   vi.mocked(requestAlign).mockResolvedValue(true);
+  vi.mocked(startAlignStream).mockReturnValue({ onPcm: vi.fn(), end: vi.fn() });
   vi.mocked(isAlignmentEnabled).mockReturnValue(true);
 });
 
@@ -209,16 +214,26 @@ describe("GET /api/snippets/[id]/tts", () => {
     expect(res.status).toBe(400);
   });
 
-  it("eager-warms alignment for a ?seg=N request (fires align with that key + seg)", async () => {
+  it("tees PCM to the streaming aligner for a ?seg=N cold stream (Phase 2)", async () => {
     const res = await GET(segReq(1), CTX);
-    await res.arrayBuffer(); // drain so onComplete (cache + warm) runs
-    expect(requestAlign).toHaveBeenCalledTimes(1);
-    const body = vi.mocked(requestAlign).mock.calls[0][0];
-    expect(body.seg).toBe(1);
-    expect(body.snippet_id).toBe(ID);
-    // Warmed off the SAME key the audio was cached under.
-    expect(body.audio_key).toBe(vi.mocked(putCachedAudio).mock.calls[0][0]);
-    expect(body.sentence_offsets[0]).toBe(0);
+    await res.arrayBuffer(); // drain so onComplete (cache + tee end) runs
+
+    // The cold MSE stream path opens the streaming tee (NOT the batch requestAlign).
+    expect(startAlignStream).toHaveBeenCalledTimes(1);
+    expect(prewarmAligner).toHaveBeenCalledTimes(1);
+    expect(requestAlign).not.toHaveBeenCalled();
+    const meta = vi.mocked(startAlignStream).mock.calls[0][0];
+    expect(meta.seg).toBe(1);
+    expect(meta.snippet_id).toBe(ID);
+    // Teed off the SAME key the audio was cached under.
+    expect(meta.audio_key).toBe(vi.mocked(putCachedAudio).mock.calls[0][0]);
+    expect(meta.sentence_offsets[0]).toBe(0);
+
+    // streamSpeechFmp4 received the PCM tap, and the tee was closed on completion.
+    const streamOpts = vi.mocked(streamSpeechFmp4).mock.calls[0][1] as { onPcm?: unknown };
+    expect(typeof streamOpts.onPcm).toBe("function");
+    const handle = vi.mocked(startAlignStream).mock.results[0].value as { end: ReturnType<typeof vi.fn> };
+    expect(handle.end).toHaveBeenCalledTimes(1);
   });
 
   it("does NOT warm alignment for a whole-snippet request (alignment is per-paragraph)", async () => {

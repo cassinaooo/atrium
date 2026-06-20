@@ -95,7 +95,13 @@ resource "google_cloud_run_v2_service" "aligner" {
     max_instance_request_concurrency = 1 # the forward pass is CPU-heavy; one job/instance
 
     scaling {
-      min_instance_count = 0 # scale to zero — alignment is bursty + cached
+      # Phase 2 (streaming): keep ONE instance warm so a cold mid-paragraph play lands
+      # real timestamps on the FIRST play — a scale-to-zero cold start (container boot +
+      # ~360 MB model load) would blow the streaming deadline, dropping that paragraph to
+      # the estimate + batch backstop. ~R$270/mo (4 vCPU + 4 GiB idle @ Cloud Run rates);
+      # the model stays resident in RAM between requests. Batch-only deployments can set
+      # this back to 0 (bursty + cached); streaming needs the warm hold.
+      min_instance_count = 1
       max_instance_count = 5
     }
 
