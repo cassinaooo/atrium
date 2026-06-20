@@ -2,16 +2,17 @@
 
 Ported from `poc23.py` (frame-aligned chunked/overlapping emission) and `poc3.py`
 (online CTC Viterbi with fixed-lag commit). Phase 1 only PROVES these equal an
-offline full pass (the tests in test_streaming.py); Phase 2 wires them into a live
-synth→aligner stream. Kept pure-ish (numpy + the loaded model) so the proofs run
-without any network or audio cache.
+offline full pass (test_streaming.py); Phase 2 wires them into a live synth→aligner
+stream via `StreamingAligner`.
+
+The CTC forward DP + fixed-lag commit (`OnlineViterbi` and friends) are PURE NUMPY —
+torch is imported lazily inside the emission/pipeline functions only, so the DP is
+importable (and CI-testable) without torch (test_streaming_online.py).
 """
 
 import numpy as np
-import torch
 
 from . import config
-from .model import load_model
 
 BLANK = 0
 NEG = -1e30
@@ -19,6 +20,10 @@ NEG = -1e30
 
 def emit_full(audio: np.ndarray) -> np.ndarray:
     """Full-pass log-softmax emission for a 1-D float32 audio array."""
+    import torch
+
+    from .model import load_model
+
     model, _, _ = load_model()
     with torch.inference_mode():
         em, _ = model(torch.from_numpy(audio).unsqueeze(0))
@@ -33,6 +38,10 @@ def emit_chunked(audio: np.ndarray, t_total: int, chunk_fr: int, ctx_fr: int) ->
     would arrive in a stream. `ctx_fr` frames of left/right context overlap fix the
     chunk-edge degradation (100 ms = 5 frames suffices; 0 degrades).
     """
+    import torch
+
+    from .model import load_model
+
     model, _, _ = load_model()
     fr = config.FRAME_SAMPLES
     n = len(audio)
@@ -289,3 +298,219 @@ class OnlineViterbi:
         self._bp = self._bp[drop:]
         self._frontier = self._frontier[drop:]
         self._off = frame
+
+
+class StreamingAligner:
+    """Live PCM → emission → online-Viterbi → per-sentence timestamps (spec §4a).
+
+    Wires the streaming primitives into the actual producer the TTS route tees to:
+    24 kHz PCM is appended as Gemini synthesizes it; the aligner resamples to 16 kHz,
+    emits frames in overlapping chunks (CHUNK_OVERLAP_MS context — proven == full pass),
+    feeds each into `OnlineViterbi`, and EMITS each sentence's `{i, start, end}` the
+    instant its last token commits (~COMMIT_LAG_MS behind the audio frontier). Because
+    synth runs ~4× realtime, those finalize far ahead of the playhead.
+
+    At `finish()` it builds the canonical v1 object from its ACCUMULATED emission via the
+    SAME offline scorer/confidence gate the batch aligner uses (`align_from_emission`) —
+    so the cached object is byte-for-byte what a Phase-1 batch hit would have produced
+    (the warm-path guarantee), at no extra forward pass. The per-frame emission vocab is
+    tiny (~32), so retaining the whole emission costs ~1 MB for a 180 s paragraph; the
+    O(lag) memory guarantee that matters is the DP's, which `OnlineViterbi` keeps.
+    """
+
+    def __init__(
+        self,
+        speech_text: str,
+        sentence_offsets: list[int],
+        src_rate: int = 24000,
+        chunk_frames: int | None = None,
+        max_window_frames: int | None = None,
+    ):
+        # Import here so the module stays torch-free for the pure-DP CI tests.
+        from .align import prepare_transcript
+
+        self.speech_text = speech_text
+        self.sentence_offsets = sentence_offsets
+        self.src_rate = src_rate
+        self.chunk_frames = chunk_frames or config.STREAM_CHUNK_FRAMES
+        self.ctx_fr = config.CHUNK_OVERLAP_MS // config.FRAME_MS
+
+        self.flat_words, self.counts, self.tokens, self.wlens = prepare_transcript(
+            speech_text, sentence_offsets
+        )
+        # Per-sentence TOKEN range [tstart, tend); None for a no-word sentence. A
+        # sentence finalizes when token (tend-1) commits (commits are in order).
+        self._sent_tok_range: list[tuple[int, int] | None] = []
+        wi = tok = 0
+        word_tok_start: list[int] = []
+        for n in self.wlens:
+            word_tok_start.append(tok)
+            tok += n
+        total_tokens = tok
+        for cnt in self.counts:
+            if cnt == 0:
+                self._sent_tok_range.append(None)
+                continue
+            tstart = word_tok_start[wi]
+            wi += cnt
+            tend = word_tok_start[wi] if wi < len(word_tok_start) else total_tokens
+            self._sent_tok_range.append((tstart, tend))
+
+        self._ov = OnlineViterbi(self.tokens, max_window_frames=max_window_frames)
+        self._pcm = bytearray()
+        self._emitted = 0  # core emission frames already pushed into the DP
+        self._E_rows: list[np.ndarray] = []  # accumulated emission (for the final object)
+        self._next_sentence = 0
+        self.live_events: list[dict] = []
+
+    # -- public API --------------------------------------------------------
+    def push_pcm(self, pcm_bytes: bytes) -> list[dict]:
+        """Append raw s16le PCM at `src_rate`; emit newly-finalized sentence events."""
+        if pcm_bytes:
+            self._pcm.extend(pcm_bytes)
+        # Only pay a resample + forward pass once at least one chunk of new core frames
+        # is available (right-context-complete). Estimated cheaply from the byte count.
+        avail_est = self._available_frames_estimate()
+        if avail_est - self.ctx_fr - self._emitted < self.chunk_frames:
+            return []
+        return self._emit_and_commit(final=False)
+
+    def finish(self) -> dict:
+        """Flush the tail, commit all remaining sentences, return the canonical object."""
+        self._emit_and_commit(final=True)
+        self._ov.finish()  # commit the tail tokens that never got `lag` of lookahead
+        self._finalize_ready(self._consumed_audio_sec())
+
+        if not self._E_rows:
+            raise ValueError("no audio decoded")
+        from .align import align_from_emission
+
+        import torch
+
+        emission = torch.from_numpy(np.stack(self._E_rows)).unsqueeze(0)
+        n_samples = len(self._E_rows) * config.FRAME_SAMPLES  # ratio == FRAME_SAMPLES
+        result = align_from_emission(
+            emission, self.flat_words, self.counts, self.tokens, self.wlens, n_samples
+        )
+        result["_live_events"] = self.live_events
+        return result
+
+    @property
+    def consumed_audio_sec(self) -> float:
+        return self._consumed_audio_sec()
+
+    # -- internals ---------------------------------------------------------
+    def _consumed_audio_sec(self) -> float:
+        return (len(self._pcm) // 2) / self.src_rate
+
+    def _available_frames_estimate(self) -> int:
+        n16 = (len(self._pcm) // 2) * config.SAMPLE_RATE // self.src_rate
+        return n16 // config.FRAME_SAMPLES
+
+    def _avail_frames(self) -> tuple[int, int]:
+        """(available 16 kHz samples, available 16 kHz frames) from the 24 kHz byte count
+        — without resampling anything (the resample happens per emit segment)."""
+        total_src = len(self._pcm) // 2
+        avail16 = total_src * config.SAMPLE_RATE // self.src_rate
+        return avail16, avail16 // config.FRAME_SAMPLES
+
+    def _resample_segment(self, lo24: int, hi24: int) -> np.ndarray:
+        """Resample ONLY the 24 kHz sample range [lo24:hi24] to 16 kHz.
+
+        Resampling the whole growing buffer on every emit was O(N²) and dominated wall
+        time (>1× realtime → it would lose the race with the playhead). Each emit instead
+        resamples just the slice its forward pass needs (+ a sinc margin), so total
+        resample work is O(N). Per-segment resampling is consistent with the proven
+        chunked emission (poc23 already runs the model on independent windows); the CORE
+        frames are interior to the margin, so they match a full-clip resample.
+        """
+        from . import audio as audiolib
+
+        import torch
+
+        seg = audiolib.pcm16_to_float32(bytes(self._pcm[lo24 * 2 : hi24 * 2]))
+        if self.src_rate == config.SAMPLE_RATE:
+            return seg
+        wav = torch.from_numpy(seg.copy()).unsqueeze(0)
+        return audiolib.resample_to_16k(wav, self.src_rate)[0].numpy()
+
+    def _emit_and_commit(self, final: bool) -> list[dict]:
+        import math
+
+        fr = config.FRAME_SAMPLES
+        sr = config.SAMPLE_RATE
+        total_src = len(self._pcm) // 2
+        avail16, n_frames = self._avail_frames()
+        # Mid-stream, only emit frames whose right context (ctx_fr) has arrived; at
+        # `final` emit everything that's left (the tail gets clamped right context).
+        target = n_frames if final else n_frames - self.ctx_fr
+        # 24 kHz indices stay on the resample lattice (multiple of src_rate/gcd) so the
+        # 16 kHz mapping is exact; margin covers the resampler's edge transient.
+        step = self.src_rate // math.gcd(self.src_rate, sr)
+        margin = step * 200
+        events: list[dict] = []
+        while self._emitted < target:
+            gs = self._emitted
+            ge = min(target, gs + self.chunk_frames)
+            lo16 = max(0, gs - self.ctx_fr) * fr
+            hi16 = min(avail16, (ge + self.ctx_fr) * fr)
+
+            lo24 = max(0, lo16 * self.src_rate // sr - margin)
+            lo24 -= lo24 % step
+            hi24 = min(total_src, hi16 * self.src_rate // sr + margin)
+            seg16 = self._resample_segment(lo24, hi24)
+
+            origin16 = lo24 * sr // self.src_rate  # global 16 kHz index of seg16[0]
+            a = lo16 - origin16
+            seg_for_model = seg16[a : a + (hi16 - lo16)]
+            E = self._emit_segment(seg_for_model)
+
+            left = gs - lo16 // fr  # left-context frames present (== ctx_fr, or gs at t=0)
+            core = E[left : left + (ge - gs)]
+            for row in core:
+                self._E_rows.append(row)
+                self._ov.push_frame(row)
+                self._emitted += 1
+            self._finalize_ready(self._consumed_audio_sec(), events)
+            # wav2vec2 yields ~N/320 - 1 frames, so the final tail segment can produce
+            # FEWER core frames than requested. If we didn't advance to `ge`, no longer /
+            # bigger segment will help (we're out of audio) — stop, or the while loop would
+            # spin forever re-emitting a sub-receptive-field tail (the 0.1s stall bug). The
+            # at-most-one unaligned final frame (~20 ms) is immaterial.
+            if self._emitted < ge:
+                break
+        return events
+
+    def _emit_segment(self, seg: np.ndarray) -> np.ndarray:
+        import torch
+
+        from .model import load_model
+
+        model, _, _ = load_model()
+        with torch.inference_mode():
+            em, _ = model(torch.from_numpy(np.ascontiguousarray(seg)).unsqueeze(0))
+            return torch.log_softmax(em, -1)[0].numpy()
+
+    def _finalize_ready(self, audio_sec: float, events: list[dict] | None = None) -> None:
+        """Emit events for every sentence whose tokens are now fully committed."""
+        bounds = self._ov.committed_bounds()
+        while self._next_sentence < len(self._sent_tok_range):
+            rng = self._sent_tok_range[self._next_sentence]
+            if rng is None:
+                ev = {"i": self._next_sentence, "start": None, "end": None, "finalized_audio_sec": round(audio_sec, 3)}
+            else:
+                tstart, tend = rng
+                if (tend - 1) not in bounds:
+                    break  # last token not committed yet → this sentence isn't ready
+                start = config.frame_to_sec(bounds[tstart][0], config.FRAME_SAMPLES)
+                end = config.frame_to_sec(bounds[tend - 1][1], config.FRAME_SAMPLES)
+                ev = {
+                    "i": self._next_sentence,
+                    "start": round(start, 3),
+                    "end": round(end, 3),
+                    "finalized_audio_sec": round(audio_sec, 3),
+                }
+            self.live_events.append(ev)
+            if events is not None:
+                events.append(ev)
+            self._next_sentence += 1
