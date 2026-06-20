@@ -1,13 +1,17 @@
-"""Guards the /align/stream ASGI body-reading contract against a REAL uvicorn.
+"""Guards the /align/stream BUFFERED-body contract against a REAL uvicorn.
 
-The first cut read `request.stream()` in a DETACHED `create_task`, which uvicorn never
-pumps — so the body was never read and the endpoint returned an empty 200 (the live bug
-on preview: no `align.stream_start`, "truncated response"). This test streams a framed
-body to a real uvicorn subprocess (in-process ASGI transports are half-duplex and
-deadlock on this read-then-stream endpoint, so they can't test it) with storage stubbed
-to an unreachable host: the worker must still START (parse the metadata header, drain the
-PCM) and only then fail at storage — proving the body reached `stream_align`, NOT an empty
-200. Needs torch (the app imports it) + a free port; skips otherwise.
+Two regressions this pins, both of which made the worker silently never run (the batch
+backstop masked them, so it "worked in general"):
+  1. reading `request.stream()` in a DETACHED `create_task` uvicorn never pumps → empty 200;
+  2. reading the body LAZILY inside the StreamingResponse generator → headers go out first,
+     the app's buffered `fetch` resolves, the serverless function freezes, and the body read
+     then raises `ClientDisconnect` before a single byte — worker never starts.
+The endpoint now reads the FULL body UP FRONT (`await request.body()`) before responding.
+This posts a single buffered framed body (`[len][meta][PCM]`, exactly what the app sends)
+to a real uvicorn subprocess with storage stubbed to an unreachable host: the worker must
+still START (parse the header, drain the PCM) and only then fail at storage — proving the
+body reached `stream_align`, NOT an empty/`ClientDisconnect` 200. Needs torch (the app
+imports it) + a free port; skips otherwise.
 """
 
 import json
@@ -64,12 +68,8 @@ def test_align_stream_reads_body_then_runs_worker():
         meta = {"audio_key": "endpointtest", "speech_text": "hello world", "sentence_offsets": [0], "src_rate": 24000}
         pcm = b"\x01\x02" * 30_000
 
-        def gen():
-            yield _framed(meta, b"")  # header alone first
-            for i in range(0, len(pcm), 9000):
-                yield pcm[i : i + 9000]
-
-        r = httpx.post(base + "/align/stream", content=gen(), timeout=30)
+        # ONE buffered body — exactly what the app sends (undici can't stream the body).
+        r = httpx.post(base + "/align/stream", content=_framed(meta, pcm), timeout=30)
         assert r.status_code == 200
         # NOT an empty 200: the worker ran and emitted at least one event (here an error,
         # because storage is unreachable — but it got PAST header parse + PCM drain).
