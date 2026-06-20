@@ -29,51 +29,48 @@ def _tokenize(words: list[str], char_index: dict) -> tuple[list[int], list[int]]
     return tokens, wlens
 
 
-def align_waveform(
-    wav: torch.Tensor,
-    speech_text: str,
-    sentence_offsets: list[int],
-) -> dict:
-    """Force-align `wav` (1×N float32 @ 16 kHz) against `speech_text`.
-
-    `sentence_offsets` partition `speech_text` into the SAME sentences the client
-    wraps as spans (we never re-derive them — spec §8). Returns the v1 schema dict.
-    """
-    model, _labels, char_index = load_model()
-    audio_sec = wav.size(1) / config.SAMPLE_RATE
-
-    if audio_sec > config.MAX_AUDIO_SECONDS:
-        raise ValueError(f"audio {audio_sec:.1f}s exceeds cap {config.MAX_AUDIO_SECONDS}s")
-
+def prepare_transcript(
+    speech_text: str, sentence_offsets: list[int]
+) -> tuple[list[str], list[int], list[int], list[int]]:
+    """Normalize + tokenize the transcript: (flat_words, sentence word counts, flat
+    token ids, per-word token lengths). Shared by the batch and streaming aligners so
+    both partition + tokenize identically (spec §8: never re-derive sentences)."""
+    _model, _labels, char_index = load_model()
     words_per_sentence = words_by_sentence(speech_text, sentence_offsets)
     flat_words, counts = flatten_words(words_per_sentence)
     if not flat_words:
         raise ValueError("empty transcript after normalization")
     if len(flat_words) > config.MAX_WORDS:
         raise ValueError(f"{len(flat_words)} words exceeds cap {config.MAX_WORDS}")
-
     tokens, wlens = _tokenize(flat_words, char_index)
+    return flat_words, counts, tokens, wlens
 
-    t0 = time.time()
-    with torch.inference_mode():
-        emission, _ = model(wav)
-        emission = torch.log_softmax(emission, dim=-1)
-    emit_sec = time.time() - t0
 
+def align_from_emission(
+    emission: "torch.Tensor",
+    flat_words: list[str],
+    counts: list[int],
+    tokens: list[int],
+    wlens: list[int],
+    n_samples: int,
+) -> dict:
+    """Build the v1 schema object from a log-softmax emission (1×T×V) via the offline
+    forced_align + merge_tokens scorer. Used by batch (right after emitting) AND by the
+    streaming aligner at stream end (over its accumulated emission), so the cached object
+    is produced by the SAME scorer/confidence gate regardless of which path warmed it."""
     if emission.size(1) <= len(tokens) + 1:
         # More tokens than emission frames — the audio is too short for this text
         # (truncated/garbled TTS). Caller flags + falls back to the estimate.
         raise ValueError("transcript longer than audio (frames < tokens)")
 
-    t0 = time.time()
     aligned, scores = F.forced_align(
         emission, torch.tensor([tokens], dtype=torch.int32), blank=0
     )
     spans = F.merge_tokens(aligned[0], scores[0].exp())
-    align_sec = time.time() - t0
     assert len(spans) == len(tokens), (len(spans), len(tokens))
 
-    ratio = wav.size(1) / emission.size(1)
+    ratio = n_samples / emission.size(1)
+    audio_sec = n_samples / config.SAMPLE_RATE
 
     word_times: list[dict] = []
     idx = 0
@@ -98,5 +95,36 @@ def align_waveform(
         "sentences": sentences,
         "words": word_times,
         "quality": quality,
-        "_timing": {"emit_sec": round(emit_sec, 3), "align_sec": round(align_sec, 3)},
     }
+
+
+def align_waveform(
+    wav: torch.Tensor,
+    speech_text: str,
+    sentence_offsets: list[int],
+) -> dict:
+    """Force-align `wav` (1×N float32 @ 16 kHz) against `speech_text`.
+
+    `sentence_offsets` partition `speech_text` into the SAME sentences the client
+    wraps as spans (we never re-derive them — spec §8). Returns the v1 schema dict.
+    """
+    model, _labels, _char_index = load_model()
+    audio_sec = wav.size(1) / config.SAMPLE_RATE
+
+    if audio_sec > config.MAX_AUDIO_SECONDS:
+        raise ValueError(f"audio {audio_sec:.1f}s exceeds cap {config.MAX_AUDIO_SECONDS}s")
+
+    flat_words, counts, tokens, wlens = prepare_transcript(speech_text, sentence_offsets)
+
+    t0 = time.time()
+    with torch.inference_mode():
+        emission, _ = model(wav)
+        emission = torch.log_softmax(emission, dim=-1)
+    emit_sec = time.time() - t0
+
+    t0 = time.time()
+    result = align_from_emission(emission, flat_words, counts, tokens, wlens, wav.size(1))
+    align_sec = time.time() - t0
+
+    result["_timing"] = {"emit_sec": round(emit_sec, 3), "align_sec": round(align_sec, 3)}
+    return result

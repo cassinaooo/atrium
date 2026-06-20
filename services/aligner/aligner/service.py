@@ -114,6 +114,113 @@ def align_key(
     }
 
 
+def _cumulative_sentences(live_events: list[dict], n_sent: int) -> list[dict]:
+    """A full-length [{i,start,end}] array from the finalized-so-far events (pending
+    sentences get null start/end). Self-contained per row, so a missed Realtime row
+    can't desync the client — the next row carries the complete picture again."""
+    arr = [{"i": k, "start": None, "end": None} for k in range(n_sent)]
+    for e in live_events:
+        if 0 <= e["i"] < n_sent:
+            arr[e["i"]] = {"i": e["i"], "start": e["start"], "end": e["end"]}
+    return arr
+
+
+def stream_align(
+    storage: AlignStorage,
+    audio_key: str,
+    speech_text: str,
+    sentence_offsets: list[int],
+    pcm_chunks,
+    src_rate: int = 24000,
+    snippet_id: str | None = None,
+    seg: int | None = None,
+    force: bool = False,
+):
+    """Drive a StreamingAligner from an iterable of PCM byte chunks (the TTS tee).
+
+    A blocking generator (run in a worker thread by the endpoint): for each push that
+    finalizes sentences it inserts an incremental `done=false` alignment_ready row AND
+    yields the batch (for the response stream / logging); at stream end it writes the
+    SAME content-addressed object the batch path writes (so later plays are warm
+    Phase-1 hits) and a final `done=true` row. Any failure degrades to the batch
+    backstop — the caller swallows it; the estimate stays the floor (spec invariant).
+    """
+    # Local import keeps the torch dependency off the module's import path.
+    from .streaming import StreamingAligner
+
+    t0 = time.time()
+    tag = config.offsets_tag(sentence_offsets)
+
+    if not force and storage.alignment_exists(audio_key, tag):
+        # Already warm (a concurrent batch/earlier stream won) — just nudge + stop;
+        # don't re-run synthesis-time compute.
+        _log("align.stream_skip_exists", audio_key=audio_key, seg=seg)
+        if snippet_id is not None and seg is not None:
+            storage.insert_alignment_ready(snippet_id, seg, audio_key, done=True)
+        yield {"cached": True, "object": config.align_object_key(audio_key, tag)}
+        return
+
+    storage.put_manifest(audio_key, speech_text, sentence_offsets)
+    sa = StreamingAligner(speech_text, sentence_offsets, src_rate=src_rate)
+    n_sent = len(sentence_offsets)
+    _log("align.stream_start", audio_key=audio_key, seg=seg, src_rate=src_rate)
+
+    n_finalized = 0
+    for chunk in pcm_chunks:
+        events = sa.push_pcm(chunk)
+        if events:
+            n_finalized += len(events)
+            if snippet_id is not None and seg is not None:
+                # Push the CUMULATIVE full-length sentence array (real for finalized, null
+                # for pending) + the audio synthesized so far. The client applies it as a
+                # partial alignment directly — its null-start trust boundary uses real
+                # times for the finalized prefix and the estimate for the rest, no refetch.
+                storage.insert_alignment_ready(
+                    snippet_id,
+                    seg,
+                    audio_key,
+                    sentences=_cumulative_sentences(sa.live_events, n_sent),
+                    done=False,
+                    audio_sec=round(sa.consumed_audio_sec, 3),
+                )
+            yield {"sentences": events}
+
+    result = sa.finish()
+    payload = _clean_payload(result)
+    obj = storage.put_alignment(audio_key, payload, tag)
+    if snippet_id is not None and seg is not None:
+        storage.insert_alignment_ready(
+            snippet_id, seg, audio_key, done=True, audio_sec=result["audio_sec"]
+        )
+
+    audio_sec = result["audio_sec"]
+    wall = time.time() - t0
+    _log(
+        "align.stream_done",
+        audio_key=audio_key,
+        object=obj,
+        seg=seg,
+        snippet_id=snippet_id,
+        audio_sec=audio_sec,
+        n_sentences=len(result["sentences"]),
+        n_finalized_live=n_finalized,
+        quality_ok=result["quality"]["ok"],
+        low_conf_from_index=result["quality"]["low_conf_from_index"],
+        # Wall time vs audio: <1 means we kept ahead of realtime (and far ahead of the
+        # ~4× synth-rate playhead). The lead is what makes the cold path land live.
+        wall_sec=round(wall, 2),
+        rtf_wall=round(audio_sec / max(wall, 1e-6), 2),
+        preview=_sentence_preview(speech_text, sentence_offsets, result["sentences"]),
+    )
+    yield {
+        "done": True,
+        "object": obj,
+        "audio_sec": audio_sec,
+        "n_sentences": len(result["sentences"]),
+        "quality": result["quality"],
+    }
+
+
 def backfill(storage: AlignStorage, force: bool = False) -> None:
     """Align every cached audio key missing an up-to-date alignment.
 

@@ -59,6 +59,171 @@ async function idClientFor(base: string): Promise<IdTokenClient> {
   return client;
 }
 
+// --- Phase 2: streaming tee (live forced alignment during the first play) ----
+
+// Pre-warm the scale-to-zero aligner: fire a non-blocking /healthz so a cold
+// instance boots in parallel with synth TTFA (~1s). Best-effort — a miss just means
+// the first stream may cold-start and fall back to the batch backstop. No-op without
+// ALIGNER_URL. Even with min_instances=1 this is cheap insurance against a cold edge.
+export function prewarmAligner(): void {
+  const base = process.env.ALIGNER_URL?.replace(/\/$/, "");
+  if (!base) return;
+  void (async () => {
+    try {
+      const client = await idClientFor(base);
+      await client.request({
+        url: `${base}/healthz`,
+        method: "GET",
+        timeout: 2500,
+        signal: AbortSignal.timeout(2500),
+      });
+    } catch {
+      /* best-effort warm — never throws */
+    }
+  })();
+}
+
+export interface AlignStreamMeta {
+  audio_key: string;
+  speech_text: string;
+  sentence_offsets: number[];
+  snippet_id?: string;
+  seg?: number;
+  src_rate?: number; // PCM sample rate (Gemini TTS = 24000)
+}
+
+export interface AlignStreamHandle {
+  /** Buffer one raw s16le PCM chunk (non-blocking; drops past the per-paragraph cap). */
+  onPcm: (pcm: Buffer) => void;
+  /** Send the buffered PCM to the aligner. Resolves once the BODY IS UPLOADED (so the
+   *  caller can await it before the serverless function freezes); the aligner then
+   *  finalizes + writes the object/rows server-side. Awaitable but never rejects. */
+  end: () => Promise<void>;
+}
+
+// Wire format mirrors the aligner's /align/stream: a length-prefixed JSON metadata
+// header [uint32 BE len][json] then raw s16le PCM frames.
+function frameHeader(meta: AlignStreamMeta): Buffer {
+  const json = Buffer.from(JSON.stringify(meta), "utf-8");
+  const header = Buffer.alloc(4);
+  header.writeUInt32BE(json.length, 0);
+  return Buffer.concat([header, json]);
+}
+
+// ~one paragraph of 24 kHz s16le (180 s ≈ 8.6 MB) + headroom; overflow drops the tee.
+const MAX_TEE_BYTES = 12 * 1024 * 1024;
+
+// Tees the paragraph's raw PCM to the aligner. We ACCUMULATE the PCM and send ONE
+// BUFFERED POST at end() ([uint32 BE meta-len][meta json][all PCM]) rather than a
+// duplex streaming request body: undici's `duplex:'half'` streaming body is unreliable
+// from Vercel — it transmits an empty / mis-framed body (verified: the aligner read 0
+// bytes / PCM-without-the-header), so the worker never ran. Buffered POSTs transmit a
+// complete, ordered body. The aligner therefore runs at synth-END (not live mid-synth,
+// which undici can't deliver anyway), streams back per-sentence rows, and writes the
+// canonical object. DECOUPLED + best-effort: onPcm never throws/blocks, the audio path
+// is untouched, and the result lands as alignment_ready rows + the cached object.
+// Returns null without ALIGNER_URL (feature off / not bootstrapped).
+export function startAlignStream(meta: AlignStreamMeta): AlignStreamHandle | null {
+  const base = process.env.ALIGNER_URL?.replace(/\/$/, "");
+  if (!base) return null;
+
+  const chunks: Uint8Array[] = [];
+  let bytes = 0;
+  let dead = false;
+
+  return {
+    onPcm(pcm: Buffer) {
+      if (dead) return;
+      bytes += pcm.length;
+      if (bytes > MAX_TEE_BYTES) {
+        dead = true; // overflow — drop the tee; the batch backstop still aligns this clip
+        chunks.length = 0;
+        return;
+      }
+      chunks.push(new Uint8Array(pcm)); // copy — pcm is also handed to the fMP4 encoder
+    },
+    end(): Promise<void> {
+      if (dead || chunks.length === 0) {
+        dead = true;
+        return Promise.resolve();
+      }
+      dead = true;
+      const body = Buffer.concat([frameHeader(meta), ...chunks]);
+      chunks.length = 0;
+      return sendAlignStream(base, body, meta);
+    },
+  };
+}
+
+// Uploads the buffered PCM and RESOLVES once the body is sent + the aligner has started
+// its response (so the TTS route can await this before the function freezes). The NDJSON
+// response is drained in the BACKGROUND — the aligner's worker writes the object + rows
+// server-side even if we stop reading, so we don't keep the caller blocked for the full
+// processing. Never rejects (alignment is an upgrade, never on the critical path).
+async function sendAlignStream(base: string, body: Buffer, meta: AlignStreamMeta): Promise<void> {
+  const t0 = performance.now();
+  let res: Response;
+  try {
+    const client = await idClientFor(base);
+    // ID token for the ROOT audience (tag URLs reject a tag-URL audience); request still
+    // targets `base` (the tag URL). getRequestHeaders() yields a Headers with the token.
+    const headers = new Headers(await client.getRequestHeaders());
+    headers.set("content-type", "application/octet-stream");
+    for (const [k, v] of Object.entries(traceHeaders())) headers.set(k, v);
+    res = await fetch(`${base}/align/stream`, {
+      method: "POST",
+      // A Node Buffer is a Uint8Array (a valid BodyInit); the lib DOM types don't model it.
+      body,
+      headers,
+    } as RequestInit);
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    logger.warn("align.stream_request_failed", { error: msg, seg: meta.seg ?? null, bytes: body.length });
+    return;
+  }
+  void drainAlignStream(res, meta, t0);
+}
+
+async function drainAlignStream(res: Response, meta: AlignStreamMeta, t0: number): Promise<void> {
+  try {
+    let finalized = 0;
+    let done = false;
+    if (res.body) {
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { done: d, value } = await reader.read();
+        if (d) break;
+        buf += dec.decode(value, { stream: true });
+        let nl: number;
+        while ((nl = buf.indexOf("\n")) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (!line) continue;
+          try {
+            const evt = JSON.parse(line) as { event?: { sentences?: unknown[]; done?: boolean } };
+            if (evt.event?.sentences) finalized += evt.event.sentences.length;
+            if (evt.event?.done) done = true;
+          } catch {
+            /* ignore a partial/garbage line */
+          }
+        }
+      }
+    }
+    logger.info("align.stream_done", {
+      audio_key: meta.audio_key,
+      seg: meta.seg ?? null,
+      status: res.status,
+      finalized,
+      done,
+      ms: Math.round(performance.now() - t0),
+    });
+  } catch {
+    /* draining is best-effort logging; the aligner finished server-side regardless */
+  }
+}
+
 // Fire-and-forget: requests alignment for an audio key. Resolves quickly (short
 // timeout) and NEVER throws — alignment is an upgrade, never on the critical path.
 // No-op (returns false) when ALIGNER_URL isn't configured (feature off / not yet

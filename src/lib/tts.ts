@@ -115,6 +115,12 @@ export interface StreamOptions {
   // it to write the full audio to the cache within the streaming lifecycle, so
   // the serverless function doesn't freeze before the cache write lands.
   onComplete?: (audio: Buffer) => Promise<void> | void;
+  // Raw 24 kHz s16le PCM tap, fired for each chunk as Gemini produces it — the SAME
+  // bytes fed to the fMP4 encoder, BEFORE encoding. Phase-2 forced-alignment tees this
+  // to the streaming aligner (`/align/stream`). Best-effort and synchronous-cheap: it
+  // must never throw or block (a slow/failed tee can't stall the audio the client is
+  // playing), so the route hands PCM to a decoupled, droppable sink here.
+  onPcm?: (pcm: Buffer) => void;
 }
 
 // Streams fragmented-MP4 (AAC) audio as Gemini generates the PCM
@@ -130,7 +136,7 @@ export interface StreamOptions {
 // error event instead. Returns the response-body ReadableStream.
 export async function streamSpeechFmp4(
   text: string,
-  { voice = DEFAULT_VOICE, marks, onComplete }: StreamOptions = {}
+  { voice = DEFAULT_VOICE, marks, onComplete, onPcm }: StreamOptions = {}
 ): Promise<ReadableStream<Uint8Array>> {
   const tStart = performance.now();
   const { project, token } = await resolveProjectAndToken();
@@ -183,7 +189,17 @@ export async function streamSpeechFmp4(
               gotAudio = true;
               if (marks) marks.ttfaMs = performance.now() - tStart;
             }
-            streamer.pushPcm(Buffer.from(data, "base64"));
+            const pcm = Buffer.from(data, "base64");
+            // Tee raw PCM to the alignment sink BEFORE encoding. Guarded so a faulty
+            // sink can never break the audio stream the client is receiving.
+            if (onPcm) {
+              try {
+                onPcm(pcm);
+              } catch {
+                /* the tee is best-effort; alignment degrades to the estimate/batch */
+              }
+            }
+            streamer.pushPcm(pcm);
           }
         }
         streamer.finish();

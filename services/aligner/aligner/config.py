@@ -35,6 +35,14 @@ CHUNK_OVERLAP_MS = 100
 COMMIT_LAG_MS = 200
 COMMIT_LAG_FRAMES = COMMIT_LAG_MS // FRAME_MS  # 10
 
+# How many core frames the live producer emits per model forward pass. This is a
+# LATENCY/throughput knob, NOT an accuracy constant: chunked emission with
+# CHUNK_OVERLAP_MS context equals a full pass for ANY chunk size (poc23). 250 frames
+# (~5 s of audio) is the measured throughput sweet spot on the int8 CPU model
+# (~2.4× realtime); smaller segments lose throughput to per-forward-pass overhead and
+# larger ones to wav2vec2's O(L²) attention — both drop the lead over the playhead.
+STREAM_CHUNK_FRAMES = 250
+
 # --- Confidence gate (TTS audio≠text / tail-truncation detector) ---------------
 # Per-word alignment score below this is "bad" (good audio ≈ 0.96, audio≠text ≈
 # 0.01). A trailing run of bad words flags TTS tail-truncation.
