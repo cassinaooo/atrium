@@ -131,6 +131,12 @@ jobs:
           AUTH_SECRET: test-secret-must-be-at-least-32-characters-pad
           AUTH_GOOGLE_ID: dummy-google-client-id
           AUTH_GOOGLE_SECRET: dummy-google-client-secret
+          # Mirror the Vercel PREVIEW build: DISABLE_AUTH stubs auth, which makes
+          # authenticated pages statically prerenderable. With NO DATABASE_URL set
+          # here (as on preview before the operator bootstrap), any authed page that
+          # SSGs a DB call fails the build — so this guards the prerender-vs-pg trap
+          # (force-dynamic on those pages) that only manifests on preview otherwise.
+          DISABLE_AUTH: "true"
 
       - name: Run UI tests
         run: |
