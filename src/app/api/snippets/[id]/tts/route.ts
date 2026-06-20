@@ -145,8 +145,12 @@ export const GET = withLogging(async (req, ctx) => {
       marks,
       onPcm: alignTee?.onPcm,
       onComplete: async (audio) => {
-        alignTee?.end(); // EOS -> aligner writes the canonical object + final alignment_ready
+        // Send the buffered PCM to the streaming aligner and AWAIT the upload (within the
+        // stream lifecycle, like the cache write) so the body lands before the function
+        // freezes; the aligner then writes the canonical object + rows server-side.
+        const teeUpload = alignTee?.end();
         await putCachedAudio(key, audio); // within the stream lifecycle -> lands before freeze
+        await teeUpload;
         // Only batch-warm when NOT streaming: the stream writes the same object itself,
         // and a failed stream is recovered by the read-through's 204 -> batch path.
         if (!alignTee) warmAlign();
