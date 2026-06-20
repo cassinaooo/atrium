@@ -99,13 +99,25 @@ jobs:
           # envs) so a prior tagged-preview deploy can't leave the service template
           # on 'preview' and mislabel this live revision. tagged previews set
           # 'preview' below; the live revision is always 'production'.
-          gcloud run deploy "${SERVICE}" \
+          # The service pins traffic BY REVISION NAME (so the tagged-preview deploys below,
+          # which use --no-traffic, can't steal prod traffic). A plain `gcloud run deploy`
+          # therefore lands the new revision at 0% — it does NOT override a name pin, so the
+          # new code never serves until traffic is re-pinned (the bug that froze prod on an
+          # old revision and 404'd /align/stream). Capture the revision THIS deploy created
+          # (not a follow-up `describe`, which can race with a concurrent terraform apply
+          # creating its own revision) and re-pin 100% to it by name — preview-isolated.
+          NEW_REV="$(gcloud run deploy "${SERVICE}" \
             --image "${IMAGE}" \
             --region "${REGION}" \
             --project "${PROJECT}" \
             --no-allow-unauthenticated \
             --update-env-vars SENTRY_ENVIRONMENT=production \
-            --quiet
+            --quiet \
+            --format='value(status.latestCreatedRevisionName)')"
+          gcloud run services update-traffic "${SERVICE}" \
+            --region "${REGION}" --project "${PROJECT}" \
+            --to-revisions "${NEW_REV}=100" --quiet
+          echo "Routed 100% live traffic to ${NEW_REV}"
 
   # TAGGED preview revision (no traffic): a PR that changes the service (tag=pr<N>),
   # or a manual dispatch with a `tag` input. Gives the new aligner code its own URL
