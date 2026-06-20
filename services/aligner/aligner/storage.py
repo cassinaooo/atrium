@@ -107,16 +107,23 @@ class AlignStorage:
         text) and `done`/`audio_sec`. `done=false` rows are incremental upgrades the
         client applies in place; the final `done=true` row tells it to refetch the
         canonical object (the Phase-1 behaviour). The app subscribes to this table.
+
+        A plain Phase-1 nudge (no `sentences`, default `done`) inserts ONLY the original
+        columns — so it still works on a DB without the Phase-2 migration applied (e.g. a
+        preview env pre-merge); the new columns are sent only for streaming rows, which
+        legitimately require the migration.
         """
         row: dict = {"snippet_id": snippet_id, "seg": seg, "audio_key": audio_key, "aligner_version": version}
-        if sentences is not None:
-            # Strip the internal `finalized_audio_sec` field — the client only needs timing.
-            row["sentences"] = [
-                {"i": s["i"], "start": s.get("start"), "end": s.get("end")} for s in sentences
-            ]
-        row["done"] = done
-        if audio_sec is not None:
-            row["audio_sec"] = audio_sec
+        streaming = sentences is not None or done is False or audio_sec is not None
+        if streaming:
+            if sentences is not None:
+                # Strip the internal `finalized_audio_sec` field — the client only needs timing.
+                row["sentences"] = [
+                    {"i": s["i"], "start": s.get("start"), "end": s.get("end")} for s in sentences
+                ]
+            row["done"] = done
+            if audio_sec is not None:
+                row["audio_sec"] = audio_sec
         try:
             r = self._client.post(
                 f"{self.url}/rest/v1/alignment_ready",

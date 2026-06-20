@@ -104,19 +104,18 @@ async def align_stream(request: Request) -> StreamingResponse:
     """Live streaming aligner (Phase 2): consume teed PCM as Gemini synthesizes it and
     finalize per-sentence timestamps ~300 ms behind the audio frontier (spec §4a).
 
-    Socket I/O is async; the blocking work (torch emission + DP + Storage writes) runs
-    in ONE worker thread fed by a queue — so reading the PCM is never blocked by a
-    forward pass (the rung23 reader-thread/compute split). Results stream back as NDJSON
-    (one object per finalized batch, then a final `done`), and ALSO land as
-    alignment_ready rows the client subscribes to. Per-paragraph scope (`seg`) bounds the
-    work; any failure ends the stream and leaves the client on the estimate + batch
-    backstop.
+    The blocking work (torch emission + DP + Storage writes) runs in ONE worker thread
+    fed by a queue; the request body is consumed INSIDE the response generator (the
+    coroutine uvicorn actually drives) — NOT a detached task, which ASGI never pumps, so
+    the body was never read and the response came back empty (the bug this replaces).
+    Results stream back as NDJSON (one object per finalized batch, then a final `done`)
+    and ALSO land as alignment_ready rows the client subscribes to. Per-paragraph scope
+    (`seg`) bounds the work; any failure ends the stream and leaves the client on the
+    estimate + batch backstop.
     """
-    raw = request.stream()
     in_q: queue.Queue = queue.Queue()  # PCM byte chunks (unbounded: one paragraph fits)
     out_q: queue.Queue = queue.Queue()  # (kind, value) results back to the client
     loop = asyncio.get_event_loop()
-    meta_future: asyncio.Future = loop.create_future()
 
     def _pcm_iter():
         while True:
@@ -149,50 +148,52 @@ async def align_stream(request: Request) -> StreamingResponse:
         finally:
             out_q.put(None)
 
-    async def _reader() -> None:
-        """Parse the metadata header, then pump PCM into the worker queue."""
+    async def _body():
+        # Read the metadata header from the request stream, start the worker, then pump
+        # PCM into it — all within this generator so uvicorn drives the ASGI receive.
         buf = bytearray()
         meta: dict | None = None
+        worker: threading.Thread | None = None
+        nbytes = 0
         try:
-            async for chunk in raw:
+            async for chunk in request.stream():
                 if meta is None:
                     buf.extend(chunk)
                     if len(buf) >= 4:
                         (mlen,) = _META_HEADER.unpack_from(buf, 0)
                         if mlen > _MAX_META_BYTES:
-                            raise ValueError("metadata header too large")
+                            log("align.stream_bad_header", mlen=mlen)
+                            return
                         if len(buf) >= 4 + mlen:
                             meta = json.loads(bytes(buf[4 : 4 + mlen]))
-                            if not meta_future.done():
-                                meta_future.set_result(meta)
+                            log("align.stream_recv", seg=meta.get("seg"), src_rate=meta.get("src_rate"))
+                            worker = threading.Thread(target=_worker, args=(meta,), daemon=True)
+                            worker.start()
                             tail = bytes(buf[4 + mlen :])
                             if tail:
+                                nbytes += len(tail)
                                 in_q.put(tail)
                     continue
+                nbytes += len(chunk)
                 in_q.put(chunk)
-        except Exception as e:  # noqa: BLE001
-            if not meta_future.done():
-                meta_future.set_exception(e)
+                # Forward any events finalized so far without blocking the read.
+                while not out_q.empty():
+                    item = out_q.get_nowait()
+                    if item is not None:
+                        kind, val = item
+                        yield (json.dumps({kind: val}) + "\n").encode()
         finally:
-            in_q.put(None)  # EOS — unblocks the worker even on client disconnect
+            in_q.put(None)  # EOS — unblocks the worker even on a client disconnect
 
-    read_task = loop.create_task(_reader())
-
-    async def _body():
-        try:
-            meta = await meta_future
-        except Exception:  # malformed header → empty stream, client keeps the estimate
-            await read_task
+        if meta is None:
+            log("align.stream_no_meta", bytes=len(buf))
             return
-        threading.Thread(target=_worker, args=(meta,), daemon=True).start()
-        try:
-            while True:
-                item = await loop.run_in_executor(None, out_q.get)
-                if item is None:
-                    break
-                kind, val = item
-                yield (json.dumps({kind: val}) + "\n").encode()
-        finally:
-            await read_task
+        # Body fully read; drain the rest of the worker's events as they finalize.
+        while True:
+            item = await loop.run_in_executor(None, out_q.get)
+            if item is None:
+                break
+            kind, val = item
+            yield (json.dumps({kind: val}) + "\n").encode()
 
     return StreamingResponse(_body(), media_type="application/x-ndjson")
