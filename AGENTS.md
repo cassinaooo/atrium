@@ -374,6 +374,30 @@ loop that extrapolates time between `timeupdate`s, toggles the highlight, and ea
 the scroll toward the anchored target (`src/lib/smooth-follow.ts`); it honors
 `prefers-reduced-motion` with discrete instant jumps.
 
+**Forced-alignment "refining" state + audio-certainty gate (alignment-on only).**
+When `isAlignmentEnabled()`, the estimate is upgraded to real per-sentence timestamps
+(forced alignment — see the `project-forced-alignment*` memory). A sentence the client
+has requested render+alignment for and is still waiting on (the fetching/aligning
+case) **breathes** — `data-refining` drives a `0.30↔0.50` opacity pulse
+(`@keyframes ssh-breathe`), settling on the subtle dim once it's rendered AND its start
+is **certain** (`sentenceStartCertain`). It's a pure function of refinement state
+(`src/lib/refining.ts` `refiningSentenceKeys`), **position-independent**, applied in
+`useSpokenScroll`'s self-heal rAF pass (so it survives re-renders); the active spoken
+sentence overrides it (CSS `animation:none`). **Audio gate:** a jump to a non-zero
+sentence (tap / scrub-release) only starts audio once that sentence's start is known
+with certainty — else it stays pending (pinned + breathing) until alignment lands;
+sentence 0 (clip start) and sequential playback are exempt, and a 65s resolver ceiling
+falls back to the estimate so it never hangs. **Estimate-only mode is unchanged** (no
+breathing; seeks land on the estimate). **Realtime streaming delivery:** the browser
+mints a short-lived Supabase JWT (`GET /api/realtime/token` → `setAuth`) so the
+incremental `alignment_ready` rows pass RLS (a `SECURITY DEFINER` owner check —
+migration `*_alignment_ready_jwt_rls`) and arrive live; the bounded poll in
+`useAlignment` stays the reliable floor. Operator-gated: needs SM `SUPABASE_JWT_SECRET`
++ `TF_VAR_enable_realtime_alignment=true`. **Test toggle:** the build-time
+`NEXT_PUBLIC_ALIGNMENT_ENABLED` is OFF in CI; alignment-on e2e (`sentence-refine-breathe.spec.ts`)
+opts in via a `test-alignment=1` cookie (mirrors the `test-worker` cookie pattern) so
+estimate-mode specs are untouched.
+
 **Gapless queue playback (background-audio fix).** For the **whole MediaSource
 family** — real `MediaSource` (Android/desktop Chrome) **and** iOS 17.1+
 `ManagedMediaSource` — the engine is **gapless**: ONE `MediaSource` + ONE
