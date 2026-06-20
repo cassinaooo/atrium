@@ -232,6 +232,33 @@ import `jsdom` (or `dompurify`, which needs a jsdom window on the server) in any
 module reachable from a route.** `src/` is now entirely jsdom-free; a regression
 guard (`tests/unit/no-jsdom-in-src.test.ts`) fails the build if that changes.
 
+## Database access (direct Postgres, NOT PostgREST)
+
+Table reads/writes go through **`src/lib/pg.ts`** — a pooled, same-region
+**direct Postgres** connection (node-`pg`), NOT supabase-js/PostgREST. This
+recovers the ~150–300ms-per-call PostgREST HTTP hop the old path paid (and
+collapses the old `getUserId()` + query two-hop list reads into a single users
+`JOIN`). The seam exposes `query` / `queryOne` / `execute` / `withTransaction` /
+`buildSet`; the five data modules (`db.ts`, `snippets-db.ts`, `shares-db.ts`,
+`push-db.ts`, `provision-user.ts`) build on them. **Write new table access against
+`src/lib/pg.ts`, not `createServiceClient().from(...)`.**
+
+- **Connection:** `DATABASE_URL`. Prod = the Supabase **Supavisor transaction
+  pooler** (`*.pooler.supabase.com:6543`); local = the stack URL from
+  `/start-supabase`. Connects as the `postgres` owner role, which **bypasses RLS**
+  exactly like the old service-role key. Transaction pooling means no named
+  prepared statements — `pg` only uses them with a `name`, which we never pass.
+- **Timestamps** are re-emitted as ISO strings (the `created_at: string` contract)
+  via a global `pg` type parser, so returned shapes match the old JSON path.
+- **Storage stays on supabase-js.** `audio-cache.ts` and `alignment.ts` use the
+  Supabase **Storage** REST API (`db.storage.*`), which a SQL connection can't
+  replace — they keep `createServiceClient()` from `src/lib/supabase.ts`.
+- **Creds:** `DATABASE_URL` is wired Secret Manager → terraform → Vercel
+  (`var.enable_direct_pg`, mirroring `enable_push` — operator creates the SM
+  secret, then flips the flag). Parity is guarded by
+  `tests/integration/db/parity.test.ts` (real-DB, gated; not in the no-services
+  CI `checks` job — run with `npm run test:db`).
+
 The jsdom-free building blocks:
 
 | File | Imports jsdom? | Used by | For |
@@ -248,9 +275,9 @@ The jsdom-free building blocks:
 | `src/lib/audio-cache.ts` | **No** (crypto + supabase-js) | TTS routes (server **only**) | content-addressed fMP4 cache in Supabase Storage (`.m4a`; format in the key) |
 | `src/lib/markdown-segments.ts` | **No** (marked + regex) | TTS route (`?seg=N`) + view page (server) + paragraph queue | split markdown into paragraph blocks (`segmentMarkdown`) for paragraph playback/highlight |
 | `src/lib/share-payload.ts` | **No** (pure) | shares-db + shares API + ShareSheet | snapshot an item/snippet into a share copy; email normalize/validate |
-| `src/lib/shares-db.ts` | **No** (supabase-js) | shares API (server **only**) | create/claim/accept/reject user-to-user shares |
+| `src/lib/shares-db.ts` | **No** (direct pg) | shares API (server **only**) | create/claim/accept/reject user-to-user shares |
 | `src/lib/share-notification.ts` | **No** (pure) | shares API + push | `formatShareNotification` → the verbatim notification text |
-| `src/lib/push-db.ts` | **No** (supabase-js) | push API + push.ts (server **only**) | store/list/delete Web Push subscriptions |
+| `src/lib/push-db.ts` | **No** (direct pg) | push API + push.ts (server **only**) | store/list/delete Web Push subscriptions |
 | `src/lib/push.ts` | **No** (`web-push`, server **only**) | shares API | send a VAPID Web Push to a recipient's browsers |
 | `src/lib/display-name.ts` | **No** (pure) | UserMenu + SharedCard | avatar initial + first-name attribution |
 

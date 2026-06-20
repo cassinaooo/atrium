@@ -1,9 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-const upsert = vi.fn();
-vi.mock("@/lib/supabase", () => ({
-  createServiceClient: () => ({ from: () => ({ upsert }) }),
-}));
+vi.mock("@/lib/pg", () => ({ execute: vi.fn() }));
 vi.mock("@/lib/shares-db", () => ({ claimPendingShares: vi.fn() }));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
@@ -11,6 +8,7 @@ vi.mock("@/lib/logger", () => ({
 
 import { provisionUser } from "@/lib/provision-user";
 import { claimPendingShares } from "@/lib/shares-db";
+import { execute } from "@/lib/pg";
 
 const USER = {
   googleId: "google-123",
@@ -21,21 +19,16 @@ const USER = {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  upsert.mockResolvedValue({ error: null });
+  vi.mocked(execute).mockResolvedValue(1);
   vi.mocked(claimPendingShares).mockResolvedValue(0);
 });
 
 describe("provisionUser", () => {
   it("upserts the user keyed on google_id", async () => {
     await provisionUser(USER);
-    expect(upsert).toHaveBeenCalledWith(
-      {
-        google_id: "google-123",
-        email: "Bob@Example.com",
-        name: "Bob",
-        avatar_url: "https://img/avatar.png",
-      },
-      { onConflict: "google_id" }
+    expect(execute).toHaveBeenCalledWith(
+      expect.stringMatching(/insert into users[\s\S]*on conflict \(google_id\) do update/i),
+      ["google-123", "Bob@Example.com", "Bob", "https://img/avatar.png"]
     );
   });
 
@@ -49,7 +42,7 @@ describe("provisionUser", () => {
   });
 
   it("returns false and skips claiming when the upsert fails", async () => {
-    upsert.mockResolvedValueOnce({ error: { code: "23505", message: "boom" } });
+    vi.mocked(execute).mockRejectedValueOnce(Object.assign(new Error("boom"), { code: "23505" }));
     expect(await provisionUser(USER)).toBe(false);
     expect(claimPendingShares).not.toHaveBeenCalled();
   });

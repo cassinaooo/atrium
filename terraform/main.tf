@@ -96,6 +96,16 @@ data "google_secret_manager_secret_version" "supabase_jwt_secret" {
   project = var.gcp_project_id
 }
 
+# Direct-Postgres connection string (feature/direct-pg). The Supabase Supavisor
+# transaction pooler URL — Secret Manager is the source of truth; it's wired into
+# the DATABASE_URL Vercel env var in env_vars.tf. Gated by `count` so `plan`
+# doesn't read a secret that doesn't exist yet. See var.enable_direct_pg.
+data "google_secret_manager_secret_version" "database_url" {
+  count   = var.enable_direct_pg ? 1 : 0
+  secret  = "DATABASE_URL"
+  project = var.gcp_project_id
+}
+
 # Import existing project: terraform import vercel_project.reader_app team_ZUV9snRPvaIUeUq4CEKD90LD/prj_7ktBJl0clYpOFG712ctxuuqor4Ek
 resource "vercel_project" "reader_app" {
   name      = "reader-app"
