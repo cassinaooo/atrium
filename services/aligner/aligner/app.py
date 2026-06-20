@@ -15,7 +15,8 @@ import threading
 
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import BaseModel, Field
-from starlette.responses import StreamingResponse
+from starlette.requests import ClientDisconnect
+from starlette.responses import Response, StreamingResponse
 
 from . import config
 from .model import warm
@@ -100,31 +101,61 @@ _MAX_META_BYTES = 1 << 20
 
 
 @app.post("/align/stream")
-async def align_stream(request: Request) -> StreamingResponse:
-    """Live streaming aligner (Phase 2): consume teed PCM as Gemini synthesizes it and
-    finalize per-sentence timestamps ~300 ms behind the audio frontier (spec §4a).
+async def align_stream(request: Request) -> Response:
+    """Buffered streaming aligner (Phase 2): finalize per-sentence timestamps from the
+    teed PCM of a cold paragraph so its real offsets land during the first play (spec §4a).
 
-    The blocking work (torch emission + DP + Storage writes) runs in ONE worker thread
-    fed by a queue; the request body is consumed INSIDE the response generator (the
-    coroutine uvicorn actually drives) — NOT a detached task, which ASGI never pumps, so
-    the body was never read and the response came back empty (the bug this replaces).
-    Results stream back as NDJSON (one object per finalized batch, then a final `done`)
-    and ALSO land as alignment_ready rows the client subscribes to. Per-paragraph scope
-    (`seg`) bounds the work; any failure ends the stream and leaves the client on the
-    estimate + batch backstop.
+    Transport is a BUFFERED POST — `[uint32 BE meta-len][meta json][all s16le PCM]` in ONE
+    body — because undici can't reliably stream a duplex request body from Vercel. So we
+    read the FULL body UP FRONT, while the client is still awaiting the response (its
+    `fetch` hasn't resolved because we haven't sent headers yet). That ordering is the
+    whole fix: the previous version read the body LAZILY inside the response generator, so
+    headers went out first → the app's fetch resolved → the serverless function froze →
+    `request.stream()` then raised `ClientDisconnect` before a single byte was read and the
+    worker never ran (silently caught by the batch backstop). Reading first means a
+    post-response client freeze can't truncate the PCM.
+
+    The blocking work (torch emission + DP + Storage writes) runs in ONE daemon worker
+    thread that processes the whole buffered paragraph to completion server-side —
+    independent of whether the client drains the response. Results stream back as NDJSON
+    (one object per finalized batch, then a final `done`) AND land as alignment_ready rows
+    the client subscribes to; per-paragraph scope (`seg`) bounds the work, and any failure
+    leaves the client on the estimate + batch backstop.
     """
-    in_q: queue.Queue = queue.Queue()  # PCM byte chunks (unbounded: one paragraph fits)
+    try:
+        body = await request.body()
+    except ClientDisconnect:
+        # Client vanished before the body was delivered — the batch backstop still aligns.
+        log("align.stream_client_gone")
+        return Response(status_code=204)
+
+    # Parse the length-prefixed JSON metadata header, then everything after it is PCM.
+    if len(body) < 4:
+        log("align.stream_no_meta", bytes=len(body))
+        return Response(status_code=204)
+    (mlen,) = _META_HEADER.unpack_from(body, 0)
+    if mlen > _MAX_META_BYTES or len(body) < 4 + mlen:
+        log("align.stream_bad_header", mlen=mlen, buf_len=len(body), head=bytes(body[:16]).hex())
+        return Response(status_code=204)
+    try:
+        meta = json.loads(bytes(body[4 : 4 + mlen]))
+    except (ValueError, UnicodeDecodeError) as e:
+        log("align.stream_bad_meta", error=str(e)[:200], head=bytes(body[:16]).hex())
+        return Response(status_code=204)
+    pcm = bytes(body[4 + mlen :])
+    src_rate = int(meta.get("src_rate", 24000) or 24000)
+    log("align.stream_recv", seg=meta.get("seg"), src_rate=src_rate, pcm_bytes=len(pcm))
+
     out_q: queue.Queue = queue.Queue()  # (kind, value) results back to the client
-    loop = asyncio.get_event_loop()
 
     def _pcm_iter():
-        while True:
-            item = in_q.get()
-            if item is None:
-                return
-            yield item
+        # Feed the buffered PCM to the online aligner in ~0.5 s slices so its progressive
+        # emission cadence (per-sentence rows ahead of the playhead) is preserved.
+        step = max(2, src_rate)  # src_rate bytes of s16le mono ≈ 0.5 s
+        for i in range(0, len(pcm), step):
+            yield pcm[i : i + step]
 
-    def _worker(meta: dict) -> None:
+    def _worker() -> None:
         try:
             for ev in stream_align(
                 _store(),
@@ -132,7 +163,7 @@ async def align_stream(request: Request) -> StreamingResponse:
                 meta["speech_text"],
                 meta["sentence_offsets"],
                 _pcm_iter(),
-                src_rate=int(meta.get("src_rate", 24000)),
+                src_rate=src_rate,
                 snippet_id=meta.get("snippet_id"),
                 seg=meta.get("seg"),
                 force=bool(meta.get("force", False)),
@@ -148,51 +179,12 @@ async def align_stream(request: Request) -> StreamingResponse:
         finally:
             out_q.put(None)
 
-    async def _body():
-        # Read the metadata header from the request stream, start the worker, then pump
-        # PCM into it — all within this generator so uvicorn drives the ASGI receive.
-        buf = bytearray()
-        meta: dict | None = None
-        worker: threading.Thread | None = None
-        nbytes = 0
-        first_chunk = True
-        try:
-            async for chunk in request.stream():
-                if meta is None:
-                    if first_chunk:
-                        first_chunk = False
-                        log("align.stream_first_chunk", chunk_len=len(chunk), head=chunk[:16].hex())
-                    buf.extend(chunk)
-                    if len(buf) >= 4:
-                        (mlen,) = _META_HEADER.unpack_from(buf, 0)
-                        if mlen > _MAX_META_BYTES:
-                            log("align.stream_bad_header", mlen=mlen, buf_len=len(buf), head=bytes(buf[:16]).hex())
-                            return
-                        if len(buf) >= 4 + mlen:
-                            meta = json.loads(bytes(buf[4 : 4 + mlen]))
-                            log("align.stream_recv", seg=meta.get("seg"), src_rate=meta.get("src_rate"))
-                            worker = threading.Thread(target=_worker, args=(meta,), daemon=True)
-                            worker.start()
-                            tail = bytes(buf[4 + mlen :])
-                            if tail:
-                                nbytes += len(tail)
-                                in_q.put(tail)
-                    continue
-                nbytes += len(chunk)
-                in_q.put(chunk)
-                # Forward any events finalized so far without blocking the read.
-                while not out_q.empty():
-                    item = out_q.get_nowait()
-                    if item is not None:
-                        kind, val = item
-                        yield (json.dumps({kind: val}) + "\n").encode()
-        finally:
-            in_q.put(None)  # EOS — unblocks the worker even on a client disconnect
+    # Daemon thread: runs to completion (writes rows + canonical object) even if the
+    # client stops reading the NDJSON below.
+    threading.Thread(target=_worker, daemon=True).start()
 
-        if meta is None:
-            log("align.stream_no_meta", bytes=len(buf))
-            return
-        # Body fully read; drain the rest of the worker's events as they finalize.
+    async def _body():
+        loop = asyncio.get_event_loop()
         while True:
             item = await loop.run_in_executor(None, out_q.get)
             if item is None:
