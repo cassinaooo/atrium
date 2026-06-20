@@ -1,6 +1,6 @@
-import { createServiceClient } from "./supabase";
-import { getUserId, getTopPosition, createItem } from "./db";
-import { createSnippet } from "./snippets-db";
+import { query, queryOne, execute } from "./pg";
+import { getUserId, getTopPosition, createItem, type Item } from "./db";
+import { createSnippet, type Snippet } from "./snippets-db";
 import { logger } from "./logger";
 import {
   buildLinkPayload,
@@ -61,16 +61,13 @@ export interface RecentRecipient {
 async function findUserByEmail(
   email: string
 ): Promise<{ id: string; name: string | null; avatar_url: string | null } | null> {
-  const db = createServiceClient();
-  const { data } = await db
-    .from("users")
-    .select("id, name, avatar_url")
-    // Case-insensitive but LITERAL match — escape `_`/`%` so they aren't
-    // treated as wildcards (which could resolve to the wrong account).
-    .ilike("email", escapeLikePattern(normalizeEmail(email)))
-    .limit(1)
-    .maybeSingle();
-  return (data as { id: string; name: string | null; avatar_url: string | null } | null) ?? null;
+  // Case-insensitive but LITERAL match — escape `_`/`%` so they aren't treated
+  // as wildcards (which could resolve to the wrong account). PG ILIKE's default
+  // escape char is backslash, which is what escapeLikePattern emits.
+  return queryOne<{ id: string; name: string | null; avatar_url: string | null }>(
+    `select id, name, avatar_url from users where email ilike $1 limit 1`,
+    [escapeLikePattern(normalizeEmail(email))]
+  );
 }
 
 // Confirmation-step lookup: does this email map to an account, and if so, what
@@ -89,18 +86,17 @@ export async function getRecentRecipients(
   googleId: string,
   limit = 6
 ): Promise<RecentRecipient[]> {
-  const db = createServiceClient();
   const senderId = await getUserId(googleId);
   if (!senderId) return [];
 
-  const { data } = await db
-    .from("shares")
-    .select("recipient_email, created_at")
-    .eq("sender_user_id", senderId)
-    .order("created_at", { ascending: false });
+  const rows = await query<{ recipient_email: string }>(
+    `select recipient_email, created_at from shares
+      where sender_user_id = $1
+      order by created_at desc`,
+    [senderId]
+  );
 
   // Distinct recipient emails, newest first, capped.
-  const rows = (data as { recipient_email: string }[] | null) ?? [];
   const emails: string[] = [];
   const seen = new Set<string>();
   for (const r of rows) {
@@ -111,17 +107,12 @@ export async function getRecentRecipients(
   }
   if (!emails.length) return [];
 
-  // Look up current name/avatar for any of those that have an account (a plain
-  // join, not a PostgREST embed — no FK-relationship dependency).
-  const { data: users } = await db
-    .from("users")
-    .select("email, name, avatar_url")
-    .in("email", emails);
-  const byEmail = new Map(
-    ((users as { email: string; name: string | null; avatar_url: string | null }[] | null) ?? []).map(
-      (u) => [u.email.toLowerCase(), u] as const
-    )
+  // Look up current name/avatar for any of those that have an account.
+  const users = await query<{ email: string; name: string | null; avatar_url: string | null }>(
+    `select email, name, avatar_url from users where email = any($1)`,
+    [emails]
   );
+  const byEmail = new Map(users.map((u) => [u.email.toLowerCase(), u] as const));
 
   return emails.map((email) => {
     const u = byEmail.get(email.toLowerCase());
@@ -136,40 +127,32 @@ export async function createShare(
   senderGoogleId: string,
   input: CreateShareInput
 ): Promise<CreateShareResult> {
-  const db = createServiceClient();
   const start = Date.now();
   const senderId = await getUserId(senderGoogleId);
   if (!senderId) throw new Error("User not found");
 
   // Snapshot the sender's display name for stable "Shared by …" attribution.
-  const { data: senderRow } = await db
-    .from("users")
-    .select("name")
-    .eq("id", senderId)
-    .maybeSingle();
-  const senderName = (senderRow as { name: string | null } | null)?.name ?? null;
+  const senderRow = await queryOne<{ name: string | null }>(
+    `select name from users where id = $1`,
+    [senderId]
+  );
+  const senderName = senderRow?.name ?? null;
 
   // Load the owned source row and snapshot it. Scoped to the sender so you can
   // only share your own items (and not deleted ones).
   let payload: SharePayload;
   if (input.itemType === "link") {
-    const { data: item } = await db
-      .from("items")
-      .select("*")
-      .eq("id", input.itemId)
-      .eq("user_id", senderId)
-      .neq("archival_status", "deleted")
-      .maybeSingle();
+    const item = await queryOne<Item>(
+      `select * from items where id = $1 and user_id = $2 and archival_status <> 'deleted'`,
+      [input.itemId, senderId]
+    );
     if (!item) return { ok: false, error: "not_found" };
     payload = buildLinkPayload(item);
   } else {
-    const { data: snippet } = await db
-      .from("snippets")
-      .select("*")
-      .eq("id", input.itemId)
-      .eq("user_id", senderId)
-      .neq("archival_status", "deleted")
-      .maybeSingle();
+    const snippet = await queryOne<Snippet>(
+      `select * from snippets where id = $1 and user_id = $2 and archival_status <> 'deleted'`,
+      [input.itemId, senderId]
+    );
     if (!snippet) return { ok: false, error: "not_found" };
     payload = buildSnippetPayload(snippet);
   }
@@ -178,18 +161,15 @@ export async function createShare(
   const recipient = await findUserByEmail(recipientEmail);
   const status: ShareStatus = recipient ? "received" : "pending";
 
-  const { error } = await db.from("shares").insert({
-    sender_user_id: senderId,
-    sender_name: senderName,
-    recipient_email: recipientEmail,
-    recipient_user_id: recipient?.id ?? null,
-    item_type: input.itemType,
-    payload,
-    status,
-  });
-
-  if (error) {
-    logger.error("db.create_share_failed", { error: error.message, ms: Date.now() - start });
+  try {
+    await execute(
+      `insert into shares
+         (sender_user_id, sender_name, recipient_email, recipient_user_id, item_type, payload, status)
+       values ($1, $2, $3, $4, $5, $6, $7)`,
+      [senderId, senderName, recipientEmail, recipient?.id ?? null, input.itemType, payload, status]
+    );
+  } catch (error) {
+    logger.error("db.create_share_failed", { error: error instanceof Error ? error.message : String(error), ms: Date.now() - start });
     throw error;
   }
 
@@ -207,18 +187,14 @@ export async function createShare(
 // The recipient's "Shared with me" tab: shares addressed to me, not yet
 // accepted or rejected. Most-recent first.
 export async function getReceivedShares(googleId: string): Promise<Share[]> {
-  const db = createServiceClient();
-  const userId = await getUserId(googleId);
-  if (!userId) return [];
-
-  const { data } = await db
-    .from("shares")
-    .select("*")
-    .eq("recipient_user_id", userId)
-    .eq("status", "received")
-    .order("created_at", { ascending: false });
-
-  return (data as Share[]) ?? [];
+  // Single round-trip via a users join (was getUserId() + a second query).
+  return query<Share>(
+    `select sh.* from shares sh
+       join users u on u.id = sh.recipient_user_id
+      where u.google_id = $1 and sh.status = 'received'
+      order by sh.created_at desc`,
+    [googleId]
+  );
 }
 
 // Load a single share addressed to this recipient (any status). Used by the
@@ -228,17 +204,12 @@ export async function getShareForRecipient(
   googleId: string,
   shareId: string
 ): Promise<Share | null> {
-  const db = createServiceClient();
-  const userId = await getUserId(googleId);
-  if (!userId) return null;
-
-  const { data } = await db
-    .from("shares")
-    .select("*")
-    .eq("id", shareId)
-    .eq("recipient_user_id", userId)
-    .maybeSingle();
-  return (data as Share) ?? null;
+  return queryOne<Share>(
+    `select sh.* from shares sh
+       join users u on u.id = sh.recipient_user_id
+      where sh.id = $1 and u.google_id = $2`,
+    [shareId, googleId]
+  );
 }
 
 // Swipe-left: materialize a received share into the recipient's own library
@@ -253,32 +224,24 @@ export async function acceptShare(
   googleId: string,
   shareId: string
 ): Promise<{ itemType: ShareItemType; deduped: boolean } | null> {
-  const db = createServiceClient();
   const userId = await getUserId(googleId);
   if (!userId) return null;
 
-  const { data: share } = await db
-    .from("shares")
-    .select("*")
-    .eq("id", shareId)
-    .eq("recipient_user_id", userId)
-    .eq("status", "received")
-    .maybeSingle();
+  const share = await queryOne<Share>(
+    `select * from shares where id = $1 and recipient_user_id = $2 and status = 'received'`,
+    [shareId, userId]
+  );
   if (!share) return null;
 
-  const s = share as Share;
+  const s = share;
   let deduped = false;
   if (s.item_type === "link") {
     const p = s.payload as LinkPayload;
     if (p.url) {
-      const { data: existing } = await db
-        .from("items")
-        .select("id")
-        .eq("user_id", userId)
-        .eq("url", p.url)
-        .eq("archival_status", "active")
-        .limit(1)
-        .maybeSingle();
+      const existing = await queryOne<{ id: string }>(
+        `select id from items where user_id = $1 and url = $2 and archival_status = 'active' limit 1`,
+        [userId, p.url]
+      );
       deduped = !!existing;
     }
     if (!deduped) {
@@ -299,14 +262,10 @@ export async function acceptShare(
     const p = s.payload as SnippetPayload;
     // Content equality on the canonical body — titles can drift (auto-suggest,
     // edits) but the body IS the snippet.
-    const { data: existing } = await db
-      .from("snippets")
-      .select("id")
-      .eq("user_id", userId)
-      .eq("body_markdown", p.body_markdown)
-      .eq("archival_status", "active")
-      .limit(1)
-      .maybeSingle();
+    const existing = await queryOne<{ id: string }>(
+      `select id from snippets where user_id = $1 and body_markdown = $2 and archival_status = 'active' limit 1`,
+      [userId, p.body_markdown]
+    );
     deduped = !!existing;
     if (!deduped) {
       await createSnippet(googleId, {
@@ -321,11 +280,10 @@ export async function acceptShare(
     }
   }
 
-  await db
-    .from("shares")
-    .update({ status: "accepted" })
-    .eq("id", shareId)
-    .eq("recipient_user_id", userId);
+  await execute(
+    `update shares set status = 'accepted' where id = $1 and recipient_user_id = $2`,
+    [shareId, userId]
+  );
 
   logger.info("db.accept_share", { item_type: s.item_type, deduped });
   return { itemType: s.item_type, deduped };
@@ -334,19 +292,15 @@ export async function acceptShare(
 // Swipe-right: drop a received share from the recipient's account. The sender's
 // original is untouched. Returns true if a received share was rejected.
 export async function rejectShare(googleId: string, shareId: string): Promise<boolean> {
-  const db = createServiceClient();
   const userId = await getUserId(googleId);
   if (!userId) return false;
 
-  const { data } = await db
-    .from("shares")
-    .update({ status: "rejected" })
-    .eq("id", shareId)
-    .eq("recipient_user_id", userId)
-    .eq("status", "received")
-    .select("id");
-
-  const rejected = ((data as { id: string }[]) ?? []).length > 0;
+  const rejected =
+    (await execute(
+      `update shares set status = 'rejected'
+        where id = $1 and recipient_user_id = $2 and status = 'received'`,
+      [shareId, userId]
+    )) > 0;
   if (rejected) logger.info("db.reject_share", {});
   return rejected;
 }
@@ -356,22 +310,19 @@ export async function rejectShare(googleId: string, shareId: string): Promise<bo
 // recipient_user_id yet. recipient_email is stored normalized, so an exact
 // match is safe. Returns the number of shares claimed.
 export async function claimPendingShares(googleId: string, email: string): Promise<number> {
-  const db = createServiceClient();
   const userId = await getUserId(googleId);
   if (!userId) return 0;
 
-  const { data, error } = await db
-    .from("shares")
-    .update({ recipient_user_id: userId, status: "received" })
-    .eq("recipient_email", normalizeEmail(email))
-    .is("recipient_user_id", null)
-    .select("id");
-
-  if (error) {
-    logger.error("db.claim_pending_shares_failed", { error: error.message });
+  try {
+    const count = await execute(
+      `update shares set recipient_user_id = $1, status = 'received'
+        where recipient_email = $2 and recipient_user_id is null`,
+      [userId, normalizeEmail(email)]
+    );
+    if (count > 0) logger.info("db.claim_pending_shares", { count });
+    return count;
+  } catch (error) {
+    logger.error("db.claim_pending_shares_failed", { error: error instanceof Error ? error.message : String(error) });
     return 0;
   }
-  const count = ((data as { id: string }[]) ?? []).length;
-  if (count > 0) logger.info("db.claim_pending_shares", { count });
-  return count;
 }
