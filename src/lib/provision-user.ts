@@ -1,4 +1,4 @@
-import { createServiceClient } from "./supabase";
+import { execute } from "./pg";
 import { claimPendingShares } from "./shares-db";
 import { logger } from "./logger";
 
@@ -15,19 +15,18 @@ export interface ProvisionUserInput {
 // can be unit-tested without pulling in NextAuth. Returns whether sign-in
 // should proceed.
 export async function provisionUser(input: ProvisionUserInput): Promise<boolean> {
-  const db = createServiceClient();
-  const { error } = await db.from("users").upsert(
-    {
-      google_id: input.googleId,
-      email: input.email,
-      name: input.name,
-      avatar_url: input.image,
-    },
-    { onConflict: "google_id" }
-  );
-
-  if (error) {
-    logger.error("auth.upsert_failed", { code: error.code });
+  try {
+    await execute(
+      `insert into users (google_id, email, name, avatar_url)
+       values ($1, $2, $3, $4)
+       on conflict (google_id) do update set
+         email = excluded.email,
+         name = excluded.name,
+         avatar_url = excluded.avatar_url`,
+      [input.googleId, input.email, input.name ?? null, input.image ?? null]
+    );
+  } catch (error) {
+    logger.error("auth.upsert_failed", { code: (error as { code?: string })?.code });
     return false;
   }
 

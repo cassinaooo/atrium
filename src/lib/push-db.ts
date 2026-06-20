@@ -1,4 +1,4 @@
-import { createServiceClient } from "./supabase";
+import { query, execute } from "./pg";
 import { getUserId } from "./db";
 import { logger } from "./logger";
 
@@ -22,24 +22,21 @@ export async function savePushSubscription(
   googleId: string,
   sub: ClientPushSubscription
 ): Promise<void> {
-  const db = createServiceClient();
   const userId = await getUserId(googleId);
   if (!userId) throw new Error("User not found");
 
-  const { error } = await db
-    .from("push_subscriptions")
-    .upsert(
-      {
-        user_id: userId,
-        endpoint: sub.endpoint,
-        p256dh: sub.keys.p256dh,
-        auth: sub.keys.auth,
-      },
-      { onConflict: "endpoint" }
+  try {
+    await execute(
+      `insert into push_subscriptions (user_id, endpoint, p256dh, auth)
+       values ($1, $2, $3, $4)
+       on conflict (endpoint) do update set
+         user_id = excluded.user_id,
+         p256dh = excluded.p256dh,
+         auth = excluded.auth`,
+      [userId, sub.endpoint, sub.keys.p256dh, sub.keys.auth]
     );
-
-  if (error) {
-    logger.error("db.save_push_subscription_failed", { error: error.message });
+  } catch (error) {
+    logger.error("db.save_push_subscription_failed", { error: error instanceof Error ? error.message : String(error) });
     throw error;
   }
 }
@@ -49,20 +46,18 @@ export async function savePushSubscription(
 export async function getPushSubscriptionsByUserId(
   userId: string
 ): Promise<PushSubscriptionRow[]> {
-  const db = createServiceClient();
-  const { data } = await db
-    .from("push_subscriptions")
-    .select("endpoint, p256dh, auth")
-    .eq("user_id", userId);
-  return (data as PushSubscriptionRow[]) ?? [];
+  return query<PushSubscriptionRow>(
+    `select endpoint, p256dh, auth from push_subscriptions where user_id = $1`,
+    [userId]
+  );
 }
 
 // Drop a subscription by endpoint — on explicit unsubscribe, or when the push
 // service reports it gone (404/410) during a send.
 export async function deletePushSubscriptionByEndpoint(endpoint: string): Promise<void> {
-  const db = createServiceClient();
-  const { error } = await db.from("push_subscriptions").delete().eq("endpoint", endpoint);
-  if (error) {
-    logger.error("db.delete_push_subscription_failed", { error: error.message });
+  try {
+    await execute(`delete from push_subscriptions where endpoint = $1`, [endpoint]);
+  } catch (error) {
+    logger.error("db.delete_push_subscription_failed", { error: error instanceof Error ? error.message : String(error) });
   }
 }
