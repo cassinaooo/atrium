@@ -64,7 +64,6 @@ const DB_URL = process.env.DATABASE_URL ?? "";
 const HAS_DB = /^postgres(ql)?:\/\//.test(DB_URL) && !DB_URL.includes("placeholder");
 const d = HAS_DB ? describe : describe.skip;
 if (!HAS_DB) {
-  // eslint-disable-next-line no-console
   console.warn("[db/parity] DATABASE_URL not wired — skipping direct-PG parity tests");
 }
 
