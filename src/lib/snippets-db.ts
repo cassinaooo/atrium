@@ -1,4 +1,4 @@
-import { createServiceClient } from "./supabase";
+import { query, queryOne, execute, buildSet } from "./pg";
 import { getUserId, topCollectionPosition } from "./db";
 import { logger } from "./logger";
 
@@ -59,37 +59,29 @@ export type NewSnippet = {
 };
 
 export async function getSnippets(googleId: string): Promise<Snippet[]> {
-  const db = createServiceClient();
   const start = Date.now();
-  const userId = await getUserId(googleId);
-  if (!userId) return [];
-
-  const { data } = await db
-    .from("snippets")
-    .select("*")
-    .eq("user_id", userId)
-    .eq("archival_status", "active")
-    .order("position", { ascending: true });
-
-  const snippets = (data as Snippet[]) ?? [];
+  // Single round-trip via a users join (the old PostgREST path resolved the user
+  // id in a separate hop first). A missing user → zero rows → [], as before.
+  const snippets = await query<Snippet>(
+    `select s.* from snippets s
+       join users u on u.id = s.user_id
+      where u.google_id = $1 and s.archival_status = 'active'
+      order by s.position asc`,
+    [googleId]
+  );
   logger.info("db.get_snippets", { count: snippets.length, ms: Date.now() - start });
   return snippets;
 }
 
 export async function getArchivedSnippets(googleId: string): Promise<Snippet[]> {
-  const db = createServiceClient();
   const start = Date.now();
-  const userId = await getUserId(googleId);
-  if (!userId) return [];
-
-  const { data } = await db
-    .from("snippets")
-    .select("*")
-    .eq("user_id", userId)
-    .eq("archival_status", "archived")
-    .order("updated_at", { ascending: false });
-
-  const snippets = (data as Snippet[]) ?? [];
+  const snippets = await query<Snippet>(
+    `select s.* from snippets s
+       join users u on u.id = s.user_id
+      where u.google_id = $1 and s.archival_status = 'archived'
+      order by s.updated_at desc`,
+    [googleId]
+  );
   logger.info("db.get_archived_snippets", { count: snippets.length, ms: Date.now() - start });
   return snippets;
 }
@@ -98,38 +90,26 @@ export async function getSnippet(
   googleId: string,
   id: string
 ): Promise<Snippet | null> {
-  const db = createServiceClient();
-  // Single round-trip: inner-join users and filter by google_id, instead of a
-  // separate getUserId() query first. On the hot TTS path the extra round-trip
-  // was a big chunk of latency (ms_db). The joined `owner` is stripped before
-  // returning so the shape stays a plain Snippet.
-  const { data } = await db
-    .from("snippets")
-    .select("*, owner:users!inner(google_id)")
-    .eq("id", id)
-    .eq("owner.google_id", googleId)
-    .neq("archival_status", "deleted")
-    .maybeSingle();
-
-  if (!data) return null;
-  // Strip the joined `owner` (used only for the WHERE filter) from the result.
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { owner, ...snippet } = data as Snippet & { owner: unknown };
-  return snippet as Snippet;
+  // Single round-trip: join users and filter by google_id, instead of a separate
+  // getUserId() query first. On the hot TTS path the extra round-trip was a big
+  // chunk of latency (ms_db). select s.* keeps the shape a plain Snippet (no
+  // joined owner column to strip).
+  return queryOne<Snippet>(
+    `select s.* from snippets s
+       join users u on u.id = s.user_id
+      where s.id = $1 and u.google_id = $2 and s.archival_status <> 'deleted'`,
+    [id, googleId]
+  );
 }
 
 // Smallest position among the user's snippets minus one, so new snippets land
 // at the top of the list (same convention as items.getTopPosition).
 async function topSnippetPositionForUser(userId: string): Promise<number> {
-  const db = createServiceClient();
-  const { data } = await db
-    .from("snippets")
-    .select("position")
-    .eq("user_id", userId)
-    .order("position", { ascending: true })
-    .limit(1)
-    .single();
-  return data ? data.position - 1 : 0;
+  const row = await queryOne<{ position: number }>(
+    `select position from snippets where user_id = $1 order by position asc limit 1`,
+    [userId]
+  );
+  return row ? row.position - 1 : 0;
 }
 
 // googleId-keyed wrapper (mirrors db.getTopPosition) so route handlers can drop
@@ -145,39 +125,37 @@ export async function createSnippet(
   googleId: string,
   snippet: NewSnippet
 ): Promise<Snippet> {
-  const db = createServiceClient();
   const start = Date.now();
   const userId = await getUserId(googleId);
   if (!userId) throw new Error("User not found");
 
   const position = await topSnippetPositionForUser(userId);
-  const { data, error } = await db
-    .from("snippets")
-    .insert({
-      user_id: userId,
-      title: snippet.title,
-      body_markdown: snippet.body_markdown,
-      speech_text: snippet.speech_text ?? null,
-      refined_markdown: snippet.refined_markdown ?? null,
-      refined_at: snippet.refined_markdown ? new Date().toISOString() : null,
-      refine_prompt_version: snippet.refined_markdown
-        ? snippet.refine_prompt_version ?? null
-        : null,
-      raw_html: snippet.raw_html ?? null,
-      source_url: snippet.source_url ?? null,
-      position,
-      archival_status: "active",
-    })
-    .select()
-    .single();
-
-  if (error) {
-    logger.error("db.create_snippet_failed", { error: error.message, ms: Date.now() - start });
+  try {
+    const created = await queryOne<Snippet>(
+      `insert into snippets
+         (user_id, title, body_markdown, speech_text, refined_markdown, refined_at,
+          refine_prompt_version, raw_html, source_url, position, archival_status)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active')
+       returning *`,
+      [
+        userId,
+        snippet.title,
+        snippet.body_markdown,
+        snippet.speech_text ?? null,
+        snippet.refined_markdown ?? null,
+        snippet.refined_markdown ? new Date().toISOString() : null,
+        snippet.refined_markdown ? snippet.refine_prompt_version ?? null : null,
+        snippet.raw_html ?? null,
+        snippet.source_url ?? null,
+        position,
+      ]
+    );
+    logger.info("db.create_snippet", { ms: Date.now() - start });
+    return created as Snippet;
+  } catch (error) {
+    logger.error("db.create_snippet_failed", { error: error instanceof Error ? error.message : String(error), ms: Date.now() - start });
     throw error;
   }
-
-  logger.info("db.create_snippet", { ms: Date.now() - start });
-  return data as Snippet;
 }
 
 export async function updateSnippet(
@@ -199,22 +177,33 @@ export async function updateSnippet(
     >
   >
 ): Promise<void> {
-  const db = createServiceClient();
   const start = Date.now();
   const userId = await getUserId(googleId);
   if (!userId) throw new Error("User not found");
 
-  const { error } = await db
-    .from("snippets")
-    .update(patch)
-    .eq("id", id)
-    .eq("user_id", userId);
+  const { clause, values } = buildSet(patch, [
+    "title",
+    "body_markdown",
+    "speech_text",
+    "refined_markdown",
+    "refined_at",
+    "refine_prompt_version",
+    "raw_html",
+    "archival_status",
+    "position",
+    "collection_position",
+  ]);
+  if (!clause) return; // nothing to update
 
-  if (error) {
-    logger.error("db.update_snippet_failed", { error: error.message, ms: Date.now() - start });
+  try {
+    await execute(
+      `update snippets set ${clause} where id = $${values.length + 1} and user_id = $${values.length + 2}`,
+      [...values, id, userId]
+    );
+  } catch (error) {
+    logger.error("db.update_snippet_failed", { error: error instanceof Error ? error.message : String(error), ms: Date.now() - start });
     throw error;
   }
-
   logger.info("db.update_snippet", { fields: Object.keys(patch), ms: Date.now() - start });
 }
 
@@ -247,21 +236,21 @@ export async function createDraft(
   googleId: string,
   draft: Pick<SnippetDraft, "title" | "body_markdown" | "raw_html" | "source_url">
 ): Promise<string> {
-  const db = createServiceClient();
   const userId = await getUserId(googleId);
   if (!userId) throw new Error("User not found");
 
-  const { data, error } = await db
-    .from("snippet_drafts")
-    .insert({ user_id: userId, ...draft })
-    .select("id")
-    .single();
-
-  if (error) {
-    logger.error("db.create_draft_failed", { error: error.message });
+  try {
+    const row = await queryOne<{ id: string }>(
+      `insert into snippet_drafts (user_id, title, body_markdown, raw_html, source_url)
+       values ($1, $2, $3, $4, $5)
+       returning id`,
+      [userId, draft.title, draft.body_markdown, draft.raw_html, draft.source_url]
+    );
+    return (row as { id: string }).id;
+  } catch (error) {
+    logger.error("db.create_draft_failed", { error: error instanceof Error ? error.message : String(error) });
     throw error;
   }
-  return (data as { id: string }).id;
 }
 
 // Reads a draft and deletes it (single-use). Also best-effort sweeps drafts
@@ -270,28 +259,20 @@ export async function consumeDraft(
   googleId: string,
   id: string
 ): Promise<SnippetDraft | null> {
-  const db = createServiceClient();
   const userId = await getUserId(googleId);
   if (!userId) return null;
 
-  const { data } = await db
-    .from("snippet_drafts")
-    .select("*")
-    .eq("id", id)
-    .eq("user_id", userId)
-    .single();
+  const draft = await queryOne<SnippetDraft>(
+    `select * from snippet_drafts where id = $1 and user_id = $2`,
+    [id, userId]
+  );
+  if (!draft) return null;
 
-  if (!data) return null;
-
-  await db.from("snippet_drafts").delete().eq("id", id).eq("user_id", userId);
+  await execute(`delete from snippet_drafts where id = $1 and user_id = $2`, [id, userId]);
 
   // Best-effort cleanup of stale drafts (older than 1h).
   const cutoff = new Date(Date.now() - 3_600_000).toISOString();
-  await db
-    .from("snippet_drafts")
-    .delete()
-    .eq("user_id", userId)
-    .lt("created_at", cutoff);
+  await execute(`delete from snippet_drafts where user_id = $1 and created_at < $2`, [userId, cutoff]);
 
-  return data as SnippetDraft;
+  return draft;
 }
