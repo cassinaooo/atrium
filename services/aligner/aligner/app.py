@@ -155,14 +155,18 @@ async def align_stream(request: Request) -> StreamingResponse:
         meta: dict | None = None
         worker: threading.Thread | None = None
         nbytes = 0
+        first_chunk = True
         try:
             async for chunk in request.stream():
                 if meta is None:
+                    if first_chunk:
+                        first_chunk = False
+                        log("align.stream_first_chunk", chunk_len=len(chunk), head=chunk[:16].hex())
                     buf.extend(chunk)
                     if len(buf) >= 4:
                         (mlen,) = _META_HEADER.unpack_from(buf, 0)
                         if mlen > _MAX_META_BYTES:
-                            log("align.stream_bad_header", mlen=mlen)
+                            log("align.stream_bad_header", mlen=mlen, buf_len=len(buf), head=bytes(buf[:16]).hex())
                             return
                         if len(buf) >= 4 + mlen:
                             meta = json.loads(bytes(buf[4 : 4 + mlen]))
