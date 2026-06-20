@@ -72,6 +72,21 @@ jobs:
       - name: Start Supabase
         run: supabase start
 
+      # Direct-Postgres parity: assert the pg data path returns results identical
+      # to the PostgREST/HTTP path for every in-scope query. Needs the real stack
+      # (DATABASE_URL = the local DB_URL), so it lives here, not in the no-services
+      # `checks` job. Runs before the heavy build so a data-layer regression fails
+      # fast. service_role bypasses RLS for the test's HTTP-reference seeding.
+      - name: Direct-Postgres parity tests
+        run: |
+          eval "$(supabase status -o env)"
+          export DATABASE_URL="$DB_URL"
+          export NEXT_PUBLIC_SUPABASE_URL="${API_URL:-http://127.0.0.1:54321}"
+          export SUPABASE_SECRET_KEY="$SERVICE_ROLE_KEY"
+          npm run test:db
+        env:
+          AUTH_SECRET: test-secret-must-be-at-least-32-characters-pad
+
       # Cache the Playwright browser download (~150 MB Chromium) so it isn't
       # re-fetched every run; keyed on the lockfile (i.e. the Playwright version).
       - name: Cache Playwright browsers

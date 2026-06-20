@@ -63,6 +63,20 @@ variable "enable_push" {
   default     = false
 }
 
+# Direct-Postgres data path (feature/direct-pg). OFF by default so `terraform
+# plan` stays green BEFORE the DATABASE_URL secret exists in Secret Manager. To
+# enable: (1) create the SM secret DATABASE_URL holding the Supabase **Supavisor
+# transaction pooler** connection string (host `*.pooler.supabase.com`, port
+# 6543, the `postgres` role — same project, just the pooled endpoint), and grant
+# the terraform CI service account secretAccessor on it; then (2) set
+# `TF_VAR_enable_direct_pg=true` in the Terraform workflow. Until then nothing
+# reads DATABASE_URL in prod (Storage still uses the supabase-js secret key).
+variable "enable_direct_pg" {
+  description = "Wire the DATABASE_URL (Supabase pooler) env var from Secret Manager (requires the secret to exist)"
+  type        = bool
+  default     = false
+}
+
 # ── Forced-alignment service (Cloud Run) ─────────────────────────────────────
 # OFF by default so `terraform plan/apply` (the auto-apply terraform.yml) stays
 # green BEFORE the privileged resources are bootstrapped. The aligner module
