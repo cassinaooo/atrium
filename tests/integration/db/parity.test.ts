@@ -90,8 +90,13 @@ function normalize<T>(value: T): unknown {
 const suffix = `${Date.now()}-${Math.floor(Math.random() * 1e6)}`;
 const GOOGLE_ID = `parity-${suffix}`;
 const EMAIL = `parity-${suffix}@test.com`;
-// A recipient that already has an account (seeded by supabase/seed.sql).
-const KNOWN_RECIPIENT_EMAIL = "test-user-w0@test.com";
+// A recipient that already has an account. Seeded by THIS test (not a shared
+// supabase/seed.sql user) so its name is ours to assert — the shared seed users
+// get renamed by other specs (e.g. settings.spec.ts), so depending on them is a
+// cross-test-isolation trap. See feedback-shared-supabase / feedback-test-quality.
+const KNOWN_RECIPIENT_GOOGLE_ID = `parity-recip-${suffix}`;
+const KNOWN_RECIPIENT_EMAIL = `parity-recip-${suffix}@test.com`;
+const KNOWN_RECIPIENT_NAME = "Known Recipient";
 const UNKNOWN_RECIPIENT_EMAIL = `nobody-${suffix}@test.com`;
 
 let userId: string;
@@ -108,6 +113,11 @@ d("direct-PG parity", () => {
       .single();
     if (error) throw error;
     userId = (user as { id: string }).id;
+
+    // An isolated recipient account we fully control (name asserted below).
+    await db
+      .from("users")
+      .insert({ google_id: KNOWN_RECIPIENT_GOOGLE_ID, email: KNOWN_RECIPIENT_EMAIL, name: KNOWN_RECIPIENT_NAME });
 
     // Items: 2 active, 1 archived, 1 deleted.
     await db.from("items").insert([
@@ -144,9 +154,10 @@ d("direct-PG parity", () => {
   });
 
   afterAll(async () => {
-    if (!userId) return;
+    const db = createServiceClient();
     // Cascade: deleting the user removes items/snippets/shares/push rows.
-    await createServiceClient().from("users").delete().eq("id", userId);
+    if (userId) await db.from("users").delete().eq("id", userId);
+    await db.from("users").delete().eq("google_id", KNOWN_RECIPIENT_GOOGLE_ID);
   });
 
   // ---- helpers: HTTP (PostgREST) ground-truth queries -------------------
@@ -239,7 +250,7 @@ d("direct-PG parity", () => {
   it("lookupRecipient resolves known vs unknown email", async () => {
     const known = await lookupRecipient(KNOWN_RECIPIENT_EMAIL);
     expect(known.exists).toBe(true);
-    expect(known.name).toBe("Test W0");
+    expect(known.name).toBe(KNOWN_RECIPIENT_NAME);
     expect((await lookupRecipient(UNKNOWN_RECIPIENT_EMAIL)).exists).toBe(false);
   });
 
@@ -251,7 +262,7 @@ d("direct-PG parity", () => {
     // No duplicates.
     expect(new Set(emails).size).toBe(emails.length);
     // The known recipient carries their account name; the unknown one is null.
-    expect(recents.find((r) => r.email === KNOWN_RECIPIENT_EMAIL)?.name).toBe("Test W0");
+    expect(recents.find((r) => r.email === KNOWN_RECIPIENT_EMAIL)?.name).toBe(KNOWN_RECIPIENT_NAME);
     expect(recents.find((r) => r.email === UNKNOWN_RECIPIENT_EMAIL)?.name).toBeNull();
   });
 
