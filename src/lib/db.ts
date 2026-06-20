@@ -1,4 +1,4 @@
-import { createServiceClient } from "./supabase";
+import { query, queryOne, execute, buildSet } from "./pg";
 import { logger } from "./logger";
 
 export type ArchivalStatus = "active" | "archived" | "deleted";
@@ -38,25 +38,19 @@ export interface UserProfile {
 
 // The signed-in user's editable profile (Settings → Profile).
 export async function getUserProfile(googleId: string): Promise<UserProfile | null> {
-  const db = createServiceClient();
-  const { data } = await db
-    .from("users")
-    .select("id, google_id, email, name, avatar_url")
-    .eq("google_id", googleId)
-    .maybeSingle();
-  return (data as UserProfile) ?? null;
+  return queryOne<UserProfile>(
+    `select id, google_id, email, name, avatar_url from users where google_id = $1`,
+    [googleId]
+  );
 }
 
 // Update the user's chosen display name. This name drives the avatar initial
 // and the "Shared by …" attribution snapshot on future shares.
 export async function updateUserName(googleId: string, name: string): Promise<void> {
-  const db = createServiceClient();
-  const { error } = await db
-    .from("users")
-    .update({ name })
-    .eq("google_id", googleId);
-  if (error) {
-    logger.error("db.update_user_name_failed", { error: error.message });
+  try {
+    await execute(`update users set name = $1 where google_id = $2`, [name, googleId]);
+  } catch (error) {
+    logger.error("db.update_user_name_failed", { error: error instanceof Error ? error.message : String(error) });
     throw error;
   }
   logger.info("db.update_user_name", {});
@@ -64,29 +58,22 @@ export async function updateUserName(googleId: string, name: string): Promise<vo
 
 // Resolve db user id from google_id
 export async function getUserId(googleId: string): Promise<string | null> {
-  const db = createServiceClient();
-  const { data } = await db
-    .from("users")
-    .select("id")
-    .eq("google_id", googleId)
-    .single();
-  return data?.id ?? null;
+  const row = await queryOne<{ id: string }>(`select id from users where google_id = $1`, [googleId]);
+  return row?.id ?? null;
 }
 
 export async function getItems(googleId: string): Promise<Item[]> {
-  const db = createServiceClient();
   const start = Date.now();
-  const userId = await getUserId(googleId);
-  if (!userId) return [];
-
-  const { data } = await db
-    .from("items")
-    .select("*")
-    .eq("user_id", userId)
-    .eq("archival_status", "active")
-    .order("position", { ascending: true });
-
-  const items = (data as Item[]) ?? [];
+  // Single round-trip: join users by google_id instead of a separate getUserId()
+  // pre-query (the old PostgREST path paid two HTTP hops here). A missing user
+  // yields zero rows — same observable result as the old "no user → []".
+  const items = await query<Item>(
+    `select i.* from items i
+       join users u on u.id = i.user_id
+      where u.google_id = $1 and i.archival_status = 'active'
+      order by i.position asc`,
+    [googleId]
+  );
   logger.info("db.get_items", { count: items.length, ms: Date.now() - start });
   return items;
 }
@@ -101,24 +88,36 @@ export async function createItem(
     favicon_url?: string | null;
   }
 ): Promise<Item> {
-  const db = createServiceClient();
   const start = Date.now();
   const userId = await getUserId(googleId);
   if (!userId) throw new Error("User not found");
 
-  const { data, error } = await db
-    .from("items")
-    .insert({ ...item, user_id: userId })
-    .select()
-    .single();
-
-  if (error) {
-    logger.error("db.create_item_failed", { type: item.type, error: error.message, ms: Date.now() - start });
+  try {
+    const created = await queryOne<Item>(
+      `insert into items
+         (user_id, type, title, url, cover_url, favicon_url, excerpt, content_html, position, is_read, archival_status)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+       returning *`,
+      [
+        userId,
+        item.type,
+        item.title,
+        item.url,
+        item.cover_url,
+        item.favicon_url ?? null,
+        item.excerpt,
+        item.content_html,
+        item.position,
+        item.is_read,
+        item.archival_status,
+      ]
+    );
+    logger.info("db.create_item", { type: item.type, ms: Date.now() - start });
+    return created as Item;
+  } catch (error) {
+    logger.error("db.create_item_failed", { type: item.type, error: error instanceof Error ? error.message : String(error), ms: Date.now() - start });
     throw error;
   }
-
-  logger.info("db.create_item", { type: item.type, ms: Date.now() - start });
-  return data as Item;
 }
 
 export async function updateItem(
@@ -126,22 +125,22 @@ export async function updateItem(
   id: string,
   patch: Partial<Pick<Item, "title" | "is_read" | "position" | "collection_position" | "archival_status">>
 ): Promise<void> {
-  const db = createServiceClient();
   const start = Date.now();
   const userId = await getUserId(googleId);
   if (!userId) throw new Error("User not found");
 
-  const { error } = await db
-    .from("items")
-    .update(patch)
-    .eq("id", id)
-    .eq("user_id", userId);
+  const { clause, values } = buildSet(patch, ["title", "is_read", "position", "collection_position", "archival_status"]);
+  if (!clause) return; // nothing to update (mirrors a no-op PostgREST patch)
 
-  if (error) {
-    logger.error("db.update_item_failed", { error: error.message, ms: Date.now() - start });
+  try {
+    await execute(
+      `update items set ${clause} where id = $${values.length + 1} and user_id = $${values.length + 2}`,
+      [...values, id, userId]
+    );
+  } catch (error) {
+    logger.error("db.update_item_failed", { error: error instanceof Error ? error.message : String(error), ms: Date.now() - start });
     throw error;
   }
-
   logger.info("db.update_item", { ms: Date.now() - start });
 }
 
@@ -172,19 +171,14 @@ export async function unarchiveItem(
 }
 
 export async function getArchivedItems(googleId: string): Promise<Item[]> {
-  const db = createServiceClient();
   const start = Date.now();
-  const userId = await getUserId(googleId);
-  if (!userId) return [];
-
-  const { data } = await db
-    .from("items")
-    .select("*")
-    .eq("user_id", userId)
-    .eq("archival_status", "archived")
-    .order("updated_at", { ascending: false });
-
-  const items = (data as Item[]) ?? [];
+  const items = await query<Item>(
+    `select i.* from items i
+       join users u on u.id = i.user_id
+      where u.google_id = $1 and i.archival_status = 'archived'
+      order by i.updated_at desc`,
+    [googleId]
+  );
   logger.info("db.get_archived_items", { count: items.length, ms: Date.now() - start });
   return items;
 }
@@ -198,17 +192,13 @@ export function topCollectionPosition(): number {
 
 // Returns the smallest position value among all user's items
 export async function getTopPosition(googleId: string): Promise<number> {
-  const db = createServiceClient();
-  const userId = await getUserId(googleId);
-  if (!userId) return 0;
-
-  const { data } = await db
-    .from("items")
-    .select("position")
-    .eq("user_id", userId)
-    .order("position", { ascending: true })
-    .limit(1)
-    .single();
-
-  return data ? data.position - 1 : 0;
+  const row = await queryOne<{ position: number }>(
+    `select i.position from items i
+       join users u on u.id = i.user_id
+      where u.google_id = $1
+      order by i.position asc
+      limit 1`,
+    [googleId]
+  );
+  return row ? row.position - 1 : 0;
 }

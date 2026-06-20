@@ -90,6 +90,25 @@ export async function execute(text: string, params?: unknown[]): Promise<number>
   return res.rowCount ?? 0;
 }
 
+// Build a parameterized `col = $n` SET clause from a patch object, restricted to
+// an allow-list of columns (so callers can pass a partial patch straight through
+// without hand-writing the column list). Returns the clause and the ordered
+// values, params numbered from $1; an empty clause means nothing to set.
+export function buildSet<T extends Record<string, unknown>>(
+  patch: T,
+  allowed: readonly (keyof T)[]
+): { clause: string; values: unknown[] } {
+  const cols: string[] = [];
+  const values: unknown[] = [];
+  for (const key of allowed) {
+    if (Object.prototype.hasOwnProperty.call(patch, key)) {
+      values.push(patch[key]);
+      cols.push(`${String(key)} = $${values.length}`);
+    }
+  }
+  return { clause: cols.join(", "), values };
+}
+
 // Run several statements on a single connection inside a transaction. Used where
 // the old code issued multiple dependent PostgREST calls (e.g. accept-a-share:
 // read + dedupe + insert + status update) and we want them atomic.
