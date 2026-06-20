@@ -48,8 +48,13 @@ export function partialAlignment(row: AlignmentReadyRow): Alignment | null {
 //   1. fetch alignment for every paragraph "of interest" (`segments`) — the active
 //      one PLUS a warm-ahead window and the pending-seek target — so the bounded
 //      poll is already climbing by the time a cold clip finishes synthesizing;
-//   2. on a 204 (miss, enqueued server-side), retry a few times — alignment lands a
-//      few seconds after synth (~RTF), so a short bounded poll catches the cold path;
+//   2. on a 204 (miss, enqueued server-side), retry on a bounded ramp — the poll must
+//      outlast a COLD aligner: a scale-to-zero Cloud Run revision cold-starts (~20s to
+//      load torch + the model) THEN computes (~RTF, e.g. ~17s for a 95s clip), so a
+//      first cold read needs the ladder to reach ~60s or the alignment lands JUST after
+//      the poll gives up (observed on preview: align.done at 23:00:37 vs exhausted at
+//      23:00:34). The first hit also writes the object, so a re-read is instant anyway;
+//      the long tail just lets the FIRST read land without a manual retry;
 //   3. Supabase Realtime refetches the instant alignment_ready lands (best-effort —
 //      under the app's non-Supabase auth the browser may receive no rows, so the
 //      bounded retries are the reliable fallback, not realtime).
@@ -64,7 +69,10 @@ export function partialAlignment(row: AlignmentReadyRow): Alignment | null {
 // No artificial play-stagger; the buffering wait doubles as the alignment wait.
 // (Exact cold middle-of-segment landing still needs Phase 2 streaming alignment.)
 
-const RETRY_DELAYS_MS = [2500, 4000, 6000, 9000, 13000];
+// Cumulative ~60s (2.5+4+6+9+13+13+13), so the last refetch fires ~60s after the first
+// miss — enough to outlast a cold-start + compute. Early delays stay short (warm/cached
+// hits land in 1–2 retries); the tail holds a steady ~13s.
+const RETRY_DELAYS_MS = [2500, 4000, 6000, 9000, 13000, 13000, 13000];
 
 export function useAlignment({
   snippetId,

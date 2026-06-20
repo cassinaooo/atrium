@@ -37,6 +37,14 @@ jobs:
       # (and the TF CI service account has secretAccessor on them). Flips the
       # gate in variables.tf so plan/apply wires the VAPID Vercel env vars.
       TF_VAR_enable_push: "true"
+      # Aligner bootstrapped (operator hand-applied the privileged resources).
+      # CI MUST keep these set to match state — without enable_aligner the
+      # gated resources compute count=0 and plan/apply would DESTROY the live
+      # aligner. aligner_ci_service_account keeps terraform@'s deploy grants
+      # (run.developer / AR writer / actAs) in state. terraform@ has
+      # securityReviewer (getIamPolicy) to refresh these read-only.
+      TF_VAR_enable_aligner: "true"
+      TF_VAR_aligner_ci_service_account: "terraform@reader-app-496702.iam.gserviceaccount.com"
 
     steps:
       - uses: actions/checkout@v4
