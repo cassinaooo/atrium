@@ -17,6 +17,28 @@ import type { Alignment } from "./alignment";
 
 const EPS = 0.0001;
 
+// The trust boundary K: real times are good for sentences < K. Full paragraph when
+// quality.ok; else up to the low-confidence index (0 = nothing trustworthy).
+// Shared by alignedWeights and sentenceStartCertain so the highlight/seek weights
+// and the audio-certainty gate agree on exactly which sentences are "known".
+function trustBoundary(alignment: Alignment): number {
+  return alignment.quality.ok ? alignment.sentences.length : alignment.quality.low_conf_from_index ?? 0;
+}
+
+// Do we know, WITH CERTAINTY, where sentence `index` starts? True only when an
+// alignment is present AND this sentence is inside the trusted region AND it has a
+// real (non-null) start timestamp. Drives the audio-start gate (don't begin playing
+// a sentence from an ESTIMATED position) and the "refining" breathe state (a sentence
+// keeps breathing until its start/end are known). Mirrors alignedWeights' K so the
+// gate never disagrees with the weights the highlight/scrubber use.
+export function sentenceStartCertain(alignment: Alignment | null | undefined, index: number): boolean {
+  if (!alignment) return false;
+  const sents = alignment.sentences;
+  if (index < 0 || index >= sents.length) return false;
+  if (index >= trustBoundary(alignment)) return false;
+  return sents[index].start != null;
+}
+
 export function alignedWeights(baseWeights: number[], alignment: Alignment): number[] | null {
   const n = baseWeights.length;
   const sents = alignment.sentences;
@@ -27,8 +49,8 @@ export function alignedWeights(baseWeights: number[], alignment: Alignment): num
 
   const starts = sents.map((s) => s.start);
 
-  // Boundary at which we stop trusting real times.
-  let K = alignment.quality.ok ? n : alignment.quality.low_conf_from_index ?? 0;
+  // Boundary at which we stop trusting real times (shared with sentenceStartCertain).
+  let K = trustBoundary(alignment);
   // Also stop at the first null start inside the trusted region (a no-word sentence
   // has no real timing to anchor on).
   for (let k = 0; k < K; k++) {
