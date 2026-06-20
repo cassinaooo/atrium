@@ -78,6 +78,20 @@ resource "vercel_project_environment_variable" "google_app_credentials_json" {
   sensitive  = true
 }
 
+# Direct-Postgres connection string (feature/direct-pg), sourced from Secret
+# Manager. The Supabase Supavisor transaction-pooler URL consumed by
+# src/lib/pg.ts. Gated by var.enable_direct_pg so `plan` stays green until the
+# DATABASE_URL secret is created (operator bootstrap — see variables.tf).
+resource "vercel_project_environment_variable" "database_url" {
+  count      = var.enable_direct_pg ? 1 : 0
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "DATABASE_URL"
+  value      = data.google_secret_manager_secret_version.database_url[0].secret_data
+  target     = local.prod_preview
+  sensitive  = true
+}
+
 # ── Auth redirect proxy (production + preview, separate Vercel records) ───────
 
 # Import: terraform import vercel_project_environment_variable.auth_redirect_proxy_url_prod <vercel-team-id>/<vercel-project-id>/n3cAA06TWIM9p7wO

@@ -3,6 +3,15 @@ import { redirect } from "next/navigation";
 import AppHeader from "@/components/AppHeader";
 import MainNav from "@/components/MainNav";
 
+// These tabs render authenticated, per-user data — they must NEVER be statically
+// prerendered at build. Normally `auth()` reads cookies (a dynamic API), which
+// keeps the segment dynamic. But under DISABLE_AUTH (preview builds) the stub
+// swallows the out-of-request `cookies()` throw, so Next sees no dynamic signal
+// and tries to SSG these pages at build — executing DB calls (src/lib/pg.ts)
+// before DATABASE_URL exists. Forcing dynamic makes that environment-independent
+// (a no-op in prod, where real auth already forces it). See AGENTS.md "Database access".
+export const dynamic = "force-dynamic";
+
 // Shared shell for the four bottom tabs (Collection / Inbox / Archive /
 // Settings). Living in the layout — NOT each page — means the App Router keeps it
 // mounted across tab navigation, so the top bar (and the user avatar inside it)

@@ -72,6 +72,21 @@ jobs:
       - name: Start Supabase
         run: supabase start
 
+      # Direct-Postgres parity: assert the pg data path returns results identical
+      # to the PostgREST/HTTP path for every in-scope query. Needs the real stack
+      # (DATABASE_URL = the local DB_URL), so it lives here, not in the no-services
+      # `checks` job. Runs before the heavy build so a data-layer regression fails
+      # fast. service_role bypasses RLS for the test's HTTP-reference seeding.
+      - name: Direct-Postgres parity tests
+        run: |
+          eval "$(supabase status -o env)"
+          export DATABASE_URL="$DB_URL"
+          export NEXT_PUBLIC_SUPABASE_URL="${API_URL:-http://127.0.0.1:54321}"
+          export SUPABASE_SECRET_KEY="$SERVICE_ROLE_KEY"
+          npm run test:db
+        env:
+          AUTH_SECRET: test-secret-must-be-at-least-32-characters-pad
+
       # Cache the Playwright browser download (~150 MB Chromium) so it isn't
       # re-fetched every run; keyed on the lockfile (i.e. the Playwright version).
       - name: Cache Playwright browsers
@@ -116,6 +131,12 @@ jobs:
           AUTH_SECRET: test-secret-must-be-at-least-32-characters-pad
           AUTH_GOOGLE_ID: dummy-google-client-id
           AUTH_GOOGLE_SECRET: dummy-google-client-secret
+          # Mirror the Vercel PREVIEW build: DISABLE_AUTH stubs auth, which makes
+          # authenticated pages statically prerenderable. With NO DATABASE_URL set
+          # here (as on preview before the operator bootstrap), any authed page that
+          # SSGs a DB call fails the build — so this guards the prerender-vs-pg trap
+          # (force-dynamic on those pages) that only manifests on preview otherwise.
+          DISABLE_AUTH: "true"
 
       - name: Run UI tests
         run: |
@@ -127,6 +148,11 @@ jobs:
           export NEXT_PUBLIC_SUPABASE_URL="${API_URL:-http://127.0.0.1:54321}"
           export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$ANON_KEY"
           export SUPABASE_SECRET_KEY="$SERVICE_ROLE_KEY"
+          # Direct-Postgres data path: the prod server (npm run start, via the
+          # Playwright webServer) reads DATABASE_URL at runtime for src/lib/pg.ts.
+          # No .env.local in CI, so export it from the stack or every data route
+          # 500s and the webServer health check times out.
+          export DATABASE_URL="$DB_URL"
           npm run test:ui
         env:
           CI: "true"
