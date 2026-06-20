@@ -17,7 +17,8 @@ import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { useAlignment } from "@/hooks/useAlignment";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
-import { alignedWeights } from "@/lib/alignment-weights";
+import { alignedWeights, sentenceStartCertain } from "@/lib/alignment-weights";
+import { refiningSentenceKeys } from "@/lib/refining";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
 import { seekTargetSeconds, sentenceSnapSeconds } from "@/lib/sentence-seek";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
@@ -237,6 +238,23 @@ export default function SnippetView({
     [segments, alignments]
   );
 
+  // Per-sentence REFINING set: every sentence in a segment we've requested + expect
+  // alignment for (alignWarm) breathes until it's rendered AND its start is certain.
+  // Position-independent (a function of refinement state, not scroll/active position).
+  // The "fetching" case is included (no alignment yet ⇒ not certain ⇒ refining).
+  const refiningKeys = useMemo(
+    () =>
+      refiningSentenceKeys({
+        // Estimate-only mode (alignment off): nothing is "refining" — there's no
+        // real-timestamp upgrade to wait for, so sentences never breathe.
+        requested: alignmentEnabled ? alignWarm : [],
+        rendered: wrapped != null,
+        counts: segments.map((s) => s.wordCounts.length),
+        isCertain: (seg, i) => sentenceStartCertain(alignments[seg], i),
+      }),
+    [alignmentEnabled, alignWarm, wrapped, segments, alignments]
+  );
+
   // Full visibility into whether the estimate actually upgraded to real timestamps:
   // when a paragraph's alignment first arrives, log how it was applied — `aligned`
   // (real times, whole paragraph), `partial` (real up to the low-confidence tail,
@@ -364,6 +382,7 @@ export default function SnippetView({
     weights: weightsBySegment,
     override: seekOverride,
     seeking: seekUi.seeking,
+    refining: refiningKeys,
     onHighlight,
   });
 
@@ -454,7 +473,15 @@ export default function SnippetView({
     const playingThis = currentTrack?.groupId === snippet.id;
     const sameClip = playingThis && activeSegment === seg;
     const viaSuffix = via === "scrub" ? " via=scrub" : "";
-    if (sameClip && state.durationFinal) {
+    // AUDIO-CERTAINTY GATE: only start audio AT a sentence once we know its start with
+    // certainty. Sentence 0 is the paragraph start (time 0, always certain); otherwise
+    // the start must come from a real aligned timestamp, never the estimate. Without it
+    // we take the deferred path (pin + breathe + wait for alignment), never an
+    // estimated immediate jump.
+    // The gate is alignment-only: in estimate mode there's no certainty mechanism, so
+    // seeks land on the estimate exactly as before (!alignmentEnabled ⇒ treat as certain).
+    const startCertain = sentence === 0 || !alignmentEnabled || sentenceStartCertain(alignments[seg], sentence);
+    if (sameClip && state.durationFinal && startCertain) {
       // Same clip, TRUSTWORTHY length: seek now — but ONLY if the target is already
       // buffered. Seeking into not-yet-buffered MSE audio clamps to the seekable
       // start (~0) and plays from the beginning, so an unbuffered target must take
@@ -540,20 +567,39 @@ export default function SnippetView({
   // 12s watchdog force-resolves so a wedged stream can't hang the UI forever.
   const seekStateRef = useRef({ duration: state.duration, durationFinal: state.durationFinal, cached: state.cached, buffered: state.buffered, activeSegment });
   seekStateRef.current = { duration: state.duration, durationFinal: state.durationFinal, cached: state.cached, buffered: state.buffered, activeSegment };
+  // Weights + alignment upgrade as alignment lands; the resolver reads them LIVE so a
+  // deferred jump lands on the REAL aligned start (not the captured estimate) the
+  // moment certainty arrives.
+  const weightsRef = useRef(weightsBySegment);
+  weightsRef.current = weightsBySegment;
+  const alignmentsRef = useRef(alignments);
+  alignmentsRef.current = alignments;
   useEffect(() => {
     if (!pendingSeek) return;
     const startedAt = performance.now();
-    const w = weightsBySegment[pendingSeek.seg] ?? [];
+    // Hard ceiling for the whole deferred wait. Sized to OUTLAST the ~60s alignment
+    // poll ladder so an eventual alignment is honored (land on real times) before we
+    // fall back to the estimate — the agreed safety valve for "alignment never comes".
+    const CEILING_MS = 65_000;
     const clip = segments[pendingSeek.seg]?.audioVersion;
     let trackActiveSince: number | null = null;
+    // Read weights LIVE so a deferred jump lands on the REAL aligned start once
+    // alignment arrives mid-wait (not the estimate captured at tap time).
+    const liveW = () => weightsRef.current[pendingSeek.seg] ?? [];
+    // AUDIO-CERTAINTY GATE: don't land (start audio) until the tapped sentence's start
+    // is known with certainty — sentence 0 is the clip start, else a real aligned time.
+    const certain = () =>
+      pendingSeek.sentence === 0 ||
+      !alignmentEnabled ||
+      sentenceStartCertain(alignmentsRef.current[pendingSeek.seg], pendingSeek.sentence);
     // Char-estimate of the FULL clip length (chars / ~15-per-sec, the same model
     // the highlight uses), for when no trustworthy length is available yet.
-    const estDur = () => effectiveDuration(NaN, w);
+    const estDur = () => effectiveDuration(NaN, liveW());
 
     const land = (event: "resolved" | "timeout", dur: number, estimated: boolean) => {
       const buffered = seekStateRef.current.buffered;
       const cached = seekStateRef.current.cached;
-      const target = seekTargetSeconds(w, pendingSeek.sentence, dur) ?? 0;
+      const target = seekTargetSeconds(liveW(), pendingSeek.sentence, dur) ?? 0;
       const elapsedMs = performance.now() - startedAt;
       // Never seek PAST the buffered region — seeking into unbuffered MSE audio
       // clamps to ~0 and plays from the start (observed at the watchdog on a cold
@@ -622,29 +668,44 @@ export default function SnippetView({
         rebuildCurrent();
         return;
       }
-      const wedged = now - lastProgressAt > 8_000 && !s.durationFinal;
-      if (wedged || now - startedAt > 30_000) {
-        clearInterval(id);
-        land("timeout", s.durationFinal ? s.duration : estDur(), !s.durationFinal);
+      if (s.activeSegment !== pendingSeek.seg) {
+        // Still waiting for the target track to become current — but a genuinely
+        // wedged stream that never gets there must still time out (ceiling below).
+        if (now - startedAt > CEILING_MS) {
+          clearInterval(id);
+          land("timeout", s.durationFinal ? s.duration : estDur(), !s.durationFinal);
+        }
         return;
       }
-      if (s.activeSegment !== pendingSeek.seg) return; // wait for the target track
       trackActiveSince ??= now;
       // Target from the TRUSTWORTHY length when we have it (cache hit / header /
       // endOfStream), else the fixed char ESTIMATE (never the live, still-growing
       // bufferedEnd — that landed a tapped last sentence mid-clip).
       const dur = s.durationFinal ? s.duration : estDur();
-      const target = seekTargetSeconds(w, pendingSeek.sentence, dur) ?? 0;
+      const target = seekTargetSeconds(liveW(), pendingSeek.sentence, dur) ?? 0;
       // Lift back-pressure so the buffer can actually REACH a far target (else it
       // caps ~90s ahead of the parked playhead and strands a beyond-90s sentence —
       // even on a cache hit, the 70s-wait bug).
       setBufferGoal(target + 1);
-      // Land once the length is known (or we've settled on the cold estimate) AND
-      // the target is BUFFERED — seeking past the buffer clamps to ~0 / the start.
+      const buffered = s.buffered + 0.3 >= target;
+      // WEDGE only applies while we're still trying to BUFFER the target: a stream
+      // that stops making progress before reaching it. Once buffered, we're no longer
+      // waiting on bytes (a cache hit buffers instantly) — only on alignment — so the
+      // buffer "not growing" must NOT count as wedged then.
+      const wedged = !buffered && now - lastProgressAt > 8_000 && !s.durationFinal;
+      // CERTAINTY GATE: land "resolved" only once the length is usable, the target is
+      // buffered, AND the start is certain (real aligned time). If certainty never
+      // comes, the CEILING below (sized to outlast the ~60s align poll ladder) lands
+      // on the best estimate so the UI never hangs (the agreed safety-valve fallback).
       const ready = s.durationFinal || now - trackActiveSince > 1500;
-      if (ready && s.buffered + 0.3 >= target) {
+      if (ready && buffered && certain()) {
         clearInterval(id);
         land("resolved", dur, !s.durationFinal);
+        return;
+      }
+      if (wedged || now - startedAt > CEILING_MS) {
+        clearInterval(id);
+        land("timeout", s.durationFinal ? s.duration : estDur(), !s.durationFinal);
       }
     }, 120);
     return () => {

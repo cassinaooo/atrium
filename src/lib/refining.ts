@@ -9,7 +9,8 @@
 // no alignment yet) is included by construction: isCertain returns false for it.
 
 export interface RefiningInput {
-  /** Segments the client requests + EXPECTS alignment for (the alignment warm set). */
+  /** Segments the client requests + EXPECTS alignment for (the alignment warm set).
+   *  Pass [] when alignment is disabled (estimate-only mode) so nothing breathes. */
   requested: number[];
   /** Whether the sentence spans are rendered into the DOM yet (false = pending render). */
   rendered: boolean;

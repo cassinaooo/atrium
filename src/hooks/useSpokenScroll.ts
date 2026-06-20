@@ -54,6 +54,11 @@ interface Options {
   // suspension — the drag's own touchmoves would otherwise freeze the scroll, but a
   // scrubber drag is a navigation gesture, not a content scroll, so it should track.
   seeking?: boolean;
+  // Set of "<segment>:<index>" keys currently REFINING (requested render+alignment,
+  // not yet certain). We toggle `data-refining` on those spans every frame — in the
+  // SAME self-heal pass as the highlight, so a React re-render that rewrites the
+  // paragraph HTML can't strip it. Independent of the active/scroll position.
+  refining?: Set<string>;
   // Fired when the HIGHLIGHTED sentence changes, with whether it came from an
   // `override` (a user tap/drag/hold) or the time `estimate`. Lets the caller log
   // the highlight track (so a "previous sentence lit up after a tap" is visible in
@@ -81,13 +86,14 @@ export function useSpokenScroll({
   weights,
   override,
   seeking,
+  refining,
   onHighlight,
 }: Options): void {
   // Live state mirrored into a ref so the rAF loop reads fresh values without
   // re-subscribing every render. (Mirrored in an effect, not during render.)
-  const live = useRef({ activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, onHighlight });
+  const live = useRef({ activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, refining, onHighlight });
   useEffect(() => {
-    live.current = { activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, onHighlight };
+    live.current = { activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, refining, onHighlight };
   });
 
   // Last known time + the timestamp we learned it, for extrapolation.
@@ -105,6 +111,7 @@ export function useSpokenScroll({
     if (!body) return;
     if (!following) {
       applyHighlight(body, null, 0);
+      applyRefining(body, null);
       return;
     }
 
@@ -135,8 +142,12 @@ export function useSpokenScroll({
 
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
-      const { activeSegment: seg, duration: rawDur, durationFinal: durFinal, isPlaying: playing, weights: w, override: ov, seeking: seekingNow, onHighlight } = live.current;
+      const { activeSegment: seg, duration: rawDur, durationFinal: durFinal, isPlaying: playing, weights: w, override: ov, seeking: seekingNow, refining: ref, onHighlight } = live.current;
       scroller ??= makeScroller(body);
+
+      // Refining (breathing) is position-independent: re-applied every frame in this
+      // same self-heal pass so a re-render that rewrites paragraph HTML can't strip it.
+      applyRefining(body, ref ?? null);
 
       // Which sentence is highlighted right now: a tap/drag override pins it,
       // otherwise estimate it from per-paragraph playback progress.
@@ -245,6 +256,7 @@ export function useSpokenScroll({
       cancelAnimationFrame(raf);
       for (const ev of events) window.removeEventListener(ev, onUserAction);
       applyHighlight(body, null, 0);
+      applyRefining(body, null);
     };
   }, [bodyRef, following]);
 }
@@ -277,6 +289,21 @@ function applyHighlight(body: HTMLElement, activeSegment: number | null, index: 
     span.classList.toggle("ssh-dim", !active);
     if (active) span.setAttribute("data-active-sentence", "true");
     else span.removeAttribute("data-active-sentence");
+  });
+}
+
+// Toggle `data-refining` on each sentence span per the refining set ("<seg>:<idx>"),
+// so it breathes (CSS) until rendered+aligned. Position-independent — spans anywhere
+// in the doc are marked, not just the active paragraph. A null/empty set clears all.
+// The active spoken sentence is left to the CSS override (it must not breathe).
+function applyRefining(body: HTMLElement, refining: Set<string> | null): void {
+  body.querySelectorAll<HTMLElement>('[data-sentence]').forEach((span) => {
+    const segEl = span.closest<HTMLElement>('[data-testid^="seg-"]');
+    const seg = segEl?.dataset.testid?.slice("seg-".length);
+    const key = seg != null ? `${seg}:${span.dataset.sentence}` : null;
+    const on = key != null && refining != null && refining.has(key);
+    if (on) span.setAttribute("data-refining", "true");
+    else if (span.hasAttribute("data-refining")) span.removeAttribute("data-refining");
   });
 }
 
