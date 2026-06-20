@@ -14,9 +14,16 @@
 // fails to collect until the direct-PG path is implemented.
 import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import { config as loadEnv } from "dotenv";
+import { WebSocket } from "undici";
 
-// Load the real local-stack credentials the same way the Playwright fixtures do.
-loadEnv({ path: ".env.test" });
+// Load the real local-stack credentials (override the placeholders tests/setup.ts
+// sets, so the HTTP-reference client talks to the live stack, not a stub URL).
+loadEnv({ path: ".env.test", override: true });
+
+// supabase-js eagerly constructs a RealtimeClient that needs a global WebSocket;
+// Node 20 (this VM / CI's vitest) has none. We never use realtime — this only
+// satisfies the constructor for the HTTP-reference client.
+(globalThis as unknown as { WebSocket?: unknown }).WebSocket ??= WebSocket;
 
 import { createServiceClient } from "@/lib/supabase";
 // The new direct-PG seam (red until src/lib/pg.ts lands).
