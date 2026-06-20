@@ -1,119 +1,158 @@
 # Atrium — Implementation report
 
-> **Companion document:** [← Discovery (shared rationale)](../DISCOVERY.md)
+> **Companion document:** [← Discovery (why the app exists)](../DISCOVERY.md)
 >
-> Read the discovery report first for *why the app exists* and the decisions we
-> locked. This report covers *how Direction 2 — Atrium — interprets them*.
+> Read the discovery report first for *why the app exists* and the calls we
+> locked. This report covers *what shipped* — the **Atrium** design that is now
+> the production UI — and how each choice plays out screen by screen.
+>
+> The screenshots below are captured from the **landed app running off `main`**
+> (real Supabase / Vertex / Gemini backend), at the **344 px Fold‑closed cover
+> screen** — Atrium's primary form factor.
 
 ---
 
 ## The idea in one line
 
-**Atrium** is the *modern gallery* interpretation of the warm-serious-study brief:
-a quiet contemporary space lit from above, where each saved piece hangs like an
-exhibit. The seriousness comes from **restraint and air** rather than ornament —
-hairline rules instead of boxes, one clay accent used sparingly, and confident
-typographic contrast. Saved things live in a **Collection**; pasted text is a
-**Piece**; settings are your **Account**.
+**Atrium** is a quiet, warm reading room that can **read your saved text aloud** —
+and light up each sentence as it speaks. The seriousness comes from **restraint
+and air** rather than ornament: hairline rules instead of boxes, *one* bronze
+accent used only where something is live or actionable, and a confident
+sans/serif contrast. Saved things live in a **Collection**; a web link is an
+**Article**, a piece of text you save is a **Passage**.
 
-It shares Lectern's *bones* (the patterns you locked — bottom nav, per-card
-play-ring, player-cued-on-open, merged library, links-open-in-reader) but is a
-deliberately different *room*.
+It began as one of four exploratory "brand worlds" (see the discovery report);
+Atrium — the *modern‑gallery* interpretation of the warm‑serious‑study brief —
+is the one that shipped, then was refined into the real product (`globals.css`
+design system + `atrium-icons`, wired to the live backend with green CI).
 
 ## The design system, and why each choice
 
 | Lever | Choice | Why |
 |---|---|---|
-| **Display / UI type** | **Inter** | A precise neutral grotesque — the voice of a wall label and a museum sign. Tight tracking at large sizes reads modern and confident. |
-| **Reading type** | **Source Serif 4** | Pairs a warm, readable serif *body* against the sans headings — the gallery's signature sans/serif contrast, and easier on the eyes for long reading than an all-sans page. |
-| **Accent** | **Clay** `#b5563a` | One warm earth tone, used *sparingly* — play-rings, the active tab, links, and the reading highlight. Everything else is neutral, so the accent always means "here." |
-| **Primary button** | **Ink** (near-black) | A gallery "black button" — calm, decisive, never shouty. The accent is reserved for state, not chrome. |
-| **Surface** | Limestone `#ece8e1`, lit from above | A warm bone neutral (never white), with a faint top-down light gradient so the screen feels *lit*, like a gallery skylight. |
-| **Cards** | **Borderless**, hairline-separated rows | No boxes, no shadows — pieces sit in air, divided only by thin rules. Generous padding. This is the biggest structural difference from Lectern's bordered cards. |
-| **Corner radius** | **2px** | Near-square, per the brief. |
-| **Highlight** | A quiet **clay wash + underline** | Restrained enough for a gallery, legible over any markdown. |
+| **Interface / heading type** | **Inter** | A precise neutral grotesque — the voice of a wall label and a museum sign. It carries the wordmark, the section title, the type‑tags, the nav, the buttons. Tight and modern. |
+| **Reading type** | **Source Serif 4** | The *reading body* (passage prose, blockquotes) is set in a warm, readable serif. The sans‑chrome / serif‑reading split is Atrium's signature: the gallery label is sans, the long‑form text is serif. |
+| **Accent** | **Bronze** `#a75e0c` | The *one* warm earth tone. It appears only where something is **live or actionable** — the play‑triangle, the active tab, the type‑tag, the compose button, links, and the reading highlight. Everything else is neutral, so the accent always means "here." |
+| **Ink** | **Graphite** `#262219` | Near‑black warmed toward brown. Primary text and the round avatar; calm and decisive, never a shouty colour. |
+| **Surface** | **Warm paper** `#fdfaf7` (cards on `#ffffff`) | A warm off‑white "paper", never pure white — easy on the eye for long reading, and the reason the screen feels *lit* rather than clinical. |
+| **Rows** | **Borderless**, hairline‑separated | No boxes, no shadows — entries sit in air, divided only by a thin rule (`--rule #c8bda3`). Generous padding. This is the structural heart of the gallery feel. |
+| **Corner radius** | **2px** | Near‑square — disciplined, not playful. |
+| **Highlight** | A soft **bronze "lamp" wash** `rgba(167,94,12,.2)` | The spoken sentence gets one atomic fill — **no underline, no ring** — while its paragraph‑mates dim to 0.5. Legible over any markdown. |
 
-Laid out for the **344px Fold-closed screen**: a clean masthead (Inter wordmark +
-ink avatar, hairline underline), an airy single column, and the locked **bottom
-tab bar** (Collection / Shared / Archive / Account) with a **slim plinth player**
-docked above it.
+Everything is laid out for the **344 px Fold‑closed screen**: a clean masthead
+(**Atrium · {Section}**, with a graphite avatar), an airy single column, and a
+locked **bottom tab bar** — **Collection · Inbox · Archive · Settings**. A docked
+waveform player appears *only on the reading screen*.
+
+> **A note on vocabulary.** "Article", "Passage", "Collection" and "Inbox" are
+> **labels only** — the view layer's words. No tables, routes or types were
+> renamed underneath; the old "snippet"/"link"/"shared" model is intact below
+> the surface.
 
 ---
 
 ## The Collection
 
-![Library](../shots/atrium/01-library.png)
+![Collection](../shots/atrium/01-collection.png)
 
-Borderless rows separated by hairlines — links and Pieces together, told apart by
-a clay `ARTICLE` / `PIECE` label and their thumbnail (or a quiet minimal glyph
-when there's none). Each row carries a **clay outline play-ring** to start
-listening from the list. The ink "+" saves a link; the clay compose button writes
-a Piece. Loading is a matching airy shimmer:
+Borderless rows separated by hairlines — Articles and Passages together, told
+apart by a bronze letter‑spaced `ARTICLE` / `PASSAGE` tag and their thumbnail (a
+favicon for a link, or a quiet white glyph tile — a pilcrow `¶` for a Passage, a
+framed square for an Article — when there's none). The ink **"+"** saves a link;
+the bronze **compose** button (the round pencil) writes a Passage.
 
-![Loading](../shots/atrium/02-library-loading.png)
+A crucial, deliberate asymmetry lives here: **only a Passage carries a
+play‑triangle** and opens the in‑app reading view. **An Article opens its URL in
+the browser** — it gets no play‑ring and no reader, because Atrium reads *your*
+text aloud, not the live web. The presence or absence of the play‑triangle is how
+the list communicates that rule. Loading is a matching airy shimmer:
+
+![Loading](../shots/atrium/02-collection-loading.png)
 
 ## Actions: share, archive, delete
 
-Actions live in the `⋯` menu. Archive is one optimistic tap; delete is confirmed;
-share is a sheet with one-tap recipients and the **30-day lifetime** spelled out:
+Actions live in the `⋯` menu. Archive is one optimistic tap; delete is confirmed
+(a soft‑delete underneath); share is a sheet with one‑tap recent recipients.
 
 ![Card menu](../shots/atrium/03-card-menu.png)
 ![Share sheet](../shots/atrium/04-share-sheet.png)
 ![Share sent](../shots/atrium/05-share-sent.png)
 ![Delete confirm](../shots/atrium/06-delete-confirm.png)
 
+A share is a **one‑time copy** sent to an email. If the recipient has no account
+yet it's **queued** and claimed on their next sign‑in — *"Queued for …"* — and it
+simply **waits**; there is no expiry to spell out. (An earlier exploration toyed
+with a 30‑day lifetime; the shipped product carries none.)
+
 ## The reading room
 
-Inter title over a Source Serif body — the gallery's defining contrast. An **ink
-"Listen"** is the hero; "Refine" is a quiet ghost button.
+Inter title over a Source Serif body — the gallery's defining contrast. A **bronze
+"Listen"** is the hero; **"Refine"** is a quiet ghost button. Edit / share /
+archive / delete sit as small icon buttons below.
 
 ![Reading view](../shots/atrium/07-reading.png)
 
-### Highlight + follow-scroll over real markdown
+### Highlight + follow‑scroll over real markdown
 
-The spoken sentence gets a **quiet clay wash with a clay underline**, neighbours
-dimmed, the view easing to follow. It stays legible over a blockquote, a list, a
-hyperlink and the dark code block:
+As audio plays, the spoken sentence gets the **bronze lamp wash** while its
+neighbours in the same paragraph **dim**, and the view eases to keep it in frame.
+It stays legible over a bronze‑ruled blockquote, a list, a hyperlink and a code
+block:
 
 ![Playing](../shots/atrium/08-reading-playing.png)
-![Highlight over blockquote/list](../shots/atrium/09-reading-highlight-quote.png)
+![Highlight over a blockquote / list](../shots/atrium/09-reading-highlight-quote.png)
 ![Highlight over a link](../shots/atrium/09b-reading-highlight-link.png)
 
-The **slim plinth player** docks above the tab bar — a thin clay progress line,
-minimal controls, precise type. Seek / pause / resume behave against the simulated
-audio clock:
+The **docked waveform player** sits flush at the bottom of the reading screen — a
+round bronze play/pause, the passage title with a paragraph counter (`4/11`), a
+"reading aloud" status line, and a tick‑bar seeker. (The spoken sentence is
+*estimated* from per‑paragraph playback time — the TTS engine returns no word
+timestamps — so play / pause / seek all behave against the real audio clock.)
 
 ![Paused](../shots/atrium/10-reading-paused.png)
 
 ### Refine
 
-Inline, streaming, reversible — same faithful contract, gallery-quiet styling:
+Refine is **inline, streaming, and reversible**, and it **respects the source**:
+it tidies pasted text for the ear — repairing broken paste artifacts, summarising
+code blocks — but it never *rewrites* your words, and a one‑tap Revert is always
+there.
 
 ![Refine panel](../shots/atrium/11-refine-panel.png)
-![Refine streaming](../shots/atrium/12-refine-streaming.png)
+![Refine working](../shots/atrium/12-refine-streaming.png)
 
-## Editing, Account, Archive, Shared
+## Editing, Settings, Archive, Inbox
+
+The editor splits **Markdown** / **Preview**. Settings is now a **primary tab** —
+a data‑driven Profile + Notifications page (the Notifications toggle requests the
+OS prompt only on Save). Archive holds soft‑deleted and archived items, restoring
+them to the **top** of the Collection. The **Inbox** (received shares) uses
+**inline** controls — a bronze *"To collection"* to accept, a quiet *Dismiss* to
+reject — rather than the old swipe gesture.
 
 ![Edit — write](../shots/atrium/13-edit-write.png)
 ![Edit — preview](../shots/atrium/14-edit-preview.png)
-![Account / settings](../shots/atrium/15-settings.png)
+![Settings](../shots/atrium/15-settings.png)
 ![Archive](../shots/atrium/16-archive.png)
-![Shared with me](../shots/atrium/17-shared.png)
+![Inbox](../shots/atrium/17-inbox.png)
 
-## Landing & login
+## Sign‑in
 
-![Landing](../shots/atrium/18-landing.png)
-![Login](../shots/atrium/19-login.png)
-![Link reading view](../shots/atrium/20-reading-link.png)
+![Login](../shots/atrium/18-login.png)
+
+One calm screen: a wordmark, the line **"A quiet place to read — and be read
+to,"** and *Continue with Google*. One honest loose end: the sign‑in wordmark
+still reads **"READER"** while the in‑app masthead reads **"Atrium"** — the
+product name is still settling (see the discovery report's note on naming).
 
 ---
 
-## Mock vs real, and how it relates to the other directions
+## What's real
 
-Identical to the shared harness described in the [discovery report](../DISCOVERY.md):
-optimistic mutations + simulated latency, a simulated audio clock driving the
-highlight, streaming refine, the 30-day TTL surfaced in the share UI. Atrium reuses
-the exact same `src/proto/mock/*` behavior layer as Lectern — only the **design
-system** (`globals.css`), the **fonts** (`layout.tsx`), and the **brand strings**
-(`_components/brand.ts`) differ. That's the deliberate proof that the locked
-patterns hold while the *room* changes completely.
+Unlike the original exploration — which ran on a faithful *mock* backend so we
+could move fast on feel — **this is the shipped product**. The captures above are
+the live app: real Supabase storage, real Vertex/Gemini TTS and Refine,
+optimistic mutations, the gapless background‑audio engine, and the full
+test/CI suite green. Atrium is now just *the UI* — `globals.css`, the
+`atrium-icons` set, and the Inter/Source‑Serif pairing — sitting on the real
+logic.
