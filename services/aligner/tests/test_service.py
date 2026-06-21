@@ -15,8 +15,9 @@ import aligner.service as service
 
 
 class FakeStorage:
-    def __init__(self, exists=False):
+    def __init__(self, exists=False, pcm=None):
         self._exists = exists
+        self._pcm = pcm  # cached 16 kHz PCM artifact (None = miss)
         self.calls: list[tuple] = []
         self.manifest = None
         self.alignment = None
@@ -25,6 +26,14 @@ class FakeStorage:
     def alignment_exists(self, key, offsets_tag, version=1):
         self.calls.append(("exists", key, offsets_tag))
         return self._exists
+
+    def get_pcm16(self, key, version=1):
+        self.calls.append(("get_pcm16", key))
+        return self._pcm
+
+    def put_pcm16(self, key, pcm, version=1):
+        self.calls.append(("put_pcm16", key))
+        self._pcm = pcm
 
     def get_audio(self, key):
         self.calls.append(("get_audio", key))
@@ -48,6 +57,9 @@ class FakeStorage:
 
 def _patch_offline(monkeypatch, audio_sec=10.0):
     monkeypatch.setattr(service.audiolib, "decode_m4a_to_16k_mono", lambda b: "WAV")
+    # _load_16k_wav populates the PCM artifact on a miss → it calls float32_to_pcm16(wav);
+    # fake it so the string "WAV" sentinel doesn't hit the real numpy conversion.
+    monkeypatch.setattr(service.audiolib, "float32_to_pcm16", lambda w: b"PCM16")
     monkeypatch.setattr(
         service,
         "align_waveform",
@@ -160,3 +172,39 @@ def test_align_key_incremental_idempotent_when_exists(monkeypatch):
     assert st.alignment is None  # did NOT re-align
     assert len(st.ready) == 1 and st.ready[0]["done"] is True  # nudge only
     assert "get_audio" not in [c[0] for c in st.calls]  # skipped the download+decode
+
+
+# --- 16 kHz PCM aligner-input artifact (read-on-miss) --------------------------
+
+
+def test_load_16k_wav_miss_decodes_m4a_and_populates_pcm(monkeypatch):
+    """A PCM miss decodes the m4a ONCE and writes the artifact for next time."""
+    monkeypatch.setattr(service.audiolib, "decode_m4a_to_16k_mono", lambda b: "WAV")
+    monkeypatch.setattr(service.audiolib, "float32_to_pcm16", lambda w: b"PCM16")
+    st = FakeStorage(pcm=None)
+    wav = service._load_16k_wav(st, "KEY")
+    assert wav == "WAV"
+    kinds = [c[0] for c in st.calls]
+    assert kinds.index("get_pcm16") < kinds.index("get_audio")  # checked the cache first
+    assert "put_pcm16" in kinds and st._pcm == b"PCM16"  # populated for the next align
+
+
+def test_load_16k_wav_hit_skips_the_m4a_decode(monkeypatch):
+    """A PCM hit feeds the aligner straight from the artifact — no m4a download/decode
+    (also how the batch path survives a poison/truncated m4a)."""
+    monkeypatch.setattr(service.audiolib, "pcm16_to_wav", lambda b: "WAV-FROM-PCM")
+    st = FakeStorage(pcm=b"CACHED-PCM")
+    wav = service._load_16k_wav(st, "KEY")
+    assert wav == "WAV-FROM-PCM"
+    kinds = [c[0] for c in st.calls]
+    assert "get_pcm16" in kinds
+    assert "get_audio" not in kinds  # the whole point — skipped the decode
+    assert "put_pcm16" not in kinds  # already cached, nothing to populate
+
+
+def test_offline_align_populates_pcm_on_miss(monkeypatch):
+    """End-to-end: a no-client offline align over a PCM miss writes the artifact."""
+    _patch_offline(monkeypatch)
+    st = FakeStorage(exists=False, pcm=None)
+    service.align_key(st, "KEY", "hello world", [0])
+    assert st._pcm == b"PCM16"  # the decode populated the aligner-input cache

@@ -65,6 +65,22 @@ def align_key(
     return _align_offline(storage, audio_key, speech_text, sentence_offsets, force)
 
 
+def _load_16k_wav(storage: AlignStorage, audio_key: str):
+    """The aligner's 16 kHz input for a key: the cached PCM artifact if present (skips the
+    m4a download + ffmpeg decode AND survives a poison/truncated m4a), else decode the m4a
+    once and POPULATE the artifact for next time. The populate is best-effort — never fails
+    the align. Returns a (1, N) float32 tensor either way."""
+    pcm = storage.get_pcm16(audio_key)
+    if pcm:
+        _log("align.pcm_hit", audio_key=audio_key, bytes=len(pcm))
+        return audiolib.pcm16_to_wav(pcm)
+    audio_bytes = storage.get_audio(audio_key)
+    wav = audiolib.decode_m4a_to_16k_mono(audio_bytes)
+    storage.put_pcm16(audio_key, audiolib.float32_to_pcm16(wav))
+    _log("align.pcm_miss", audio_key=audio_key)
+    return wav
+
+
 def _pcm16_chunks(wav, slice_sec: float = 0.5):
     """Yield the decoded 16 kHz wav as ~0.5 s s16le PCM slices. Many small pushes (vs one
     big buffer) are what make the streaming aligner emit per-sentence rows PROGRESSIVELY —
@@ -94,8 +110,7 @@ def _align_incremental(
         storage.insert_alignment_ready(snippet_id, seg, audio_key, done=True)
         return {"audio_key": audio_key, "cached": True, "object": config.align_object_key(audio_key, tag)}
 
-    audio_bytes = storage.get_audio(audio_key)
-    wav = audiolib.decode_m4a_to_16k_mono(audio_bytes)
+    wav = _load_16k_wav(storage, audio_key)
     audio_sec = wav.size(1) / config.SAMPLE_RATE
     if audio_sec > config.MAX_AUDIO_SECONDS:
         # The cap the offline path enforces too; per-paragraph scope keeps it a backstop.
@@ -149,8 +164,7 @@ def _align_offline(
     # Persist the inputs first so a later --backfill can recover them verbatim.
     storage.put_manifest(audio_key, speech_text, sentence_offsets)
 
-    audio_bytes = storage.get_audio(audio_key)
-    wav = audiolib.decode_m4a_to_16k_mono(audio_bytes)
+    wav = _load_16k_wav(storage, audio_key)
     # NOTE: we deliberately do NOT cross-check against an ffprobe "source duration".
     # The audio is FRAGMENTED MP4, whose moov carries no overall duration, so
     # `ffprobe format=duration` reports only the first fragment (~1.024s) regardless
