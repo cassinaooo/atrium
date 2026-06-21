@@ -18,6 +18,7 @@ import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { useAlignment } from "@/hooks/useAlignment";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 import { alignedWeights, sentenceStartCertain } from "@/lib/alignment-weights";
+import { deriveSegMarkers, allStartsDerived } from "@/lib/marker-trust";
 import { refiningSentenceKeys } from "@/lib/refining";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
 import { paragraphSettled } from "@/lib/reading-settle";
@@ -371,6 +372,24 @@ export default function SnippetView({
     [activeSegment, alignmentEnabled, alignReady, alignExhausted]
   );
 
+  // The progressive-trust scrubber gate (owner decision): show markers + enable the
+  // seeker once EVERY sentence start is at least "derived" — then their positions
+  // re-derive toward the certain timestamps as alignment lands (supersedes #128's
+  // withhold-until-settled for marker VISIBILITY; the clip-time readout still rides
+  // `settled`). Estimate mode (or no active clip) → always seekable, exactly as before.
+  // Exhausted (poll gave up, alignment never landed) also reveals — never hang withheld.
+  const activeSeekable = useMemo(() => {
+    if (!alignmentEnabled || activeSegment == null) return true;
+    if (alignExhausted.has(activeSegment)) return true;
+    const a = alignments[activeSegment];
+    const markers = deriveSegMarkers({
+      baseWeights: segments[activeSegment]?.weights ?? [],
+      canonical: alignReady.has(activeSegment) ? a ?? null : null,
+      partial: alignReady.has(activeSegment) ? null : a ?? null,
+    });
+    return allStartsDerived(markers);
+  }, [alignmentEnabled, activeSegment, alignExhausted, alignReady, alignments, segments]);
+
   // Publish the CURRENT clip's sentence-start times so the MiniPlayer can snap the
   // drag to sentence boundaries (chapter stops). Recompute when the playing
   // paragraph, its trustworthy duration, or its sentence weights change.
@@ -384,8 +403,15 @@ export default function SnippetView({
   // Withhold the markers (publish no snaps) until the paragraph settles; once settled,
   // publish the real snaps and flag the player so it reveals markers + the real time.
   useEffect(() => {
-    setSeekUi({ snaps: activeSettled ? activeSnaps : [], settled: activeSettled });
-  }, [activeSnaps, activeSettled, setSeekUi]);
+    setSeekUi({
+      // Markers show once SEEKABLE (all starts ≥ derived); they then re-derive as trust
+      // climbs. The time readout still gates on `settled` (#128).
+      snaps: activeSeekable ? activeSnaps : [],
+      seekable: activeSeekable,
+      settled: activeSettled,
+      biasedSnap: alignmentEnabled,
+    });
+  }, [activeSnaps, activeSeekable, activeSettled, alignmentEnabled, setSeekUi]);
 
   // #128 telemetry — the withhold→reveal is otherwise invisible (pure UI state). Log
   // `scrub.settle` ONCE per active paragraph when it settles: `withheld_ms` = how long
