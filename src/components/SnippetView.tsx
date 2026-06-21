@@ -238,21 +238,35 @@ export default function SnippetView({
     [segments, alignments]
   );
 
-  // Per-sentence REFINING set: every sentence in a segment we've requested + expect
-  // alignment for (alignWarm) breathes until it's rendered AND its start is certain.
-  // Position-independent (a function of refinement state, not scroll/active position).
-  // The "fetching" case is included (no alignment yet ⇒ not certain ⇒ refining).
+  // Which segments visibly BREATHE while refining: only what the user is actively
+  // engaged with — the paragraph being read (active) + a paragraph they've tapped to
+  // jump to (pending-seek). NOT the warm-ahead PREFETCH window (alignWarm includes the
+  // next clips so their timestamps land before we reach them — but breathing those
+  // background paragraphs lit up far/unrelated text the reader wasn't looking at). So
+  // breathing is scoped tighter than fetching: we still warm-ahead the alignment, we
+  // just don't paint the prefetch as "refining".
+  const refiningSegments = useMemo(() => {
+    const set = new Set<number>();
+    if (activeSegment != null) set.add(activeSegment);
+    if (pendingSeek) set.add(pendingSeek.seg);
+    return [...set].filter((s) => s >= 0 && s < segments.length);
+  }, [activeSegment, pendingSeek, segments.length]);
+
+  // Per-sentence REFINING set: a sentence in a breathing segment breathes until it's
+  // rendered AND its start is certain. A function of refinement state — position-
+  // independent in that a TAPPED far paragraph (pending-seek) breathes regardless of
+  // the playhead. The "fetching" case is included (no alignment yet ⇒ not certain).
   const refiningKeys = useMemo(
     () =>
       refiningSentenceKeys({
         // Estimate-only mode (alignment off): nothing is "refining" — there's no
         // real-timestamp upgrade to wait for, so sentences never breathe.
-        requested: alignmentEnabled ? alignWarm : [],
+        requested: alignmentEnabled ? refiningSegments : [],
         rendered: wrapped != null,
         counts: segments.map((s) => s.wordCounts.length),
         isCertain: (seg, i) => sentenceStartCertain(alignments[seg], i),
       }),
-    [alignmentEnabled, alignWarm, wrapped, segments, alignments]
+    [alignmentEnabled, refiningSegments, wrapped, segments, alignments]
   );
 
   // Full visibility into whether the estimate actually upgraded to real timestamps:

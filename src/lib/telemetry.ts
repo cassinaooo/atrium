@@ -87,6 +87,11 @@ export type TelemetryEvent =
   | "align.applied"
   // Phase-2 streaming: a per-sentence partial upgrade applied during the first play.
   | "align.stream_partial"
+  // Realtime delivery channel diagnostics: did the browser get a token, did setAuth
+  // run, and what did the postgres_changes subscription settle to (SUBSCRIBED vs
+  // CHANNEL_ERROR/TIMED_OUT)? Makes a silent realtime-auth failure legible.
+  | "align.realtime_token"
+  | "align.realtime_status"
   // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
   | "app.launched"
   | "app.installed"

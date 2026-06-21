@@ -405,10 +405,13 @@ the scroll toward the anchored target (`src/lib/smooth-follow.ts`); it honors
 When `isAlignmentEnabled()`, the estimate is upgraded to real per-sentence timestamps
 (forced alignment — see the `project-forced-alignment*` memory). A sentence the client
 has requested render+alignment for and is still waiting on (the fetching/aligning
-case) **breathes** — `data-refining` drives a `0.30↔0.50` opacity pulse
+case) **breathes** — `data-refining` drives a `0.2↔0.5` opacity pulse (1.8s)
 (`@keyframes ssh-breathe`), settling on the subtle dim once it's rendered AND its start
 is **certain** (`sentenceStartCertain`). It's a pure function of refinement state
-(`src/lib/refining.ts` `refiningSentenceKeys`), **position-independent**, applied in
+(`src/lib/refining.ts` `refiningSentenceKeys`), **scoped to the active paragraph + a
+tapped (pending-seek) paragraph** — NOT the warm-ahead prefetch (alignment is still
+fetched ahead via `alignWarm`; breathing just isn't painted on background prefetch, or it
+lights up far paragraphs the reader isn't looking at). Applied in
 `useSpokenScroll`'s self-heal rAF pass (so it survives re-renders); the active spoken
 sentence overrides it (CSS `animation:none`). **Audio gate:** a jump to a non-zero
 sentence (tap / scrub-release) only starts audio once that sentence's start is known
