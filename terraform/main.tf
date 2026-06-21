@@ -87,6 +87,15 @@ data "google_secret_manager_secret_version" "vapid_subject" {
   project = var.gcp_project_id
 }
 
+# Supabase JWT secret — signs the short-lived Realtime token (src/lib/realtime-token.ts)
+# so the browser's Realtime connection passes the alignment_ready RLS. Gated on
+# var.enable_realtime_alignment so `plan` stays green until the secret exists.
+data "google_secret_manager_secret_version" "supabase_jwt_secret" {
+  count   = var.enable_realtime_alignment ? 1 : 0
+  secret  = "SUPABASE_JWT_SECRET"
+  project = var.gcp_project_id
+}
+
 # Direct-Postgres connection string (feature/direct-pg). The Supabase Supavisor
 # transaction pooler URL — Secret Manager is the source of truth; it's wired into
 # the DATABASE_URL Vercel env var in env_vars.tf. Gated by `count` so `plan`

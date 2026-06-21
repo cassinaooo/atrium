@@ -150,48 +150,69 @@ export function useAlignment({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, segKey, requestSeg]);
 
-  // Realtime nudge (best-effort).
+  // Realtime nudge + STREAMING deltas (best-effort). The app uses NextAuth, so the
+  // browser's anon connection can't pass the owner-scoped RLS on alignment_ready —
+  // we authorize the Realtime socket with a minted Supabase JWT (carrying google_id)
+  // first, so the incremental per-sentence rows actually arrive. If no token (secret
+  // absent / not bootstrapped), we still subscribe but it stays inert — the bounded
+  // poll above remains the reliable delivery floor.
   useEffect(() => {
     if (!enabled) return;
     let unsub: (() => void) | undefined;
-    try {
-      const supabase = createBrowserClient();
-      const channel = supabase
-        .channel(`alignment:${snippetId}`)
-        .on(
-          "postgres_changes",
-          { event: "INSERT", schema: "public", table: "alignment_ready", filter: `snippet_id=eq.${snippetId}` },
-          (payload: { new: AlignmentReadyRow }) => {
-            const row = payload.new;
-            const seg = row?.seg;
-            if (typeof seg !== "number") return;
-            // Incremental streaming upgrade: apply the finalized sentences in place, no
-            // refetch — but stop once we already hold the canonical object (got), so a
-            // late partial can't clobber the exact times.
-            if (row.done === false && row.sentences && !got.current.has(seg)) {
-              const partial = partialAlignment(row);
-              if (partial) {
-                trackEvent("align.stream_partial", {
-                  seg,
-                  finalized: row.sentences.filter((s) => s.start != null).length,
-                  total: row.sentences.length,
-                });
-                setAlignments((m) => ({ ...m, [seg]: partial }));
-              }
-              return;
-            }
-            // Done / plain nudge → refetch the canonical object (Phase-1 path).
-            trackEvent("align.realtime", { seg });
-            got.current.delete(seg);
-            requestSeg(seg);
+    let cancelled = false;
+    void (async () => {
+      try {
+        const supabase = createBrowserClient();
+        try {
+          const res = await apiFetch("/api/realtime/token");
+          if (res.status === 200) {
+            const { token } = (await res.json()) as { token?: string };
+            if (token) await supabase.realtime.setAuth(token);
           }
-        )
-        .subscribe();
-      unsub = () => void supabase.removeChannel(channel);
-    } catch {
-      /* realtime is optional */
-    }
-    return () => unsub?.();
+        } catch {
+          /* token mint optional — the poll is the floor */
+        }
+        if (cancelled) return;
+        const channel = supabase
+          .channel(`alignment:${snippetId}`)
+          .on(
+            "postgres_changes",
+            { event: "INSERT", schema: "public", table: "alignment_ready", filter: `snippet_id=eq.${snippetId}` },
+            (payload: { new: AlignmentReadyRow }) => {
+              const row = payload.new;
+              const seg = row?.seg;
+              if (typeof seg !== "number") return;
+              // Incremental streaming upgrade: apply the finalized sentences in place, no
+              // refetch — but stop once we already hold the canonical object (got), so a
+              // late partial can't clobber the exact times.
+              if (row.done === false && row.sentences && !got.current.has(seg)) {
+                const partial = partialAlignment(row);
+                if (partial) {
+                  trackEvent("align.stream_partial", {
+                    seg,
+                    finalized: row.sentences.filter((s) => s.start != null).length,
+                    total: row.sentences.length,
+                  });
+                  setAlignments((m) => ({ ...m, [seg]: partial }));
+                }
+                return;
+              }
+              // Done / plain nudge → refetch the canonical object (Phase-1 path).
+              trackEvent("align.realtime", { seg });
+              got.current.delete(seg);
+              requestSeg(seg);
+            }
+          )
+          .subscribe();
+        unsub = () => void supabase.removeChannel(channel);
+      } catch {
+        /* realtime is optional */
+      }
+    })();
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
   }, [enabled, snippetId, requestSeg]);
 
   // Drop pending retry timers on unmount.
