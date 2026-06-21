@@ -103,8 +103,22 @@ export function useAlignment({
   /** Segments to keep aligned (active + warm-ahead + pending-seek target), deduped. */
   segments: number[];
   enabled: boolean;
-}): Record<number, Alignment> {
+}): {
+  alignments: Record<number, Alignment>;
+  // Segments whose CANONICAL alignment object has landed (a 200 from /align). The
+  // reading view uses this to "settle" the scrubber: don't paint estimated markers /
+  // clip times until the canonical object is in hand (#128, see reading-settle.ts). A
+  // streaming partial is NOT enough — it keeps growing, so markers would still creep.
+  ready: ReadonlySet<number>;
+  // Segments whose bounded poll EXHAUSTED with no canonical object — the settle
+  // fallback: reveal the estimate so the UI never hangs in the withheld state (#128).
+  exhausted: ReadonlySet<number>;
+} {
   const [alignments, setAlignments] = useState<Record<number, Alignment>>({});
+  // Mirror of `got` as STATE so the reading view re-renders when a canonical object
+  // lands (markers/time reveal); and the set of segments whose poll gave up.
+  const [ready, setReady] = useState<Set<number>>(() => new Set());
+  const [exhausted, setExhausted] = useState<Set<number>>(() => new Set());
   const got = useRef<Set<number>>(new Set()); // segments we have a 200 for
   // Segments for which Realtime has delivered ≥1 streaming partial: Realtime is the
   // primary delivery for these, so their poll demotes to the slow floor (pollDelayMs).
@@ -130,6 +144,10 @@ export function useAlignment({
         if (res.status === 200) {
           const a = (await res.json()) as Alignment;
           got.current.add(seg);
+          // Canonical object in hand → mark the segment READY (settles its scrubber)
+          // and clear any earlier exhaustion (a late align replaces the fallback).
+          setReady((s) => (s.has(seg) ? s : new Set(s).add(seg)));
+          setExhausted((s) => (s.has(seg) ? new Set([...s].filter((x) => x !== seg)) : s));
           setAlignments((m) => ({ ...m, [seg]: a }));
           trackEvent("align.hit", {
             seg,
@@ -151,8 +169,11 @@ export function useAlignment({
             clearTimeout(timers.current.get(seg));
             timers.current.set(seg, setTimeout(() => run(seg, attempt + 1), delay));
           } else {
-            // Exhausted the bounded poll — the paragraph stays on the estimate.
+            // Exhausted the bounded poll — the paragraph stays on the estimate. SETTLE
+            // it on the fallback so the scrubber reveals the estimate instead of hanging
+            // in the withheld "--:--" / no-markers state forever (#128).
             trackEvent("align.exhausted", { seg, attempts: attempt + 1 });
+            setExhausted((s) => (s.has(seg) ? s : new Set(s).add(seg)));
           }
         }
       } catch (err) {
@@ -282,5 +303,5 @@ export function useAlignment({
     return () => map.forEach((t) => clearTimeout(t));
   }, []);
 
-  return alignments;
+  return { alignments, ready, exhausted };
 }

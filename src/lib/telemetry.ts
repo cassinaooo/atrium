@@ -73,6 +73,13 @@ export type TelemetryEvent =
   // Scrubber gesture lifecycle (phase=touch|drag|release in props/info), with the
   // sentence under the seeker — so a drag-seek is replayable like a text tap.
   | "seek.scrub"
+  // #128 — the active paragraph's scrubber SETTLED: estimated snap-markers + clip
+  // time were withheld (markers hidden, time "--:--", seeker disabled) until its
+  // forced alignment landed, then revealed all-at-once. Props: `seg`, `withheld_ms`
+  // (how long the user saw the withheld scrubber), `source` (ready = canonical
+  // alignment landed; exhausted = poll gave up / unusable → revealed the estimate).
+  // Makes the otherwise-invisible withhold→reveal observable in preview/prod logs.
+  | "scrub.settle"
   // Forced-alignment upgrade lifecycle (full visibility into estimate→real). All
   // props are indices/counts/timings/quality — NO transcript text. `align.applied`
   // is the one that matters most: did the active paragraph actually upgrade to real

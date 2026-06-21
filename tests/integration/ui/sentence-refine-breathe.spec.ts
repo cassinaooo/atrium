@@ -233,4 +233,65 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
       )
       .toBeGreaterThan(dur * (last / segCount) - dur * 0.1);
   });
+
+  // #128 — the scrubber must not paint ESTIMATED snap-markers / clip time for a
+  // freshly-active cold paragraph and then shift them when alignment lands. Until the
+  // paragraph SETTLES (its canonical alignment arrives, or the poll gives up), the
+  // markers are withheld + the time reads "--:--" + the seeker is disabled; then the
+  // real markers + time are revealed all-at-once.
+  test("SETTLE: scrubber markers + clip time are withheld (--:--) until alignment lands, then revealed", async ({
+    page,
+    uid,
+  }) => {
+    const id = await insert(uid, { title: "Lighthouse", body_markdown: LIGHTHOUSE, position: 1 });
+    const ready = { on: false };
+    let segCount = 4;
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/align\?/, async (r) => {
+      if (ready.on) {
+        await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(fullAlignment(segCount)) });
+      } else {
+        await r.fulfill({ status: 204, body: "" });
+      }
+    });
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
+    });
+
+    const markerCount = () => page.locator('[data-testid="scrub"] .scrub-marker').count();
+    const durText = () => page.locator('[data-testid="mini-player"] .time span').last().textContent();
+
+    await page.goto(`/snippets/${id}`);
+    await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
+    await expect.poll(() => sentenceCount(page, 0), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
+    segCount = await sentenceCount(page, 0);
+
+    await page.getByTestId("snippet-play").click();
+    await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+    // Let the clip's real length land (duration ready), then freeze on seg 0. Now ONLY
+    // the missing alignment keeps the paragraph unsettled — so this isolates the settle
+    // gate from the duration/loading gate.
+    await page.waitForFunction(() => {
+      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+      return !!a && Number.isFinite(a.duration) && a.duration > 0;
+    });
+    await page.evaluate(() => {
+      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement;
+      a.pause();
+      a.currentTime = 0;
+    });
+    await page.waitForTimeout(1000);
+
+    // PENDING (204s): markers withheld, duration reads "--:--", seeker disabled — the
+    // estimate is never painted on the scrubber.
+    expect(await markerCount()).toBe(0);
+    expect((await durText())?.trim()).toBe("--:--");
+    await expect(page.getByTestId("mini-seek")).toBeDisabled();
+
+    // Alignment lands → the paragraph settles → real markers + a real time appear
+    // all-at-once, and the seeker re-enables.
+    ready.on = true;
+    await expect.poll(markerCount, { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
+    await expect(page.getByTestId("mini-seek")).toBeEnabled();
+    expect((await durText())?.trim()).not.toBe("--:--");
+  });
 });
