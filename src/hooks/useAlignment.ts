@@ -163,14 +163,29 @@ export function useAlignment({
     void (async () => {
       try {
         const supabase = createBrowserClient();
+        // Authorize the socket + REPORT the outcome, so a silent realtime-auth failure
+        // (no token / mint disabled / bad secret) is visible instead of degrading
+        // invisibly to the poll. `authed` distinguishes "we set a user token" from
+        // "anon connection" (which can't pass the owner RLS).
+        let authed = false;
         try {
           const res = await apiFetch("/api/realtime/token");
           if (res.status === 200) {
             const { token } = (await res.json()) as { token?: string };
-            if (token) await supabase.realtime.setAuth(token);
+            if (token) {
+              await supabase.realtime.setAuth(token);
+              authed = true;
+              trackEvent("align.realtime_token", { ok: true, status: 200 });
+            } else {
+              trackEvent("align.realtime_token", { ok: false, status: 200, reason: "empty" });
+            }
+          } else {
+            // 204 = no JWT secret configured (realtime stays poll-only by design).
+            trackEvent("align.realtime_token", { ok: false, status: res.status, reason: "no_token" });
           }
-        } catch {
-          /* token mint optional — the poll is the floor */
+        } catch (err) {
+          trackEvent("align.realtime_token", { ok: false, reason: "fetch_failed" });
+          captureError(err, { context: "realtime.token" });
         }
         if (cancelled) return;
         const channel = supabase
@@ -203,10 +218,27 @@ export function useAlignment({
               requestSeg(seg);
             }
           )
-          .subscribe();
+          // The subscribe STATUS is the smoking gun for realtime auth: SUBSCRIBED =
+          // the channel (and its RLS) accepted our token and rows will flow;
+          // CHANNEL_ERROR/TIMED_OUT = the token was rejected (wrong secret / wrong
+          // claims / legacy-HS256 not honored) — the previous code swallowed this, so
+          // realtime failed invisibly and we fell back to the poll with no signal.
+          .subscribe((status, err) => {
+            breadcrumb("alignment", "realtime_status", { status, authed });
+            if (status === "SUBSCRIBED") {
+              trackEvent("align.realtime_status", { status, authed, ok: true });
+            } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+              trackEvent("align.realtime_status", {
+                status,
+                authed,
+                ok: false,
+                error: err?.message ?? null,
+              });
+            }
+          });
         unsub = () => void supabase.removeChannel(channel);
-      } catch {
-        /* realtime is optional */
+      } catch (err) {
+        trackEvent("align.realtime_status", { status: "EXCEPTION", ok: false, error: err instanceof Error ? err.message : String(err) });
       }
     })();
     return () => {

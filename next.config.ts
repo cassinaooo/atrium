@@ -10,11 +10,19 @@ const CSP = [
   "img-src 'self' https: data: blob:",
   // Audio: same-origin TTS responses + the blob: URLs MediaSource (MSE) uses.
   "media-src 'self' blob:",
-  // Client telemetry egress (direct-to-vendor): Sentry ingest + Structured Logs
-  // (*.sentry.io covers o*.ingest.sentry.io / .ingest.de.sentry.io). Without this
-  // the SDK is silently CSP-blocked (same class of bug as the media-src/blob:
-  // gotcha). Keep in sync with tests/unit/csp-telemetry.test.ts.
-  "connect-src 'self' https://*.supabase.co https://*.sentry.io",
+  // Client egress (direct-to-vendor):
+  //  • https://*.supabase.co — Supabase REST/auth (incl. /api/realtime/token's
+  //    downstream) over HTTP.
+  //  • wss://*.supabase.co — the Supabase REALTIME WebSocket
+  //    (wss://<ref>.supabase.co/realtime/v1/websocket). CSP treats `https:` and `wss:`
+  //    as DISTINCT schemes, so the https grant does NOT cover the socket — without the
+  //    wss grant the browser blocks the Realtime connection and it fails with
+  //    "channel error: transport failure" (the streaming alignment_ready delivery).
+  //    Same silent-CSP-block class as the media-src/blob: + sentry gotchas.
+  //  • https://*.sentry.io — Sentry ingest + Structured Logs (covers
+  //    o*.ingest.sentry.io / .ingest.de.sentry.io).
+  // Keep in sync with tests/unit/csp-telemetry.test.ts.
+  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.sentry.io",
   "font-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
