@@ -95,6 +95,33 @@ jobs:
           # (and its ignore_command). The resolved ALIGNER_URL is set as a per-deployment
           # runtime override (-e) so this exact preview talks to the right aligner.
           npx vercel pull --yes --environment=preview --token "$VERCEL_TOKEN"
+          # Re-inject sensitive client (NEXT_PUBLIC_*) build vars that `vercel pull` does NOT
+          # materialise — Vercel keeps SENSITIVE env values write-only, so a --prebuilt CLI
+          # build drops them from the CLIENT bundle. For NEXT_PUBLIC_SENTRY_DSN that silently
+          # DISABLED client Sentry on previews (DSN absent at build → the SDK is tree-shaken
+          # out, sentry-config.ts), so no client telemetry (web_vital / seek.* / align.*) ever
+          # reached Sentry from a preview — a Vercel-native git build had full env access, the
+          # CLI path doesn't. Source it from Secret Manager (gcloud is already authed above)
+          # and feed it to `next build`, plus tag the env so preview client events don't
+          # pollute the prod stream. Best-effort: a missing/denied secret leaves previews as
+          # they are today (telemetry off), never fails the deploy.
+          DSN="$(gcloud secrets versions access latest --secret=SENTRY_DSN --project="${PROJECT}" 2>/dev/null || true)"
+          if [ -n "$DSN" ]; then
+            echo "::add-mask::$DSN"
+            export NEXT_PUBLIC_SENTRY_DSN="$DSN"
+            export NEXT_PUBLIC_VERCEL_ENV="preview"
+            # Also bake into the pulled build env file (belt + braces vs `vercel build`'s env
+            # precedence): strip any stale lines, then set the correct values.
+            ENVFILE=".vercel/.env.preview.local"
+            if [ -f "$ENVFILE" ]; then
+              grep -vE '^(NEXT_PUBLIC_SENTRY_DSN|NEXT_PUBLIC_VERCEL_ENV)=' "$ENVFILE" > "$ENVFILE.tmp" || true
+              { echo "NEXT_PUBLIC_SENTRY_DSN=$DSN"; echo "NEXT_PUBLIC_VERCEL_ENV=preview"; } >> "$ENVFILE.tmp"
+              mv "$ENVFILE.tmp" "$ENVFILE"
+            fi
+            echo "Injected NEXT_PUBLIC_SENTRY_DSN into the preview build (client telemetry on)."
+          else
+            echo "::warning::Could not read SENTRY_DSN from Secret Manager — preview client telemetry stays OFF (non-fatal). Grant the CI SA secretmanager.versions.access on SENTRY_DSN."
+          fi
           npx vercel build --token "$VERCEL_TOKEN"
           # NOTE: with Vercel's own git-builds disabled (terraform ignore_command), a
           # --prebuilt CLI deploy does NOT receive Vercel's automatic `…-git-<branch>` alias
