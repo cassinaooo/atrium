@@ -44,20 +44,20 @@ export function partialAlignment(row: AlignmentReadyRow): Alignment | null {
 // scrubber / seek consumers, upgrading the estimate to real ~16 ms timestamps. It
 // NEVER blocks the UI: a miss just leaves the estimate in place.
 //
-// Delivery is layered (spec §3e):
+// Delivery is layered (spec §3e). EVERY align request now streams per-sentence rows
+// (the batch /align path is incremental too — services/aligner unify), so Realtime is
+// the PRIMARY delivery and the poll is demoted to a safety-net floor:
 //   1. fetch alignment for every paragraph "of interest" (`segments`) — the active
-//      one PLUS a warm-ahead window and the pending-seek target — so the bounded
-//      poll is already climbing by the time a cold clip finishes synthesizing;
-//   2. on a 204 (miss, enqueued server-side), retry on a bounded ramp — the poll must
-//      outlast a COLD aligner: a scale-to-zero Cloud Run revision cold-starts (~20s to
-//      load torch + the model) THEN computes (~RTF, e.g. ~17s for a 95s clip), so a
-//      first cold read needs the ladder to reach ~60s or the alignment lands JUST after
-//      the poll gives up (observed on preview: align.done at 23:00:37 vs exhausted at
-//      23:00:34). The first hit also writes the object, so a re-read is instant anyway;
-//      the long tail just lets the FIRST read land without a manual retry;
-//   3. Supabase Realtime refetches the instant alignment_ready lands (best-effort —
-//      under the app's non-Supabase auth the browser may receive no rows, so the
-//      bounded retries are the reliable fallback, not realtime).
+//      one PLUS a warm-ahead window and the pending-seek target. A HIT 200s the whole
+//      object instantly (instant-on-hit); a 204 enqueues the align server-side;
+//   2. Supabase Realtime applies the incremental `done=false` partials in place as
+//      sentences finalize (`partialAlignment`) and refetches the canonical object on
+//      `done=true` — the main path now that the CSP `wss://` grant lets the socket open
+//      (PR #126). Once a seg gets its first partial, its poll backs off (`pollDelayMs`);
+//   3. the bounded poll ladder is the FLOOR only: if Realtime never delivers (no token /
+//      CHANNEL_ERROR / dropped socket), the seg never flips and the ladder climbs as
+//      before — it must outlast a COLD aligner (scale-to-zero cold-start ~20s + compute),
+//      so it reaches ~60s. The first hit writes the object, so a re-read is instant.
 //
 // WHY warm a SET, not just the active segment: batch alignment can only run AFTER a
 // clip's audio is fully synthesized + cached (the aligner downloads the finished
@@ -72,7 +72,27 @@ export function partialAlignment(row: AlignmentReadyRow): Alignment | null {
 // Cumulative ~60s (2.5+4+6+9+13+13+13), so the last refetch fires ~60s after the first
 // miss — enough to outlast a cold-start + compute. Early delays stay short (warm/cached
 // hits land in 1–2 retries); the tail holds a steady ~13s.
-const RETRY_DELAYS_MS = [2500, 4000, 6000, 9000, 13000, 13000, 13000];
+export const RETRY_DELAYS_MS = [2500, 4000, 6000, 9000, 13000, 13000, 13000];
+
+// Now that EVERY alignment request streams per-sentence rows (the batch /align path is
+// incremental too — see services/aligner unify), Realtime is the PRIMARY delivery and
+// the poll above is demoted to a safety-net FLOOR: once a seg has received a streaming
+// partial, its retries slow to this floor instead of climbing the ladder. Two reasons:
+// (1) a healthy stream is already upgrading the paragraph, so fast re-polls are wasted;
+// (2) each 204 re-poll re-fires a Cloud Run /align (the read-through enqueues on a miss),
+// so rapid retries STACK concurrent aligns for the same seg while one is mid-stream — the
+// floor stops that pile-up. The poll stays the reliable floor only: if Realtime never
+// delivers (no token / CHANNEL_ERROR / dropped socket), `streaming` never flips and the
+// full ladder runs unchanged.
+export const ALIGN_POLL_FLOOR_MS = 20000;
+
+// Delay before the next poll attempt, or null when the bounded poll is exhausted. Pure
+// so the cadence policy is unit-tested directly (the wiring — a partial flipping
+// `streaming` — is exercised by the alignment-on e2e, which is device/preview-only).
+export function pollDelayMs(attempt: number, streaming: boolean): number | null {
+  if (attempt >= RETRY_DELAYS_MS.length) return null; // bounded either way
+  return streaming ? ALIGN_POLL_FLOOR_MS : RETRY_DELAYS_MS[attempt];
+}
 
 export function useAlignment({
   snippetId,
@@ -86,6 +106,9 @@ export function useAlignment({
 }): Record<number, Alignment> {
   const [alignments, setAlignments] = useState<Record<number, Alignment>>({});
   const got = useRef<Set<number>>(new Set()); // segments we have a 200 for
+  // Segments for which Realtime has delivered ≥1 streaming partial: Realtime is the
+  // primary delivery for these, so their poll demotes to the slow floor (pollDelayMs).
+  const streaming = useRef<Set<number>>(new Set());
   const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
 
   // Stable across renders; reads the current snippetId via a ref so it never needs
@@ -119,11 +142,14 @@ export function useAlignment({
             mean_score: a.quality.mean_score,
           });
         } else if (res.status === 204) {
-          const willRetry = attempt < RETRY_DELAYS_MS.length;
-          trackEvent("align.miss", { seg, attempt, ms, will_retry: willRetry });
-          if (willRetry) {
+          // Once Realtime is delivering partials for this seg, demote the poll to the
+          // floor (Realtime is primary; don't keep re-enqueuing /align underneath it).
+          const streamingNow = streaming.current.has(seg);
+          const delay = pollDelayMs(attempt, streamingNow);
+          trackEvent("align.miss", { seg, attempt, ms, will_retry: delay !== null, streaming: streamingNow });
+          if (delay !== null) {
             clearTimeout(timers.current.get(seg));
-            timers.current.set(seg, setTimeout(() => run(seg, attempt + 1), RETRY_DELAYS_MS[attempt]));
+            timers.current.set(seg, setTimeout(() => run(seg, attempt + 1), delay));
           } else {
             // Exhausted the bounded poll — the paragraph stays on the estimate.
             trackEvent("align.exhausted", { seg, attempts: attempt + 1 });
@@ -201,6 +227,9 @@ export function useAlignment({
               // refetch — but stop once we already hold the canonical object (got), so a
               // late partial can't clobber the exact times.
               if (row.done === false && row.sentences && !got.current.has(seg)) {
+                // Realtime is delivering for this seg — demote its poll to the floor so
+                // we stop re-enqueuing /align underneath a healthy stream.
+                streaming.current.add(seg);
                 const partial = partialAlignment(row);
                 if (partial) {
                   trackEvent("align.stream_partial", {

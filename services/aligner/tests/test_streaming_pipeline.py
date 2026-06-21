@@ -88,3 +88,35 @@ def test_streaming_pipeline_end_to_end(fixture, pcm24):
     print(f"finalize-after-own-END margin: median={np.median(margins):.2f}s max={max(margins):.2f}s")
     # commit lag (0.2s) + one 5s emit chunk + 0.5s push granularity, with headroom.
     assert max(margins) <= 8.0
+
+
+def test_stored_m4a_path_matches_offline(fixture):
+    """The unified batch /align path: feed the DECODED m4a (16 kHz s16le PCM, via the real
+    `_pcm16_chunks` slicer) through the SAME StreamingAligner the live tee uses, and prove
+    its final object equals the offline full-pass. This is what makes routing /align
+    through the streaming engine safe — the cached object is unchanged (no version bump),
+    only the delivery becomes progressive. At src_rate=16000 the aligner's resample is a
+    no-op, so the only added noise vs offline is the s16le round-trip (negligible)."""
+    from aligner.service import _pcm16_chunks  # exercises the actual batch-path slicer
+
+    sa = StreamingAligner(fixture["spoken_text"], fixture["sentence_offsets"], src_rate=16000)
+    finalized: list[dict] = []
+    for chunk in _pcm16_chunks(fixture["wav"]):
+        finalized.extend(sa.push_pcm(chunk))
+    final = sa.finish()
+    batch = align_waveform(fixture["wav"], fixture["spoken_text"], fixture["sentence_offsets"])
+
+    # Same partition + quality verdict as the offline object…
+    assert len(final["sentences"]) == len(batch["sentences"])
+    assert final["quality"]["ok"] == batch["quality"]["ok"]
+    # …and per-sentence starts within the proven chunked-vs-full margin.
+    diffs = [
+        abs(s["start"] - b["start"]) * 1000
+        for s, b in zip(final["sentences"], batch["sentences"])
+        if s["start"] is not None and b["start"] is not None
+    ]
+    print(f"\nstored-m4a(16k) vs offline starts: median={float(np.median(diffs)):.0f}ms max={max(diffs):.0f}ms")
+    assert float(np.median(diffs)) <= 30
+    assert max(diffs) <= 120
+    # And it DID stream progressively (sentences finalized live, not all at finish()).
+    assert finalized, "expected the stored-m4a path to finalize sentences progressively"
