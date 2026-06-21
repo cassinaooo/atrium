@@ -1,0 +1,133 @@
+name: Preview deploy
+
+# Drive PREVIEW deploys from CI (like release.yml does for prod) so the app→aligner link
+# (`ALIGNER_URL`) is resolved DETERMINISTICALLY from git lineage and injected
+# per-deployment — replacing the old branch-scoped Vercel env var, which raced (Vercel
+# binds env at deploy-create time) and missed aligner infra changes.
+#
+# Pairs with terraform `vercel_project.ignore_command` (skips Vercel's own PREVIEW
+# git-builds), so this is the SOLE preview deployer.
+#
+# NO silent fallback: the resolver's verdict is authoritative. If this branch changed the
+# aligner and its sha-tagged preview revision isn't live, the deploy FAILS and opens an
+# incident — a preview must never quietly point at the prod aligner (that masks a broken
+# aligner build and you test the wrong code thinking it's right).
+
+on:
+  push:
+    branches-ignore: [main]
+
+concurrency:
+  group: preview-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Resolve aligner + deploy preview
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write # to open an incident if the aligner preview is missing
+    env:
+      REGION: us-central1
+      PROJECT: reader-app-496702
+      SERVICE: aligner
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the resolver walks history (last aligner commit + merge-base)
+      - name: Fetch main (the resolver compares this lineage against it)
+        run: git fetch --no-tags origin main:refs/remotes/origin/main
+
+      - uses: google-github-actions/auth@v2
+        with:
+          credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }}
+      - uses: google-github-actions/setup-gcloud@v2
+
+      - name: Resolve the aligner URL from git lineage
+        id: aligner
+        env:
+          MAIN_REF: origin/main
+        run: |
+          set -euo pipefail
+          PROD_URL="$(gcloud run services describe "${SERVICE}" --region "${REGION}" \
+            --project "${PROJECT}" --format='value(status.url)')"
+          export ALIGNER_PROD_URL="${PROD_URL}"
+          URL="$(node scripts/resolve-aligner-url.mjs)"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "prod_url=$PROD_URL" >> "$GITHUB_OUTPUT"
+          echo "Resolved ALIGNER_URL=$URL"
+
+      - name: Require the aligner preview revision (no silent fallback)
+        if: steps.aligner.outputs.url != steps.aligner.outputs.prod_url
+        env:
+          URL: ${{ steps.aligner.outputs.url }}
+        run: |
+          set -euo pipefail
+          # This branch changed the aligner → the resolver picked its sha-tagged revision.
+          # Wait for the aligner build (aligner.yml, runs separately) to publish that tag,
+          # then REQUIRE it. If it never appears, fail — don't deploy a preview wired to a
+          # revision that isn't there, and don't fall back to prod.
+          TAG="$(printf '%s' "$URL" | sed -E 's#^https?://([^.]*)---.*#\1#')"
+          echo "Branch changed the aligner → requires preview revision tag '$TAG'."
+          for i in $(seq 1 60); do
+            if gcloud run services describe "${SERVICE}" --region "${REGION}" --project "${PROJECT}" \
+                 --format=json | jq -e --arg t "$TAG" '.status.traffic[] | select(.tag==$t)' >/dev/null; then
+              echo "Aligner preview tag '$TAG' is live."; exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Aligner preview revision '$TAG' never went live (aligner build failed, never ran, or this is an unbuilt infra-only change). Blocking the preview deploy."
+          exit 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Build + deploy preview (Vercel), injecting the resolved ALIGNER_URL
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+          ALIGNER_URL: ${{ steps.aligner.outputs.url }}
+        run: |
+          set -euo pipefail
+          # --prebuilt uploads the locally-built output, bypassing Vercel's remote build
+          # (and its ignore_command). The resolved ALIGNER_URL is set as a per-deployment
+          # runtime override (-e) so this exact preview talks to the right aligner.
+          npx vercel pull --yes --environment=preview --token "$VERCEL_TOKEN"
+          npx vercel build --token "$VERCEL_TOKEN"
+          # --meta githubCommitRef → Vercel auto-assigns the stable branch alias
+          # (reader-app-git-<slug-truncated>-<hash>); we don't construct it ourselves
+          # (Vercel truncates+hashes long branch slugs to fit the 63-char host label).
+          DEPLOY_URL="$(npx vercel deploy --prebuilt --token "$VERCEL_TOKEN" \
+            --meta githubCommitRef="${GITHUB_REF_NAME}" \
+            --meta githubCommitSha="${GITHUB_SHA}" \
+            -e "ALIGNER_URL=${ALIGNER_URL}")"
+          echo "Preview: $DEPLOY_URL  (ALIGNER_URL=$ALIGNER_URL)"
+          # Surface the Vercel-managed branch alias for convenience — NON-FATAL (the deploy
+          # already succeeded; the alias is a UX nicety, not a correctness gate).
+          ALIAS="$(npx vercel inspect "$DEPLOY_URL" --token "$VERCEL_TOKEN" 2>/dev/null \
+            | grep -oE 'reader-app-git-[a-z0-9-]+\.vercel\.app' | head -1 || true)"
+          if [ -n "$ALIAS" ]; then echo "Branch alias: https://$ALIAS"; else echo "::notice::Vercel assigns the branch alias from the commit-ref meta"; fi
+
+      - name: Open an incident if the preview deploy failed
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const sha = context.sha.slice(0, 8);
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            const title = `Preview deploy failed on ${context.ref} (${sha})`;
+            const body = [
+              `Preview deploy failed for \`${context.ref}\` @ \`${sha}\`.`,
+              ``,
+              `Most likely the branch changed the aligner but its sha-tagged preview revision`,
+              `never went live (aligner build failed / didn't run / unbuilt infra-only change).`,
+              `The preview was **blocked** rather than silently wired to the prod aligner.`,
+              ``,
+              `Run: ${run}`,
+            ].join('\n');
+            await github.rest.issues.create({
+              owner: context.repo.owner, repo: context.repo.repo,
+              title, body, labels: ['incident', 'preview-deploy'],
+            });

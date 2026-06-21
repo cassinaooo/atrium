@@ -32,38 +32,23 @@ jobs:
         with:
           credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }}
       - uses: google-github-actions/setup-gcloud@v2
-      - name: Retire pr<N> tag + its revision
-        run: |
-          TAG="pr${{ github.event.pull_request.number }}"
-          echo "Retiring tag: ${TAG}"
-          # Which revision does the tag point at (if any)?
-          REV="$(gcloud run services describe "${SERVICE}" --region "${REGION}" --project "${PROJECT}" \
-            --format=json | jq -r --arg t "${TAG}" '.status.traffic[]? | select(.tag==$t) | .revisionName' | head -1)"
-          # Remove the tag (frees the URL); harmless if it's already gone.
-          gcloud run services update-traffic "${SERVICE}" --region "${REGION}" --project "${PROJECT}" \
-            --remove-tags "${TAG}" --quiet || true
-          # Delete the now-untagged, no-traffic revision.
-          if [ -n "${REV}" ] && [ "${REV}" != "null" ]; then
-            echo "Deleting revision: ${REV}"
-            gcloud run revisions delete "${REV}" --region "${REGION}" --project "${PROJECT}" --quiet || true
-          else
-            echo "No revision found for tag ${TAG} (nothing to delete)."
-          fi
-      - name: Remove the branch-scoped Vercel ALIGNER_URL
+      - name: Retire this branch's sha-tagged aligner preview revisions
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          BRANCH: ${{ github.head_ref }}
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
-          # Drop the branch-scoped ALIGNER_URL that deploy-tagged set, so the branch
-          # stops overriding the live aligner. Best-effort; harmless if absent.
-          ID="$(curl -fsS "https://api.vercel.com/v9/projects/${VERCEL_PROJECT_ID}/env?teamId=${VERCEL_ORG_ID}" \
-            -H "Authorization: Bearer ${VERCEL_TOKEN}" \
-            | jq -r --arg b "${BRANCH}" '.envs[] | select(.key=="ALIGNER_URL" and .gitBranch==$b) | .id' | head -1)"
-          if [ -n "${ID}" ] && [ "${ID}" != "null" ]; then
-            curl -fsS -X DELETE "https://api.vercel.com/v9/projects/${VERCEL_PROJECT_ID}/env/${ID}?teamId=${VERCEL_ORG_ID}" \
-              -H "Authorization: Bearer ${VERCEL_TOKEN}" >/dev/null && echo "removed branch-scoped ALIGNER_URL for '${BRANCH}'"
-          else
-            echo "No branch-scoped ALIGNER_URL for '${BRANCH}' (nothing to remove)."
-          fi
+          # deploy-tagged now tags each aligner-preview revision `sha-<short12>` of the
+          # last aligner-touching commit. A branch can have several across its commits, so
+          # walk the PR's commits and retire each one's tag + no-traffic revision (a commit
+          # that didn't touch the aligner simply has no tag → the remove is a harmless no-op).
+          for C in $(gh api "repos/${{ github.repository }}/pulls/${PR}/commits" --paginate --jq '.[].sha'); do
+            TAG="sha-${C:0:12}"
+            REV="$(gcloud run services describe "${SERVICE}" --region "${REGION}" --project "${PROJECT}" \
+              --format=json | jq -r --arg t "${TAG}" '.status.traffic[]? | select(.tag==$t) | .revisionName' | head -1)"
+            gcloud run services update-traffic "${SERVICE}" --region "${REGION}" --project "${PROJECT}" \
+              --remove-tags "${TAG}" --quiet 2>/dev/null || true
+            if [ -n "${REV}" ] && [ "${REV}" != "null" ]; then
+              echo "Deleting ${TAG} → ${REV}"
+              gcloud run revisions delete "${REV}" --region "${REGION}" --project "${PROJECT}" --quiet || true
+            fi
+          done
