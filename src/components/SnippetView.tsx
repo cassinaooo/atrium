@@ -20,6 +20,7 @@ import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 import { alignedWeights, sentenceStartCertain } from "@/lib/alignment-weights";
 import { refiningSentenceKeys } from "@/lib/refining";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
+import { paragraphSettled } from "@/lib/reading-settle";
 import { seekTargetSeconds, sentenceSnapSeconds } from "@/lib/sentence-seek";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
@@ -224,7 +225,11 @@ export default function SnippetView({
     if (pendingSeek) set.add(pendingSeek.seg);
     return [...set].filter((s) => s >= 0 && s < segments.length);
   }, [activeSegment, pendingSeek, segments.length]);
-  const alignments = useAlignment({ snippetId: snippet.id, segments: alignWarm, enabled: alignmentEnabled });
+  const { alignments, ready: alignReady, exhausted: alignExhausted } = useAlignment({
+    snippetId: snippet.id,
+    segments: alignWarm,
+    enabled: alignmentEnabled,
+  });
   const weightsBySegment = useMemo(
     () =>
       segments.map((s, i) => {
@@ -347,6 +352,16 @@ export default function SnippetView({
     setSeekUi({ rendering: pendingSeek != null });
   }, [pendingSeek, setSeekUi]);
 
+  // Has the ACTIVE paragraph SETTLED? — its real forced-alignment landed (or the poll
+  // gave up, or alignment is off). Until then we must NOT paint the char-estimate
+  // scrubber markers / clip time only to shift them when alignment arrives (#128). The
+  // sentence highlight is deliberately NOT gated by this (owner's signed-off scope:
+  // scrubber markers + time only); it keeps riding the estimate via useSpokenScroll.
+  const activeSettled = useMemo(
+    () => paragraphSettled(activeSegment, { enabled: alignmentEnabled, ready: alignReady, exhausted: alignExhausted }),
+    [activeSegment, alignmentEnabled, alignReady, alignExhausted]
+  );
+
   // Publish the CURRENT clip's sentence-start times so the MiniPlayer can snap the
   // drag to sentence boundaries (chapter stops). Recompute when the playing
   // paragraph, its trustworthy duration, or its sentence weights change.
@@ -357,9 +372,36 @@ export default function SnippetView({
         : [],
     [activeSegment, weightsBySegment, state.duration]
   );
+  // Withhold the markers (publish no snaps) until the paragraph settles; once settled,
+  // publish the real snaps and flag the player so it reveals markers + the real time.
   useEffect(() => {
-    setSeekUi({ snaps: activeSnaps });
-  }, [activeSnaps, setSeekUi]);
+    setSeekUi({ snaps: activeSettled ? activeSnaps : [], settled: activeSettled });
+  }, [activeSnaps, activeSettled, setSeekUi]);
+
+  // #128 telemetry — the withhold→reveal is otherwise invisible (pure UI state). Log
+  // `scrub.settle` ONCE per active paragraph when it settles: `withheld_ms` = how long
+  // the user saw the withheld scrubber (markers hidden + "--:--" + seeker disabled),
+  // `source` = ready (canonical alignment landed) vs exhausted (poll gave up / unusable
+  // → revealed the estimate). Alignment-only: estimate mode is always settled (no
+  // withhold), so there's nothing to report. Mirrors align.applied's once-per-seg shape.
+  const settleSince = useRef<Map<number, number>>(new Map());
+  const settleReported = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    const seg = activeSegment;
+    if (seg == null || !alignmentEnabled) return;
+    if (settleReported.current.has(seg)) return;
+    // Stamp when this paragraph became active (≈ when the user first faces its
+    // scrubber); an instant cache-hit settle stamps + settles the same tick → ~0ms.
+    if (!settleSince.current.has(seg)) settleSince.current.set(seg, performance.now());
+    if (!activeSettled) return; // still withheld — wait for the reveal
+    const since = settleSince.current.get(seg) ?? performance.now();
+    settleReported.current.add(seg);
+    trackEvent("scrub.settle", {
+      seg,
+      withheld_ms: Math.round(performance.now() - since),
+      source: alignReady.has(seg) ? "ready" : "exhausted",
+    });
+  }, [activeSegment, activeSettled, alignmentEnabled, alignReady]);
 
   // Log the highlight track (queryable + local), so a "previous sentence lit up
   // for a beat after I tapped" is visible after the fact — `src=override` is what
