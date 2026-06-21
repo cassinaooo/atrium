@@ -2,10 +2,11 @@ import { describe, it, expect } from "vitest";
 import { refiningSentenceKeys } from "@/lib/refining";
 
 // A sentence is "refining" when the client has REQUESTED render+alignment for it
-// and is still waiting on EITHER — i.e. requested ∧ ¬(rendered ∧ startCertain). It
-// stabilizes once it is fully rendered AND has a certain aligned start. This is a
-// pure function of the sentence's own refinement state — NOT its scroll/screen
-// position — so it drives a per-span breathing class independent of the highlight.
+// and is still waiting on EITHER — i.e. requested ∧ ¬(rendered ∧ resolved). It stops
+// pulsing once it is fully rendered AND its start is RESOLVED (trust ≥ derived — a real
+// partial/derived start, not the char estimate). This is a pure function of the
+// sentence's own refinement state — NOT its scroll/screen position — so it drives a
+// per-span breathing class independent of the highlight.
 describe("refiningSentenceKeys", () => {
   const counts = [3, 2, 4]; // 3 segments with 3/2/4 sentences
 
@@ -14,7 +15,7 @@ describe("refiningSentenceKeys", () => {
       requested: [1],
       rendered: true,
       counts,
-      isCertain: () => false,
+      isResolved: () => false,
     });
     expect(keys).toEqual(new Set(["1:0", "1:1"]));
   });
@@ -24,7 +25,7 @@ describe("refiningSentenceKeys", () => {
       requested: [0],
       rendered: true,
       counts,
-      isCertain: () => true,
+      isResolved: () => true,
     });
     expect(keys.size).toBe(0);
   });
@@ -34,7 +35,7 @@ describe("refiningSentenceKeys", () => {
       requested: [2],
       rendered: true,
       counts,
-      isCertain: (_seg, i) => i < 2, // sentences 0,1 certain; 2,3 still pending
+      isResolved: (_seg, i) => i < 2, // sentences 0,1 certain; 2,3 still pending
     });
     expect(keys).toEqual(new Set(["2:2", "2:3"]));
   });
@@ -44,7 +45,7 @@ describe("refiningSentenceKeys", () => {
       requested: [0],
       rendered: false, // spans not in the DOM yet (pending render)
       counts,
-      isCertain: () => true,
+      isResolved: () => true,
     });
     expect(keys).toEqual(new Set(["0:0", "0:1", "0:2"]));
   });
@@ -55,7 +56,7 @@ describe("refiningSentenceKeys", () => {
       requested: [1],
       rendered: true,
       counts,
-      isCertain: () => false,
+      isResolved: () => false,
     });
     for (const k of keys) expect(k.startsWith("1:")).toBe(true);
   });
@@ -65,7 +66,7 @@ describe("refiningSentenceKeys", () => {
       requested: [0, 2],
       rendered: true,
       counts,
-      isCertain: (seg) => seg === 0, // seg 0 aligned, seg 2 not
+      isResolved: (seg) => seg === 0, // seg 0 aligned, seg 2 not
     });
     expect(keys).toEqual(new Set(["2:0", "2:1", "2:2", "2:3"]));
   });
@@ -75,7 +76,7 @@ describe("refiningSentenceKeys", () => {
       requested: [-1, 5],
       rendered: true,
       counts,
-      isCertain: () => false,
+      isResolved: () => false,
     });
     expect(keys.size).toBe(0);
   });
