@@ -53,6 +53,30 @@ export function nearestSnap(snaps: number[], seconds: number): number {
   return i < 0 ? seconds : snaps[i];
 }
 
+// Snap with an ASYMMETRIC first interval (owner spec). Each marker owns the half-gap to
+// each neighbour (50/50) EXCEPT the seg0↔seg1 interval, where seg0 owns `firstGapBias`
+// of the gap (0.75 = 75/25 favouring the clip start) so a tap just past the start still
+// lands on sentence 0. `firstGapBias = 0.5` reproduces `nearestSnapIndex` exactly. Pure;
+// ties go to the lower index (stable). The scrubber (MiniPlayer) passes 0.75.
+export function snapIndexBiased(snaps: number[], seconds: number, firstGapBias = 0.5): number {
+  const n = snaps.length;
+  if (n === 0) return -1;
+  if (n === 1) return 0;
+  // Ownership boundary between marker i and i+1: midpoint, biased for the first gap.
+  for (let i = 0; i < n - 1; i++) {
+    const bias = i === 0 ? firstGapBias : 0.5;
+    const boundary = snaps[i] + bias * (snaps[i + 1] - snaps[i]);
+    if (seconds <= boundary) return i; // ≤ → ties resolve to the lower index
+  }
+  return n - 1;
+}
+
+// The snap point (s) using `snapIndexBiased`; returns `seconds` unchanged when empty.
+export function nearestSnapBiased(snaps: number[], seconds: number, firstGapBias = 0.5): number {
+  const i = snapIndexBiased(snaps, seconds, firstGapBias);
+  return i < 0 ? seconds : snaps[i];
+}
+
 // Deciding WHEN a deferred (cross-paragraph / cold-stream) seek is safe to land.
 //
 // On a cold cache-miss stream the per-clip duration is NOT final: the engine

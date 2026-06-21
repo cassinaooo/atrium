@@ -4,6 +4,8 @@ import {
   sentenceSnapSeconds,
   nearestSnap,
   nearestSnapIndex,
+  snapIndexBiased,
+  nearestSnapBiased,
   evalSeekResolve,
   INITIAL_SEEK_RESOLVE,
   type SeekResolveState,
@@ -70,6 +72,39 @@ describe("nearestSnap / nearestSnapIndex", () => {
   it("no snaps → passthrough / -1", () => {
     expect(nearestSnap([], 42)).toBe(42);
     expect(nearestSnapIndex([], 42)).toBe(-1);
+  });
+});
+
+describe("snapIndexBiased / nearestSnapBiased (asymmetric first interval)", () => {
+  const snaps = [0, 40, 60, 80];
+
+  it("default bias 0.5 reproduces nearestSnapIndex (incl. lower-index tie)", () => {
+    for (const x of [-5, 0, 19.9, 20, 30, 49.9, 50, 70, 999]) {
+      expect(snapIndexBiased(snaps, x)).toBe(nearestSnapIndex(snaps, x));
+    }
+  });
+
+  it("first interval 75/25 favours seg0: the seg0↔seg1 boundary moves to 75% of the gap", () => {
+    // gap [0,40], 0.75 → boundary at 30. ≤30 snaps to 0, >30 snaps to 1.
+    expect(snapIndexBiased(snaps, 25, 0.75)).toBe(0);
+    expect(snapIndexBiased(snaps, 30, 0.75)).toBe(0); // on the boundary → lower index
+    expect(snapIndexBiased(snaps, 31, 0.75)).toBe(1);
+    // 25 would snap to seg1 under the symmetric rule (midpoint 20) — the bias keeps it on seg0.
+    expect(nearestSnapIndex(snaps, 25)).toBe(1);
+    expect(snapIndexBiased(snaps, 25, 0.75)).toBe(0);
+  });
+
+  it("interior boundaries stay 50/50 under the first-interval bias", () => {
+    // boundary between 40 and 60 is the midpoint 50 regardless of firstGapBias.
+    expect(snapIndexBiased(snaps, 49.9, 0.75)).toBe(1);
+    expect(snapIndexBiased(snaps, 51, 0.75)).toBe(2);
+  });
+
+  it("nearestSnapBiased returns the snapped seconds; empty/single handled", () => {
+    expect(nearestSnapBiased(snaps, 25, 0.75)).toBe(0);
+    expect(nearestSnapBiased([], 42, 0.75)).toBe(42);
+    expect(snapIndexBiased([10], 999)).toBe(0);
+    expect(snapIndexBiased([], 1)).toBe(-1);
   });
 });
 
