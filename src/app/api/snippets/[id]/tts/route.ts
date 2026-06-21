@@ -3,10 +3,9 @@ import { auth } from "@/auth";
 import { getSnippet } from "@/lib/snippets-db";
 import { streamSpeechFmp4, synthesizeSpeech, DEFAULT_VOICE, TTS_MODEL, type StreamMarks } from "@/lib/tts";
 import { audioCacheKey, getCachedAudio, putCachedAudio, spokenTextForSnippet } from "@/lib/audio-cache";
-import { readingMarkdown } from "@/lib/reading-markdown";
 import { bufferedAudioResponse, wantsBufferedAudio, streamAudioHeaders } from "@/lib/tts-http";
 import { TTS_SAMPLE_RATE } from "@/lib/fmp4";
-import { planReading } from "@/lib/plan-reading";
+import { renderClip } from "@/lib/render-clip";
 import { requestAlign, startAlignStream, prewarmAligner } from "@/lib/aligner-client";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
 import { logger } from "@/lib/logger";
@@ -47,19 +46,22 @@ export const GET = withLogging(async (req, ctx) => {
   // segmenter is shared with the view page so its ?v= cache token matches this
   // key — both segment the ACTIVELY-READ markdown (refined when present, see
   // reading-markdown.ts). Otherwise speak the whole snippet (override-aware).
+  // ?seg=N → speak paragraph N via renderClip (the single identity source shared with
+  // the /align route + marker stream); otherwise speak the whole snippet.
   const segParam = new URL(req.url).searchParams.get("seg");
   let text: string;
   let segIndex: number | null = null;
   let segOffsets: number[] = [];
+  let segClipKey: string | null = null;
   if (segParam !== null) {
-    const i = Number(segParam);
-    const segments = planReading(readingMarkdown(snippet));
-    if (!Number.isInteger(i) || i < 0 || i >= segments.length) {
+    const clip = renderClip(snippet, Number(segParam));
+    if (!clip) {
       return NextResponse.json({ error: "No such segment" }, { status: 400 });
     }
-    text = segments[i].spoken;
-    segOffsets = segments[i].offsets;
-    segIndex = i;
+    text = clip.spoken;
+    segOffsets = clip.offsets;
+    segIndex = clip.seg;
+    segClipKey = clip.clipKey;
   } else {
     text = spokenTextForSnippet(snippet);
   }
@@ -70,7 +72,8 @@ export const GET = withLogging(async (req, ctx) => {
   const tText = performance.now();
 
   try {
-    const key = audioCacheKey(text, DEFAULT_VOICE, TTS_MODEL);
+    // Per-seg: the clipKey renderClip already derived. Whole-snippet: derive it here.
+    const key = segClipKey ?? audioCacheKey(text, DEFAULT_VOICE, TTS_MODEL);
 
     // Eager-warm forced alignment for this paragraph: once the audio exists, fire
     // a non-blocking align request so a cold synth warms alignment too (spec §3e)
