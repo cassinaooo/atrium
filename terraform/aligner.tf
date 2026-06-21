@@ -90,17 +90,31 @@ resource "google_cloud_run_v2_service" "aligner" {
   ingress             = "INGRESS_TRAFFIC_ALL" # IAM still required to invoke
 
   template {
-    service_account                  = var.aligner_runtime_service_account
-    timeout                          = "300s"
-    max_instance_request_concurrency = 1 # the forward pass is CPU-heavy; one job/instance
+    service_account = var.aligner_runtime_service_account
+    timeout         = "300s"
+    # A session START fires several alignments AT ONCE (the warm-ahead window + each
+    # paragraph's cold-tee POST /align/stream). At concurrency=1 that burst (~5 wide,
+    # measured) needed ~5 instances, so instances 2..N cold-booted (~20s torch+model
+    # load) and the request routed to one waited — the "one slow paragraph" cold-start
+    # (#131). At 4 the single WARM instance (min below) absorbs the whole burst, so
+    # cold-boots drop ~4 → 0-1 with NO extra idle cost. The forward pass is CPU-heavy,
+    # so this only works WITH the ALIGNER_THREADS cap below: a 4-core benchmark
+    # (== this 4 vCPU instance) showed conc=4 UNcapped (4 threads/align = 16/4)
+    # thrashes to rtf 1.6x AND drops aggregate throughput below baseline, while
+    # conc=4 + ALIGNER_THREADS=2 holds rtf ~2x per align (still ahead of the 1x
+    # playhead) at full agg throughput. Memory is fine: the streaming path emits in
+    # ~5s windows (tiny attention), not a full-clip pass, so 4 concurrent stays well
+    # under 4 GiB.
+    max_instance_request_concurrency = 4
 
     scaling {
-      # Phase 2 (streaming): keep ONE instance warm so a cold mid-paragraph play lands
-      # real timestamps on the FIRST play — a scale-to-zero cold start (container boot +
-      # ~360 MB model load) would blow the streaming deadline, dropping that paragraph to
-      # the estimate + batch backstop. ~R$270/mo (4 vCPU + 4 GiB idle @ Cloud Run rates);
-      # the model stays resident in RAM between requests. Batch-only deployments can set
-      # this back to 0 (bursty + cached); streaming needs the warm hold.
+      # Keep ONE instance warm so a cold mid-paragraph play lands real timestamps on the
+      # FIRST play — a scale-to-zero cold start (container boot + ~360 MB model load)
+      # would blow the streaming deadline, dropping that paragraph to the estimate +
+      # batch backstop. ~R$270/mo (4 vCPU + 4 GiB idle); the model stays resident between
+      # requests. With concurrency=4 above, this one warm instance also covers the
+      # session-start burst, so min stays 1 (cheapest); raise it only if a wider burst
+      # than 4 still cold-boots. Batch-only deployments can set this back to 0.
       min_instance_count = 1
       max_instance_count = 5
     }
@@ -117,8 +131,13 @@ resource "google_cloud_run_v2_service" "aligner" {
       }
 
       env {
+        # torch intra-op threads PER inference. Must pair with concurrency above: at
+        # concurrency=4 on 4 vCPU, "4" would oversubscribe (16 threads/4 cores → thrash).
+        # "2" gives concurrent aligns 2 threads each (8/4, measured no penalty: rtf ~2x at
+        # a 4-wide burst) while a LOW-traffic single align still gets 2 cores (~2x the
+        # rtf of a "1" cap) — the common case. model.py reads this into torch.set_num_threads.
         name  = "ALIGNER_THREADS"
-        value = "4"
+        value = "2"
       }
       env {
         name  = "SUPABASE_URL"
