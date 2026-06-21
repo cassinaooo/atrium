@@ -1,10 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getSnippet } from "@/lib/snippets-db";
-import { DEFAULT_VOICE, TTS_MODEL } from "@/lib/tts-config";
-import { audioCacheKey } from "@/lib/audio-cache";
-import { readingMarkdown } from "@/lib/reading-markdown";
-import { planReading } from "@/lib/plan-reading";
+import { renderClip } from "@/lib/render-clip";
 import { getStoredAlignment } from "@/lib/alignment";
 import { requestAlign } from "@/lib/aligner-client";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
@@ -35,15 +32,15 @@ export const GET = withLogging(async (req, ctx) => {
 
   const segParam = new URL(req.url).searchParams.get("seg");
   const seg = Number(segParam);
-  // Alignment is per-segment only (spec §5); a segment index is required.
-  const segments = planReading(readingMarkdown(snippet));
-  if (segParam === null || !Number.isInteger(seg) || seg < 0 || seg >= segments.length) {
+  // Alignment is per-segment only (spec §5); a segment index is required. renderClip
+  // is the single identity source (same spoken/offsets/keys the /tts route + marker
+  // stream use), returning null for an out-of-range seg.
+  const clip = segParam === null ? null : renderClip(snippet, seg);
+  if (!clip) {
     return NextResponse.json({ error: "No such segment" }, { status: 400 });
   }
 
-  const speechText = segments[seg].spoken;
-  const offsets = segments[seg].offsets;
-  const key = audioCacheKey(speechText, DEFAULT_VOICE, TTS_MODEL);
+  const { spoken: speechText, offsets, clipKey: key } = clip;
 
   // Serve a stored alignment whether or not the flag is on (it's correct + free).
   // Keyed on the CURRENT sentence partition (offsets) too, so a re-chunk misses the
