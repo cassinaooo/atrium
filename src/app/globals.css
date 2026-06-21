@@ -905,14 +905,14 @@ textarea.field {
 @keyframes ssh-breathe {
   0%,
   100% {
-    opacity: 0.6;
+    opacity: 0.5;
   }
   50% {
     opacity: 0.2;
   }
 }
 .ssh-sentence[data-refining="true"] {
-  animation: ssh-breathe 1.4s ease-in-out infinite;
+  animation: ssh-breathe 1.8s ease-in-out infinite;
 }
 /* Single atomic fill — no separate box-shadow ring (the padding/margin above
    already extends the wash slightly past the glyphs). A decoupled ring would
