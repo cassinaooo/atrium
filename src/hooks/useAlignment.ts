@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
-import { createBrowserClient } from "@/lib/supabase";
 import { trackEvent, breadcrumb, captureError } from "@/lib/telemetry";
 import { ALIGNER_VERSION, type Alignment, type AlignedSentence } from "@/lib/alignment";
 
@@ -16,6 +15,21 @@ interface AlignmentReadyRow {
   aligner_version?: number;
   sentences?: { i: number; start: number | null; end: number | null }[];
 }
+
+// One NDJSON line from the marker stream (/api/snippets/[id]/clip/markers). A `partial`
+// carries the cumulative finalized prefix (consumed via `partialAlignment`, so it's shaped
+// like an AlignmentReadyRow); `canonical` carries the full object; `timeout` signals the
+// server's bounded window elapsed (reopen if still unsettled).
+type MarkerStreamEvent =
+  | {
+      type: "partial";
+      seg: number;
+      sentences: { i: number; start: number | null; end: number | null }[];
+      audio_sec: number;
+      aligner_version: number;
+    }
+  | { type: "canonical"; seg: number; alignment: Alignment }
+  | { type: "timeout"; seg: number };
 
 // Build a partial Alignment from a streaming row so the EXISTING alignment-weights path
 // consumes it unchanged: its null-start trust boundary uses real times for the finalized
@@ -97,11 +111,18 @@ export function pollDelayMs(attempt: number, streaming: boolean): number | null 
 export function useAlignment({
   snippetId,
   segments,
+  streamSegments,
   enabled,
 }: {
   snippetId: string;
-  /** Segments to keep aligned (active + warm-ahead + pending-seek target), deduped. */
+  /** Segments to keep aligned (active + warm-ahead + pending-seek target), deduped.
+   *  These get the bounded /align POLL (enqueue on a miss + the ready/exhausted settle). */
   segments: number[];
+  /** Segments to also open a live MARKER STREAM for (active + pending-seek ONLY — the
+   *  paragraphs the reader is engaged with). The stream delivers progressive partials +
+   *  the canonical object fast; warm-ahead segments rely on the poll alone (no held
+   *  connection per prefetch). Subset of `segments`. */
+  streamSegments: number[];
   enabled: boolean;
 }): {
   alignments: Record<number, Alignment>;
@@ -197,105 +218,106 @@ export function useAlignment({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, segKey, requestSeg]);
 
-  // Realtime nudge + STREAMING deltas (best-effort). The app uses NextAuth, so the
-  // browser's anon connection can't pass the owner-scoped RLS on alignment_ready —
-  // we authorize the Realtime socket with a minted Supabase JWT (carrying google_id)
-  // first, so the incremental per-sentence rows actually arrive. If no token (secret
-  // absent / not bootstrapped), we still subscribe but it stays inert — the bounded
-  // poll above remains the reliable delivery floor.
+  // Live MARKER STREAM (best-effort, primary delivery; replaces the old Supabase Realtime
+  // socket). For each engaged segment (active + pending-seek) we open a same-origin
+  // streaming fetch to /api/snippets/[id]/clip/markers?seg=N (NDJSON over octet-stream;
+  // cookie auth, so no JWT mint / RLS dance — and it works on previews where the sensitive
+  // NEXT_PUBLIC_SUPABASE_* aren't inlined). It relays:
+  //   { type:"partial", … }   → apply the finalized prefix in place (like a Realtime delta)
+  //                             and flip `streaming` so the poll backs off (no pile-up);
+  //   { type:"canonical", … } → the final object; apply it + mark ready, stop the stream;
+  //   { type:"timeout" }      → the server's bounded window elapsed; reopen (bounded) if we
+  //                             still don't hold the canonical.
+  // The bounded /align POLL above stays the floor (enqueue on a miss + the exhausted
+  // settle); the stream just makes delivery fast + progressive. Aborted on cleanup; a
+  // client abort never touches a cache write (the endpoint is pure-read).
+  const streamKey = streamSegments.join(",");
   useEffect(() => {
     if (!enabled) return;
-    let unsub: (() => void) | undefined;
+    const MAX_REOPENS = 4; // ~4 server windows (~100s) — outlasts a cold align; poll floor backstops
+    const controllers = new Set<AbortController>();
     let cancelled = false;
-    void (async () => {
-      try {
-        const supabase = createBrowserClient();
-        // Authorize the socket + REPORT the outcome, so a silent realtime-auth failure
-        // (no token / mint disabled / bad secret) is visible instead of degrading
-        // invisibly to the poll. `authed` distinguishes "we set a user token" from
-        // "anon connection" (which can't pass the owner RLS).
-        let authed = false;
+
+    const openStream = (seg: number, reopen: number): void => {
+      if (cancelled || got.current.has(seg)) return;
+      const ctrl = new AbortController();
+      controllers.add(ctrl);
+      trackEvent("align.stream_status", { seg, status: "open", reopen });
+      void (async () => {
         try {
-          const res = await apiFetch("/api/realtime/token");
-          if (res.status === 200) {
-            const { token } = (await res.json()) as { token?: string };
-            if (token) {
-              await supabase.realtime.setAuth(token);
-              authed = true;
-              trackEvent("align.realtime_token", { ok: true, status: 200 });
-            } else {
-              trackEvent("align.realtime_token", { ok: false, status: 200, reason: "empty" });
-            }
-          } else {
-            // 204 = no JWT secret configured (realtime stays poll-only by design).
-            trackEvent("align.realtime_token", { ok: false, status: res.status, reason: "no_token" });
-          }
-        } catch (err) {
-          trackEvent("align.realtime_token", { ok: false, reason: "fetch_failed" });
-          captureError(err, { context: "realtime.token" });
-        }
-        if (cancelled) return;
-        const channel = supabase
-          .channel(`alignment:${snippetId}`)
-          .on(
-            "postgres_changes",
-            { event: "INSERT", schema: "public", table: "alignment_ready", filter: `snippet_id=eq.${snippetId}` },
-            (payload: { new: AlignmentReadyRow }) => {
-              const row = payload.new;
-              const seg = row?.seg;
-              if (typeof seg !== "number") return;
-              // Incremental streaming upgrade: apply the finalized sentences in place, no
-              // refetch — but stop once we already hold the canonical object (got), so a
-              // late partial can't clobber the exact times.
-              if (row.done === false && row.sentences && !got.current.has(seg)) {
-                // Realtime is delivering for this seg — demote its poll to the floor so
-                // we stop re-enqueuing /align underneath a healthy stream.
-                streaming.current.add(seg);
-                const partial = partialAlignment(row);
+          const res = await apiFetch(`/api/snippets/${snippetIdRef.current}/clip/markers?seg=${seg}`, {
+            signal: ctrl.signal,
+          });
+          if (!res.ok || !res.body) return;
+          const reader = res.body.getReader();
+          const dec = new TextDecoder();
+          let buf = "";
+          let timedOut = false;
+          for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            buf += dec.decode(value, { stream: true });
+            let nl: number;
+            while ((nl = buf.indexOf("\n")) >= 0) {
+              const line = buf.slice(0, nl).trim();
+              buf = buf.slice(nl + 1);
+              if (!line) continue;
+              let evt: MarkerStreamEvent;
+              try {
+                evt = JSON.parse(line) as MarkerStreamEvent;
+              } catch {
+                continue; // ignore a partial/garbage line
+              }
+              if (evt.type === "partial" && !got.current.has(seg)) {
+                streaming.current.add(seg); // stream is delivering → poll backs off
+                const partial = partialAlignment(evt);
                 if (partial) {
                   trackEvent("align.stream_partial", {
                     seg,
-                    finalized: row.sentences.filter((s) => s.start != null).length,
-                    total: row.sentences.length,
+                    finalized: evt.sentences.filter((s) => s.start != null).length,
+                    total: evt.sentences.length,
                   });
                   setAlignments((m) => ({ ...m, [seg]: partial }));
                 }
-                return;
+              } else if (evt.type === "canonical") {
+                got.current.add(seg);
+                setReady((s) => (s.has(seg) ? s : new Set(s).add(seg)));
+                setExhausted((s) => (s.has(seg) ? new Set([...s].filter((x) => x !== seg)) : s));
+                setAlignments((m) => ({ ...m, [seg]: evt.alignment }));
+                trackEvent("align.stream_canonical", { seg, n_sentences: evt.alignment.sentences.length });
+              } else if (evt.type === "timeout") {
+                timedOut = true;
               }
-              // Done / plain nudge → refetch the canonical object (Phase-1 path).
-              trackEvent("align.realtime", { seg });
-              got.current.delete(seg);
-              requestSeg(seg);
             }
-          )
-          // The subscribe STATUS is the smoking gun for realtime auth: SUBSCRIBED =
-          // the channel (and its RLS) accepted our token and rows will flow;
-          // CHANNEL_ERROR/TIMED_OUT = the token was rejected (wrong secret / wrong
-          // claims / legacy-HS256 not honored) — the previous code swallowed this, so
-          // realtime failed invisibly and we fell back to the poll with no signal.
-          .subscribe((status, err) => {
-            breadcrumb("alignment", "realtime_status", { status, authed });
-            if (status === "SUBSCRIBED") {
-              trackEvent("align.realtime_status", { status, authed, ok: true });
-            } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-              trackEvent("align.realtime_status", {
-                status,
-                authed,
-                ok: false,
-                error: err?.message ?? null,
-              });
-            }
-          });
-        unsub = () => void supabase.removeChannel(channel);
-      } catch (err) {
-        trackEvent("align.realtime_status", { status: "EXCEPTION", ok: false, error: err instanceof Error ? err.message : String(err) });
-      }
-    })();
+          }
+          // Stream closed. If we still don't hold the canonical, reopen (bounded) — the
+          // align may still be landing; the poll floor independently backstops.
+          if (!cancelled && !got.current.has(seg) && reopen < MAX_REOPENS) {
+            trackEvent("align.stream_status", { seg, status: timedOut ? "timeout" : "closed", reopen });
+            openStream(seg, reopen + 1);
+          }
+        } catch (err) {
+          if (cancelled || (err instanceof DOMException && err.name === "AbortError")) return;
+          trackEvent("align.stream_status", { seg, status: "error", reopen });
+          captureError(err, { context: "alignment.stream", seg });
+          // Network blip → one bounded reopen; otherwise lean on the poll floor.
+          if (!got.current.has(seg) && reopen < MAX_REOPENS) openStream(seg, reopen + 1);
+        } finally {
+          controllers.delete(ctrl);
+        }
+      })();
+    };
+
+    for (const seg of streamSegments) {
+      if (Number.isInteger(seg) && seg >= 0) openStream(seg, 0);
+    }
     return () => {
       cancelled = true;
-      unsub?.();
+      for (const c of controllers) c.abort();
     };
-  }, [enabled, snippetId, requestSeg]);
+    // streamKey captures the engaged set; identity churns each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [enabled, streamKey]);
 
   // Drop pending retry timers on unmount.
   useEffect(() => {
