@@ -75,10 +75,25 @@ export function alignedWeights(baseWeights: number[], alignment: Alignment): num
 
   if (K < n) {
     const tailSec = Math.max(0, audioSec - tailStart);
-    const tailBase = baseWeights.slice(K);
-    const sumTail = tailBase.reduce((a, b) => a + b, 0) || 1;
-    for (let k = K; k < n; k++) {
-      out[k] = Math.max(EPS, (baseWeights[k] / sumTail) * tailSec) * CHARS_PER_SEC;
+    if (tailSec <= EPS) {
+      // No real audio budget left for the tail. This is the STREAMING-PARTIAL case:
+      // `audio_sec` is only the synthesized-SO-FAR length, so it ends right at the
+      // trusted prefix. Distributing 0 across the tail would collapse every tail
+      // sentence to ~0 width — pushing them all to fraction ~1 AND shrinking the
+      // highlight's duration denominator (sum of weights) to ~audio_sec, so a
+      // playhead past audio_sec makes progress clamp to 1 and the LAST sentence
+      // flashes (the seg-82 bug) until the canonical alignment lands. Keep the tail
+      // on its full CHAR estimate instead: base weights are already in the same
+      // (seconds × CHARS_PER_SEC) units as the prefix, so the paragraph spans ~its
+      // true length. (Also strictly better than the old EPS-collapse for a genuine
+      // full alignment whose trusted region ends in a null/no-word sentence.)
+      for (let k = K; k < n; k++) out[k] = Math.max(EPS, baseWeights[k]);
+    } else {
+      const tailBase = baseWeights.slice(K);
+      const sumTail = tailBase.reduce((a, b) => a + b, 0) || 1;
+      for (let k = K; k < n; k++) {
+        out[k] = Math.max(EPS, (baseWeights[k] / sumTail) * tailSec) * CHARS_PER_SEC;
+      }
     }
   }
 
