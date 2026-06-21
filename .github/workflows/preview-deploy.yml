@@ -96,12 +96,19 @@ jobs:
           # runtime override (-e) so this exact preview talks to the right aligner.
           npx vercel pull --yes --environment=preview --token "$VERCEL_TOKEN"
           npx vercel build --token "$VERCEL_TOKEN"
-          DEPLOY_URL="$(npx vercel deploy --prebuilt --token "$VERCEL_TOKEN" -e "ALIGNER_URL=${ALIGNER_URL}")"
-          echo "Preview: $DEPLOY_URL"
-          SLUG="$(printf '%s' "${GITHUB_REF_NAME}" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-//; s/-$//')"
-          ALIAS="reader-app-git-${SLUG}-willianscfa-3853s-projects.vercel.app"
-          npx vercel alias set "$DEPLOY_URL" "$ALIAS" --token "$VERCEL_TOKEN" --scope "$VERCEL_ORG_ID"
-          echo "Aliased: https://$ALIAS"
+          # --meta githubCommitRef → Vercel auto-assigns the stable branch alias
+          # (reader-app-git-<slug-truncated>-<hash>); we don't construct it ourselves
+          # (Vercel truncates+hashes long branch slugs to fit the 63-char host label).
+          DEPLOY_URL="$(npx vercel deploy --prebuilt --token "$VERCEL_TOKEN" \
+            --meta githubCommitRef="${GITHUB_REF_NAME}" \
+            --meta githubCommitSha="${GITHUB_SHA}" \
+            -e "ALIGNER_URL=${ALIGNER_URL}")"
+          echo "Preview: $DEPLOY_URL  (ALIGNER_URL=$ALIGNER_URL)"
+          # Surface the Vercel-managed branch alias for convenience — NON-FATAL (the deploy
+          # already succeeded; the alias is a UX nicety, not a correctness gate).
+          ALIAS="$(npx vercel inspect "$DEPLOY_URL" --token "$VERCEL_TOKEN" 2>/dev/null \
+            | grep -oE 'reader-app-git-[a-z0-9-]+\.vercel\.app' | head -1 || true)"
+          if [ -n "$ALIAS" ]; then echo "Branch alias: https://$ALIAS"; else echo "::notice::Vercel assigns the branch alias from the commit-ref meta"; fi
 
       - name: Open an incident if the preview deploy failed
         if: failure()
