@@ -112,7 +112,13 @@ resource "vercel_project" "reader_app" {
   team_id   = var.vercel_team_id
   framework = "nextjs"
 
-  # ignore_command omitted = "Automatic" in the Vercel UI.
+  # Disable Vercel's own PREVIEW git-builds — the Preview deploy GHA (preview-deploy.yml)
+  # is the sole preview deployer (it injects the git-lineage-resolved ALIGNER_URL per
+  # deployment). The GHA uses `vercel deploy --prebuilt`, which uploads already-built
+  # output and BYPASSES this command, so only Vercel's own remote git-builds are gated.
+  # Production is untouched: release.yml's `vercel deploy --prod` is a remote build with
+  # VERCEL_ENV=production → exit 1 = build. (ignore_command: exit 0 = skip this build.)
+  ignore_command = "if [ \"$VERCEL_ENV\" = preview ]; then exit 0; else exit 1; fi"
 
   git_repository = {
     type              = "github"
