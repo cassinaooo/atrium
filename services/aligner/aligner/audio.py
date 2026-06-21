@@ -52,6 +52,27 @@ def pcm16_to_float32(pcm_bytes: bytes) -> np.ndarray:
     return np.frombuffer(pcm_bytes, dtype=np.int16).astype(np.float32) / 32768.0
 
 
+def pcm16_to_wav(pcm_bytes: bytes) -> torch.Tensor:
+    """Raw s16le mono PCM -> (1, N) float32 torch tensor — the SAME shape
+    `decode_m4a_to_16k_mono` returns, so a cached 16 kHz PCM artifact feeds the aligner
+    identically to a fresh m4a decode."""
+    arr = pcm16_to_float32(pcm_bytes)
+    if arr.size == 0:
+        raise DecodeError("empty PCM artifact")
+    return torch.from_numpy(arr.copy()).unsqueeze(0)
+
+
+def resample_pcm16(pcm_bytes: bytes, src_sr: int) -> bytes:
+    """s16le mono PCM at `src_sr` -> s16le mono PCM at 16 kHz (no-op if already 16 kHz).
+    Used to derive the cached aligner-input artifact from the live 24 kHz TTS tee without
+    re-decoding the m4a."""
+    if src_sr == config.SAMPLE_RATE:
+        return pcm_bytes
+    wav = pcm16_to_float32(pcm_bytes)
+    wav16 = AF.resample(torch.from_numpy(wav.copy()).unsqueeze(0), src_sr, config.SAMPLE_RATE)
+    return float32_to_pcm16(wav16)
+
+
 def float32_to_pcm16(wav) -> bytes:
     """(1, N) float32 wav (torch tensor OR numpy) -> raw s16le PCM bytes.
 

@@ -83,6 +83,21 @@ def align_object_key(audio_key: str, offsets_tag: str, version: int = ALIGNER_VE
     return f"{audio_key}.align.v{version}.{offsets_tag}.json"
 
 
+# The aligner-INPUT artifact: 16 kHz mono s16le PCM cached beside the audio, keyed by the
+# SAME content hash (clipKey/audio_key — NOT the offsets, since PCM is partition-agnostic).
+# align-render reads this on a miss instead of decoding the m4a — skipping ffmpeg AND
+# surviving a truncated / "moov atom not found" m4a (the batch download path's poison-cache
+# failure; the live tee was already immune because it aligns the teed PCM). PCM is
+# ALIGNER-ONLY — never served to the client (≫ larger than fMP4, not MSE-appendable). Bump
+# the version if the PCM rate/format changes; additive, so no migration.
+PCM_ARTIFACT_VERSION = 1
+
+
+def pcm_object_key(audio_key: str, version: int = PCM_ARTIFACT_VERSION) -> str:
+    """Storage object path for an audio key's cached 16 kHz mono s16le PCM artifact."""
+    return f"{audio_key}.pcm16.v{version}.raw"
+
+
 def frame_to_sec(frame: float, ratio: float) -> float:
     """Emission frame index -> seconds, given samples-per-frame `ratio`."""
     return frame * ratio / SAMPLE_RATE

@@ -53,13 +53,14 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install (no torch — pure-logic tests only)
-        run: pip install num2words==0.5.14 numpy==2.2.6 pytest==9.1.0
+        # httpx is needed for test_pcm_storage (storage.py is torch-free but imports httpx).
+        run: pip install num2words==0.5.14 numpy==2.2.6 pytest==9.1.0 httpx==0.28.1
       - name: Test
         # These files import no torch/audio — the heavy gates (+ test_service, which
         # imports the torch-backed aligner) run locally. test_streaming_online proves the
         # incremental online-Viterbi (pure numpy) equals the offline oracle in CI; the
         # real-audio equivalence is a local gate (needs the TTS fixture + torch).
-        run: pytest tests/test_normalize.py tests/test_fold.py tests/test_confidence.py tests/test_config.py tests/test_streaming_online.py -q
+        run: pytest tests/test_normalize.py tests/test_fold.py tests/test_confidence.py tests/test_config.py tests/test_streaming_online.py tests/test_pcm_storage.py -q
 
   # Did this branch actually change the aligner SERVICE (services/aligner), vs main?
   # This workflow ALSO triggers on changes to itself (.github/workflows/aligner.yml is a
