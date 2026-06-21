@@ -72,7 +72,9 @@ jobs:
 
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # Pinned (NOT `latest`): the releases-API lookup is an external SPOF that
+          # rate-limits and fails the job before any work (matches the ci.yml pin).
+          version: 2.107.0
 
       # Migrations are backward-compatible (enforced by the destructive-migration
       # guard), so applying them before tests finish is safe.
