@@ -61,6 +61,33 @@ jobs:
         # real-audio equivalence is a local gate (needs the TTS fixture + torch).
         run: pytest tests/test_normalize.py tests/test_fold.py tests/test_confidence.py tests/test_config.py tests/test_streaming_online.py -q
 
+  # Did this branch actually change the aligner SERVICE (services/aligner), vs main?
+  # This workflow ALSO triggers on changes to itself (.github/workflows/aligner.yml is a
+  # build path), but a workflow-only change leaves the image identical to prod — building
+  # a tagged preview for it is wasteful AND leaks: the tag is a MAIN commit's sha (the last
+  # services/aligner commit), which aligner-cleanup (PR-commit-scoped) can't retire. The
+  # app resolver also returns PROD for such a branch, so no preview aligner is needed.
+  # deploy-tagged gates on this so a workflow-only PR skips the preview build entirely.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      aligner_src: ${{ steps.c.outputs.aligner_src }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - id: c
+        run: |
+          git fetch --no-tags origin main >/dev/null 2>&1 || true
+          if git diff --quiet origin/main...HEAD -- services/aligner; then
+            echo "aligner_src=false" >> "$GITHUB_OUTPUT"
+            echo "branch did NOT change services/aligner — deploy-tagged will skip the preview build"
+          else
+            echo "aligner_src=true" >> "$GITHUB_OUTPUT"
+            echo "branch changed services/aligner — preview build will run"
+          fi
+
   # LIVE deploy (takes prod traffic): push to main, or a manual dispatch with NO tag.
   deploy:
     name: Build → push → deploy LIVE (Cloud Run)
@@ -124,9 +151,11 @@ jobs:
   # without affecting prod — point a Vercel preview's ALIGNER_URL at it to test.
   deploy-tagged:
     name: Build → push → deploy TAGGED preview (no traffic)
-    needs: test
+    needs: [test, changes]
+    # Only when the branch actually changed services/aligner (needs.changes) — a
+    # workflow-only change skips the build (wasteful + leaks an un-cleanable tag).
     if: >-
-      (github.event_name == 'pull_request'
+      ((github.event_name == 'pull_request' && needs.changes.outputs.aligner_src == 'true')
        || (github.event_name == 'workflow_dispatch' && inputs.tag != ''))
       && vars.ALIGNER_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
