@@ -42,6 +42,11 @@ jobs:
       # Flips the gate in variables.tf so plan/apply wires the DATABASE_URL
       # Vercel env var consumed by src/lib/pg.ts.
       TF_VAR_enable_direct_pg: "true"
+      # Realtime alignment delivery enabled now that the SUPABASE_JWT_SECRET secret
+      # exists in Secret Manager (TF CI SA has secretAccessor + viewer). Flips the
+      # gate in variables.tf so plan/apply wires the SUPABASE_JWT_SECRET Vercel env
+      # var; /api/realtime/token then mints tokens (was 204 → poll-only).
+      TF_VAR_enable_realtime_alignment: "true"
       # Aligner bootstrapped (operator hand-applied the privileged resources).
       # CI MUST keep these set to match state — without enable_aligner the
       # gated resources compute count=0 and plan/apply would DESTROY the live
