@@ -14,11 +14,9 @@
 // git gathering is the thin CLI wrapper at the bottom.
 import { execSync } from "node:child_process";
 
-export const ALIGNER_PATHS = [
-  "services/aligner",
-  "terraform/aligner.tf",
-  ".github/workflows/aligner.yml",
-];
+// What changes the DEPLOYED aligner the app talks to: code + its infra config. (Not the
+// build workflow — a CI-only change leaves the service behaviour identical to prod.)
+export const ALIGNER_PATHS = ["services/aligner", "terraform/aligner.tf"];
 
 // Cloud Run revision tag for a commit: lowercase, ≤63 chars, [a-z0-9-]. 12 hex of the sha
 // is unique enough and well within the limit. MUST match the tag aligner.yml deploys.
@@ -66,16 +64,9 @@ function main() {
   const mainRef = process.env.MAIN_REF || "origin/main";
   const { alignerSha, alignerOnMain } = gitFacts(mainRef);
   const url = resolveAlignerUrl({ prodUrl, alignerSha, alignerOnMain });
+  // Print the resolved URL to stdout (the caller captures it); diagnostics to stderr.
+  process.stderr.write(`aligner_sha=${alignerSha || "(none)"} on_main=${alignerOnMain} → ${url}\n`);
   process.stdout.write(url + "\n");
-  if (process.env.GITHUB_OUTPUT) {
-    const fs = "node:fs";
-    import(fs).then(({ appendFileSync }) => {
-      appendFileSync(
-        process.env.GITHUB_OUTPUT,
-        `aligner_url=${url}\naligner_sha=${alignerSha}\naligner_on_main=${alignerOnMain}\n`,
-      );
-    });
-  }
 }
 
 if (process.argv[1] && process.argv[1].endsWith("resolve-aligner-url.mjs")) main();

@@ -50,9 +50,9 @@ describe("alignerTag", () => {
 });
 
 describe("aligner-change detection scope", () => {
-  it("covers code, INFRA, and the workflow (so an infra-only change still gets a preview aligner)", () => {
+  it("covers code + INFRA (so an infra change still resolves to a preview aligner), not CI config", () => {
     expect(ALIGNER_PATHS).toContain("services/aligner");
     expect(ALIGNER_PATHS).toContain("terraform/aligner.tf");
-    expect(ALIGNER_PATHS).toContain(".github/workflows/aligner.yml");
+    expect(ALIGNER_PATHS).not.toContain(".github/workflows/aligner.yml");
   });
 });
