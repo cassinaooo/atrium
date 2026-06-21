@@ -378,6 +378,31 @@ export default function SnippetView({
     setSeekUi({ snaps: activeSettled ? activeSnaps : [], settled: activeSettled });
   }, [activeSnaps, activeSettled, setSeekUi]);
 
+  // #128 telemetry — the withhold→reveal is otherwise invisible (pure UI state). Log
+  // `scrub.settle` ONCE per active paragraph when it settles: `withheld_ms` = how long
+  // the user saw the withheld scrubber (markers hidden + "--:--" + seeker disabled),
+  // `source` = ready (canonical alignment landed) vs exhausted (poll gave up / unusable
+  // → revealed the estimate). Alignment-only: estimate mode is always settled (no
+  // withhold), so there's nothing to report. Mirrors align.applied's once-per-seg shape.
+  const settleSince = useRef<Map<number, number>>(new Map());
+  const settleReported = useRef<Set<number>>(new Set());
+  useEffect(() => {
+    const seg = activeSegment;
+    if (seg == null || !alignmentEnabled) return;
+    if (settleReported.current.has(seg)) return;
+    // Stamp when this paragraph became active (≈ when the user first faces its
+    // scrubber); an instant cache-hit settle stamps + settles the same tick → ~0ms.
+    if (!settleSince.current.has(seg)) settleSince.current.set(seg, performance.now());
+    if (!activeSettled) return; // still withheld — wait for the reveal
+    const since = settleSince.current.get(seg) ?? performance.now();
+    settleReported.current.add(seg);
+    trackEvent("scrub.settle", {
+      seg,
+      withheld_ms: Math.round(performance.now() - since),
+      source: alignReady.has(seg) ? "ready" : "exhausted",
+    });
+  }, [activeSegment, activeSettled, alignmentEnabled, alignReady]);
+
   // Log the highlight track (queryable + local), so a "previous sentence lit up
   // for a beat after I tapped" is visible after the fact — `src=override` is what
   // the user pinned (tap/drag/hold), `src=estimate` is the time-driven guess.
