@@ -405,7 +405,7 @@ the scroll toward the anchored target (`src/lib/smooth-follow.ts`); it honors
 When `isAlignmentEnabled()`, the estimate is upgraded to real per-sentence timestamps
 (forced alignment — see the `project-forced-alignment*` memory). A sentence the client
 has requested render+alignment for and is still waiting on (the fetching/aligning
-case) **breathes** — `data-refining` drives a `0.2↔0.6` opacity pulse (1.4s)
+case) **breathes** — `data-refining` drives a `0.2↔0.5` opacity pulse (1.8s)
 (`@keyframes ssh-breathe`), settling on the subtle dim once it's rendered AND its start
 is **certain** (`sentenceStartCertain`). It's a pure function of refinement state
 (`src/lib/refining.ts` `refiningSentenceKeys`), **scoped to the active paragraph + a
