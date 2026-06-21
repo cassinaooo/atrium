@@ -48,9 +48,93 @@ def align_key(
 ) -> dict:
     """Produce (or reuse) the alignment object for one audio key. Returns a summary.
 
-    When `snippet_id`/`seg` are given, also fires the reactive `alignment_ready`
-    row so a client reading that paragraph refetches the moment it lands.
+    Routes by whether a CLIENT IS WAITING:
+      - `snippet_id`+`seg` present (the /align read-through, fired on a client miss) →
+        drive the SAME incremental StreamingAligner the /align/stream tee uses, over the
+        decoded m4a, so per-sentence `alignment_ready` rows stream out PROGRESSIVELY
+        (done=false … then done=true + the canonical object). The audio-certainty gate +
+        breathing on the client consume those partials mid-paragraph, instead of waiting
+        for the whole alignment.
+      - absent (--backfill / warm-no-client) → the faster offline full-pass: there's no
+        progressive consumer to serve and bulk throughput matters there (RTF ~5 vs ~2).
+    Both paths write the IDENTICAL content-addressed object via the same scorer/confidence
+    gate, so a key aligned by either is interchangeable — no ALIGNER_VERSION change.
     """
+    if snippet_id is not None and seg is not None:
+        return _align_incremental(storage, audio_key, speech_text, sentence_offsets, snippet_id, seg, force)
+    return _align_offline(storage, audio_key, speech_text, sentence_offsets, force)
+
+
+def _pcm16_chunks(wav, slice_sec: float = 0.5):
+    """Yield the decoded 16 kHz wav as ~0.5 s s16le PCM slices. Many small pushes (vs one
+    big buffer) are what make the streaming aligner emit per-sentence rows PROGRESSIVELY —
+    a single push would finalize every sentence at once, defeating the point."""
+    pcm = audiolib.float32_to_pcm16(wav)
+    step = max(2, int(config.SAMPLE_RATE * slice_sec) * 2)  # bytes; s16le = 2 B/sample
+    for i in range(0, len(pcm), step):
+        yield pcm[i : i + step]
+
+
+def _align_incremental(
+    storage: AlignStorage,
+    audio_key: str,
+    speech_text: str,
+    sentence_offsets: list[int],
+    snippet_id: str,
+    seg: int,
+    force: bool,
+) -> dict:
+    """Batch /align over the stored m4a, run through the streaming engine so rows stream
+    out as sentences finalize. Skips the download+decode on an already-aligned key (the
+    common re-poll case), else decodes once and feeds the SAME `stream_align` driver the
+    live tee uses — tagged `source="stored"` so the two stay distinguishable in logs."""
+    tag = config.offsets_tag(sentence_offsets)
+    if not force and storage.alignment_exists(audio_key, tag):
+        _log("align.skip_exists", audio_key=audio_key, version=config.ALIGNER_VERSION, seg=seg)
+        storage.insert_alignment_ready(snippet_id, seg, audio_key, done=True)
+        return {"audio_key": audio_key, "cached": True, "object": config.align_object_key(audio_key, tag)}
+
+    audio_bytes = storage.get_audio(audio_key)
+    wav = audiolib.decode_m4a_to_16k_mono(audio_bytes)
+    audio_sec = wav.size(1) / config.SAMPLE_RATE
+    if audio_sec > config.MAX_AUDIO_SECONDS:
+        # The cap the offline path enforces too; per-paragraph scope keeps it a backstop.
+        raise ValueError(f"audio {audio_sec:.1f}s exceeds cap {config.MAX_AUDIO_SECONDS}s")
+
+    summary: dict = {}
+    for ev in stream_align(
+        storage,
+        audio_key,
+        speech_text,
+        sentence_offsets,
+        _pcm16_chunks(wav),
+        src_rate=config.SAMPLE_RATE,
+        snippet_id=snippet_id,
+        seg=seg,
+        force=force,
+        source="stored",
+    ):
+        if ev.get("done") or ev.get("cached"):
+            summary = ev
+    return {
+        "audio_key": audio_key,
+        "cached": bool(summary.get("cached")),
+        "object": summary.get("object"),
+        "audio_sec": summary.get("audio_sec"),
+        "n_sentences": summary.get("n_sentences"),
+        "quality": summary.get("quality"),
+    }
+
+
+def _align_offline(
+    storage: AlignStorage,
+    audio_key: str,
+    speech_text: str,
+    sentence_offsets: list[int],
+    force: bool,
+) -> dict:
+    """Offline full-pass alignment for one key (no waiting client → no progressive rows).
+    Used by --backfill and any warm-no-client align; faster than the streaming engine."""
     t0 = time.time()
 
     # The alignment key is pinned to BOTH the aligner version and the sentence
@@ -60,8 +144,6 @@ def align_key(
 
     if not force and storage.alignment_exists(audio_key, tag):
         _log("align.skip_exists", audio_key=audio_key, version=config.ALIGNER_VERSION)
-        if snippet_id is not None and seg is not None:
-            storage.insert_alignment_ready(snippet_id, seg, audio_key)
         return {"audio_key": audio_key, "cached": True, "object": config.align_object_key(audio_key, tag)}
 
     # Persist the inputs first so a later --backfill can recover them verbatim.
@@ -79,8 +161,6 @@ def align_key(
     result = align_waveform(wav, speech_text, sentence_offsets)
     payload = _clean_payload(result)
     obj = storage.put_alignment(audio_key, payload, tag)
-    if snippet_id is not None and seg is not None:
-        storage.insert_alignment_ready(snippet_id, seg, audio_key)
 
     timing = result["_timing"]
     rtf = result["audio_sec"] / max(timing["emit_sec"] + timing["align_sec"], 1e-6)
@@ -97,8 +177,6 @@ def align_key(
         span_coverage=result["quality"]["span_coverage"],
         rtf=round(rtf, 2),
         ms_total=round((time.time() - t0) * 1000),
-        snippet_id=snippet_id,
-        seg=seg,
         # PII (allowed for now): a per-sentence preview (start + text) so alignment
         # quality is eyeballable straight from the logs. Capped so a long paragraph
         # doesn't blow up the line; the full per-word data is in the stored object.
@@ -135,15 +213,22 @@ def stream_align(
     snippet_id: str | None = None,
     seg: int | None = None,
     force: bool = False,
+    source: str = "tee",
 ):
-    """Drive a StreamingAligner from an iterable of PCM byte chunks (the TTS tee).
+    """Drive a StreamingAligner from an iterable of PCM byte chunks.
 
-    A blocking generator (run in a worker thread by the endpoint): for each push that
-    finalizes sentences it inserts an incremental `done=false` alignment_ready row AND
-    yields the batch (for the response stream / logging); at stream end it writes the
-    SAME content-addressed object the batch path writes (so later plays are warm
-    Phase-1 hits) and a final `done=true` row. Any failure degrades to the batch
-    backstop — the caller swallows it; the estimate stays the floor (spec invariant).
+    The ONE incremental engine, fed from EITHER source: the live TTS tee
+    (`source="tee"`, 24 kHz PCM, /align/stream) OR a decoded stored m4a
+    (`source="stored"`, 16 kHz PCM, the batch /align path via `_align_incremental`).
+    The two inputs are the only irreducible difference; `source` just tags the logs.
+
+    A blocking generator (run in a worker thread by the endpoint, or iterated to
+    completion by the batch path): for each push that finalizes sentences it inserts an
+    incremental `done=false` alignment_ready row AND yields the batch (for the response
+    stream / logging); at stream end it writes the SAME content-addressed object the
+    offline path writes (so later plays are warm Phase-1 hits) and a final `done=true`
+    row. Any failure degrades to the estimate floor (spec invariant); the caller swallows
+    it (the live endpoint) or surfaces it as a 422/500 (the batch route).
     """
     # Local import keeps the torch dependency off the module's import path.
     from .streaming import StreamingAligner
@@ -154,7 +239,7 @@ def stream_align(
     if not force and storage.alignment_exists(audio_key, tag):
         # Already warm (a concurrent batch/earlier stream won) — just nudge + stop;
         # don't re-run synthesis-time compute.
-        _log("align.stream_skip_exists", audio_key=audio_key, seg=seg)
+        _log("align.stream_skip_exists", audio_key=audio_key, seg=seg, source=source)
         if snippet_id is not None and seg is not None:
             storage.insert_alignment_ready(snippet_id, seg, audio_key, done=True)
         yield {"cached": True, "object": config.align_object_key(audio_key, tag)}
@@ -163,7 +248,7 @@ def stream_align(
     storage.put_manifest(audio_key, speech_text, sentence_offsets)
     sa = StreamingAligner(speech_text, sentence_offsets, src_rate=src_rate)
     n_sent = len(sentence_offsets)
-    _log("align.stream_start", audio_key=audio_key, seg=seg, src_rate=src_rate)
+    _log("align.stream_start", audio_key=audio_key, seg=seg, src_rate=src_rate, source=source)
 
     n_finalized = 0
     for chunk in pcm_chunks:
@@ -201,6 +286,7 @@ def stream_align(
         object=obj,
         seg=seg,
         snippet_id=snippet_id,
+        source=source,
         audio_sec=audio_sec,
         n_sentences=len(result["sentences"]),
         n_finalized_live=n_finalized,
