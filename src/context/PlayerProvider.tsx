@@ -69,6 +69,12 @@ interface SeekUi {
   previewSentence: number | null;
   rendering: boolean;
   seeking: boolean;
+  // Whether the ACTIVE paragraph has SETTLED — its real forced-alignment landed (or
+  // the poll gave up, or alignment is off). Until then the MiniPlayer withholds the
+  // estimated scrubber markers + shows "--:--" for the clip time, so the estimate is
+  // never painted and then shifted when alignment arrives (#128, see reading-settle.ts).
+  // Defaults true so non-alignment / non-reading contexts paint normally.
+  settled: boolean;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -113,6 +119,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     previewSentence: null,
     rendering: false,
     seeking: false,
+    settled: true,
   });
   const setSeekUi = useCallback(
     (partial: Partial<SeekUi>) => setSeekUiState((prev) => ({ ...prev, ...partial })),

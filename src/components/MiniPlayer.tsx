@@ -137,8 +137,17 @@ export default function MiniPlayer() {
   // spinner on play, and say what we're doing — "fetching" (cache hit, downloading
   // the stored clip) vs "rendering" (cold TTS synthesis).
   const loading = !!track && (!state.durationFinal || seekUi.rendering);
+  // Show the real clip time only once the paragraph has SETTLED (its alignment landed
+  // / poll gave up / alignment off) AND we're not mid-load — otherwise "--:--", so a
+  // freshly-active cold paragraph never flashes an estimated time that then shifts
+  // when alignment arrives (#128). `settled` rides on seekUi from the reading view.
+  const timeReady = !loading && seekUi.settled;
   const loadingWord = state.cached ? "fetching" : "rendering";
-  const seekDisabled = loading || !hasDuration;
+  // Also disable seeking until the paragraph SETTLES: the only snap targets we'd offer
+  // are the estimated positions we're deliberately withholding, and there's no
+  // free-seek path — so a drag would snap to hidden marks. Brief (alignment lands in
+  // seconds / instantly on a cache hit) and consistent with the loading-disable (#128).
+  const seekDisabled = loading || !hasDuration || !seekUi.settled;
   // seg + clip hash for the current track (the hash is the URL's ?v= cache token).
   const trackMeta = (): { seg: number; clip?: string } => {
     const tr = state.tracks[state.currentIndex];
@@ -346,8 +355,8 @@ export default function MiniPlayer() {
       </div>
 
       <div className="time">
-        <span>{fmt(sliderPos)}</span>
-        <span>{hasDuration ? fmt(state.duration) : "–:–"}</span>
+        <span>{timeReady ? fmt(sliderPos) : "--:--"}</span>
+        <span>{timeReady && hasDuration ? fmt(state.duration) : "--:--"}</span>
       </div>
 
       {state.status === "error" && (
