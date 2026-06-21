@@ -32,6 +32,7 @@ describe("mintRealtimeToken", () => {
     expect(payload.google_id).toBe("user-123");
     expect(payload.sub).toBe("user-123");
     expect(payload.role).toBe("authenticated");
+    expect(payload.aud).toBe("authenticated");
     expect(payload.iat).toBe(1000);
     expect(payload.exp).toBe(1000 + 3600);
   });
