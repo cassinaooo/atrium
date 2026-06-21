@@ -60,9 +60,13 @@ jobs:
 
       # Real Supabase stack (Docker) — applies migrations + supabase/seed.sql
       # (which seeds the DISABLE_AUTH 'test-user' the specs reseed under).
+      # PINNED (was `latest`): resolving `latest` queries the GitHub releases API,
+      # which is an external SPOF — it has failed the UI job with both a Supabase
+      # "Gateway Timeout" and a GitHub-API "rate limit exceeded" before any build/test
+      # runs. Pinning skips that lookup entirely. Bump deliberately when needed.
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 2.107.0
 
       # NOTE: we do NOT cache the Postgres data volume. Tested it — restoring the
       # multi-hundred-MB data dir (cache download + untar) costs about as much as
