@@ -63,6 +63,8 @@ jobs:
         with:
           credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }}
 
+      - uses: google-github-actions/setup-gcloud@v2 # for the post-apply aligner re-pin
+
       - uses: hashicorp/setup-terraform@v3
 
       - name: Init
@@ -103,3 +105,29 @@ jobs:
         # an incomplete/errored plan.
         if: github.ref == 'refs/heads/main' && steps.plan.outcome == 'success'
         run: terraform apply -auto-approve tfplan
+
+      - name: Re-pin aligner traffic to terraform's revision
+        # A terraform-only CONFIG change to the aligner (concurrency/env/scaling) mints a
+        # new revision that lands at 0% traffic — the service name-pins traffic (#120
+        # preview-isolation) and aligner.yml's re-pin only runs on services/aligner changes,
+        # not terraform. Without this the config change silently never serves (the #132
+        # incident: we re-pinned by hand). Re-pin BY NAME to the revision terraform created
+        # — never --to-latest (a --no-traffic preview is "latest ready" and would steal
+        # prod), and refuse to pin a tagged (preview) revision.
+        if: github.ref == 'refs/heads/main' && steps.plan.outcome == 'success'
+        env:
+          REGION: us-central1
+          PROJECT: <gcp-project>
+          SERVICE: aligner
+        run: |
+          set -euo pipefail
+          REV="$(terraform output -raw aligner_live_revision 2>/dev/null || true)"
+          if [ -z "$REV" ]; then echo "aligner disabled / no revision — nothing to re-pin"; exit 0; fi
+          SPEC="$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" --format=json)"
+          SERVING="$(echo "$SPEC" | jq -r '.status.traffic[]? | select(.percent==100) | .revisionName' | head -1)"
+          if [ "$REV" = "$SERVING" ]; then echo "already serving $REV — nothing to re-pin"; exit 0; fi
+          TAG="$(echo "$SPEC" | jq -r --arg r "$REV" '.status.traffic[]? | select(.revisionName==$r) | .tag // empty' | head -1)"
+          if [ -n "$TAG" ]; then echo "::warning::terraform revision $REV is a tagged preview ($TAG) — refusing to re-pin prod"; exit 0; fi
+          echo "Re-pinning aligner traffic: ${SERVING:-<none>} → $REV"
+          gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$PROJECT" \
+            --to-revisions "${REV}=100" --quiet
