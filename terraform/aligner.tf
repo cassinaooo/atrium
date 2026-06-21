@@ -249,3 +249,13 @@ output "aligner_url" {
   value       = var.enable_aligner ? google_cloud_run_v2_service.aligner[0].uri : null
   description = "Cloud Run URL of the aligner (also wired to Vercel as ALIGNER_URL)"
 }
+
+# The revision terraform's resource last created — read by terraform.yml after apply to
+# re-pin traffic to it. A terraform-only CONFIG change (concurrency/env/scaling) mints a
+# new revision but, because the service pins traffic BY NAME (the #120 preview-isolation),
+# leaves it at 0% — so without an explicit re-pin a config change silently never serves
+# (the #132 incident). Empty when the aligner is disabled.
+output "aligner_live_revision" {
+  value       = var.enable_aligner ? google_cloud_run_v2_service.aligner[0].latest_created_revision : ""
+  description = "Revision terraform last created for the aligner (terraform.yml re-pins traffic to it)."
+}
