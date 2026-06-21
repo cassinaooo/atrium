@@ -18,7 +18,7 @@ import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { useAlignment } from "@/hooks/useAlignment";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 import { alignedWeights, sentenceStartCertain } from "@/lib/alignment-weights";
-import { deriveSegMarkers, allStartsDerived } from "@/lib/marker-trust";
+import { deriveSegMarkers, allStartsDerived, TRUST, type SegMarkers } from "@/lib/marker-trust";
 import { refiningSentenceKeys } from "@/lib/refining";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
 import { paragraphSettled } from "@/lib/reading-settle";
@@ -271,18 +271,32 @@ export default function SnippetView({
   // rendered AND its start is certain. A function of refinement state — position-
   // independent in that a TAPPED far paragraph (pending-seek) breathes regardless of
   // the playhead. The "fetching" case is included (no alignment yet ⇒ not certain).
-  const refiningKeys = useMemo(
-    () =>
-      refiningSentenceKeys({
-        // Estimate-only mode (alignment off): nothing is "refining" — there's no
-        // real-timestamp upgrade to wait for, so sentences never breathe.
-        requested: alignmentEnabled ? refiningSegments : [],
-        rendered: wrapped != null,
-        counts: segments.map((s) => s.wordCounts.length),
-        isCertain: (seg, i) => sentenceStartCertain(alignments[seg], i),
-      }),
-    [alignmentEnabled, refiningSegments, wrapped, segments, alignments]
-  );
+  const refiningKeys = useMemo(() => {
+    // Per-engaged-segment trust markers, computed synchronously from the current
+    // alignment (canonical vs partial via `alignReady`) so the breathe state is never a
+    // render stale. A sentence stops breathing once its start is RESOLVED (≥ derived) —
+    // the progressive-trust rule (was "until startCertain").
+    const markersBySeg = new Map<number, SegMarkers>();
+    for (const seg of refiningSegments) {
+      const a = alignments[seg];
+      markersBySeg.set(
+        seg,
+        deriveSegMarkers({
+          baseWeights: segments[seg]?.weights ?? [],
+          canonical: alignReady.has(seg) ? a ?? null : null,
+          partial: alignReady.has(seg) ? null : a ?? null,
+        })
+      );
+    }
+    return refiningSentenceKeys({
+      // Estimate-only mode (alignment off): nothing is "refining" — there's no
+      // real-timestamp upgrade to wait for, so sentences never breathe.
+      requested: alignmentEnabled ? refiningSegments : [],
+      rendered: wrapped != null,
+      counts: segments.map((s) => s.wordCounts.length),
+      isResolved: (seg, i) => (markersBySeg.get(seg)?.startTrust[i] ?? 0) >= TRUST.derived,
+    });
+  }, [alignmentEnabled, refiningSegments, wrapped, segments, alignments, alignReady]);
 
   // Full visibility into whether the estimate actually upgraded to real timestamps:
   // when a paragraph's alignment first arrives, log how it was applied — `aligned`
