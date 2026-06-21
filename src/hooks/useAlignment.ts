@@ -44,20 +44,20 @@ export function partialAlignment(row: AlignmentReadyRow): Alignment | null {
 // scrubber / seek consumers, upgrading the estimate to real ~16 ms timestamps. It
 // NEVER blocks the UI: a miss just leaves the estimate in place.
 //
-// Delivery is layered (spec §3e):
+// Delivery is layered (spec §3e). EVERY align request now streams per-sentence rows
+// (the batch /align path is incremental too — services/aligner unify), so Realtime is
+// the PRIMARY delivery and the poll is demoted to a safety-net floor:
 //   1. fetch alignment for every paragraph "of interest" (`segments`) — the active
-//      one PLUS a warm-ahead window and the pending-seek target — so the bounded
-//      poll is already climbing by the time a cold clip finishes synthesizing;
-//   2. on a 204 (miss, enqueued server-side), retry on a bounded ramp — the poll must
-//      outlast a COLD aligner: a scale-to-zero Cloud Run revision cold-starts (~20s to
-//      load torch + the model) THEN computes (~RTF, e.g. ~17s for a 95s clip), so a
-//      first cold read needs the ladder to reach ~60s or the alignment lands JUST after
-//      the poll gives up (observed on preview: align.done at 23:00:37 vs exhausted at
-//      23:00:34). The first hit also writes the object, so a re-read is instant anyway;
-//      the long tail just lets the FIRST read land without a manual retry;
-//   3. Supabase Realtime refetches the instant alignment_ready lands (best-effort —
-//      under the app's non-Supabase auth the browser may receive no rows, so the
-//      bounded retries are the reliable fallback, not realtime).
+//      one PLUS a warm-ahead window and the pending-seek target. A HIT 200s the whole
+//      object instantly (instant-on-hit); a 204 enqueues the align server-side;
+//   2. Supabase Realtime applies the incremental `done=false` partials in place as
+//      sentences finalize (`partialAlignment`) and refetches the canonical object on
+//      `done=true` — the main path now that the CSP `wss://` grant lets the socket open
+//      (PR #126). Once a seg gets its first partial, its poll backs off (`pollDelayMs`);
+//   3. the bounded poll ladder is the FLOOR only: if Realtime never delivers (no token /
+//      CHANNEL_ERROR / dropped socket), the seg never flips and the ladder climbs as
+//      before — it must outlast a COLD aligner (scale-to-zero cold-start ~20s + compute),
+//      so it reaches ~60s. The first hit writes the object, so a re-read is instant.
 //
 // WHY warm a SET, not just the active segment: batch alignment can only run AFTER a
 // clip's audio is fully synthesized + cached (the aligner downloads the finished

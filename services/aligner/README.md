@@ -15,8 +15,20 @@ deliberately OUT of the Node toolchain** (no package.json/eslint/tsc/playwright 
 3. force-align with int8 `WAV2VEC2_ASR_BASE_960H` (MIT — **not** MMS_FA, CC-BY-NC),
 4. fold words → sentences using the **passed `sentence_offsets`** (never re-derive
    sentences in Python — spec §8),
-5. write `{audio_key}.align.v{N}.json`, fire an `alignment_ready` row,
+5. write `{audio_key}.align.v{N}.{offsets_tag}.json`, fire `alignment_ready` row(s),
 6. return a summary. **Idempotent** (skips if the object exists unless `force`).
+
+**Incremental when a client is waiting.** With `snippet_id`+`seg` (the read-through
+fires `/align` on a client miss), step 3 runs through the **same incremental
+`StreamingAligner` that `/align/stream` uses**, fed from the decoded m4a — so
+per-sentence `alignment_ready` rows stream out PROGRESSIVELY (`done=false` … then the
+final `done=true` + object) and the client upgrades each sentence mid-paragraph instead
+of waiting for the whole alignment. Without a waiting client (`--backfill` / warm), it's
+the faster offline full-pass (one object, no rows). Both write the **identical**
+content-addressed object, so a key aligned by either path is interchangeable. The two
+inputs (live tee PCM vs decoded m4a) are the only difference — tagged `source` in the
+logs: the client-facing batch path logs `align.stream_done source=stored`, the offline
+path logs `align.done`.
 
 `POST /align/batch` / `python -m aligner.service --backfill` warms the cache for
 existing audio keys (uses the `{key}.align.src.json` manifest written on first
@@ -41,7 +53,8 @@ the bad span.
 - **Telemetry:** `SENTRY_DSN` (+ `SENTRY_ENVIRONMENT`, default `production`) opt in
   to Sentry errors + structured logs (`telemetry.py`), tagged `service=aligner`.
   No DSN ⇒ pure stdout JSON logs (still in Cloud Run logs). PII (transcript text in
-  the `align.done` preview) is logged for now and will be pruned post-MVP.
+  the `align.done` / `align.stream_done` preview) is logged for now and will be pruned
+  post-MVP.
 
 ## Local development
 
