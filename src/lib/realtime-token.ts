@@ -23,7 +23,10 @@ export async function mintRealtimeToken(
   const exp = iat + (opts.ttlSeconds ?? 3600);
   const key = new TextEncoder().encode(secret);
 
-  return new SignJWT({ role: "authenticated", google_id: googleId })
+  // `aud: "authenticated"` + the authenticated role mirror a real Supabase user JWT —
+  // Supabase token verification (incl. Realtime) commonly requires the audience claim,
+  // so a token without it can be rejected even when the signature/secret are correct.
+  return new SignJWT({ role: "authenticated", aud: "authenticated", google_id: googleId })
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
     .setSubject(googleId)
     .setIssuedAt(iat)
