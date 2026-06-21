@@ -99,6 +99,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read # poll the Terraform run (the code+infra sequencing below)
     env:
       REGION: us-central1
       PROJECT: reader-app-496702
@@ -110,6 +111,36 @@ jobs:
         with:
           credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }}
       - uses: google-github-actions/setup-gcloud@v2
+      - name: Wait for the terraform apply if this push also changed aligner infra
+        # Sequence the code+infra race: when ONE merge changes both services/aligner AND
+        # terraform/aligner.tf, this LIVE deploy and terraform.yml's apply run concurrently
+        # post-merge, and both re-pin (last writer wins) — which could leave prod on new
+        # code + OLD config, or old image + new config. Fix: this deploy WAITS for the
+        # terraform apply first, so `gcloud run deploy` below inherits the new config (it
+        # preserves the template) → our revision carries BOTH the new image AND the new
+        # config, and our re-pin (running last) is authoritative. Best-effort: on
+        # timeout/failure we proceed (the next apply self-heals). Only waits when infra
+        # actually changed in this push.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          CHANGED="$(gh api "repos/${{ github.repository }}/commits/${GITHUB_SHA}" --jq '.files[].filename' 2>/dev/null)"
+          if ! printf '%s\n' "$CHANGED" | grep -qx 'terraform/aligner.tf'; then
+            echo "this push did not change terraform/aligner.tf — no wait needed"; exit 0
+          fi
+          echo "push changed terraform/aligner.tf — waiting for the Terraform apply on ${GITHUB_SHA}…"
+          for i in $(seq 1 60); do
+            ST="$(gh run list --workflow Terraform --limit 15 --json headSha,status,conclusion \
+                   --jq --arg s "$GITHUB_SHA" '[.[]|select(.headSha==$s)][0] | (.status)+"/"+(.conclusion // "")' 2>/dev/null)"
+            echo "  terraform run: ${ST:-<not started>}"
+            case "$ST" in
+              completed/success) echo "terraform apply done — our deploy inherits the new config"; exit 0;;
+              completed/*) echo "::warning::terraform run ended ${ST} — proceeding (config may lag)"; exit 0;;
+            esac
+            sleep 10
+          done
+          echo "::warning::timed out waiting for the terraform apply — proceeding (config may lag until the next apply)"
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
       - name: Build & push image
