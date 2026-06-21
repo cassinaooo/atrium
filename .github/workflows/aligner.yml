@@ -140,17 +140,25 @@ jobs:
       SERVICE: aligner
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # compute the same "last aligner commit" sha the app resolver does
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - uses: google-github-actions/auth@v2
         with:
           credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }}
       - uses: google-github-actions/setup-gcloud@v2
-      - name: Resolve revision tag
+      - name: Resolve revision tag (sha of the last aligner-touching commit)
         id: tag
         run: |
-          if [ "${{ github.event_name }}" = "pull_request" ]; then
-            T="pr${{ github.event.pull_request.number }}"
-          else
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
             T="${{ inputs.tag }}"
+          else
+            # IDENTICAL to scripts/resolve-aligner-url.mjs: the last commit (reachable from
+            # the branch head) touching an aligner path. The app's preview resolver computes
+            # the SAME sha and points its ALIGNER_URL at this revision's tag URL — so the
+            # tag is the deterministic contract between the two workflows (no env-var race).
+            C="$(git log -1 --format=%H -- services/aligner terraform/aligner.tf)"
+            T="sha-${C:0:12}"
           fi
           # Cloud Run tags: lowercase alphanumeric + hyphens, ≤63 chars.
           T="$(printf '%s' "$T" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-//; s/-$//' | cut -c1-63)"
@@ -184,35 +192,18 @@ jobs:
           echo "url=$URL" >> "$GITHUB_OUTPUT"
           echo "Tagged preview URL: $URL"
 
-      # Auto-wire: set a BRANCH-SCOPED Vercel `ALIGNER_URL` for this PR's branch, so
-      # the branch's preview deploys hit ITS aligner revision automatically. Prod and
-      # every other preview keep the terraform-wired live URL (a branch-scoped env var
-      # overrides the environment-level one only for that branch). Removed on PR close
-      # by aligner-cleanup.yml. Vercel snapshots env vars at build time, so it takes
-      # effect on the branch's NEXT preview build (the tag URL is stable across pushes).
-      - name: Wire branch preview → this aligner revision
-        if: github.event_name == 'pull_request' && steps.deploy.outputs.url != ''
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
-          VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
-          BRANCH: ${{ github.head_ref }}
-          URL: ${{ steps.deploy.outputs.url }}
-        run: |
-          curl -fsS -X POST \
-            "https://api.vercel.com/v10/projects/${VERCEL_PROJECT_ID}/env?teamId=${VERCEL_ORG_ID}&upsert=true" \
-            -H "Authorization: Bearer ${VERCEL_TOKEN}" -H "Content-Type: application/json" \
-            -d "{\"key\":\"ALIGNER_URL\",\"value\":\"${URL}\",\"type\":\"encrypted\",\"target\":[\"preview\"],\"gitBranch\":\"${BRANCH}\"}" \
-            >/dev/null
-          echo "branch-scoped ALIGNER_URL set for '${BRANCH}' → ${URL}"
-
-      - name: Comment the preview URL on the PR
+      # No env-var wiring: the app's preview-deploy workflow RESOLVES this revision's tag
+      # URL from git lineage (scripts/resolve-aligner-url.mjs computes the same sha) and
+      # injects it per-deployment (`vercel deploy -e ALIGNER_URL=…`). Deterministic, no
+      # branch-scoped env var, no Vercel-snapshot race. Cleaned up on PR close.
+      - name: Comment the preview revision on the PR
         if: github.event_name == 'pull_request' && steps.deploy.outputs.url != ''
         uses: actions/github-script@v7
         with:
           script: |
             const url = '${{ steps.deploy.outputs.url }}';
-            const body = `🧩 **Aligner preview revision deployed** (no traffic) and wired to this branch.\n\n\`${url}\`\n\nThis branch's preview deploys now point at it automatically (a branch-scoped \`ALIGNER_URL\`); it takes effect on your **next push** to the branch (Vercel snapshots env at build). Prod and other previews are unaffected. Removed automatically when the PR closes.`;
+            const tag = '${{ steps.tag.outputs.tag }}';
+            const body = `🧩 **Aligner preview revision deployed** (no traffic), tag \`${tag}\`.\n\n\`${url}\`\n\nThis branch's app preview resolves to it AUTOMATICALLY from git lineage (no env-var race) — the next app preview deploy points \`ALIGNER_URL\` here. Prod and other previews are unaffected. Removed when the PR closes.`;
             await github.rest.issues.createComment({
               issue_number: context.issue.number, owner: context.repo.owner, repo: context.repo.repo, body,
             });
