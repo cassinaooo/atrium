@@ -118,19 +118,17 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
     await expect.poll(() => breathingCount(page, 0), { timeout: 20_000 }).toBe(0);
   });
 
-  test("breathing is POSITION-INDEPENDENT: a warm-ahead (off-screen, non-active) paragraph breathes", async ({
+  test("breathing is scoped to active + tapped (warm-ahead prefetch does NOT breathe; a tapped far paragraph does)", async ({
     page,
     uid,
   }) => {
     const id = await insert(uid, { title: "Two", body_markdown: TWO_PARTS, position: 1 });
 
-    // Segment 0 aligns immediately; segment 1 stays a miss → it must still breathe
-    // even though it is NOT the active/spoken/scrolled paragraph.
+    // Segment 0 aligns immediately; segment 1 stays a miss (pending).
     await page.route(/\/api\/snippets\/[0-9a-f-]+\/align\?/, async (r) => {
       const seg = Number(new URL(r.request().url()).searchParams.get("seg"));
       if (seg === 0) {
-        const n = 3;
-        await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(fullAlignment(n)) });
+        await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(fullAlignment(3)) });
       } else {
         await r.fulfill({ status: 204, body: "" });
       }
@@ -145,11 +143,28 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
 
     await page.getByTestId("snippet-play").click();
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+    // Freeze on seg-0 so it stays the active segment (the ~0.5s silence clip would
+    // otherwise advance to seg-1, making IT active and legitimately refining).
+    await page.waitForFunction(() => {
+      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+      return !!a && Number.isFinite(a.duration) && a.duration > 0;
+    });
+    await page.evaluate(() => {
+      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement;
+      a.pause();
+      a.currentTime = 0;
+    });
 
-    // Segment 1 is warm-ahead (requested, pending) → breathes, independent of position.
-    await expect.poll(() => breathingCount(page, 1), { timeout: 20_000 }).toBeGreaterThan(0);
-    // Segment 0 (aligned) does not breathe.
-    await expect.poll(() => breathingCount(page, 0), { timeout: 20_000 }).toBe(0);
+    // Segment 1 is only a warm-ahead PREFETCH (pending alignment) — it must NOT breathe;
+    // breathing background paragraphs the reader isn't engaged with is the bug we fixed.
+    await page.waitForTimeout(1500);
+    expect(await breathingCount(page, 1)).toBe(0);
+
+    // But TAP a sentence in the far paragraph (a jump): now it's actively being refined
+    // for that jump → it breathes, independent of the playhead position.
+    const last = (await sentenceCount(page, 1)) - 1;
+    await page.locator(`[data-testid="seg-1"] [data-sentence="${last}"]`).first().click();
+    await expect.poll(() => breathingCount(page, 1), { timeout: 15_000 }).toBeGreaterThan(0);
   });
 
   test("AUDIO GATE: tapping a non-zero sentence does NOT start audio until its start is certain", async ({
