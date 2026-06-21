@@ -54,6 +54,31 @@ class AlignStorage:
         r.raise_for_status()
         return r.content
 
+    def get_pcm16(self, audio_key: str, version: int = config.PCM_ARTIFACT_VERSION) -> bytes | None:
+        """Cached 16 kHz mono s16le PCM (the aligner input) for a key, or None on a miss /
+        any error — a cache problem must fall back to decoding the m4a, never break alignment."""
+        try:
+            r = self._client.get(self._object_url(config.pcm_object_key(audio_key, version)), headers=self._headers())
+            return r.content if r.status_code == 200 else None
+        except httpx.HTTPError as e:
+            _log("align.pcm_get_error", error=str(e)[:200], audio_key=audio_key)
+            return None
+
+    def put_pcm16(self, audio_key: str, pcm: bytes, version: int = config.PCM_ARTIFACT_VERSION) -> None:
+        """Best-effort store of the 16 kHz aligner-input PCM. Never raises (it's an upgrade,
+        not on the critical path). Upsert so a concurrent first-write doesn't error."""
+        try:
+            path = config.pcm_object_key(audio_key, version)
+            r = self._client.post(
+                self._object_url(path),
+                headers=self._headers({"content-type": "application/octet-stream", "x-upsert": "true"}),
+                content=pcm,
+            )
+            if r.status_code >= 300:
+                _log("align.pcm_put_failed", status=r.status_code, audio_key=audio_key)
+        except httpx.HTTPError as e:
+            _log("align.pcm_put_error", error=str(e)[:200], audio_key=audio_key)
+
     def alignment_exists(self, audio_key: str, offsets_tag: str, version: int = config.ALIGNER_VERSION) -> bool:
         url = self._object_url(config.align_object_key(audio_key, offsets_tag, version))
         r = self._client.head(url, headers=self._headers())
