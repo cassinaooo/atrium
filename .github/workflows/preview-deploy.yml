@@ -96,19 +96,31 @@ jobs:
           # runtime override (-e) so this exact preview talks to the right aligner.
           npx vercel pull --yes --environment=preview --token "$VERCEL_TOKEN"
           npx vercel build --token "$VERCEL_TOKEN"
-          # --meta githubCommitRef → Vercel auto-assigns the stable branch alias
-          # (reader-app-git-<slug-truncated>-<hash>); we don't construct it ourselves
-          # (Vercel truncates+hashes long branch slugs to fit the 63-char host label).
+          # NOTE: with Vercel's own git-builds disabled (terraform ignore_command), a
+          # --prebuilt CLI deploy does NOT receive Vercel's automatic `…-git-<branch>` alias
+          # — that's a Git-integration feature. (We used to assume it did; the alias got
+          # stranded on the FIRST deploy, which then cancelled when the next push superseded
+          # it, so the PR link served a "Deployment cancelled" page.) The --meta below is
+          # now just dashboard metadata; the stable link is assigned explicitly just after.
           DEPLOY_URL="$(npx vercel deploy --prebuilt --token "$VERCEL_TOKEN" \
             --meta githubCommitRef="${GITHUB_REF_NAME}" \
             --meta githubCommitSha="${GITHUB_SHA}" \
             -e "ALIGNER_URL=${ALIGNER_URL}")"
           echo "Preview: $DEPLOY_URL  (ALIGNER_URL=$ALIGNER_URL)"
-          # Surface the Vercel-managed branch alias for convenience — NON-FATAL (the deploy
-          # already succeeded; the alias is a UX nicety, not a correctness gate).
-          ALIAS="$(npx vercel inspect "$DEPLOY_URL" --token "$VERCEL_TOKEN" 2>/dev/null \
-            | grep -oE 'reader-app-git-[a-z0-9-]+\.vercel\.app' | head -1 || true)"
-          if [ -n "$ALIAS" ]; then echo "Branch alias: https://$ALIAS"; else echo "::notice::Vercel assigns the branch alias from the commit-ref meta"; fi
+          # Assign a DETERMINISTIC, branch-derived alias and RE-POINT it to this build, so
+          # the PR can always link the same URL and it follows the latest deploy (off any
+          # superseded/cancelled deploy that previously held it). `concurrency` already
+          # cancels older in-flight jobs, so the last push's job wins the alias. Best-effort:
+          # the deploy itself already succeeded — a failed alias must NOT fail the job.
+          SLUG="$(printf '%s' "$GITHUB_REF_NAME" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-' | sed -E 's/-+/-/g; s/^-//; s/-$//')"
+          LABEL="reader-app-${SLUG}"; LABEL="${LABEL:0:63}"; LABEL="${LABEL%-}"
+          ALIAS_HOST="${LABEL}.vercel.app"
+          if npx vercel alias set "$DEPLOY_URL" "$ALIAS_HOST" --token "$VERCEL_TOKEN"; then
+            echo "Branch alias: https://$ALIAS_HOST"
+            echo "**Preview:** https://$ALIAS_HOST" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Could not assign $ALIAS_HOST (non-fatal) — use $DEPLOY_URL"
+          fi
 
       - name: Open an incident if the preview deploy failed
         if: failure()
