@@ -23,7 +23,10 @@ jobs:
 
       - uses: supabase/setup-cli@v1
         with:
-          version: latest
+          # Pinned (NOT `latest`): resolving the latest release hits the GitHub releases
+          # API, an external SPOF that rate-limits and fails this job before any work
+          # (matches the ci.yml pin). Bump deliberately.
+          version: 2.107.0
 
       - name: Link project
         run: supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"

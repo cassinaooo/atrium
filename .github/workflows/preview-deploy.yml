@@ -95,20 +95,59 @@ jobs:
           # (and its ignore_command). The resolved ALIGNER_URL is set as a per-deployment
           # runtime override (-e) so this exact preview talks to the right aligner.
           npx vercel pull --yes --environment=preview --token "$VERCEL_TOKEN"
+          # Re-inject sensitive client (NEXT_PUBLIC_*) build vars that `vercel pull` does NOT
+          # materialise — Vercel keeps SENSITIVE env values write-only, so a --prebuilt CLI
+          # build drops them from the CLIENT bundle. For NEXT_PUBLIC_SENTRY_DSN that silently
+          # DISABLED client Sentry on previews (DSN absent at build → the SDK is tree-shaken
+          # out, sentry-config.ts), so no client telemetry (web_vital / seek.* / align.*) ever
+          # reached Sentry from a preview — a Vercel-native git build had full env access, the
+          # CLI path doesn't. Source it from Secret Manager (gcloud is already authed above)
+          # and feed it to `next build`, plus tag the env so preview client events don't
+          # pollute the prod stream. Best-effort: a missing/denied secret leaves previews as
+          # they are today (telemetry off), never fails the deploy.
+          DSN="$(gcloud secrets versions access latest --secret=SENTRY_DSN --project="${PROJECT}" 2>/dev/null || true)"
+          if [ -n "$DSN" ]; then
+            echo "::add-mask::$DSN"
+            export NEXT_PUBLIC_SENTRY_DSN="$DSN"
+            export NEXT_PUBLIC_VERCEL_ENV="preview"
+            # Also bake into the pulled build env file (belt + braces vs `vercel build`'s env
+            # precedence): strip any stale lines, then set the correct values.
+            ENVFILE=".vercel/.env.preview.local"
+            if [ -f "$ENVFILE" ]; then
+              grep -vE '^(NEXT_PUBLIC_SENTRY_DSN|NEXT_PUBLIC_VERCEL_ENV)=' "$ENVFILE" > "$ENVFILE.tmp" || true
+              { echo "NEXT_PUBLIC_SENTRY_DSN=$DSN"; echo "NEXT_PUBLIC_VERCEL_ENV=preview"; } >> "$ENVFILE.tmp"
+              mv "$ENVFILE.tmp" "$ENVFILE"
+            fi
+            echo "Injected NEXT_PUBLIC_SENTRY_DSN into the preview build (client telemetry on)."
+          else
+            echo "::warning::Could not read SENTRY_DSN from Secret Manager — preview client telemetry stays OFF (non-fatal). Grant the CI SA secretmanager.versions.access on SENTRY_DSN."
+          fi
           npx vercel build --token "$VERCEL_TOKEN"
-          # --meta githubCommitRef → Vercel auto-assigns the stable branch alias
-          # (reader-app-git-<slug-truncated>-<hash>); we don't construct it ourselves
-          # (Vercel truncates+hashes long branch slugs to fit the 63-char host label).
+          # NOTE: with Vercel's own git-builds disabled (terraform ignore_command), a
+          # --prebuilt CLI deploy does NOT receive Vercel's automatic `…-git-<branch>` alias
+          # — that's a Git-integration feature. (We used to assume it did; the alias got
+          # stranded on the FIRST deploy, which then cancelled when the next push superseded
+          # it, so the PR link served a "Deployment cancelled" page.) The --meta below is
+          # now just dashboard metadata; the stable link is assigned explicitly just after.
           DEPLOY_URL="$(npx vercel deploy --prebuilt --token "$VERCEL_TOKEN" \
             --meta githubCommitRef="${GITHUB_REF_NAME}" \
             --meta githubCommitSha="${GITHUB_SHA}" \
             -e "ALIGNER_URL=${ALIGNER_URL}")"
           echo "Preview: $DEPLOY_URL  (ALIGNER_URL=$ALIGNER_URL)"
-          # Surface the Vercel-managed branch alias for convenience — NON-FATAL (the deploy
-          # already succeeded; the alias is a UX nicety, not a correctness gate).
-          ALIAS="$(npx vercel inspect "$DEPLOY_URL" --token "$VERCEL_TOKEN" 2>/dev/null \
-            | grep -oE 'reader-app-git-[a-z0-9-]+\.vercel\.app' | head -1 || true)"
-          if [ -n "$ALIAS" ]; then echo "Branch alias: https://$ALIAS"; else echo "::notice::Vercel assigns the branch alias from the commit-ref meta"; fi
+          # Assign a DETERMINISTIC, branch-derived alias and RE-POINT it to this build, so
+          # the PR can always link the same URL and it follows the latest deploy (off any
+          # superseded/cancelled deploy that previously held it). `concurrency` already
+          # cancels older in-flight jobs, so the last push's job wins the alias. Best-effort:
+          # the deploy itself already succeeded — a failed alias must NOT fail the job.
+          SLUG="$(printf '%s' "$GITHUB_REF_NAME" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-' | sed -E 's/-+/-/g; s/^-//; s/-$//')"
+          LABEL="reader-app-${SLUG}"; LABEL="${LABEL:0:63}"; LABEL="${LABEL%-}"
+          ALIAS_HOST="${LABEL}.vercel.app"
+          if npx vercel alias set "$DEPLOY_URL" "$ALIAS_HOST" --token "$VERCEL_TOKEN"; then
+            echo "Branch alias: https://$ALIAS_HOST"
+            echo "**Preview:** https://$ALIAS_HOST" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Could not assign $ALIAS_HOST (non-fatal) — use $DEPLOY_URL"
+          fi
 
       - name: Open an incident if the preview deploy failed
         if: failure()

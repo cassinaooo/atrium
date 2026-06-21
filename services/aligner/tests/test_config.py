@@ -24,3 +24,11 @@ def test_offsets_tag_changes_with_partition():
 def test_align_object_key_embeds_version_and_tag():
     tag = config.offsets_tag([0])
     assert config.align_object_key("KEY", tag) == f"KEY.align.v{config.ALIGNER_VERSION}.{tag}.json"
+
+
+def test_pcm_object_key_is_partition_agnostic_and_versioned():
+    # The 16 kHz aligner-input artifact is keyed on the audio content hash ONLY (not the
+    # sentence partition — PCM is the same regardless of how it's later chunked).
+    assert config.pcm_object_key("KEY") == f"KEY.pcm16.v{config.PCM_ARTIFACT_VERSION}.raw"
+    # Distinct from the alignment object key so the two never collide in the bucket.
+    assert config.pcm_object_key("KEY") != config.align_object_key("KEY", config.offsets_tag([0]))

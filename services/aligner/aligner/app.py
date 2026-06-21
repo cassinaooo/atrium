@@ -169,6 +169,16 @@ async def align_stream(request: Request) -> Response:
                 force=bool(meta.get("force", False)),
             ):
                 out_q.put(("event", ev))
+            # Best-effort: cache the 16 kHz aligner-input PCM (derived from the teed buffer,
+            # no m4a decode) so a later batch re-align (re-chunk) skips ffmpeg AND is immune
+            # to a poison/truncated m4a — the tee already is, this extends that to the batch
+            # path. After streaming, off the client's critical path; never fails the stream.
+            try:
+                import aligner.audio as _audio
+
+                _store().put_pcm16(meta["audio_key"], _audio.resample_pcm16(pcm, src_rate))
+            except Exception as e:  # noqa: BLE001 — the artifact is an upgrade, not required
+                log("align.pcm_store_failed", error=str(e)[:200], seg=meta.get("seg"))
         except ValueError as e:  # caps / transcript-audio mismatch — expected
             log("align.stream_rejected", reason=str(e))
             out_q.put(("error", str(e)))
