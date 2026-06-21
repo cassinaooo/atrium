@@ -21,8 +21,15 @@ describe("CSP allows telemetry egress (Sentry)", () => {
     expect(connectSrc).toMatch(/\*\.sentry\.io/);
   });
 
-  it("still allows same-origin and Supabase (no regression)", () => {
+  it("still allows same-origin and Supabase HTTP (no regression)", () => {
     expect(connectSrc).toMatch(/'self'/);
-    expect(connectSrc).toMatch(/\*\.supabase\.co/);
+    expect(connectSrc).toMatch(/https:\/\/\*\.supabase\.co/);
+  });
+
+  it("allows the Supabase Realtime WebSocket (wss) — distinct scheme from https", () => {
+    // The Realtime socket (wss://<ref>.supabase.co/realtime/v1/websocket) is NOT
+    // covered by the https grant; without wss the browser blocks it with
+    // "channel error: transport failure" (streaming alignment delivery dies).
+    expect(connectSrc).toMatch(/wss:\/\/\*\.supabase\.co/);
   });
 });
