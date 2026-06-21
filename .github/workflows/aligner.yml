@@ -61,6 +61,33 @@ jobs:
         # real-audio equivalence is a local gate (needs the TTS fixture + torch).
         run: pytest tests/test_normalize.py tests/test_fold.py tests/test_confidence.py tests/test_config.py tests/test_streaming_online.py -q
 
+  # Did this branch actually change the aligner SERVICE (services/aligner), vs main?
+  # This workflow ALSO triggers on changes to itself (.github/workflows/aligner.yml is a
+  # build path), but a workflow-only change leaves the image identical to prod — building
+  # a tagged preview for it is wasteful AND leaks: the tag is a MAIN commit's sha (the last
+  # services/aligner commit), which aligner-cleanup (PR-commit-scoped) can't retire. The
+  # app resolver also returns PROD for such a branch, so no preview aligner is needed.
+  # deploy-tagged gates on this so a workflow-only PR skips the preview build entirely.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      aligner_src: ${{ steps.c.outputs.aligner_src }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - id: c
+        run: |
+          git fetch --no-tags origin main >/dev/null 2>&1 || true
+          if git diff --quiet origin/main...HEAD -- services/aligner; then
+            echo "aligner_src=false" >> "$GITHUB_OUTPUT"
+            echo "branch did NOT change services/aligner — deploy-tagged will skip the preview build"
+          else
+            echo "aligner_src=true" >> "$GITHUB_OUTPUT"
+            echo "branch changed services/aligner — preview build will run"
+          fi
+
   # LIVE deploy (takes prod traffic): push to main, or a manual dispatch with NO tag.
   deploy:
     name: Build → push → deploy LIVE (Cloud Run)
@@ -72,6 +99,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      actions: read # poll the Terraform run (the code+infra sequencing below)
     env:
       REGION: us-central1
       PROJECT: <gcp-project>
@@ -83,6 +111,36 @@ jobs:
         with:
           credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }}
       - uses: google-github-actions/setup-gcloud@v2
+      - name: Wait for the terraform apply if this push also changed aligner infra
+        # Sequence the code+infra race: when ONE merge changes both services/aligner AND
+        # terraform/aligner.tf, this LIVE deploy and terraform.yml's apply run concurrently
+        # post-merge, and both re-pin (last writer wins) — which could leave prod on new
+        # code + OLD config, or old image + new config. Fix: this deploy WAITS for the
+        # terraform apply first, so `gcloud run deploy` below inherits the new config (it
+        # preserves the template) → our revision carries BOTH the new image AND the new
+        # config, and our re-pin (running last) is authoritative. Best-effort: on
+        # timeout/failure we proceed (the next apply self-heals). Only waits when infra
+        # actually changed in this push.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set +e
+          CHANGED="$(gh api "repos/${{ github.repository }}/commits/${GITHUB_SHA}" --jq '.files[].filename' 2>/dev/null)"
+          if ! printf '%s\n' "$CHANGED" | grep -qx 'terraform/aligner.tf'; then
+            echo "this push did not change terraform/aligner.tf — no wait needed"; exit 0
+          fi
+          echo "push changed terraform/aligner.tf — waiting for the Terraform apply on ${GITHUB_SHA}…"
+          for i in $(seq 1 60); do
+            ST="$(gh run list --workflow Terraform --limit 15 --json headSha,status,conclusion \
+                   --jq --arg s "$GITHUB_SHA" '[.[]|select(.headSha==$s)][0] | (.status)+"/"+(.conclusion // "")' 2>/dev/null)"
+            echo "  terraform run: ${ST:-<not started>}"
+            case "$ST" in
+              completed/success) echo "terraform apply done — our deploy inherits the new config"; exit 0;;
+              completed/*) echo "::warning::terraform run ended ${ST} — proceeding (config may lag)"; exit 0;;
+            esac
+            sleep 10
+          done
+          echo "::warning::timed out waiting for the terraform apply — proceeding (config may lag until the next apply)"
       - name: Configure Docker for Artifact Registry
         run: gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
       - name: Build & push image
@@ -124,9 +182,11 @@ jobs:
   # without affecting prod — point a Vercel preview's ALIGNER_URL at it to test.
   deploy-tagged:
     name: Build → push → deploy TAGGED preview (no traffic)
-    needs: test
+    needs: [test, changes]
+    # Only when the branch actually changed services/aligner (needs.changes) — a
+    # workflow-only change skips the build (wasteful + leaks an un-cleanable tag).
     if: >-
-      (github.event_name == 'pull_request'
+      ((github.event_name == 'pull_request' && needs.changes.outputs.aligner_src == 'true')
        || (github.event_name == 'workflow_dispatch' && inputs.tag != ''))
       && vars.ALIGNER_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
