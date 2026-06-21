@@ -100,34 +100,66 @@ jobs:
         if: steps.plan.outcome == 'failure'
         run: exit 1
 
-      - name: Apply
-        # Only on main, and only when the plan actually succeeded — never apply
-        # an incomplete/errored plan.
-        if: github.ref == 'refs/heads/main' && steps.plan.outcome == 'success'
-        run: terraform apply -auto-approve tfplan
-
-      - name: Re-pin aligner traffic to terraform's revision
-        # A terraform-only CONFIG change to the aligner (concurrency/env/scaling) mints a
-        # new revision that lands at 0% traffic — the service name-pins traffic (#120
-        # preview-isolation) and aligner.yml's re-pin only runs on services/aligner changes,
-        # not terraform. Without this the config change silently never serves (the #132
-        # incident: we re-pinned by hand). Re-pin BY NAME to the revision terraform created
-        # — never --to-latest (a --no-traffic preview is "latest ready" and would steal
-        # prod), and refuse to pin a tagged (preview) revision.
+      - name: Capture aligner revision before apply
+        # The revision name that exists BEFORE apply — so the re-pin step can tell which
+        # revision THIS apply created (the before/after diff), instead of guessing from
+        # "latest created" (which is polluted by out-of-band sha-* preview revisions and by
+        # stranded older revisions). Never fails the workflow.
         if: github.ref == 'refs/heads/main' && steps.plan.outcome == 'success'
         env:
           REGION: us-central1
           PROJECT: reader-app-496702
           SERVICE: aligner
         run: |
-          set -euo pipefail
-          REV="$(terraform output -raw aligner_live_revision 2>/dev/null || true)"
-          if [ -z "$REV" ]; then echo "aligner disabled / no revision — nothing to re-pin"; exit 0; fi
-          SPEC="$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" --format=json)"
+          set +e
+          B=""
+          if [ "${TF_VAR_enable_aligner:-}" = "true" ]; then
+            B="$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" \
+                  --format='value(status.latestCreatedRevisionName)' 2>/dev/null)"
+          fi
+          echo "ALIGNER_REV_BEFORE=$B" >> "$GITHUB_ENV"
+          echo "aligner revision before apply: ${B:-<none>}"
+
+      - name: Apply
+        # Only on main, and only when the plan actually succeeded — never apply
+        # an incomplete/errored plan.
+        if: github.ref == 'refs/heads/main' && steps.plan.outcome == 'success'
+        run: terraform apply -auto-approve tfplan
+
+      - name: Re-pin aligner traffic to terraform's new revision (best-effort)
+        # A terraform-only CONFIG change to the aligner (concurrency/env/scaling) mints a
+        # new revision that lands at 0% traffic — the service name-pins traffic (#120
+        # preview-isolation) and aligner.yml's re-pin only runs on services/aligner changes,
+        # not terraform. Without this a config change silently never serves (the #132
+        # incident: re-pinned by hand).
+        #
+        # Identify terraform's revision by the BEFORE/AFTER diff (not "latest created",
+        # which is polluted by out-of-band sha-* preview revisions AND by stranded older
+        # revisions — re-pinning to either could serve the wrong code/config). If this apply
+        # created a NEW revision (after != before) and it's UNTAGGED (terraform never tags;
+        # a preview that raced in would be tagged → skip), re-pin to it BY NAME. BEST-EFFORT
+        # + NEVER fails the workflow (set +e; the apply already succeeded).
+        if: github.ref == 'refs/heads/main' && steps.plan.outcome == 'success'
+        env:
+          REGION: us-central1
+          PROJECT: reader-app-496702
+          SERVICE: aligner
+        run: |
+          set +e
+          if [ "${TF_VAR_enable_aligner:-}" != "true" ]; then echo "aligner disabled — nothing to re-pin"; exit 0; fi
+          SPEC="$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" --format=json 2>/dev/null)"
+          if [ -z "$SPEC" ]; then echo "no service spec — skip"; exit 0; fi
+          AFTER="$(echo "$SPEC" | jq -r '.status.latestCreatedRevisionName // empty')"
+          if [ -z "$AFTER" ] || [ "$AFTER" = "${ALIGNER_REV_BEFORE:-}" ]; then
+            echo "this apply created no new aligner revision (before=${ALIGNER_REV_BEFORE:-<none>}, after=${AFTER:-<none>}) — nothing to re-pin"; exit 0
+          fi
           SERVING="$(echo "$SPEC" | jq -r '.status.traffic[]? | select(.percent==100) | .revisionName' | head -1)"
-          if [ "$REV" = "$SERVING" ]; then echo "already serving $REV — nothing to re-pin"; exit 0; fi
-          TAG="$(echo "$SPEC" | jq -r --arg r "$REV" '.status.traffic[]? | select(.revisionName==$r) | .tag // empty' | head -1)"
-          if [ -n "$TAG" ]; then echo "::warning::terraform revision $REV is a tagged preview ($TAG) — refusing to re-pin prod"; exit 0; fi
-          echo "Re-pinning aligner traffic: ${SERVING:-<none>} → $REV"
+          if [ "$AFTER" = "$SERVING" ]; then echo "new revision $AFTER already serving — nothing to re-pin"; exit 0; fi
+          TAG="$(echo "$SPEC" | jq -r --arg r "$AFTER" '.status.traffic[]? | select(.revisionName==$r) | .tag // empty' | head -1)"
+          if [ -n "$TAG" ]; then
+            echo "::warning::the revision created during this apply ($AFTER) is tagged ($TAG) — a preview raced in; skipping re-pin (re-pin by hand if a config change didn't take)"; exit 0
+          fi
+          echo "Re-pinning aligner traffic: ${SERVING:-<none>} → $AFTER"
           gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$PROJECT" \
-            --to-revisions "${REV}=100" --quiet
+            --to-revisions "${AFTER}=100" --quiet || echo "::warning::update-traffic failed (non-fatal) — re-pin by hand"
+          exit 0
