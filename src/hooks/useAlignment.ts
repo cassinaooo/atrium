@@ -34,7 +34,7 @@ type MarkerStreamEvent =
 // Build a partial Alignment from a streaming row so the EXISTING alignment-weights path
 // consumes it unchanged: its null-start trust boundary uses real times for the finalized
 // prefix and the estimate for the rest. Self-contained per row (no client accumulation),
-// so a missed Realtime row can't desync — the next row carries the full picture again.
+// so a missed stream row can't desync — the next row carries the full picture again.
 // Exported for unit testing the wire-row → Alignment contract.
 export function partialAlignment(row: AlignmentReadyRow): Alignment | null {
   if (!row.sentences || !row.sentences.length) return null;
@@ -59,17 +59,18 @@ export function partialAlignment(row: AlignmentReadyRow): Alignment | null {
 // NEVER blocks the UI: a miss just leaves the estimate in place.
 //
 // Delivery is layered (spec §3e). EVERY align request now streams per-sentence rows
-// (the batch /align path is incremental too — services/aligner unify), so Realtime is
-// the PRIMARY delivery and the poll is demoted to a safety-net floor:
+// (the batch /align path is incremental too — services/aligner unify), so the same-origin
+// MARKER STREAM is the PRIMARY delivery and the poll is demoted to a safety-net floor:
 //   1. fetch alignment for every paragraph "of interest" (`segments`) — the active
 //      one PLUS a warm-ahead window and the pending-seek target. A HIT 200s the whole
 //      object instantly (instant-on-hit); a 204 enqueues the align server-side;
-//   2. Supabase Realtime applies the incremental `done=false` partials in place as
-//      sentences finalize (`partialAlignment`) and refetches the canonical object on
-//      `done=true` — the main path now that the CSP `wss://` grant lets the socket open
-//      (PR #126). Once a seg gets its first partial, its poll backs off (`pollDelayMs`);
-//   3. the bounded poll ladder is the FLOOR only: if Realtime never delivers (no token /
-//      CHANNEL_ERROR / dropped socket), the seg never flips and the ladder climbs as
+//   2. the marker stream (GET /api/snippets/[id]/clip/markers, NDJSON over fetch) applies
+//      the incremental `partial` events in place as sentences finalize (`partialAlignment`)
+//      and swaps in the canonical object on the `canonical` event. Same-origin + cookie-
+//      authed, so no Supabase JWT / Realtime socket (that path was retired in PR5). Once a
+//      seg gets its first partial, its poll backs off (`pollDelayMs`);
+//   3. the bounded poll ladder is the FLOOR only: if the stream never delivers (closed /
+//      errored / never opened), the seg never flips and the ladder climbs as
 //      before — it must outlast a COLD aligner (scale-to-zero cold-start ~20s + compute),
 //      so it reaches ~60s. The first hit writes the object, so a re-read is instant.
 //
@@ -89,14 +90,14 @@ export function partialAlignment(row: AlignmentReadyRow): Alignment | null {
 export const RETRY_DELAYS_MS = [2500, 4000, 6000, 9000, 13000, 13000, 13000];
 
 // Now that EVERY alignment request streams per-sentence rows (the batch /align path is
-// incremental too — see services/aligner unify), Realtime is the PRIMARY delivery and
-// the poll above is demoted to a safety-net FLOOR: once a seg has received a streaming
+// incremental too — see services/aligner unify), the marker stream is the PRIMARY delivery
+// and the poll above is demoted to a safety-net FLOOR: once a seg has received a streaming
 // partial, its retries slow to this floor instead of climbing the ladder. Two reasons:
 // (1) a healthy stream is already upgrading the paragraph, so fast re-polls are wasted;
 // (2) each 204 re-poll re-fires a Cloud Run /align (the read-through enqueues on a miss),
 // so rapid retries STACK concurrent aligns for the same seg while one is mid-stream — the
-// floor stops that pile-up. The poll stays the reliable floor only: if Realtime never
-// delivers (no token / CHANNEL_ERROR / dropped socket), `streaming` never flips and the
+// floor stops that pile-up. The poll stays the reliable floor only: if the stream never
+// delivers (closed / errored / never opened), `streaming` never flips and the
 // full ladder runs unchanged.
 export const ALIGN_POLL_FLOOR_MS = 20000;
 
@@ -141,8 +142,8 @@ export function useAlignment({
   const [ready, setReady] = useState<Set<number>>(() => new Set());
   const [exhausted, setExhausted] = useState<Set<number>>(() => new Set());
   const got = useRef<Set<number>>(new Set()); // segments we have a 200 for
-  // Segments for which Realtime has delivered ≥1 streaming partial: Realtime is the
-  // primary delivery for these, so their poll demotes to the slow floor (pollDelayMs).
+  // Segments for which the marker stream has delivered ≥1 streaming partial: the stream
+  // is the primary delivery for these, so their poll demotes to the slow floor (pollDelayMs).
   const streaming = useRef<Set<number>>(new Set());
   const timers = useRef<Map<number, ReturnType<typeof setTimeout>>>(new Map());
 
@@ -181,8 +182,8 @@ export function useAlignment({
             mean_score: a.quality.mean_score,
           });
         } else if (res.status === 204) {
-          // Once Realtime is delivering partials for this seg, demote the poll to the
-          // floor (Realtime is primary; don't keep re-enqueuing /align underneath it).
+          // Once the marker stream is delivering partials for this seg, demote the poll to
+          // the floor (the stream is primary; don't keep re-enqueuing /align underneath it).
           const streamingNow = streaming.current.has(seg);
           const delay = pollDelayMs(attempt, streamingNow);
           trackEvent("align.miss", { seg, attempt, ms, will_retry: delay !== null, streaming: streamingNow });
