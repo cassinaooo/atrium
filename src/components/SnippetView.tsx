@@ -382,6 +382,7 @@ export default function SnippetView({
   const seekOverride = resolveSeekOverride({
     pendingSeek,
     previewSentence: seekUi.previewSentence,
+    seeking: seekUi.seeking,
     activeSegment,
     hold: holdActive ? postSeekHold : null,
   });

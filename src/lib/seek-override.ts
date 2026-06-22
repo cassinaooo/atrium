@@ -16,17 +16,24 @@ export interface SeekOverrideInputs {
   // The sentence under the scrubber while the MiniPlayer drag previews it — an
   // ACTIVE gesture beats a passive post-land hold.
   previewSentence: number | null;
+  // Whether a scrub gesture is ACTUALLY in progress. The drag-preview is only
+  // honoured while `seeking` — otherwise a leftover previewSentence (a gesture that
+  // ended without clearing it, e.g. a pointerup the element never saw) would keep
+  // pinning the highlight to the previewed sentence across paragraph auto-advances
+  // (observed on preview: the highlight stuck on each paragraph's LAST sentence,
+  // src=override, while seeking was already false — no src=estimate ever fired).
+  seeking: boolean;
   activeSegment: number | null;
   // The just-tapped sentence we're holding post-land ("respect the click"), ALREADY
   // gated by the caller's holdActive (estimate-caught) AND holdIsCurrent (not stale).
   hold: SeekTarget | null;
 }
 
-/** The pinned highlight, in priority order (pending > drag-preview > hold), or null
- *  to let the time-estimate drive it. */
+/** The pinned highlight, in priority order (pending > active drag-preview > hold),
+ *  or null to let the time-estimate drive it. */
 export function resolveSeekOverride(i: SeekOverrideInputs): { segment: number; index: number } | null {
   if (i.pendingSeek) return { segment: i.pendingSeek.seg, index: i.pendingSeek.sentence };
-  if (i.previewSentence != null && i.activeSegment != null) {
+  if (i.seeking && i.previewSentence != null && i.activeSegment != null) {
     return { segment: i.activeSegment, index: i.previewSentence };
   }
   if (i.hold) return { segment: i.hold.seg, index: i.hold.sentence };
