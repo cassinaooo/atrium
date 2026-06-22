@@ -20,9 +20,15 @@ import { chunkRanges, spokenWeight, estimateSeconds } from "./sentence-split";
 // → dropped for free, and a lone footnote ref `[5]` is just a 1-token sentence that
 // the short-sentence merge folds into a neighbour.
 
-// TTS truncates very long single calls (observed) and long clips blow up alignment
-// RAM/RTF — so a paragraph over this is SPLIT into ≤cap segments at chunk boundaries.
-const MAX_SEGMENT_SECONDS = 180;
+// A paragraph over this estimated spoken length is SPLIT into ≤cap segments at chunk
+// (sentence) boundaries. Lowered 180→90 (2026-06-22): the marker channel can't show a
+// clip's timestamps until its audio finishes synthesizing (the tee aligns at synth-END),
+// so a single 110–145s paragraph left the reader ~40–60s on the estimate before markers
+// landed. 90s halves that worst case (a 145s paragraph → 2 balanced ~73s pieces; the
+// first piece's markers land while the second synthesizes) and keeps each clip comfortably
+// inside the TTS truncation limit + the aligner's RAM/RTF budget. Shorter (<90s) paragraphs
+// are untouched. Lower further (e.g. 60) for faster first-markers at the cost of more clips.
+const MAX_SEGMENT_SECONDS = 90;
 
 export interface ReadingSegment {
   raw: string; // markdown for rendering (a plain-text slice for a split piece)
