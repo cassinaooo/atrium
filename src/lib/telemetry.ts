@@ -107,6 +107,9 @@ export type TelemetryEvent =
   | "app.installed"
   | "app.online"
   | "app.offline"
+  // Client-freshness: a returning/open client detected a newer deploy and forced a
+  // one-time reload onto it (VersionWatch). Props: { from, to }.
+  | "app.update_reload"
   | "web_vital";
 
 // Props are bounded primitives (by type). Values are forwarded to Sentry as-is —

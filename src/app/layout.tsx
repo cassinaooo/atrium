@@ -7,6 +7,7 @@ import { ConfirmProvider } from "@/context/ConfirmProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
 import PushRegistrar from "@/components/PushRegistrar";
 import SkeletonPulseSync from "@/components/SkeletonPulseSync";
+import VersionWatch from "@/components/VersionWatch";
 
 // ATRIUM type system: Inter (precise grotesque) for UI + headings, Source Serif 4
 // (warm reading serif) for the reading body — a gallery's sans/serif contrast.
@@ -68,6 +69,10 @@ export default function RootLayout({
             loading.tsx → client-list skeleton handoff doesn't restart (flash)
             the animation on remount. */}
         <SkeletonPulseSync />
+        {/* Client-freshness: reload an open/returning client onto a new deploy
+            (handles the bfcache / long-lived-PWA staleness the no-op SW can't).
+            No-op in dev / tokenless builds. */}
+        <VersionWatch />
         {/* ColorLab (src/components/ColorLab.tsx) is a dev-only palette tweaker —
             intentionally NOT mounted so it's tree-shaken out of the bundle. It
             adds no external deps; re-add <ColorLab /> here to use it again. */}
