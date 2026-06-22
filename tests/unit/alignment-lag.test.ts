@@ -1,0 +1,68 @@
+import { describe, it, expect } from "vitest";
+import { emptyMarks, observeMarks, shouldEmit, lagEvent } from "@/lib/alignment-lag";
+
+// The pure milestone-folding + event-shaping behind the `align.lag` benchmark. The hook
+// (useAlignmentLag) only supplies `now`/observations; all the timing math lives here.
+
+describe("alignment-lag", () => {
+  it("stamps each milestone ONCE at its first observation (sticky, monotonic)", () => {
+    let m = emptyMarks(1000);
+    // audio ready at 1200; no markers yet.
+    m = observeMarks(m, { now: 1200, audioReady: true, hasPartial: false, allDerived: false, isFinal: false });
+    expect(m.audio).toBe(1200);
+    // a later observation must NOT move the already-set audio stamp.
+    m = observeMarks(m, { now: 1500, audioReady: true, hasPartial: true, allDerived: false, isFinal: false });
+    expect(m.audio).toBe(1200);
+    expect(m.firstPartial).toBe(1500);
+    // all-starts-derived at 1800, canonical at 3000.
+    m = observeMarks(m, { now: 1800, audioReady: true, hasPartial: true, allDerived: true, isFinal: false });
+    m = observeMarks(m, { now: 3000, audioReady: true, hasPartial: true, allDerived: true, isFinal: true });
+    expect(m.allDerived).toBe(1800);
+    expect(m.final).toBe(3000);
+  });
+
+  it("does not emit until BOTH audio is known AND alignment reached all-derived (or exhausted)", () => {
+    let m = emptyMarks(0);
+    expect(shouldEmit(m, false)).toBe(false); // nothing yet
+    m = observeMarks(m, { now: 100, audioReady: false, hasPartial: false, allDerived: true, isFinal: false });
+    expect(shouldEmit(m, false)).toBe(false); // derived but no audio anchor → meaningless
+    m = observeMarks(m, { now: 200, audioReady: true, hasPartial: false, allDerived: true, isFinal: false });
+    expect(shouldEmit(m, false)).toBe(true); // both known → emit
+  });
+
+  it("emits on exhaustion once audio is known, even though alignment never derived", () => {
+    let m = emptyMarks(0);
+    m = observeMarks(m, { now: 300, audioReady: true, hasPartial: false, allDerived: false, isFinal: false });
+    expect(shouldEmit(m, false)).toBe(false);
+    expect(shouldEmit(m, true)).toBe(true); // exhausted + have the audio anchor
+  });
+
+  it("lag_ms = all-derived MINUS audio-ready; the headline 'markers lag audio' figure", () => {
+    let m = emptyMarks(1000);
+    m = observeMarks(m, { now: 1200, audioReady: true, hasPartial: false, allDerived: false, isFinal: false });
+    m = observeMarks(m, { now: 1500, audioReady: true, hasPartial: true, allDerived: false, isFinal: false });
+    m = observeMarks(m, { now: 6200, audioReady: true, hasPartial: true, allDerived: true, isFinal: false });
+    const ev = lagEvent(7, m, false, false);
+    expect(ev).toMatchObject({ seg: 7, cached: false, exhausted: false, ms_audio: 200, ms_first_partial: 500, ms_all_derived: 5200 });
+    expect(ev.lag_ms).toBe(5000); // 5200 (all-derived) − 200 (audio) = 5s behind audio
+  });
+
+  it("cache hit: audio + markers ~instant → lag ≈ 0", () => {
+    let m = emptyMarks(0);
+    m = observeMarks(m, { now: 10, audioReady: true, hasPartial: true, allDerived: true, isFinal: true });
+    const ev = lagEvent(0, m, true, false);
+    expect(ev.cached).toBe(true);
+    expect(ev.lag_ms).toBe(0);
+    expect(ev.ms_final).toBe(10);
+  });
+
+  it("exhausted (no alignment): lag_ms is null — nothing to report behind audio", () => {
+    let m = emptyMarks(0);
+    m = observeMarks(m, { now: 400, audioReady: true, hasPartial: false, allDerived: false, isFinal: false });
+    const ev = lagEvent(3, m, false, true);
+    expect(ev.exhausted).toBe(true);
+    expect(ev.ms_all_derived).toBeNull();
+    expect(ev.lag_ms).toBeNull();
+    expect(ev.ms_audio).toBe(400);
+  });
+});
