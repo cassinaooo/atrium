@@ -9,14 +9,18 @@
 //      revision (a Cloud Run `--tag sha-<short> --no-traffic` revision).
 //   3. main → prod aligner (its last aligner commit is on main → rule 1).
 //
-// "aligner change" = any commit touching services/aligner, terraform/aligner.tf, or the
-// aligner workflow. The pure functions are unit-tested (resolve-aligner-url.test.ts); the
-// git gathering is the thin CLI wrapper at the bottom.
+// "aligner change" = a commit touching services/aligner (the IMAGE). The pure functions are
+// unit-tested (resolve-aligner-url.test.ts); the git gathering is the thin CLI wrapper below.
 import { execSync } from "node:child_process";
 
-// What changes the DEPLOYED aligner the app talks to: code + its infra config. (Not the
-// build workflow — a CI-only change leaves the service behaviour identical to prod.)
-export const ALIGNER_PATHS = ["services/aligner", "terraform/aligner.tf"];
+// What gets a PREVIEW aligner revision built (aligner.yml deploy-tagged): the IMAGE only
+// (services/aligner). terraform/aligner.tf is DELIBERATELY excluded — a terraform change
+// produces NO preview revision (it applies on merge to main, not as a `--no-traffic` sha tag),
+// so treating it as "aligner changed" would demand a tag that's never built and HARD-BLOCK the
+// preview (the v1 decision: image-only preview aligners; an infra-only change uses the PROD
+// aligner, correct since its image == prod's). MUST match aligner.yml's `changes` gate, which
+// builds a tagged revision only for services/aligner.
+export const ALIGNER_PATHS = ["services/aligner"];
 
 // Cloud Run revision tag for a commit: lowercase, ≤63 chars, [a-z0-9-]. 12 hex of the sha
 // is unique enough and well within the limit. MUST match the tag aligner.yml deploys.
