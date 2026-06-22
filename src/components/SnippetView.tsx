@@ -16,11 +16,16 @@ import { trackEvent, captureError, breadcrumb } from "@/lib/telemetry";
 import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { useAlignment } from "@/hooks/useAlignment";
+import { useAlignmentLag } from "@/hooks/useAlignmentLag";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 import { alignedWeights } from "@/lib/alignment-weights";
-import { deriveSegMarkers, allStartsDerived, TRUST, type SegMarkers } from "@/lib/marker-trust";
+import { allStartsDerived, TRUST } from "@/lib/marker-trust";
+import { markerStore } from "@/lib/marker-store";
+import { feedMarkers, useMarkerVersion, weightsAt } from "@/hooks/useMarkerStore";
 import { refiningSentenceKeys } from "@/lib/refining";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
+import { createActor, type Actor } from "xstate";
+import { playbackMachine, type PlaybackSnapshot, type PlaybackEffects } from "@/lib/playback-machine";
 import { paragraphSettled } from "@/lib/reading-settle";
 import { seekTargetSeconds, sentenceSnapSeconds } from "@/lib/sentence-seek";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
@@ -242,18 +247,41 @@ export default function SnippetView({
     streamSegments: engagedSegments,
     enabled: alignmentEnabled,
   });
+
+  // The global MarkerStore is the SINGLE live, monotonic source of progressive-trust
+  // markers — every reading-view surface (highlight weights, scrubber gate/snaps, pulsing)
+  // reads off it instead of each re-deriving inline. Reset per passage, then fold the live
+  // alignment state in (estimate floor always; canonical/partial alignment-on only). The
+  // `version` bump drives the version-keyed memos below; the rAF highlight reads it
+  // transiently. Estimate mode is unchanged (markers carry `weights === baseWeights`).
+  const markerVersion = useMarkerVersion();
+  useEffect(() => {
+    markerStore.getState().reset();
+  }, [snippet.id]);
+  useEffect(() => {
+    feedMarkers(markerStore, { segments, alignments, alignReady, enabled: alignmentEnabled });
+  }, [segments, alignments, alignReady, alignmentEnabled]);
+
+  // Best-available display weights per segment, sourced from the store (the char-estimate
+  // floor until a real object upgrades them). `markerVersion` re-derives as markers land.
   const weightsBySegment = useMemo(
-    () =>
-      segments.map((s, i) => {
-        const a = alignments[i];
-        if (a) {
-          const w = alignedWeights(s.weights, a);
-          if (w) return w;
-        }
-        return s.weights;
-      }),
-    [segments, alignments]
+    () => segments.map((s, i) => weightsAt(i, s.weights)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- weightsAt reads the store; markerVersion gates freshness
+    [segments, markerVersion]
   );
+
+  // Benchmark how far markers lag behind audio per clip (alignment-on only) — the
+  // co-located-synth before/after metric. Reads milestones off the MarkerStore + the
+  // player's audio-ready signal; fires `align.lag` once per engaged segment.
+  useAlignmentLag({
+    enabled: alignmentEnabled,
+    engagedSegments,
+    activeSegment,
+    durationFinal: state.durationFinal,
+    cached: state.cached,
+    markerVersion,
+    exhausted: alignExhausted,
+  });
 
   // Which segments visibly BREATHE while refining: only what the user is actively
   // engaged with — the paragraph being read (active) + a paragraph they've tapped to
@@ -272,31 +300,18 @@ export default function SnippetView({
   // independent in that a TAPPED far paragraph (pending-seek) breathes regardless of
   // the playhead. The "fetching" case is included (no alignment yet ⇒ not certain).
   const refiningKeys = useMemo(() => {
-    // Per-engaged-segment trust markers, computed synchronously from the current
-    // alignment (canonical vs partial via `alignReady`) so the breathe state is never a
-    // render stale. A sentence stops breathing once its start is RESOLVED (≥ derived) —
-    // the progressive-trust rule (was "until startCertain").
-    const markersBySeg = new Map<number, SegMarkers>();
-    for (const seg of refiningSegments) {
-      const a = alignments[seg];
-      markersBySeg.set(
-        seg,
-        deriveSegMarkers({
-          baseWeights: segments[seg]?.weights ?? [],
-          canonical: alignReady.has(seg) ? a ?? null : null,
-          partial: alignReady.has(seg) ? null : a ?? null,
-        })
-      );
-    }
     return refiningSentenceKeys({
       // Estimate-only mode (alignment off): nothing is "refining" — there's no
       // real-timestamp upgrade to wait for, so sentences never breathe.
       requested: alignmentEnabled ? refiningSegments : [],
       rendered: wrapped != null,
       counts: segments.map((s) => s.wordCounts.length),
-      isResolved: (seg, i) => (markersBySeg.get(seg)?.startTrust[i] ?? 0) >= TRUST.derived,
+      // A sentence stops breathing once the STORE marks its start RESOLVED (≥ derived).
+      // The "fetching" case (no marker yet) reads 0 ⇒ still breathing.
+      isResolved: (seg, i) => (markerStore.getState().getMarkers(seg)?.startTrust[i] ?? 0) >= TRUST.derived,
     });
-  }, [alignmentEnabled, refiningSegments, wrapped, segments, alignments, alignReady]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads the store; markerVersion gates freshness
+  }, [alignmentEnabled, refiningSegments, wrapped, segments, markerVersion]);
 
   // Full visibility into whether the estimate actually upgraded to real timestamps:
   // when a paragraph's alignment first arrives, log how it was applied — `aligned`
@@ -395,14 +410,10 @@ export default function SnippetView({
   const activeSeekable = useMemo(() => {
     if (!alignmentEnabled || activeSegment == null) return true;
     if (alignExhausted.has(activeSegment)) return true;
-    const a = alignments[activeSegment];
-    const markers = deriveSegMarkers({
-      baseWeights: segments[activeSegment]?.weights ?? [],
-      canonical: alignReady.has(activeSegment) ? a ?? null : null,
-      partial: alignReady.has(activeSegment) ? null : a ?? null,
-    });
-    return allStartsDerived(markers);
-  }, [alignmentEnabled, activeSegment, alignExhausted, alignReady, alignments, segments]);
+    const markers = markerStore.getState().getMarkers(activeSegment);
+    return markers ? allStartsDerived(markers) : false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads the store; markerVersion gates freshness
+  }, [alignmentEnabled, activeSegment, alignExhausted, markerVersion]);
 
   // Publish the CURRENT clip's sentence-start times so the MiniPlayer can snap the
   // drag to sentence boundaries (chapter stops). Recompute when the playing
@@ -489,6 +500,9 @@ export default function SnippetView({
     seeking: seekUi.seeking,
     refining: refiningKeys,
     onHighlight,
+    // Transient per-frame read of the store's display weights → the highlight tracks a
+    // marker upgrade on the next rAF tick (estimate mode reads === baseWeights, unchanged).
+    markerSource: { weightsAt: (seg) => markerStore.getState().getMarkers(seg)?.weights },
   });
 
   function play() {
@@ -560,94 +574,64 @@ export default function SnippetView({
     return { index, text: el.textContent?.trim() || undefined, hit: true };
   }
 
-  // Core "play from this sentence" — shared by a TEXT TAP and a SCRUBBER RELEASE
-  // (`via`). `resume` is set by the scrubber, which fades+pauses while you drag, so
-  // the immediate path must fade back in and resume (a tap is already playing).
+  // The live player/alignment snapshot the playback machine reasons over — built from
+  // the same refs the (former) resolver read, so it's correct at REQUEST time AND inside
+  // the machine's 120ms TICK loop. `sameClip` = the target is the active clip (activeSegment
+  // is null when this snippet isn't playing, so a non-active seg is never "same"). `certain`
+  // is the audio-certainty gate (sentence 0 / estimate-mode / a real aligned start); `dur`
+  // is the trustworthy length when final, else the char estimate.
+  const buildSnapshot = (seg: number, sentence: number): PlaybackSnapshot => {
+    const s = seekStateRef.current;
+    const w = weightsRef.current[seg] ?? [];
+    const dur = s.durationFinal ? s.duration : effectiveDuration(NaN, w);
+    const target = seekTargetSeconds(w, sentence, dur) ?? 0;
+    // PROGRESSIVE-TRUST gate (was the canonical-only `sentenceStartCertain`): the start is
+    // "known" at >= `derived` — a REAL aligned time, a streaming partial's own start OR derived
+    // from the PREVIOUS sentence's known end (marker-trust.ts). Read from the single MarkerStore
+    // source — `getState()` is live, so it's correct at REQUEST time AND inside the machine's
+    // TICK loop (which rebuilds this snapshot). So a cold seek — incl. the LAST sentence, whose
+    // start ≈ the prior sentence's end — lands as soon as that boundary finalizes mid-synth,
+    // not when the late canonical /align object arrives. Consistent with breathing/scrubber.
+    const certain =
+      sentence === 0 ||
+      !isAlignmentEnabled() ||
+      (markerStore.getState().getMarkers(seg)?.startTrust[sentence] ?? TRUST.estimate) >= TRUST.derived;
+    return {
+      now: performance.now(),
+      sameClip: s.activeSegment === seg,
+      activeSegment: s.activeSegment,
+      durationFinal: s.durationFinal,
+      duration: dur,
+      buffered: s.buffered,
+      target,
+      certain,
+    };
+  };
+
+  // "Play from this sentence" — a TEXT TAP or SCRUBBER RELEASE (`via`). `resume` is set
+  // by the scrubber (it fades+pauses while you drag). This now just sends REQUEST to the
+  // playback machine, which decides immediate-vs-deferred and drives the engine; the
+  // machine is recoverable from every state, so a newer tap/release cleanly supersedes (#130).
   function seekToSentence(
     seg: number,
     sentence: number,
     opts: { via: "tap" | "scrub"; resume?: boolean; text?: string; hit?: boolean }
   ): void {
-    const { via, resume, text, hit = true } = opts;
+    const { via, resume = false, text, hit = true } = opts;
     const clip = segments[seg]?.audioVersion;
-    // The sentence's START fraction within its paragraph (0..1), known right now
-    // from the weights even before the target clip's duration loads. × duration =
-    // the start time in seconds.
     const w = weightsBySegment[seg] ?? [];
     const frac = sentenceStartFraction(w, sentence);
-    const playingThis = currentTrack?.groupId === snippet.id;
-    const sameClip = playingThis && activeSegment === seg;
+    const snapshot = buildSnapshot(seg, sentence);
     const viaSuffix = via === "scrub" ? " via=scrub" : "";
-    // AUDIO-CERTAINTY GATE: only start audio AT a sentence once we know its start with
-    // certainty. Sentence 0 is the paragraph start (time 0, always certain); otherwise
-    // the start must come from a real aligned timestamp, never the estimate. Without it
-    // we take the deferred path (pin + breathe + wait for alignment), never an
-    // estimated immediate jump.
-    // The gate is alignment-only: in estimate mode there's no certainty mechanism, so
-    // seeks land on the estimate exactly as before (!alignmentEnabled ⇒ treat as certain).
-    // PROGRESSIVE-TRUST gate (was the canonical-only `sentenceStartCertain`): the start is
-    // "known" at >= `derived` — a REAL aligned time, either a streaming partial's own value OR
-    // derived from the PREVIOUS sentence's known end (marker-trust.ts). So a cold seek — incl.
-    // the LAST sentence, whose start ≈ the prior sentence's end — lands as soon as that boundary
-    // finalizes mid-synth, instead of waiting for the late canonical /align object. Consistent
-    // with the breathing/scrubber (which already gate on >= derived). Sentence 0 = paragraph
-    // start (always known); estimate mode has no certainty mechanism (land on the estimate).
-    const startKnown =
-      sentence === 0 ||
-      !alignmentEnabled ||
-      (deriveSegMarkers({
-        baseWeights: segments[seg]?.weights ?? [],
-        canonical: alignReady.has(seg) ? alignments[seg] ?? null : null,
-        partial: alignReady.has(seg) ? null : alignments[seg] ?? null,
-      }).startTrust[sentence] ?? TRUST.estimate) >= TRUST.derived;
-    if (sameClip && state.durationFinal && startKnown) {
-      // Same clip, TRUSTWORTHY length: seek now — but ONLY if the target is already
-      // buffered. Seeking into not-yet-buffered MSE audio clamps to the seekable
-      // start (~0) and plays from the beginning, so an unbuffered target must take
-      // the deferred path (which waits for buffering) instead.
-      const target = seekTargetSeconds(w, sentence, state.duration);
-      if (target != null && state.buffered + 0.2 >= target) {
-        if (resume) fade(0, 0); // mute THROUGH the seek (the drag faded out)
-        seek(target);
-        setPostSeekHold({ seg, sentence }); // respect the click until the estimate catches up
-        // TEMP: tapped text + hit flag now go to Sentry too (PII, intentionally — to
-        // catch the tap-mapping gap where hit=0 falls back to s=0); re-gate later.
-        trackEvent("seek.tap", {
-          info: seekInfo({ seg, sentence, frac, target, duration: state.duration, cached: state.cached, clip, text, hit }) + viaSuffix,
-          seg, sentence, frac, target, deferred: false, cached: state.cached, clip: clip ?? null, hit, text: text ?? null,
-        });
-        logSeek({ kind: "immediate", seg, sentence, frac, clip, text, target, duration: state.duration });
-        // Scrubber release: we were faded+paused for the drag — resume and fade back
-        // in only once the playhead LANDS (no pre-seek blip), like the resolver does.
-        if (resume) {
-          resumePlayback();
-          fadeInAfterSeek(1, 200, (actual) =>
-            logSeek({ kind: "resolved", seg, sentence, frac, clip, text, target, actual, duration: state.duration })
-          );
-        }
-        return;
-      }
-    }
-    // NOT READY (other paragraph, or a current clip whose length isn't final yet /
-    // whose target isn't buffered — e.g. a forward scrub into unbuffered audio): pin
-    // + fade-down + pause; the resolver lands it once the target is buffered (and
-    // resumes playback there). Setting pendingSeek drives the `override` highlight
-    // and (re)starts the resolver — a newer tap/release just overwrites it. Switch
-    // tracks FIRST, then pause LAST: goTo/playQueue run startTrack/SET_QUEUE which
-    // force isPlaying:true, so pausing BEFORE the switch gets clobbered and the
-    // rebuilt clip plays from its start through the render ("played from start").
-    setPendingSeek({ seg, sentence });
-    if (!sameClip) {
-      if (playingThis) goTo(seg);
-      else if (tracks.length) playQueue(tracks, seg);
-    }
-    fade(0, 500); // ease the sound down (buffering continues while paused)
-    pause();
+    // Mirror the machine's canLandImmediate purely for the telemetry `deferred` flag.
+    const immediate =
+      snapshot.sameClip && snapshot.durationFinal && snapshot.certain && snapshot.buffered + 0.3 >= snapshot.target;
+    playbackRef.current?.send({ type: "REQUEST", target: { seg, sentence, via, resume }, snapshot });
     trackEvent("seek.tap", {
-      info: seekInfo({ seg, sentence, frac, clip, text, hit }) + viaSuffix,
-      seg, sentence, frac, deferred: true, clip: clip ?? null, hit, text: text ?? null,
+      info: seekInfo({ seg, sentence, frac, target: snapshot.target, duration: snapshot.duration, cached: state.cached, clip, text, hit }) + viaSuffix,
+      seg, sentence, frac, target: snapshot.target, deferred: !immediate, cached: state.cached, clip: clip ?? null, hit, text: text ?? null,
     });
-    logSeek({ kind: "deferred", seg, sentence, frac, clip, text });
+    logSeek({ kind: immediate ? "immediate" : "deferred", seg, sentence, frac, clip, text, target: snapshot.target, duration: snapshot.duration });
   }
 
   // Stable onClick for the memoized body: route through a ref holding the latest
@@ -676,178 +660,122 @@ export default function SnippetView({
     return () => registerScrubCommit(null);
   }, [registerScrubCommit]);
 
-  // Resolver for a deferred (not-ready) seek. Polls — NOT a dep-driven effect — so
-  // it still fires for an already-fully-buffered clip that emits no more `progress`
-  // events. It reads the latest player state via a ref, and lands the seek only
-  // once the target track is current AND its per-clip duration is FINAL (stopped
-  // growing + fully buffered, via evalSeekResolve): a streaming clip's duration
-  // grows toward the real length, so resolving early would seek to frac × a tiny
-  // duration ≈ the paragraph start (the "tapped sentence 2, played from 0" bug). A
-  // 12s watchdog force-resolves so a wedged stream can't hang the UI forever.
+  // The playback machine reads the live player/alignment state via these refs — updated
+  // every render, so the REQUEST snapshot AND the machine's 120ms TICK loop both see
+  // current values, and weights/alignment upgrade as alignment lands (a deferred jump
+  // lands on the REAL aligned start, not the estimate captured at tap).
   const seekStateRef = useRef({ duration: state.duration, durationFinal: state.durationFinal, cached: state.cached, buffered: state.buffered, activeSegment });
   seekStateRef.current = { duration: state.duration, durationFinal: state.durationFinal, cached: state.cached, buffered: state.buffered, activeSegment };
-  // Weights + alignment upgrade as alignment lands; the resolver reads them LIVE so a
-  // deferred jump lands on the REAL aligned start (not the captured estimate) the
-  // moment certainty arrives.
   const weightsRef = useRef(weightsBySegment);
   weightsRef.current = weightsBySegment;
-  const alignmentsRef = useRef(alignments);
-  alignmentsRef.current = alignments;
-  const alignReadyRef = useRef(alignReady);
-  alignReadyRef.current = alignReady;
-  useEffect(() => {
-    if (!pendingSeek) return;
-    const startedAt = performance.now();
-    // Hard ceiling for the whole deferred wait. Sized to OUTLAST the ~60s alignment
-    // poll ladder so an eventual alignment is honored (land on real times) before we
-    // fall back to the estimate — the agreed safety valve for "alignment never comes".
-    const CEILING_MS = 65_000;
-    const clip = segments[pendingSeek.seg]?.audioVersion;
-    let trackActiveSince: number | null = null;
-    // Read weights LIVE so a deferred jump lands on the REAL aligned start once
-    // alignment arrives mid-wait (not the estimate captured at tap time).
-    const liveW = () => weightsRef.current[pendingSeek.seg] ?? [];
-    // AUDIO-CERTAINTY GATE: don't land (start audio) until the tapped sentence's start
-    // is known with certainty — sentence 0 is the clip start, else a real aligned time.
-    // Same progressive-trust gate as the immediate path, read LIVE via refs so a deferred
-    // jump lands the moment the streaming partial finalizes the target's start (>= derived),
-    // not when the late canonical arrives.
-    const certain = () => {
-      if (pendingSeek.sentence === 0 || !alignmentEnabled) return true;
-      const s = pendingSeek.seg;
-      const a = alignmentsRef.current[s] ?? null;
-      const isCanonical = alignReadyRef.current.has(s);
-      const m = deriveSegMarkers({
-        baseWeights: segments[s]?.weights ?? [],
-        canonical: isCanonical ? a : null,
-        partial: isCanonical ? null : a,
-      });
-      return (m.startTrust[pendingSeek.sentence] ?? TRUST.estimate) >= TRUST.derived;
-    };
-    // Char-estimate of the FULL clip length (chars / ~15-per-sec, the same model
-    // the highlight uses), for when no trustworthy length is available yet.
-    const estDur = () => effectiveDuration(NaN, liveW());
 
-    const land = (event: "resolved" | "timeout", dur: number, estimated: boolean) => {
-      const buffered = seekStateRef.current.buffered;
-      const cached = seekStateRef.current.cached;
-      const target = seekTargetSeconds(liveW(), pendingSeek.sentence, dur) ?? 0;
-      const elapsedMs = performance.now() - startedAt;
-      // Never seek PAST the buffered region — seeking into unbuffered MSE audio
-      // clamps to ~0 and plays from the start (observed at the watchdog on a cold
-      // far seek: target 99s, only 35s buffered → played from the beginning). Land
-      // at the furthest buffered point instead; `capped` flags that we couldn't
-      // reach the intended sentence (the clip hadn't streamed that far yet).
-      const reachable = Math.max(0, buffered - 0.3);
-      const capped = target > reachable && buffered > 0;
-      const seekTo = capped ? reachable : target;
-      // Mute THROUGH the seek, then fade in only once the playhead has LANDED. A
-      // cross-paragraph rebuild resets el.volume to 1, so resuming before the seek
-      // applies leaks a brief blip of the pre-seek position (the clip start) — this
-      // silences it. `onLanded` reports where we actually settled.
-      fade(0, 0);
-      seek(seekTo);
-      resumePlayback();
-      setBufferGoal(0); // landed — playhead is at the target, normal back-pressure resumes
-      setPendingSeek(null);
-      // Respect the click: pin the highlight to the tapped sentence until the
-      // estimate catches up — UNLESS we capped short of it (couldn't buffer that far),
-      // where playback genuinely starts earlier and pinning ahead would mislead.
-      if (!capped) setPostSeekHold({ seg: pendingSeek.seg, sentence: pendingSeek.sentence });
-      // Log the resolve IMMEDIATELY (robust — never lost to a later tap/unmount).
-      const common = { seg: pendingSeek.seg, sentence: pendingSeek.sentence, target, duration: dur, buffered, cached };
-      const info = seekInfo({ ...common, elapsedMs, clip }) + (estimated ? " est=1" : "") + (capped ? " capped=1" : "");
-      trackEvent(event === "timeout" ? "seek.timeout" : "seek.resolved", {
-        info, ...common, elapsedMs, estimated, capped, clip: clip ?? null,
-      });
-      if (event === "timeout") {
-        captureError(new Error("sentence_seek.timeout"), {
-          context: "sentence-seek", seg: pendingSeek.seg, sentence: pendingSeek.sentence, duration: dur, target,
-        });
-      }
-      // Fade in at the target + record where playback ACTUALLY landed (on-device,
-      // best-effort) — a clamp/cap shows as actual << target.
-      fadeInAfterSeek(1, 350, (actual) =>
-        logSeek({ kind: event === "timeout" ? "timeout" : "resolved", clip, ...common, actual, elapsedMs })
-      );
-    };
-
-    let lastBuf = 0;
-    let lastProgressAt = startedAt;
-    let recovered = false; // one-shot wedged-source rebuild (see below)
-    const id = setInterval(() => {
+  // Effects the machine drives (it touches nothing itself). Rebuilt each render so they
+  // close over the latest player methods/state; the actor holds STABLE wrappers (in the
+  // mount effect) that delegate here, so the actor is created once.
+  const engRef = useRef<PlaybackEffects>(null as unknown as PlaybackEffects);
+  engRef.current = {
+    switchTrack: (seg, same) => {
+      if (same) return; // already the active clip — don't rebuild it (e.g. a forward scrub)
+      // Switch tracks; goTo/playQueue force isPlaying — the machine's fadeDownPause runs
+      // AFTER (acquiring entry order: switchTrack then fadeDownPause), so the rebuilt clip
+      // doesn't play from its start through the wait.
+      if (currentTrack?.groupId === snippet.id) goTo(seg);
+      else if (tracks.length) playQueue(tracks, seg);
+    },
+    fadeDownPause: () => {
+      fade(0, 500); // ease the sound down (buffering continues while paused)
+      pause();
+    },
+    setBufferGoalTo: (s) => setBufferGoal(s),
+    resetBufferGoal: () => setBufferGoal(0),
+    rebuild: (seg, sentence) => {
+      breadcrumb("audio", "seek.recover_rebuild", { seg, sentence });
+      rebuildCurrent();
+    },
+    land: (p) => {
+      const clip = segments[p.seg]?.audioVersion;
       const s = seekStateRef.current;
-      const now = performance.now();
-      // Reaching a FAR target in a long cold clip needs the stream to buffer up to
-      // it (~target/3.5 s) — far longer than a flat 12s. So don't bail on a fixed
-      // timeout: keep waiting (the "rendering" state is honest) as long as the
-      // buffer is still GROWING toward the target. Only give up if the stream
-      // genuinely WEDGES (no progress for STALL_MS) or hits a hard ceiling — then
-      // land() caps the seek to the buffered end so it can't clamp to the start.
-      if (s.buffered > lastBuf + 0.5) {
-        lastBuf = s.buffered;
-        lastProgressAt = now;
-      }
-      // WEDGED-SOURCE RECOVERY: a deferred seek whose clip NEVER buffers (buffered
-      // stuck at ~0 for seconds — the seg=45 `buf=0` 60s timeout, a torn-down /
-      // aborted MediaSource feeding nothing). The keep-alive pump can't revive a
-      // dead source, so force ONE clean gapless rebuild at this clip; the fresh
-      // source streams from scratch and the next tick re-raises the buffer goal.
-      if (!recovered && s.buffered < 1 && now - lastProgressAt > 4_000) {
-        recovered = true;
-        lastProgressAt = now;
-        breadcrumb("audio", "seek.recover_rebuild", { seg: pendingSeek.seg, sentence: pendingSeek.sentence });
-        rebuildCurrent();
-        return;
-      }
-      if (s.activeSegment !== pendingSeek.seg) {
-        // Still waiting for the target track to become current — but a genuinely
-        // wedged stream that never gets there must still time out (ceiling below).
-        if (now - startedAt > CEILING_MS) {
-          clearInterval(id);
-          land("timeout", s.durationFinal ? s.duration : estDur(), !s.durationFinal);
+      if (p.resume) fade(0, 0); // mute THROUGH the seek (deferred paused, or a scrub faded)
+      seek(p.seekTo);
+      // Respect the click: pin the highlight to the tapped sentence until the estimate
+      // catches up — UNLESS we capped short (playback genuinely starts earlier).
+      if (!p.capped) setPostSeekHold({ seg: p.seg, sentence: p.sentence });
+      // A deferred land logs the resolve/timeout (an immediate tap only logged seek.tap).
+      if (!p.immediate) {
+        const common = { seg: p.seg, sentence: p.sentence, target: p.target, duration: s.duration, buffered: s.buffered, cached: s.cached };
+        const info = seekInfo({ ...common, clip }) + (p.estimated ? " est=1" : "") + (p.capped ? " capped=1" : "");
+        trackEvent(p.reason === "timeout" ? "seek.timeout" : "seek.resolved", { info, ...common, estimated: p.estimated, capped: p.capped, clip: clip ?? null });
+        if (p.reason === "timeout") {
+          captureError(new Error("sentence_seek.timeout"), { context: "sentence-seek", seg: p.seg, sentence: p.sentence, target: p.target });
         }
-        return;
       }
-      trackActiveSince ??= now;
-      // Target from the TRUSTWORTHY length when we have it (cache hit / header /
-      // endOfStream), else the fixed char ESTIMATE (never the live, still-growing
-      // bufferedEnd — that landed a tapped last sentence mid-clip).
-      const dur = s.durationFinal ? s.duration : estDur();
-      const target = seekTargetSeconds(liveW(), pendingSeek.sentence, dur) ?? 0;
-      // Lift back-pressure so the buffer can actually REACH a far target (else it
-      // caps ~90s ahead of the parked playhead and strands a beyond-90s sentence —
-      // even on a cache hit, the 70s-wait bug).
-      setBufferGoal(target + 1);
-      const buffered = s.buffered + 0.3 >= target;
-      // WEDGE only applies while we're still trying to BUFFER the target: a stream
-      // that stops making progress before reaching it. Once buffered, we're no longer
-      // waiting on bytes (a cache hit buffers instantly) — only on alignment — so the
-      // buffer "not growing" must NOT count as wedged then.
-      const wedged = !buffered && now - lastProgressAt > 8_000 && !s.durationFinal;
-      // CERTAINTY GATE: land "resolved" only once the length is usable, the target is
-      // buffered, AND the start is certain (real aligned time). If certainty never
-      // comes, the CEILING below (sized to outlast the ~60s align poll ladder) lands
-      // on the best estimate so the UI never hangs (the agreed safety-valve fallback).
-      const ready = s.durationFinal || now - trackActiveSince > 1500;
-      if (ready && buffered && certain()) {
-        clearInterval(id);
-        land("resolved", dur, !s.durationFinal);
-        return;
+      // Resume + fade in only once the playhead LANDS (no pre-seek blip). A tap (resume
+      // false) keeps playing through the seek.
+      if (p.resume) {
+        resumePlayback();
+        fadeInAfterSeek(1, p.immediate ? 200 : 350, (actual) =>
+          logSeek({ kind: p.reason === "timeout" ? "timeout" : "resolved", clip, seg: p.seg, sentence: p.sentence, target: p.target, actual, duration: s.duration })
+        );
       }
-      if (wedged || now - startedAt > CEILING_MS) {
-        clearInterval(id);
-        land("timeout", s.durationFinal ? s.duration : estDur(), !s.durationFinal);
+    },
+  };
+
+  // Create the actor ONCE (in the mount effect, no render side-effects), mirror its pending
+  // state into React (drives the override highlight + engagedSegments + the "rendering"
+  // MiniPlayer state), and run the ~120ms TICK loop while acquiring — the machine has no
+  // real timers; it reasons over the snapshots we feed it. The actor's eng delegates to the
+  // latest engRef closures. REQUEST is recoverable from every state, so a stuck player
+  // always cleanly restarts (#130).
+  const playbackRef = useRef<Actor<typeof playbackMachine> | null>(null);
+  useEffect(() => {
+    const actor = createActor(playbackMachine, {
+      input: {
+        eng: {
+          switchTrack: (s, c) => engRef.current.switchTrack(s, c),
+          fadeDownPause: () => engRef.current.fadeDownPause(),
+          setBufferGoalTo: (s) => engRef.current.setBufferGoalTo(s),
+          resetBufferGoal: () => engRef.current.resetBufferGoal(),
+          rebuild: (s, n) => engRef.current.rebuild(s, n),
+          land: (p) => engRef.current.land(p),
+        },
+      },
+    });
+    playbackRef.current = actor;
+    let tick: ReturnType<typeof setInterval> | null = null;
+    let lastKey = ""; // only re-render React on a CHANGE of pending target (not every TICK)
+    const stopTick = () => {
+      if (tick) {
+        clearInterval(tick);
+        tick = null;
       }
-    }, 120);
-    return () => {
-      clearInterval(id);
-      setBufferGoal(0); // a replaced/cancelled seek must not leave the goal raised
     };
-    // pendingSeek identity (a new tap) restarts the resolver; seek/play/fade are
-    // stable context callbacks. wrapped is read fresh via closure at land() time.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pendingSeek]);
+    const sub = actor.subscribe((snap) => {
+      const t = snap.context.t;
+      const acquiring = snap.value === "acquiring";
+      const key = acquiring && t ? `${t.seg}:${t.sentence}` : "";
+      if (key !== lastKey) {
+        lastKey = key;
+        setPendingSeek(key && t ? { seg: t.seg, sentence: t.sentence } : null);
+      }
+      if (acquiring && !tick) {
+        tick = setInterval(() => {
+          const cur = actor.getSnapshot();
+          const ct = cur.context.t;
+          if (cur.value !== "acquiring" || !ct) return;
+          actor.send({ type: "TICK", snapshot: buildSnapshot(ct.seg, ct.sentence) });
+        }, 120);
+      } else if (!acquiring) {
+        stopTick();
+      }
+    });
+    actor.start();
+    return () => {
+      sub.unsubscribe();
+      stopTick();
+      actor.stop();
+      playbackRef.current = null;
+    };
+  }, []);
 
   // ----- Refine actions ----------------------------------------------------
 
