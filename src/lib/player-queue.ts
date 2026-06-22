@@ -33,7 +33,10 @@ export const initialPlayerState: PlayerState = {
 };
 
 export type PlayerAction =
-  | { type: "SET_QUEUE"; tracks: QueueTrack[]; startIndex: number }
+  // `play` defaults to true (the normal "play this queue now" path). Pass false to
+  // PRIME a queue paused — load it + show the docked player without starting audio
+  // (resume-from-last-sentence: the passage is staged at its saved spot, paused).
+  | { type: "SET_QUEUE"; tracks: QueueTrack[]; startIndex: number; play?: boolean }
   | { type: "PLAY" }
   | { type: "PAUSE" }
   | { type: "NEXT" }
@@ -59,7 +62,7 @@ export function playerReducer(s: PlayerState, a: PlayerAction): PlayerState {
     case "SET_QUEUE": {
       if (a.tracks.length === 0) return initialPlayerState;
       const startIndex = Math.max(0, Math.min(a.startIndex, a.tracks.length - 1));
-      return { ...initialPlayerState, tracks: a.tracks, currentIndex: startIndex, status: "loading", isPlaying: true };
+      return { ...initialPlayerState, tracks: a.tracks, currentIndex: startIndex, status: "loading", isPlaying: a.play !== false };
     }
     case "PLAY":
       return s.tracks.length ? { ...s, isPlaying: true } : s;
