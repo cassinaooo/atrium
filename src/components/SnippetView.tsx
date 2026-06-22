@@ -28,6 +28,7 @@ import { createActor, type Actor } from "xstate";
 import { playbackMachine, type PlaybackSnapshot, type PlaybackEffects } from "@/lib/playback-machine";
 import { paragraphSettled } from "@/lib/reading-settle";
 import { seekTargetSeconds, sentenceSnapSeconds } from "@/lib/sentence-seek";
+import { resolveSeekOverride, holdIsCurrent } from "@/lib/seek-override";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
@@ -343,12 +344,24 @@ export default function SnippetView({
   // tap was ignored. The hold releases as soon as the estimate reaches the tapped
   // sentence (seamless hand-off) or after a short timeout (a capped/way-off landing).
   const [postSeekHold, setPostSeekHold] = useState<{ seg: number; sentence: number } | null>(null);
+  // The most recent seek the user requested, set SYNCHRONOUSLY at request time (a tap
+  // or scrub release) — before the seek's async land()/currentTime updates land a
+  // render later. The stale-hold guard above compares postSeekHold against this so a
+  // previous tap's lingering hold can't re-pin the highlight.
+  const lastSeekTargetRef = useRef<{ seg: number; sentence: number } | null>(null);
   // The hold is RELEASED (derived, no setState) the instant the time-estimate
   // reaches the tapped sentence — then the estimate continues forward seamlessly
   // with no backward jump. (The state itself is dropped by the timeout effect
   // below; this just stops applying it the moment playback catches up.)
   const holdActive =
     postSeekHold != null &&
+    // STALE-HOLD GUARD: a rapid second tap leaves the PREVIOUS tap's postSeekHold in
+    // React state for a frame; once this (e.g. backward) seek drops currentTime below
+    // that stale target, its estimate-caught test below re-activates it and flashes
+    // the OLD sentence (confirmed on preview: tap s2 flashed the prior tap's s6). Only
+    // honour the hold when it matches the LATEST requested seek (tracked in a ref set
+    // synchronously at request time), so a stale hold is inert until land() updates it.
+    holdIsCurrent(postSeekHold, lastSeekTargetRef.current) &&
     !(() => {
       if (activeSegment !== postSeekHold.seg) return false;
       const sw = weightsBySegment[activeSegment] ?? [];
@@ -366,13 +379,12 @@ export default function SnippetView({
   // rendering, (2) the sentence UNDER THE SCRUBBER while the MiniPlayer drag previews
   // it (active gesture beats a passive hold), (3) the just-tapped sentence we're
   // holding post-land. Otherwise the rAF estimate drives it. The hook glides it in.
-  const seekOverride = pendingSeek
-    ? { segment: pendingSeek.seg, index: pendingSeek.sentence }
-    : seekUi.previewSentence != null && activeSegment != null
-      ? { segment: activeSegment, index: seekUi.previewSentence }
-      : holdActive && postSeekHold
-        ? { segment: postSeekHold.seg, index: postSeekHold.sentence }
-        : null;
+  const seekOverride = resolveSeekOverride({
+    pendingSeek,
+    previewSentence: seekUi.previewSentence,
+    activeSegment,
+    hold: holdActive ? postSeekHold : null,
+  });
 
   // Safety net: never hold the highlight hostage. The hold normally stops applying
   // the moment the estimate catches up (holdActive above); this drops the stale
@@ -634,6 +646,10 @@ export default function SnippetView({
     opts: { via: "tap" | "scrub"; resume?: boolean; text?: string; hit?: boolean }
   ): void {
     const { via, resume = false, text, hit = true } = opts;
+    // Record the latest requested target synchronously so the stale-hold guard can
+    // tell a previous tap's lingering postSeekHold from this one (prevents the
+    // highlight flashing the prior tapped sentence on a rapid/backward re-tap).
+    lastSeekTargetRef.current = { seg, sentence };
     const clip = segments[seg]?.audioVersion;
     const w = weightsBySegment[seg] ?? [];
     const frac = sentenceStartFraction(w, sentence);
