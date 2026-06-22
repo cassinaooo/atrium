@@ -81,16 +81,15 @@ resource "google_secret_manager_secret_iam_member" "aligner_sentry_accessor" {
 }
 
 # Co-located synth (PR3): the aligner's /synth endpoint synthesizes TTS via Vertex using ADC
-# (its runtime SA — no JSON key). It needs project-level Vertex access, so codify the grant
-# here under the SAME enable_aligner gate as the rest of the service: it's applied as part of
-# the existing aligner provisioning (no separate flag, no extra operator step). Idempotent if
-# the SA already holds the role.
-resource "google_project_iam_member" "aligner_vertex_user" {
-  count   = local.aligner_enabled
-  project = var.gcp_project_id
-  role    = "roles/aiplatform.user"
-  member  = "serviceAccount:${var.aligner_runtime_service_account}"
-}
+# (the runtime SA — no JSON key). That SA ALREADY holds roles/aiplatform.user — it is the same
+# `reader-app-runtime@` SA the app's snippet-TTS calls Vertex with (GOOGLE_APPLICATION_CREDENTIALS_JSON)
+# — so no additional grant is needed for /synth to work.
+#
+# We intentionally do NOT manage that PROJECT-level grant here: the auto-apply terraform CI SA
+# (`terraform@…`) lacks resourcemanager.projects.setIamPolicy, so a `google_project_iam_member`
+# under enable_aligner fails the apply ("Error 403: Policy update access denied"). Project-IAM is
+# an operator/elevated concern (like the rest of the aligner bootstrap), held out-of-band. Do not
+# re-add a managed aiplatform.user grant here — it red-lights every prod terraform apply.
 
 # The service. Runs as the runtime SA, no public access (IAM-gated invocation).
 resource "google_cloud_run_v2_service" "aligner" {
