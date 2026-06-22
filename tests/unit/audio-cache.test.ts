@@ -68,17 +68,27 @@ vi.mock("@/lib/supabase", () => ({
 }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
+// A minimally-valid fMP4 (ftyp + moov, over the 256-byte floor) so the cache's poison
+// guard (isValidFmp4) treats it as a real clip; a no-moov buffer is the poison.
+function box(type: string, payloadLen = 0): Buffer {
+  const b = Buffer.alloc(8 + payloadLen);
+  b.writeUInt32BE(8 + payloadLen, 0);
+  b.write(type, 4, "latin1");
+  return b;
+}
+const VALID_FMP4 = Buffer.concat([box("ftyp", 24), box("moov", 320), box("mdat", 64)]);
+const POISON_FMP4 = Buffer.concat([box("ftyp", 24), box("free", 400)]); // no moov
+
 describe("getCachedAudio / putCachedAudio", () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  it("returns the bytes on a hit", async () => {
-    const bytes = Buffer.from([1, 2, 3, 4]);
-    download.mockResolvedValue({ data: { arrayBuffer: async () => bytes }, error: null });
+  it("returns the bytes on a hit (valid fMP4)", async () => {
+    download.mockResolvedValue({ data: { arrayBuffer: async () => VALID_FMP4 }, error: null });
     const { getCachedAudio } = await import("@/lib/audio-cache");
     const out = await getCachedAudio("abc");
-    expect(out?.equals(bytes)).toBe(true);
+    expect(out?.equals(VALID_FMP4)).toBe(true);
   });
 
   it("returns null on a miss (storage error)", async () => {
@@ -87,14 +97,26 @@ describe("getCachedAudio / putCachedAudio", () => {
     expect(await getCachedAudio("abc")).toBeNull();
   });
 
-  it("uploads as audio/mp4 with upsert and never throws on error", async () => {
+  it("evicts a POISON cached object (no moov) → returns null so the caller re-synths + heals", async () => {
+    download.mockResolvedValue({ data: { arrayBuffer: async () => POISON_FMP4 }, error: null });
+    const { getCachedAudio } = await import("@/lib/audio-cache");
+    expect(await getCachedAudio("abc")).toBeNull();
+  });
+
+  it("uploads a valid clip as audio/mp4 with upsert and never throws on error", async () => {
     upload.mockResolvedValue({ error: { message: "boom" } });
     const { putCachedAudio } = await import("@/lib/audio-cache");
-    await expect(putCachedAudio("abc", Buffer.from([1]))).resolves.toBeUndefined();
+    await expect(putCachedAudio("abc", VALID_FMP4)).resolves.toBeUndefined();
     expect(upload).toHaveBeenCalledWith(
       "abc.m4a",
       expect.anything(),
       expect.objectContaining({ contentType: "audio/mp4", upsert: true })
     );
+  });
+
+  it("REFUSES to cache a poison (no-moov) clip — never births a content-addressed poison", async () => {
+    const { putCachedAudio } = await import("@/lib/audio-cache");
+    await putCachedAudio("abc", POISON_FMP4);
+    expect(upload).not.toHaveBeenCalled();
   });
 });
