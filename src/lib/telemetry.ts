@@ -103,10 +103,6 @@ export type TelemetryEvent =
   // ready — the single queryable measure of how far markers lag behind audio (the
   // co-located-synth before/after metric). Indices/timings only, no transcript text.
   | "align.lag"
-  // Realtime delivery channel diagnostics (LEGACY — the Realtime client is being retired
-  // in favour of the marker stream; kept until PR5 cleanup).
-  | "align.realtime_token"
-  | "align.realtime_status"
   // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
   | "app.launched"
   | "app.installed"

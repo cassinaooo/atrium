@@ -26,10 +26,11 @@ describe("CSP allows telemetry egress (Sentry)", () => {
     expect(connectSrc).toMatch(/https:\/\/\*\.supabase\.co/);
   });
 
-  it("allows the Supabase Realtime WebSocket (wss) — distinct scheme from https", () => {
-    // The Realtime socket (wss://<ref>.supabase.co/realtime/v1/websocket) is NOT
-    // covered by the https grant; without wss the browser blocks it with
-    // "channel error: transport failure" (streaming alignment delivery dies).
-    expect(connectSrc).toMatch(/wss:\/\/\*\.supabase\.co/);
+  it("does NOT grant the Supabase Realtime WebSocket (wss) — retired with the marker stream", () => {
+    // The client marker stream (same-origin /clip/markers fetch) replaced Supabase
+    // Realtime (PR5), so no browser opens wss://<ref>.supabase.co/realtime/v1/websocket.
+    // The grant was dropped to keep connect-src minimal; this guards against it creeping
+    // back. (Re-add only if a real wss client returns.)
+    expect(connectSrc).not.toMatch(/wss:/);
   });
 });
