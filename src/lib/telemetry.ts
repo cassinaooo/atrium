@@ -109,6 +109,10 @@ export type TelemetryEvent =
   // recovery is written.
   | "audio.play_blocked"
   | "audio.wedge"
+  // An explicit user/UI intent to play or pause (the play/pause button), so a
+  // restart attempt that the engine ignores (intent logged, no audio.play follows)
+  // is visible — the rapid-scrub freeze signature.
+  | "audio.intent"
   // Where the reading view SCROLLED in response to the highlight moving — the
   // anchored scroll target as the finger holds the scrubber (mode=seek) or during
   // normal follow (mode=follow). Makes "where it scrolls to while holding" legible.

@@ -337,41 +337,58 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     setMediaSessionPositionState(navigator, { duration: state.duration, position: state.currentTime });
   }, [state.currentTime, state.duration]);
 
-  // FREEZE DIAGNOSTIC (no recovery yet): while the app INTENDS to play
-  // (state.isPlaying), watch whether the element actually progresses. If currentTime
-  // stays flat for >1.5s while the element is paused, or stalled at a low readyState
-  // and not seeking, emit audio.wedge ONCE with the element state — the exact
-  // rapid-scrub freeze signature, so the recovery can target it precisely.
+  // FREEZE DIAGNOSTIC (no recovery yet): an ALWAYS-ON detector of intent↔element
+  // desync (the earlier isPlaying-gated version missed the wedge — after the freeze
+  // the reducer's isPlaying goes false, so the restart attempt was never watched).
+  // Two wedge kinds: `intent_paused` = the app intends to play (reducer isPlaying via
+  // playingRef) but the element is PAUSED past a grace window (a play() that didn't
+  // take / a restart the engine ignored); `stalled_playing` = the element claims to
+  // be playing but currentTime is FROZEN and it isn't seeking (the readyState=4,
+  // paused=0 stall seen on preview). Emit ONCE per episode with full element state.
   useEffect(() => {
-    if (!state.isPlaying) return;
     const el = audioRef.current;
     if (!el || typeof setInterval !== "function" || typeof performance === "undefined") return;
+    let pausedSince = 0; // when intent-play-but-paused began
     let lastT = el.currentTime;
     let lastChangeAt = performance.now();
     let reported = false;
     const id = setInterval(() => {
       const now = performance.now();
+      const intentPlay = playingRef.current;
       const t = el.currentTime;
-      if (t !== lastT) {
+      const advancing = t !== lastT;
+      if (advancing) {
         lastT = t;
         lastChangeAt = now;
+      }
+      // No intent to play → nothing can be wedged; reset.
+      if (!intentPlay) {
+        pausedSince = 0;
         reported = false;
         return;
       }
-      const flatMs = now - lastChangeAt;
-      const notProgressing = el.paused || (!el.seeking && el.readyState <= 2);
-      if (flatMs > 1500 && notProgressing && !reported) {
+      const intentPaused = el.paused; // want play, element paused
+      const stalledPlaying = !el.paused && !el.seeking && !advancing && now - lastChangeAt > 2000;
+      if (!intentPaused && !stalledPlaying) {
+        pausedSince = 0;
+        reported = false;
+        return;
+      }
+      if (intentPaused && pausedSince === 0) pausedSince = now;
+      const wedgeMs = intentPaused ? now - pausedSince : now - lastChangeAt;
+      if (wedgeMs > 1200 && !reported) {
         reported = true;
         trackEvent("audio.wedge", {
           ...audioCtx(),
           ...elState(),
-          flat_ms: Math.round(flatMs),
+          kind: intentPaused ? "intent_paused" : "stalled_playing",
+          flat_ms: Math.round(wedgeMs),
           buffered: Math.round(liveRef.current.buffered),
         });
       }
-    }, 500);
+    }, 400);
     return () => clearInterval(id);
-  }, [state.isPlaying, audioCtx, elState]);
+  }, [audioCtx, elState]);
 
   const value: PlayerContextValue = {
     state,
@@ -385,7 +402,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       trackEvent("snippet.played", { tracks: 1, startIndex: 0 });
       dispatch({ type: "SET_QUEUE", tracks: [track], startIndex: 0 });
     },
-    toggle: () => dispatch(state.isPlaying ? { type: "PAUSE" } : { type: "PLAY" }),
+    toggle: () => {
+      // Log the play/pause BUTTON intent so a restart attempt the engine ignores
+      // (audio.intent play, then no audio.play) is visible (freeze diagnostic).
+      trackEvent("audio.intent", { ...audioCtx(), ...elState(), action: state.isPlaying ? "pause" : "play", via: "toggle" });
+      dispatch(state.isPlaying ? { type: "PAUSE" } : { type: "PLAY" });
+    },
     play: () => dispatch({ type: "PLAY" }),
     pause: () => dispatch({ type: "PAUSE" }),
     next: () => dispatch({ type: "NEXT" }),
