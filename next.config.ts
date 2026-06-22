@@ -33,6 +33,14 @@ const nextConfig: NextConfig = {
   // Off by default; the /perf-profile `bundle` skill sets ANALYZE_SM=1 to emit client
   // source maps so it can attribute bundle bytes to packages. Never on in real builds.
   productionBrowserSourceMaps: process.env.ANALYZE_SM === "1",
+  // Client-freshness (see src/lib/version-check.ts): bake the deployment id into the
+  // client bundle at build time so a running client can compare itself against the
+  // live deployment (/api/version) and reload onto a new build. Per-deploy on Vercel;
+  // "dev" locally / on tokenless builds → the freshness check is inert.
+  env: {
+    NEXT_PUBLIC_BUILD_ID:
+      process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_GIT_COMMIT_SHA || "dev",
+  },
   images: {
     // Restrict to HTTPS only; no wildcard — images are proxied through Next.js optimizer
     remotePatterns: [{ protocol: "https", hostname: "**" }],
