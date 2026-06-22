@@ -31,7 +31,14 @@ import { seekTargetSeconds, sentenceSnapSeconds } from "@/lib/sentence-seek";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
-import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock } from "./atrium-icons";
+import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore } from "./atrium-icons";
+import {
+  loadLastSentence,
+  saveLastSentence,
+  clearLastSentence,
+  hasResumePoint,
+  type PlaybackMark,
+} from "@/lib/playback-progress";
 
 interface Segment {
   html: string; // server-rendered + sanitized HTML for this paragraph
@@ -115,6 +122,22 @@ export default function SnippetView({
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const title = snippet.title || "Untitled snippet";
+
+  // ----- Resume "continue where you left off" ------------------------------
+  // The last sentence we ACTUALLY played audio for, persisted per snippet
+  // (device-local). Loaded on mount, then kept live as playback advances
+  // (recordMark, fed by the highlight loop) so pausing mid-snippet flips the
+  // primary button to Continue. canResume gates the Continue label + the
+  // restart icon — the very start (0,0) stays plain "Listen".
+  const [lastMark, setLastMark] = useState<PlaybackMark | null>(null);
+  useEffect(() => {
+    // localStorage can only be read after mount (SSR has none), so the resume
+    // mark loads here rather than in render — wrapped in a nested function to
+    // keep the read off the effect body, matching NotificationExplainerGate.
+    const load = () => setLastMark(loadLastSentence(snippet.id));
+    load();
+  }, [snippet.id]);
+  const canResume = hasResumePoint(lastMark);
 
   // Playback is owned by the global PlayerProvider (one shared <audio> + the
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
@@ -463,6 +486,25 @@ export default function SnippetView({
     });
   }, [activeSegment, activeSettled, alignmentEnabled, alignReady]);
 
+  // Live mirror of isPlaying so the highlight callback (memoized, NOT keyed on
+  // isPlaying) can gate persistence without re-creating on every play/pause.
+  const isPlayingRef = useRef(state.isPlaying);
+  isPlayingRef.current = state.isPlaying;
+
+  // Persist the last sentence we ACTUALLY played audio for. The highlight loop
+  // fires once per sentence as playback advances; recording it while playing
+  // captures the furthest point reached. setState only on a real change so the
+  // ~4Hz timeupdate re-renders don't churn (the memoized body stays stable).
+  const recordMark = useCallback(
+    (seg: number, sentence: number) => {
+      saveLastSentence(snippet.id, { seg, sentence });
+      setLastMark((prev) =>
+        prev && prev.seg === seg && prev.sentence === sentence ? prev : { seg, sentence }
+      );
+    },
+    [snippet.id]
+  );
+
   // Log the highlight track (queryable + local), so a "previous sentence lit up
   // for a beat after I tapped" is visible after the fact — `src=override` is what
   // the user pinned (tap/drag/hold), `src=estimate` is the time-driven guess.
@@ -484,8 +526,12 @@ export default function SnippetView({
         info: `${seekInfo({ seg: h.segment, sentence: h.index, duration: state.duration, clip, text })} src=${h.source}`,
         seg: h.segment, sentence: h.index, source: h.source, clip: clip ?? null, text: text ?? null,
       });
+      // Remember the furthest sentence we've actually played, so a later visit
+      // can offer Continue. Only while audio is playing (a paused override pin
+      // isn't "played"); recordMark is a no-op until it advances.
+      if (isPlayingRef.current) recordMark(h.segment, h.index);
     },
-    [segments, state.duration]
+    [segments, state.duration, recordMark]
   );
 
   useSpokenScroll({
@@ -513,6 +559,22 @@ export default function SnippetView({
         title,
         url: snippetAudioUrl(snippet.id, audioVersion),
       });
+  }
+
+  // Continue from the last sentence we played — a REQUEST-to-play of the saved
+  // mark, routed through the EXACT same seam as tapping that sentence (cold
+  // start included: the playback machine fades up, switches to the track, and
+  // lands once the clip's duration is final).
+  function continuePlayback() {
+    if (!lastMark) return play();
+    seekToSentence(lastMark.seg, lastMark.sentence, { via: "tap", hit: true });
+  }
+
+  // Restart from the top: forget the resume point and play the queue from clip 0.
+  function restartFromTop() {
+    clearLastSentence(snippet.id);
+    setLastMark(null);
+    play();
   }
 
   // Tap a SENTENCE: jump playback to the start of the tapped sentence. A tap that
@@ -1024,17 +1086,30 @@ export default function SnippetView({
         </p>
       )}
 
-      {/* Primary actions: bronze Listen + ghost Refine. */}
+      {/* Primary actions: bronze Listen/Continue + ghost Refine. When a resume
+          point exists, a restart-from-top icon sits to the LEFT of the row. */}
       <div className="read-actions">
+        {canResume && (
+          <button
+            type="button"
+            onClick={restartFromTop}
+            data-testid="snippet-restart"
+            aria-label="Start from the beginning"
+            title="Start from the beginning"
+            className="icon-btn"
+          >
+            <Restore />
+          </button>
+        )}
         <button
           type="button"
-          onClick={isThisPlaying ? toggle : play}
+          onClick={isThisPlaying ? toggle : canResume ? continuePlayback : play}
           data-testid="snippet-play"
-          aria-label="Play snippet audio"
+          aria-label={canResume && !isThisPlaying ? "Continue snippet audio" : "Play snippet audio"}
           className="btn btn-brass btn-lg"
         >
           {isThisPlaying ? <Pause /> : <Play />}
-          {isThisPlaying ? "Pause" : "Listen"}
+          {isThisPlaying ? "Pause" : canResume ? "Continue" : "Listen"}
         </button>
         {!refining && phase !== "panel" && (
           <button
