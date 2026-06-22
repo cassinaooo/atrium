@@ -59,7 +59,7 @@ describe("brand asset files", () => {
   });
 
   it("the favicon is no longer the old blue Reader mark", () => {
-    // The new mark is a paper tile with a graphite arch + bronze light shaft.
+    // The new mark is a paper tile with a graphite frame + bronze core (Light Well).
     const svg = readFileSync(join(ROOT, "src/app/icon.svg"), "utf8");
     expect(svg).toContain("#ece5d6"); // warm paper ground
     expect(svg).toContain("#8c631c"); // bronze light shaft
