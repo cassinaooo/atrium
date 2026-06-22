@@ -16,6 +16,7 @@ import { trackEvent, captureError, breadcrumb } from "@/lib/telemetry";
 import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { useAlignment } from "@/hooks/useAlignment";
+import { useAlignmentLag } from "@/hooks/useAlignmentLag";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 import { alignedWeights, sentenceStartCertain } from "@/lib/alignment-weights";
 import { allStartsDerived, TRUST } from "@/lib/marker-trust";
@@ -268,6 +269,19 @@ export default function SnippetView({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- weightsAt reads the store; markerVersion gates freshness
     [segments, markerVersion]
   );
+
+  // Benchmark how far markers lag behind audio per clip (alignment-on only) — the
+  // co-located-synth before/after metric. Reads milestones off the MarkerStore + the
+  // player's audio-ready signal; fires `align.lag` once per engaged segment.
+  useAlignmentLag({
+    enabled: alignmentEnabled,
+    engagedSegments,
+    activeSegment,
+    durationFinal: state.durationFinal,
+    cached: state.cached,
+    markerVersion,
+    exhausted: alignExhausted,
+  });
 
   // Which segments visibly BREATHE while refining: only what the user is actively
   // engaged with — the paragraph being read (active) + a paragraph they've tapped to
