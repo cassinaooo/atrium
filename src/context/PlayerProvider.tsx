@@ -70,11 +70,21 @@ interface SeekUi {
   rendering: boolean;
   seeking: boolean;
   // Whether the ACTIVE paragraph has SETTLED — its real forced-alignment landed (or
-  // the poll gave up, or alignment is off). Until then the MiniPlayer withholds the
-  // estimated scrubber markers + shows "--:--" for the clip time, so the estimate is
-  // never painted and then shifted when alignment arrives (#128, see reading-settle.ts).
-  // Defaults true so non-alignment / non-reading contexts paint normally.
+  // the poll gave up, or alignment is off). Drives ONLY the clip-TIME readout now: until
+  // settled the MiniPlayer shows "--:--", so an estimated time is never painted then
+  // shifted when alignment arrives (#128, see reading-settle.ts). Defaults true so
+  // non-alignment / non-reading contexts paint normally.
   settled: boolean;
+  // Whether the scrubber's MARKERS + seeker are usable: every sentence start is at least
+  // "derived" (reasonable certainty), so we show the markers and let their positions
+  // re-derive toward the certain timestamps as alignment lands (the progressive-trust
+  // scrubber — supersedes #128's withhold-until-settled for marker VISIBILITY; the time
+  // readout still waits for `settled`). Defaults true (estimate mode / non-reading paint
+  // immediately, exactly as before).
+  seekable: boolean;
+  // Use the asymmetric first-interval snap (seg0↔seg1 75/25) — on only in alignment mode
+  // so estimate-mode snapping is byte-for-byte unchanged. Defaults false (symmetric).
+  biasedSnap: boolean;
 }
 
 const PlayerContext = createContext<PlayerContextValue | null>(null);
@@ -118,6 +128,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     snaps: [],
     previewSentence: null,
     rendering: false,
+    seekable: true,
+    biasedSnap: false,
     seeking: false,
     settled: true,
   });

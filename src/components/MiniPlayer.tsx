@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { usePlayer } from "@/context/PlayerProvider";
 import { currentPosition, formatPlayerStatus } from "@/lib/player-status";
-import { nearestSnap, nearestSnapIndex } from "@/lib/sentence-seek";
+import { snapIndexBiased, nearestSnapBiased } from "@/lib/sentence-seek";
 import { trackEvent } from "@/lib/telemetry";
 import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { Play, Pause, Prev, Next } from "./atrium-icons";
@@ -131,6 +131,9 @@ export default function MiniPlayer() {
   // the current clip's sentence-start times the reading view published, and tell
   // the reading view which sentence is under the scrubber so it can light it up.
   const snaps = seekUi.snaps;
+  // Asymmetric first-interval snap (seg0↔seg1 75/25) in alignment mode; symmetric (0.5)
+  // otherwise — keeps estimate-mode snapping byte-for-byte unchanged.
+  const snapBias = seekUi.biasedSnap ? 0.75 : 0.5;
   // LOADING: we don't yet know the clip's final length (cold stream, duration still
   // expanding) OR a seek is being prepared. While loading we can't place a
   // meaningful playhead, so: hide the knob, disable the seeker, breathe the bars,
@@ -143,11 +146,11 @@ export default function MiniPlayer() {
   // when alignment arrives (#128). `settled` rides on seekUi from the reading view.
   const timeReady = !loading && seekUi.settled;
   const loadingWord = state.cached ? "fetching" : "rendering";
-  // Also disable seeking until the paragraph SETTLES: the only snap targets we'd offer
-  // are the estimated positions we're deliberately withholding, and there's no
-  // free-seek path — so a drag would snap to hidden marks. Brief (alignment lands in
-  // seconds / instantly on a cache hit) and consistent with the loading-disable (#128).
-  const seekDisabled = loading || !hasDuration || !seekUi.settled;
+  // Disable seeking until the clip is SEEKABLE: every sentence start is at least
+  // "derived" so the snap targets are meaningful (the progressive-trust scrubber — the
+  // markers then re-derive toward the certain times as alignment lands). In estimate mode
+  // `seekable` defaults true, so this is the old immediate-enable behaviour.
+  const seekDisabled = loading || !hasDuration || !seekUi.seekable;
   // seg + clip hash for the current track (the hash is the URL's ?v= cache token).
   const trackMeta = (): { seg: number; clip?: string } => {
     const tr = state.tracks[state.currentIndex];
@@ -207,7 +210,7 @@ export default function MiniPlayer() {
     wasPlayingRef.current = state.isPlaying;
     fade(0, 100);
     pause();
-    const i = nearestSnapIndex(snaps, state.currentTime);
+    const i = snapIndexBiased(snaps, state.currentTime, snapBias);
     lastScrubIdx.current = i;
     // Enter seeking mode, but DON'T seed previewSentence from the playhead: right
     // after a prior seek `state.currentTime` still lags at the old position, so
@@ -221,9 +224,9 @@ export default function MiniPlayer() {
     }
   };
   const onDrag = (raw: number) => {
-    const snapped = snaps.length ? nearestSnap(snaps, raw) : raw;
+    const snapped = snaps.length ? nearestSnapBiased(snaps, raw, snapBias) : raw;
     setDrag(snapped);
-    const i = snaps.length ? nearestSnapIndex(snaps, raw) : null;
+    const i = snaps.length ? snapIndexBiased(snaps, raw, snapBias) : null;
     setSeekUi({ previewSentence: i });
     if (i != null) {
       lastScrubIdx.current = i;
@@ -238,7 +241,7 @@ export default function MiniPlayer() {
     }
     flushDrag();
     if (drag != null && snaps.length) {
-      const i = nearestSnapIndex(snaps, drag);
+      const i = snapIndexBiased(snaps, drag, snapBias);
       scrubLog("release", i, drag);
       commitHoldRef.current = { target: drag, at: performance.now() }; // hold the knob until the playhead lands
       setDrag(null);
