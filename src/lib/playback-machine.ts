@@ -50,7 +50,12 @@ export interface LandParams {
   capped: boolean; // couldn't buffer to the target → landed short (suppresses postSeekHold)
   estimated: boolean; // landed on the char estimate (duration not final)
   reason: "resolved" | "timeout";
+  // The audio needs a fade-in + resume on landing (deferred always paused; an immediate
+  // scrub faded for the drag). An immediate TAP keeps playing through the seek → false.
   resume: boolean;
+  // Landed straight from REQUEST (no deferred wait) → the component skips the
+  // seek.resolved/timeout telemetry (matches the old immediate path) + uses the short fade.
+  immediate: boolean;
 }
 
 // Injected effects — the component implements these against PlayerProvider + the highlight
@@ -94,7 +99,12 @@ const isCapped = (s: PlaybackSnapshot) => s.target > reachable(s) && s.buffered 
 const targetBuffered = (s: PlaybackSnapshot) => s.buffered + BUF_EPS >= s.target;
 const ceilingElapsed = (c: Ctx, s: PlaybackSnapshot) => s.now - c.startedAt > CEILING_MS;
 
-function landParams(c: Ctx, s: PlaybackSnapshot, reason: "resolved" | "timeout"): LandParams {
+function landParams(
+  c: Ctx,
+  s: PlaybackSnapshot,
+  reason: "resolved" | "timeout",
+  opts: { resume: boolean; immediate: boolean }
+): LandParams {
   const capped = isCapped(s);
   return {
     seg: c.t!.seg,
@@ -104,7 +114,8 @@ function landParams(c: Ctx, s: PlaybackSnapshot, reason: "resolved" | "timeout")
     capped,
     estimated: !s.durationFinal,
     reason,
-    resume: c.t!.resume,
+    resume: opts.resume,
+    immediate: opts.immediate,
   };
 }
 
@@ -191,13 +202,20 @@ export const playbackMachine = setup({
     }),
     landImmediate: ({ context, event }) => {
       if (event.type !== "REQUEST") return;
-      context.eng.land(landParams({ ...context, t: event.target } as Ctx, event.snapshot, "resolved"));
+      // Immediate: keeps playing through the seek unless it's a scrub (faded for the drag).
+      context.eng.land(
+        landParams({ ...context, t: event.target } as Ctx, event.snapshot, "resolved", {
+          resume: event.target.resume,
+          immediate: true,
+        })
+      );
     },
     landResolved: ({ context, event }) => {
-      if (event.type === "TICK") context.eng.land(landParams(context, event.snapshot, "resolved"));
+      // Deferred always paused (fadeDownPause) → always resume + fade in.
+      if (event.type === "TICK") context.eng.land(landParams(context, event.snapshot, "resolved", { resume: true, immediate: false }));
     },
     landTimeout: ({ context, event }) => {
-      if (event.type === "TICK") context.eng.land(landParams(context, event.snapshot, "timeout"));
+      if (event.type === "TICK") context.eng.land(landParams(context, event.snapshot, "timeout", { resume: true, immediate: false }));
     },
   },
 }).createMachine({
