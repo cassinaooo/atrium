@@ -123,6 +123,27 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // user-driven jump (next/prev/tap — needs the engine to seek/rebuild).
   const engineIndexRef = useRef(0);
 
+  // Mirror the data the engine callbacks (registered once, on mount) need to stamp
+  // audio.* telemetry with the CURRENT clip context — they close over refs, not the
+  // stale mount-time state. Updated every commit.
+  const liveRef = useRef({ tracks: state.tracks, durationFinal: state.durationFinal, buffered: state.buffered });
+  useEffect(() => {
+    liveRef.current = { tracks: state.tracks, durationFinal: state.durationFinal, buffered: state.buffered };
+  });
+  const lastStallAtRef = useRef(0); // throttle audio.stall (a cold stream can `waiting` repeatedly)
+  // The current clip's seg index + cache token + per-clip playhead, for audio.* logs.
+  const audioCtx = useCallback((): { seg: number; clip: string | null; clipTime: number } => {
+    const tr = liveRef.current.tracks[engineIndexRef.current];
+    let clip: string | null = null;
+    try {
+      clip = tr ? new URL(tr.url, location.href).searchParams.get("v") : null;
+    } catch {
+      /* relative URL parse guard */
+    }
+    const clipTime = Math.round((engineRef.current?.currentClipTime() ?? 0) * 10) / 10;
+    return { seg: tr?.segmentIndex ?? -1, clip, clipTime };
+  }, []);
+
   // Two-way scrubber↔text state (see PlayerContextValue.seekUi).
   const [seekUi, setSeekUiState] = useState<SeekUi>({
     snaps: [],
@@ -156,23 +177,45 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       onTime: (currentTime, duration, durationFinal, cached) =>
         dispatch({ type: "TIME", currentTime, duration, durationFinal, cached }),
       onBuffered: (buffered) => dispatch({ type: "BUFFERED", buffered }),
-      onEnded: () => dispatch({ type: "ENDED" }),
-      onPlaying: () => dispatch({ type: "PLAY" }),
-      onPaused: () => dispatch({ type: "PAUSE" }),
+      onEnded: () => {
+        trackEvent("audio.ended", { ...audioCtx() });
+        dispatch({ type: "ENDED" });
+      },
+      onPlaying: () => {
+        trackEvent("audio.play", { ...audioCtx() });
+        dispatch({ type: "PLAY" });
+      },
+      onPaused: () => {
+        trackEvent("audio.pause", { ...audioCtx() });
+        dispatch({ type: "PAUSE" });
+      },
+      // Underrun (`waiting`/`stalled`) — where a frozen scrubber hides. Throttled so
+      // a cold stream that keeps re-entering `waiting` can't flood the logs.
+      onStall: () => {
+        const now = typeof performance !== "undefined" ? performance.now() : 0;
+        if (now - lastStallAtRef.current < 500) return;
+        lastStallAtRef.current = now;
+        const { durationFinal, buffered } = liveRef.current;
+        trackEvent("audio.stall", { ...audioCtx(), durationFinal, buffered: Math.round(buffered) });
+      },
       // Every engine error path (MSE append/quota, fetch underrun, element error)
       // funnels here. Capture with the strategy + MediaError code so an iOS
       // background underrun arrives with enough context to act on.
       onError: (err) => {
-        captureError(err, {
-          context: "audio-engine",
-          strategy: engine.gapless ? "gapless" : "native",
-          mediaErrorCode: audioRef.current?.error?.code ?? null,
-        });
+        const strategy = engine.gapless ? "gapless" : "native";
+        const code = audioRef.current?.error?.code ?? null;
+        captureError(err, { context: "audio-engine", strategy, mediaErrorCode: code });
+        // Also a queryable structured log (the captureError mints an Issue; this keeps
+        // audio.* filterable end-to-end alongside play/pause/stall).
+        trackEvent("audio.error", { ...audioCtx(), strategy, code });
         dispatch({ type: "ERROR" });
       },
       onTrackChange: (index) => {
+        const from = engineIndexRef.current;
         engineIndexRef.current = index;
         breadcrumb("audio", "track.change", { index });
+        // Engine-driven advance (the playhead crossed a clip boundary on its own).
+        trackEvent("audio.track_change", { from, to: index, driver: "engine" });
         dispatch({ type: "TRACK_CHANGED", index });
       },
       // Recovery, not an error: the engine freed a full SourceBuffer by dropping
@@ -196,6 +239,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       engine.destroy();
       engineRef.current = null;
     };
+    // audioCtx is a stable useCallback([]) — the engine attaches once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const current = state.tracks[state.currentIndex];
@@ -260,8 +305,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       pause: () => dispatch({ type: "PAUSE" }),
       previousTrack: () => dispatch({ type: "PREV" }),
       nextTrack: () => dispatch({ type: "NEXT" }),
-      seekTo: (seconds) => engineRef.current?.seek(seconds),
+      seekTo: (seconds) => {
+        const from = Math.round((engineRef.current?.currentClipTime() ?? 0) * 10) / 10;
+        trackEvent("audio.seek", { ...audioCtx(), from, to: Math.round(seconds * 10) / 10, via: "lockscreen" });
+        engineRef.current?.seek(seconds);
+      },
     });
+    // audioCtx is a stable useCallback([]) — mediaSession handlers wire once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Keep the lock-screen scrubber in sync (guarded on finite duration inside).
@@ -288,7 +339,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     next: () => dispatch({ type: "NEXT" }),
     prev: () => dispatch({ type: "PREV" }),
     goTo: (index) => dispatch({ type: "GO_TO", index }),
-    seek: (seconds) => engineRef.current?.seek(seconds),
+    seek: (seconds) => {
+      const from = Math.round((engineRef.current?.currentClipTime() ?? 0) * 10) / 10;
+      trackEvent("audio.seek", { ...audioCtx(), from, to: Math.round(seconds * 10) / 10, via: "context" });
+      engineRef.current?.seek(seconds);
+    },
     fade: (to, ms) => engineRef.current?.fade(to, ms),
     fadeInAfterSeek: (to, ms, onLanded) => engineRef.current?.fadeInAfterSeek(to, ms, onLanded),
     clipTime: () => engineRef.current?.currentClipTime() ?? 0,

@@ -63,7 +63,17 @@ interface Options {
   // `override` (a user tap/drag/hold) or the time `estimate`. Lets the caller log
   // the highlight track (so a "previous sentence lit up after a tap" is visible in
   // the logs, distinct from what the user clicked). Change-gated already.
-  onHighlight?: (h: { segment: number; index: number; source: "override" | "estimate" }) => void;
+  onHighlight?: (h: {
+    segment: number;
+    index: number;
+    source: "override" | "estimate";
+    // The scroll the highlight change drives: target = anchored scrollTop, from =
+    // current scrollTop, mode = seek (holding the scrubber) | follow | idle (user
+    // scrolling). Omitted when the sentence element isn't measurable.
+    scrollTarget?: number;
+    scrollFrom?: number;
+    mode?: "seek" | "follow" | "idle";
+  }) => void;
   // Optional TRANSIENT source of per-segment display weights, read EACH FRAME straight
   // from the MarkerStore (no React render) — so the highlight reflects a marker upgrade
   // on the very next tick rather than the next reconciliation. Returns undefined for a
@@ -193,7 +203,14 @@ export function useSpokenScroll({
       // estimate briefly lit a different sentence than the user's tap.
       if (key !== lastHlKey) {
         lastHlKey = key;
-        onHighlight?.({ segment: aseg, index, source });
+        // Where this highlight change will scroll to (the anchored target just below
+        // the sticky bar) + the mode driving it — so "where it scrolls to while
+        // holding the scrubber" (mode=seek) is legible, distinct from normal follow.
+        const elNow = sentenceEl(body, aseg, index);
+        const scrollTarget = elNow ? Math.max(0, scroller.topOf(elNow) - anchorOffset(scroller)) : undefined;
+        const mode: "seek" | "follow" | "idle" =
+          seekingNow ? "seek" : now() - userAt < USER_IDLE_MS ? "idle" : "follow";
+        onHighlight?.({ segment: aseg, index, source, scrollTarget, scrollFrom: scroller.get(), mode });
       }
 
       // SEEKING: actively dragging the scrubber. Fast, CONTINUOUS follow to the

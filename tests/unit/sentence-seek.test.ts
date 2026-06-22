@@ -9,6 +9,7 @@ import {
   evalSeekResolve,
   INITIAL_SEEK_RESOLVE,
   type SeekResolveState,
+  classifyScrubGesture,
 } from "@/lib/sentence-seek";
 
 describe("seekTargetSeconds", () => {
@@ -173,5 +174,49 @@ describe("evalSeekResolve", () => {
       { duration: 140, buffered: 140, now: 800 }, // 450ms ≥ 400 → resolve
     ]);
     expect(resolvedAt).toBe(4);
+  });
+});
+
+describe("classifyScrubGesture", () => {
+  // A bare grab (pointer down then up, the value never changed) is a TAP — the
+  // user did not drag and the playhead stays put.
+  it("classifies a bare grab (no drag samples, no movement) as a tap", () => {
+    expect(classifyScrubGesture({ movedPct: 0, dragSamples: 0 })).toBe("tap");
+  });
+
+  // A click on the track far from the thumb: the browser jumps the thumb to the
+  // tap point in ONE onChange. That is a TAP (seek-to-tapped-point), not a drag —
+  // even though the thumb moved a long way.
+  it("classifies a single click-to-jump (1 sample, large move) as a tap", () => {
+    expect(classifyScrubGesture({ movedPct: 60, dragSamples: 1 })).toBe("tap");
+  });
+
+  // A deliberate drag sweeps the bar across multiple frames AND a meaningful
+  // distance.
+  it("classifies a multi-frame sweep over a meaningful distance as a drag", () => {
+    expect(classifyScrubGesture({ movedPct: 40, dragSamples: 8 })).toBe("drag");
+  });
+
+  // A tiny wiggle that stays within a few percent is a TAP even with >1 sample.
+  it("classifies a tiny multi-sample wiggle as a tap (below the move threshold)", () => {
+    expect(classifyScrubGesture({ movedPct: 1.5, dragSamples: 3 })).toBe("tap");
+  });
+
+  it("honors custom thresholds", () => {
+    // Lower the bar: 2 samples + 5% now counts as a drag.
+    expect(
+      classifyScrubGesture({ movedPct: 5, dragSamples: 2 }, { movePctThreshold: 4, minDragSamples: 2 })
+    ).toBe("drag");
+    // Raise minDragSamples: the same gesture is a tap.
+    expect(
+      classifyScrubGesture({ movedPct: 50, dragSamples: 2 }, { minDragSamples: 3 })
+    ).toBe("tap");
+  });
+
+  it("requires BOTH enough samples and enough movement to be a drag", () => {
+    // Enough movement, too few samples → tap.
+    expect(classifyScrubGesture({ movedPct: 80, dragSamples: 1 })).toBe("tap");
+    // Enough samples, too little movement → tap.
+    expect(classifyScrubGesture({ movedPct: 2, dragSamples: 10 })).toBe("tap");
   });
 });

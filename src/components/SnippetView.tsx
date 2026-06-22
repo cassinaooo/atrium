@@ -467,7 +467,14 @@ export default function SnippetView({
   // for a beat after I tapped" is visible after the fact — `src=override` is what
   // the user pinned (tap/drag/hold), `src=estimate` is the time-driven guess.
   const onHighlight = useCallback(
-    (h: { segment: number; index: number; source: "override" | "estimate" }) => {
+    (h: {
+      segment: number;
+      index: number;
+      source: "override" | "estimate";
+      scrollTarget?: number;
+      scrollFrom?: number;
+      mode?: "seek" | "follow" | "idle";
+    }) => {
       const clip = segments[h.segment]?.audioVersion;
       // TEMP (PII): include the highlighted sentence's text so the logs show what
       // actually lit up vs. what was tapped (the tap-mapping gap diagnosis).
@@ -484,6 +491,15 @@ export default function SnippetView({
         info: `${seekInfo({ seg: h.segment, sentence: h.index, duration: state.duration, clip, text })} src=${h.source}`,
         seg: h.segment, sentence: h.index, source: h.source, clip: clip ?? null, text: text ?? null,
       });
+      // Where the highlight change scrolled to (esp. mode=seek = holding the scrubber).
+      if (h.scrollTarget != null) {
+        const target = Math.round(h.scrollTarget);
+        const from = h.scrollFrom != null ? Math.round(h.scrollFrom) : null;
+        trackEvent("highlight.scroll", {
+          info: `seg=${h.segment} s=${h.index} mode=${h.mode ?? "follow"} from=${from ?? "?"} to=${target} src=${h.source}`,
+          seg: h.segment, sentence: h.index, mode: h.mode ?? "follow", from, to: target, source: h.source,
+        });
+      }
     },
     [segments, state.duration]
   );
@@ -626,7 +642,14 @@ export default function SnippetView({
     // Mirror the machine's canLandImmediate purely for the telemetry `deferred` flag.
     const immediate =
       snapshot.sameClip && snapshot.durationFinal && snapshot.certain && snapshot.buffered + 0.3 >= snapshot.target;
+    // The machine state we're requesting FROM (idle/acquiring/playing/paused) — context
+    // for whether a request restarted a stuck/desynced player (#130).
+    const fromState = String(playbackRef.current?.getSnapshot().value ?? "none");
     playbackRef.current?.send({ type: "REQUEST", target: { seg, sentence, via, resume }, snapshot });
+    // Request-to-play: a user tap / scrub-release entered the playback machine. Its own
+    // queryable event (separate from seek.tap's seek-target detail) so the request→
+    // acquire→play→land lifecycle is legible alongside the audio.* element events.
+    trackEvent("audio.request", { seg, sentence, via, resume, deferred: !immediate, certain: snapshot.certain, fromState });
     trackEvent("seek.tap", {
       info: seekInfo({ seg, sentence, frac, target: snapshot.target, duration: snapshot.duration, cached: state.cached, clip, text, hit }) + viaSuffix,
       seg, sentence, frac, target: snapshot.target, deferred: !immediate, cached: state.cached, clip: clip ?? null, hit, text: text ?? null,
@@ -705,6 +728,11 @@ export default function SnippetView({
         const common = { seg: p.seg, sentence: p.sentence, target: p.target, duration: s.duration, buffered: s.buffered, cached: s.cached };
         const info = seekInfo({ ...common, clip }) + (p.estimated ? " est=1" : "") + (p.capped ? " capped=1" : "");
         trackEvent(p.reason === "timeout" ? "seek.timeout" : "seek.resolved", { info, ...common, estimated: p.estimated, capped: p.capped, clip: clip ?? null });
+        // The audio-certainty gate CLEARED: a deferred non-zero jump landed on a REAL
+        // (non-estimated, uncapped) aligned start — playback was allowed to begin there.
+        if (p.reason !== "timeout" && !p.estimated && !p.capped && p.sentence > 0) {
+          trackEvent("audio.certain", { seg: p.seg, sentence: p.sentence, target: p.target });
+        }
         if (p.reason === "timeout") {
           captureError(new Error("sentence_seek.timeout"), { context: "sentence-seek", seg: p.seg, sentence: p.sentence, target: p.target });
         }
