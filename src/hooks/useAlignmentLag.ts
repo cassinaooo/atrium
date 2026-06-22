@@ -52,6 +52,9 @@ export function useAlignmentLag({
         now: t,
         // Audio is "ready" when this clip is active and its length is trustworthy.
         audioReady: seg === activeSegment && durationFinal,
+        // `cached` is the active clip's flag — captured into the marks only at the
+        // audio-ready moment (when it's definitively about this seg).
+        cached,
         // A real partial start landed (sentence 0 is always derived = clip start, so look ≥1).
         hasPartial: !!markers && markers.startTrust.some((tr, i) => i >= 1 && tr >= TRUST.derived),
         allDerived: !!markers && allStartsDerived(markers),
@@ -59,7 +62,7 @@ export function useAlignmentLag({
       });
       if (shouldEmit(next, exhausted.has(seg))) {
         next.reported = true;
-        trackEvent("align.lag", { ...lagEvent(seg, next, cached, exhausted.has(seg)) });
+        trackEvent("align.lag", { ...lagEvent(seg, next, exhausted.has(seg)) });
       }
       marks.current.set(seg, next);
     }

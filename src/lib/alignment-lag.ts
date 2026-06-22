@@ -11,6 +11,10 @@
 export interface LagMarks {
   t0: number; // engaged (clip requested)
   audio: number | null; // audio ready (clip active + trustworthy length)
+  // Was THIS seg's audio a cache hit, captured at its OWN audio-ready moment (when the
+  // active-clip `cached` flag is definitively about this seg) — NOT at emit time, where
+  // the active clip / its TIME event may be a different seg. Sticky alongside `audio`.
+  cachedAtAudio: boolean | null;
   firstPartial: number | null; // first streaming partial start landed
   allDerived: number | null; // every start ≥ derived (scrubber enables / land-anywhere)
   final: number | null; // canonical landed (starts certain)
@@ -18,12 +22,13 @@ export interface LagMarks {
 }
 
 export function emptyMarks(t0: number): LagMarks {
-  return { t0, audio: null, firstPartial: null, allDerived: null, final: null, reported: false };
+  return { t0, audio: null, cachedAtAudio: null, firstPartial: null, allDerived: null, final: null, reported: false };
 }
 
 export interface LagObservation {
   now: number;
   audioReady: boolean; // the clip is active and its length is final
+  cached: boolean; // the active clip's cache flag (meaningful only when audioReady)
   hasPartial: boolean; // a real partial start has landed (some sentence i≥1 ≥ derived)
   allDerived: boolean; // allStartsDerived(markers)
   isFinal: boolean; // markers.final (canonical present)
@@ -36,6 +41,7 @@ export function observeMarks(m: LagMarks, o: LagObservation): LagMarks {
   return {
     ...m,
     audio: m.audio ?? (o.audioReady ? o.now : null),
+    cachedAtAudio: m.cachedAtAudio ?? (o.audioReady ? o.cached : null),
     firstPartial: m.firstPartial ?? (o.hasPartial ? o.now : null),
     allDerived: m.allDerived ?? (o.allDerived ? o.now : null),
     final: m.final ?? (o.isFinal ? o.now : null),
@@ -63,13 +69,14 @@ export interface LagEvent {
   // negative = markers ready BEFORE audio, the cached-alignment happy case)
 }
 
-export function lagEvent(seg: number, m: LagMarks, cached: boolean, exhausted: boolean): LagEvent {
+export function lagEvent(seg: number, m: LagMarks, exhausted: boolean): LagEvent {
   const rel = (t: number | null) => (t == null ? null : Math.round(t - m.t0));
   const ms_audio = rel(m.audio);
   const ms_all_derived = rel(m.allDerived);
   return {
     seg,
-    cache: cached ? "hit" : "cold",
+    // The audio cache state captured at THIS seg's audio-ready moment (see cachedAtAudio).
+    cache: m.cachedAtAudio ? "hit" : "cold",
     // Emitted at all-derived (≥ derived everywhere) which may precede the canonical, so
     // distinguish: canonical already in hand (final), derived-only, or gave up (exhausted).
     outcome: m.allDerived == null && exhausted ? "exhausted" : m.final != null ? "final" : "derived",
