@@ -4,6 +4,7 @@ import { logger } from "./logger";
 import { markdownToSpeakableText } from "./speakable-text";
 import { readingMarkdown } from "./reading-markdown";
 import { TTS_MODEL, DEFAULT_VOICE } from "./tts-config";
+import { isValidFmp4 } from "./fmp4-validate";
 
 // Content-addressed cache for generated TTS audio, backed by a private Supabase
 // Storage bucket. The object path is a hash of everything that determines the
@@ -56,7 +57,14 @@ export async function getCachedAudio(key: string): Promise<Buffer | null> {
     const db = createServiceClient();
     const { data, error } = await db.storage.from(BUCKET).download(`${key}.m4a`);
     if (error || !data) return null;
-    return Buffer.from(await data.arrayBuffer());
+    const buf = Buffer.from(await data.arrayBuffer());
+    // Reject a POISON object (no moov / too small — "moov atom not found"): treat it as a
+    // MISS so the caller re-synthesizes and the upsert OVERWRITES the broken object (heal).
+    if (!isValidFmp4(buf)) {
+      logger.warn("audio_cache.poison_evicted", { key, bytes: buf.length });
+      return null;
+    }
+    return buf;
   } catch (err) {
     logger.warn("audio_cache.get_failed", { error: err instanceof Error ? err.message : String(err) });
     return null;
@@ -65,6 +73,12 @@ export async function getCachedAudio(key: string): Promise<Buffer | null> {
 
 // Best-effort store. Upsert so concurrent first-generations don't error.
 export async function putCachedAudio(key: string, audio: Buffer): Promise<void> {
+  // Never cache a broken (no-moov) clip — that is exactly how a content-addressed POISON
+  // object is born (a truncated/dropped synth). Skip it; the next read misses + re-synths.
+  if (!isValidFmp4(audio)) {
+    logger.warn("audio_cache.put_rejected_invalid", { key, bytes: audio?.length ?? 0 });
+    return;
+  }
   try {
     const db = createServiceClient();
     const { error } = await db.storage.from(BUCKET).upload(`${key}.m4a`, audio, {
