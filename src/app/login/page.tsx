@@ -19,7 +19,9 @@ export default async function LoginPage({
   return (
     <div className="landing">
       <div className="landing-hero" style={{ alignItems: "center", textAlign: "center" }}>
-        <div className="wordmark" style={{ fontSize: 20, letterSpacing: "0.08em" }}>READER</div>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src="/atrium-mark.svg" alt="" width={52} height={52} style={{ marginBottom: 10 }} />
+        <div className="wordmark" style={{ fontSize: 22, letterSpacing: "0.06em" }}>Atrium</div>
         <h1 className="landing-tag" style={{ textAlign: "center" }}>
           A quiet place to read — and be read to.
         </h1>

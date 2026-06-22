@@ -13,12 +13,12 @@ self.addEventListener("push", (event) => {
   } catch {
     data = {};
   }
-  const title = data.title || "Reader";
+  const title = data.title || "Atrium";
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || "",
-      icon: "/api/icon/192",
-      badge: "/api/icon/192",
+      icon: "/icons/icon-192.png",
+      badge: "/icons/icon-192.png",
       data: { url: data.url || "/shared" },
     })
   );
