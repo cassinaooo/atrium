@@ -196,7 +196,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         if (now - lastStallAtRef.current < 500) return;
         lastStallAtRef.current = now;
         const { durationFinal, buffered } = liveRef.current;
-        trackEvent("audio.stall", { ...audioCtx(), durationFinal, buffered: Math.round(buffered) });
+        // durationFinal as a STRING — the Sentry log reader renders only string/number
+        // attrs, never booleans (a bool field comes back null). See reference-sentry-logs.
+        trackEvent("audio.stall", { ...audioCtx(), durationFinal: durationFinal ? "final" : "growing", buffered: Math.round(buffered) });
       },
       // Every engine error path (MSE append/quota, fetch underrun, element error)
       // funnels here. Capture with the strategy + MediaError code so an iOS
