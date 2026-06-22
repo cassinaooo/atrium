@@ -42,6 +42,18 @@ describe("playbackMachine — immediate path", () => {
     expect(eng.fadeDownPause).not.toHaveBeenCalled();
   });
 
+  it("immediate land seeks the EXACT target on a short fully-buffered clip (does NOT cap to buffered-eps)", () => {
+    // Regression: a sub-second clip (buffered 0.51s) with a mid-clip target (0.25s).
+    // target > buffered - BUF_EPS(0.3) = 0.21, so the deferred cap would pull it back to
+    // 0.21 — short of the sentence window. The immediate path must seek the exact target.
+    const eng = effects();
+    const a = start(eng);
+    a.send({ type: "REQUEST", target: { ...TARGET, seg: 1 }, snapshot: snap({ sameClip: true, activeSegment: 1, durationFinal: true, certain: true, buffered: 0.51, target: 0.25, duration: 0.51 }) });
+    expect(a.getSnapshot().value).toBe("playing");
+    expect(eng.land.mock.calls[0][0]).toMatchObject({ capped: false });
+    expect(eng.land.mock.calls[0][0].seekTo).toBeCloseTo(0.25, 5);
+  });
+
   it("NOT immediate when the start isn't certain → deferred (acquiring), even if buffered+final", () => {
     const eng = effects();
     const a = start(eng);
