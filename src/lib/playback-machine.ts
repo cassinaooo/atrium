@@ -105,7 +105,12 @@ function landParams(
   reason: "resolved" | "timeout",
   opts: { resume: boolean; immediate: boolean }
 ): LandParams {
-  const capped = isCapped(s);
+  // The IMMEDIATE land is gated on the target already being buffered (canLandImmediate's
+  // targetBuffered), so it seeks the EXACT target — the old immediate path never capped.
+  // Capping (land just inside the buffered edge) is a DEFERRED/timeout concept for a
+  // target that outran the buffer; on a short fully-buffered clip the `buffered - BUF_EPS`
+  // backoff would otherwise pull an in-clip target short of its sentence window.
+  const capped = !opts.immediate && isCapped(s);
   return {
     seg: c.t!.seg,
     sentence: c.t!.sentence,
