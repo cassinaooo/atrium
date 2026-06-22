@@ -3,6 +3,7 @@ import { trackEvent } from "@/lib/telemetry";
 import { markerStore } from "@/lib/marker-store";
 import { allStartsDerived, TRUST } from "@/lib/marker-trust";
 import { emptyMarks, observeMarks, shouldEmit, lagEvent, type LagMarks } from "@/lib/alignment-lag";
+import { RUNNING_BUILD_ID } from "@/lib/version-check";
 
 // Emits the per-clip `align.lag` benchmark (see src/lib/alignment-lag.ts): for each
 // ENGAGED paragraph (alignment-on only), how long its markers took to become trustworthy
@@ -62,7 +63,9 @@ export function useAlignmentLag({
       });
       if (shouldEmit(next, exhausted.has(seg))) {
         next.reported = true;
-        trackEvent("align.lag", { ...lagEvent(seg, next, exhausted.has(seg)) });
+        // `build` = the running deployment id → filter to ONE preview when several are
+        // being tested in parallel (Sentry `release` isn't set in this app).
+        trackEvent("align.lag", { ...lagEvent(seg, next, exhausted.has(seg)), build: RUNNING_BUILD_ID });
       }
       marks.current.set(seg, next);
     }
