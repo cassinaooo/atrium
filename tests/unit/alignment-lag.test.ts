@@ -43,24 +43,36 @@ describe("alignment-lag", () => {
     m = observeMarks(m, { now: 1500, audioReady: true, hasPartial: true, allDerived: false, isFinal: false });
     m = observeMarks(m, { now: 6200, audioReady: true, hasPartial: true, allDerived: true, isFinal: false });
     const ev = lagEvent(7, m, false, false);
-    expect(ev).toMatchObject({ seg: 7, cached: false, exhausted: false, ms_audio: 200, ms_first_partial: 500, ms_all_derived: 5200 });
+    // Emitted at all-derived before the canonical → outcome "derived", ms_final null.
+    expect(ev).toMatchObject({ seg: 7, cache: "cold", outcome: "derived", ms_audio: 200, ms_first_partial: 500, ms_all_derived: 5200, ms_final: null });
     expect(ev.lag_ms).toBe(5000); // 5200 (all-derived) − 200 (audio) = 5s behind audio
   });
 
-  it("cache hit: audio + markers ~instant → lag ≈ 0", () => {
+  it("cache hit: audio + markers ~instant → lag ≈ 0, outcome final", () => {
     let m = emptyMarks(0);
     m = observeMarks(m, { now: 10, audioReady: true, hasPartial: true, allDerived: true, isFinal: true });
     const ev = lagEvent(0, m, true, false);
-    expect(ev.cached).toBe(true);
+    expect(ev.cache).toBe("hit");
+    expect(ev.outcome).toBe("final");
     expect(ev.lag_ms).toBe(0);
     expect(ev.ms_final).toBe(10);
   });
 
-  it("exhausted (no alignment): lag_ms is null — nothing to report behind audio", () => {
+  it("markers ready BEFORE audio (cached alignment, audio still loading) → negative lag", () => {
+    let m = emptyMarks(0);
+    m = observeMarks(m, { now: 0, audioReady: false, hasPartial: true, allDerived: true, isFinal: true });
+    m = observeMarks(m, { now: 1687, audioReady: true, hasPartial: true, allDerived: true, isFinal: true });
+    const ev = lagEvent(5, m, true, false);
+    expect(ev.ms_all_derived).toBe(0);
+    expect(ev.ms_audio).toBe(1687);
+    expect(ev.lag_ms).toBe(-1687); // markers 1.7s ahead of audio
+  });
+
+  it("exhausted (no alignment): lag_ms null, outcome exhausted", () => {
     let m = emptyMarks(0);
     m = observeMarks(m, { now: 400, audioReady: true, hasPartial: false, allDerived: false, isFinal: false });
     const ev = lagEvent(3, m, false, true);
-    expect(ev.exhausted).toBe(true);
+    expect(ev.outcome).toBe("exhausted");
     expect(ev.ms_all_derived).toBeNull();
     expect(ev.lag_ms).toBeNull();
     expect(ev.ms_audio).toBe(400);
