@@ -7,7 +7,7 @@ import type { Snippet } from "@/lib/snippets-db";
 import { usePlayer } from "@/context/PlayerProvider";
 import { useShare } from "@/context/ShareProvider";
 import { useConfirm } from "@/context/ConfirmProvider";
-import { snippetAudioUrl, segmentTracks } from "@/lib/snippet-audio";
+import { snippetAudioUrl, segmentTracks, passageOwnsTrack } from "@/lib/snippet-audio";
 import { planReading } from "@/lib/plan-reading";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
@@ -31,7 +31,14 @@ import { seekTargetSeconds, sentenceSnapSeconds } from "@/lib/sentence-seek";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
-import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock } from "./atrium-icons";
+import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore } from "./atrium-icons";
+import {
+  loadLastSentence,
+  saveLastSentence,
+  clearLastSentence,
+  hasResumePoint,
+  type PlaybackMark,
+} from "@/lib/playback-progress";
 
 interface Segment {
   html: string; // server-rendered + sanitized HTML for this paragraph
@@ -116,11 +123,27 @@ export default function SnippetView({
   const [busy, setBusy] = useState(false);
   const title = snippet.title || "Untitled snippet";
 
+  // ----- Resume "continue where you left off" ------------------------------
+  // The last sentence we ACTUALLY played audio for, persisted per snippet
+  // (device-local). Loaded on mount, then kept live as playback advances
+  // (recordMark, fed by the highlight loop) so pausing mid-snippet flips the
+  // primary button to Continue. canResume gates the Continue label + the
+  // restart icon — the very start (0,0) stays plain "Listen".
+  const [lastMark, setLastMark] = useState<PlaybackMark | null>(null);
+  useEffect(() => {
+    // localStorage can only be read after mount (SSR has none), so the resume
+    // mark loads here rather than in render — wrapped in a nested function to
+    // keep the read off the effect body, matching NotificationExplainerGate.
+    const load = () => setLastMark(loadLastSentence(snippet.id));
+    load();
+  }, [snippet.id]);
+  const canResume = hasResumePoint(lastMark);
+
   // Playback is owned by the global PlayerProvider (one shared <audio> + the
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, rebuildCurrent, registerScrubCommit, seekUi, setSeekUi } =
+  const { state, playQueue, primeQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, rebuildCurrent, registerScrubCommit, seekUi, setSeekUi } =
     usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
@@ -384,6 +407,64 @@ export default function SnippetView({
     return () => clearTimeout(id);
   }, [postSeekHold]);
 
+  // ----- Resume staging ----------------------------------------------------
+  // Opening a passage that has a saved last-sentence STAGES its queue PAUSED at
+  // that spot — so the docked player appears for THIS passage showing where you
+  // left off (switching the player here, pausing whatever was playing). A fresh
+  // passage (no mark) stays player-less until you press Listen. Runs once per
+  // passage; never disturbs a passage you're already controlling.
+  const stagedRef = useRef<string | null>(null);
+  const [primePending, setPrimePending] = useState<PlaybackMark | null>(null);
+  // True while the passage is STAGED paused at its resume point and playback hasn't
+  // started — suppresses the reading-view auto-scroll so opening never yanks the
+  // view (the highlight still paints; the scrubber still sits at the sentence).
+  const [stagedHold, setStagedHold] = useState(false);
+  const currentTrackRef = useRef(currentTrack);
+  currentTrackRef.current = currentTrack;
+  useEffect(() => {
+    if (stagedRef.current === snippet.id) return;
+    if (refining || !tracks.length) return;
+    const mark = loadLastSentence(snippet.id);
+    if (!mark || !hasResumePoint(mark)) return;
+    stagedRef.current = snippet.id;
+    // Already playing/loaded in this passage? Leave it be (don't pause yourself).
+    if (passageOwnsTrack(currentTrackRef.current?.groupId, snippet.id)) return;
+    primeQueue(tracks, Math.min(mark.seg, tracks.length - 1));
+    // Suppress the follow-scroll NOW, the instant we stage — the staged paragraph
+    // becomes the active segment immediately (before its audio length is known), so
+    // the highlight nudge would otherwise yank the view during the cold-synth wait.
+    setStagedHold(true);
+    setPrimePending(mark);
+  }, [snippet.id, tracks, refining, primeQueue]);
+
+  // Once the staged paragraph is the active clip and its length is trustworthy,
+  // move the PAUSED playhead to the saved sentence so the docked scrubber + the
+  // text highlight sit exactly where you left off (the seek positions currentTime,
+  // which drives both). Bails the moment you start playing — you've taken over.
+  useEffect(() => {
+    const mark = primePending;
+    if (!mark) return;
+    // Nested fn keeps the setState off the effect body (react-hooks/set-state-in-effect).
+    const position = () => {
+      if (state.isPlaying) return setPrimePending(null); // taken over — stop staging
+      if (activeSegment !== mark.seg || !state.durationFinal) return;
+      const w = weightsBySegment[mark.seg] ?? [];
+      const target = seekTargetSeconds(w, mark.sentence, state.duration) ?? 0;
+      if (target > 0) seek(target);
+      setPostSeekHold({ seg: mark.seg, sentence: mark.sentence }); // pin highlight (scroll already suppressed since prime)
+      setPrimePending(null);
+    };
+    position();
+  }, [primePending, activeSegment, state.isPlaying, state.durationFinal, state.duration, weightsBySegment, seek]);
+
+  // The staged hold ends the moment playback starts — from then on the reading
+  // view follows the spoken sentence as usual. (Nested fn keeps the setState off
+  // the effect body — react-hooks/set-state-in-effect.)
+  useEffect(() => {
+    const clear = () => stagedHold && state.isPlaying && setStagedHold(false);
+    clear();
+  }, [state.isPlaying, stagedHold]);
+
   // Tell the player a seek is being prepared (so the MiniPlayer shows its loading
   // state — gradient bars, hidden knob, spinner — even when the target is a cache
   // hit whose length is already final).
@@ -463,6 +544,25 @@ export default function SnippetView({
     });
   }, [activeSegment, activeSettled, alignmentEnabled, alignReady]);
 
+  // Live mirror of isPlaying so the highlight callback (memoized, NOT keyed on
+  // isPlaying) can gate persistence without re-creating on every play/pause.
+  const isPlayingRef = useRef(state.isPlaying);
+  isPlayingRef.current = state.isPlaying;
+
+  // Persist the last sentence we ACTUALLY played audio for. The highlight loop
+  // fires once per sentence as playback advances; recording it while playing
+  // captures the furthest point reached. setState only on a real change so the
+  // ~4Hz timeupdate re-renders don't churn (the memoized body stays stable).
+  const recordMark = useCallback(
+    (seg: number, sentence: number) => {
+      saveLastSentence(snippet.id, { seg, sentence });
+      setLastMark((prev) =>
+        prev && prev.seg === seg && prev.sentence === sentence ? prev : { seg, sentence }
+      );
+    },
+    [snippet.id]
+  );
+
   // Log the highlight track (queryable + local), so a "previous sentence lit up
   // for a beat after I tapped" is visible after the fact — `src=override` is what
   // the user pinned (tap/drag/hold), `src=estimate` is the time-driven guess.
@@ -484,8 +584,12 @@ export default function SnippetView({
         info: `${seekInfo({ seg: h.segment, sentence: h.index, duration: state.duration, clip, text })} src=${h.source}`,
         seg: h.segment, sentence: h.index, source: h.source, clip: clip ?? null, text: text ?? null,
       });
+      // Remember the furthest sentence we've actually played, so a later visit
+      // can offer Continue. Only while audio is playing (a paused override pin
+      // isn't "played"); recordMark is a no-op until it advances.
+      if (isPlayingRef.current) recordMark(h.segment, h.index);
     },
-    [segments, state.duration]
+    [segments, state.duration, recordMark]
   );
 
   useSpokenScroll({
@@ -498,6 +602,7 @@ export default function SnippetView({
     weights: weightsBySegment,
     override: seekOverride,
     seeking: seekUi.seeking,
+    suppressScroll: stagedHold,
     refining: refiningKeys,
     onHighlight,
     // Transient per-frame read of the store's display weights → the highlight tracks a
@@ -513,6 +618,33 @@ export default function SnippetView({
         title,
         url: snippetAudioUrl(snippet.id, audioVersion),
       });
+  }
+
+  // Continue from the last sentence we played — a REQUEST-to-play of the saved
+  // mark through the EXACT same seam as a scrubber release: `resume:true` so it
+  // fades in and PLAYS from that sentence whether we're cold (idle) or staged
+  // PAUSED (the resume-staged queue), landing once the clip's duration is final.
+  function continuePlayback() {
+    if (!lastMark) return play();
+    setPrimePending(null); // we're taking over — drop any pending staged positioning
+    seekToSentence(lastMark.seg, lastMark.sentence, { via: "scrub", resume: true, hit: true });
+  }
+
+  // Restart from the top: forget the resume point and play from clip 0. If this
+  // passage is already the active queue (e.g. staged paused at the resume sentence),
+  // playQueue with the same memoized tracks won't re-fire the engine — so jump to
+  // clip 0 AND seek to 0 explicitly, then play.
+  function restartFromTop() {
+    clearLastSentence(snippet.id);
+    setLastMark(null);
+    setPrimePending(null);
+    if (tracks.length && passageOwnsTrack(currentTrack?.groupId, snippet.id)) {
+      goTo(0);
+      seek(0);
+      resumePlayback();
+    } else {
+      play();
+    }
   }
 
   // Tap a SENTENCE: jump playback to the start of the tapped sentence. A tap that
@@ -1024,17 +1156,30 @@ export default function SnippetView({
         </p>
       )}
 
-      {/* Primary actions: bronze Listen + ghost Refine. */}
+      {/* Primary actions: bronze Listen/Continue + ghost Refine. When a resume
+          point exists, a restart-from-top icon sits to the LEFT of the row. */}
       <div className="read-actions">
+        {canResume && (
+          <button
+            type="button"
+            onClick={restartFromTop}
+            data-testid="snippet-restart"
+            aria-label="Start from the beginning"
+            title="Start from the beginning"
+            className="icon-btn"
+          >
+            <Restore />
+          </button>
+        )}
         <button
           type="button"
-          onClick={isThisPlaying ? toggle : play}
+          onClick={isThisPlaying ? toggle : canResume ? continuePlayback : play}
           data-testid="snippet-play"
-          aria-label="Play snippet audio"
+          aria-label={canResume && !isThisPlaying ? "Continue snippet audio" : "Play snippet audio"}
           className="btn btn-brass btn-lg"
         >
           {isThisPlaying ? <Pause /> : <Play />}
-          {isThisPlaying ? "Pause" : "Listen"}
+          {isThisPlaying ? "Pause" : canResume ? "Continue" : "Listen"}
         </button>
         {!refining && phase !== "panel" && (
           <button

@@ -26,6 +26,14 @@ describe("playerReducer", () => {
     expect(s.status).toBe("loading");
   });
 
+  it("SET_QUEUE with play:false PRIMES the queue paused (resume staging)", () => {
+    const s = playerReducer(initialPlayerState, { type: "SET_QUEUE", tracks, startIndex: 1, play: false });
+    expect(s.tracks).toHaveLength(3);
+    expect(s.currentIndex).toBe(1);
+    expect(s.isPlaying).toBe(false);
+    expect(s.status).toBe("loading");
+  });
+
   it("SET_QUEUE with an empty list resets to idle", () => {
     expect(playerReducer(queued(), { type: "SET_QUEUE", tracks: [], startIndex: 0 })).toEqual(initialPlayerState);
   });

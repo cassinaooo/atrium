@@ -54,6 +54,11 @@ interface Options {
   // suspension — the drag's own touchmoves would otherwise freeze the scroll, but a
   // scrubber drag is a navigation gesture, not a content scroll, so it should track.
   seeking?: boolean;
+  // While true, paint the highlight in place but DON'T auto-scroll. Set while a
+  // passage is STAGED paused at its resume point, so opening it never yanks the
+  // view on first render; cleared the moment playback starts. The scrubber-drag
+  // (`seeking`) fast-follow still wins — it's checked first.
+  suppressScroll?: boolean;
   // Set of "<segment>:<index>" keys currently REFINING (requested render+alignment,
   // not yet certain). We toggle `data-refining` on those spans every frame — in the
   // SAME self-heal pass as the highlight, so a React re-render that rewrites the
@@ -92,15 +97,16 @@ export function useSpokenScroll({
   weights,
   override,
   seeking,
+  suppressScroll,
   refining,
   onHighlight,
   markerSource,
 }: Options): void {
   // Live state mirrored into a ref so the rAF loop reads fresh values without
   // re-subscribing every render. (Mirrored in an effect, not during render.)
-  const live = useRef({ activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, refining, onHighlight, markerSource });
+  const live = useRef({ activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, suppressScroll, refining, onHighlight, markerSource });
   useEffect(() => {
-    live.current = { activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, refining, onHighlight, markerSource };
+    live.current = { activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, suppressScroll, refining, onHighlight, markerSource };
   });
 
   // Last known time + the timestamp we learned it, for extrapolation.
@@ -149,7 +155,7 @@ export function useSpokenScroll({
 
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
-      const { activeSegment: seg, duration: rawDur, durationFinal: durFinal, isPlaying: playing, weights: w, override: ov, seeking: seekingNow, refining: ref, onHighlight, markerSource: mk } = live.current;
+      const { activeSegment: seg, duration: rawDur, durationFinal: durFinal, isPlaying: playing, weights: w, override: ov, seeking: seekingNow, suppressScroll: suppress, refining: ref, onHighlight, markerSource: mk } = live.current;
       scroller ??= makeScroller(body);
 
       // Refining (breathing) is position-independent: re-applied every frame in this
@@ -209,6 +215,16 @@ export function useSpokenScroll({
           scroller.set(eased);
         }
         nudgedKey = null;
+        nudgingKey = null;
+        lastFrame = t;
+        return;
+      }
+
+      // STAGED paused at the resume point: highlight is painted (above) but we do
+      // NOT auto-scroll — opening a passage must not yank the view on first render.
+      // Keep `eased` synced so the first real nudge (once playback starts) doesn't jump.
+      if (suppress) {
+        eased = scroller.get();
         nudgingKey = null;
         lastFrame = t;
         return;
