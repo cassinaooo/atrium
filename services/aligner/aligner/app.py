@@ -102,60 +102,55 @@ _MAX_META_BYTES = 1 << 20
 
 @app.post("/align/stream")
 async def align_stream(request: Request) -> Response:
-    """Buffered streaming aligner (Phase 2): finalize per-sentence timestamps from the
-    teed PCM of a cold paragraph so its real offsets land during the first play (spec §4a).
+    """LIVE streaming aligner (Phase 2): finalize per-sentence timestamps from the teed PCM
+    of a cold paragraph AS IT SYNTHESIZES, so each sentence's real offsets land a beat after
+    its audio — not at synth-end (spec §4a).
 
-    Transport is a BUFFERED POST — `[uint32 BE meta-len][meta json][all s16le PCM]` in ONE
-    body — because undici can't reliably stream a duplex request body from Vercel. So we
-    read the FULL body UP FRONT, while the client is still awaiting the response (its
-    `fetch` hasn't resolved because we haven't sent headers yet). That ordering is the
-    whole fix: the previous version read the body LAZILY inside the response generator, so
-    headers went out first → the app's fetch resolved → the serverless function froze →
-    `request.stream()` then raised `ClientDisconnect` before a single byte was read and the
-    worker never ran (silently caught by the batch backstop). Reading first means a
-    post-response client freeze can't truncate the PCM.
+    Body framing: `[uint32 BE meta-len][meta json][s16le PCM frames…]`. The app now STREAMS
+    the body via Node `https.request` (a writable request body that genuinely streams —
+    unlike undici's broken duplex `fetch`, the #118 cause that forced the old buffered POST).
+    We read it INCREMENTALLY here — `async for chunk in request.stream()` in THIS coroutine
+    (the only place uvicorn reliably pumps receive: not a detached create_task [#118 trap 1],
+    not the response generator [needs full-duplex-while-sending, which h11 won't pump]) —
+    parse the header, start the worker, and feed PCM to it as it arrives. The worker ingests
+    live and writes per-sentence `alignment_ready` rows to the DB live; the CLIENT reads
+    those rows live via the marker-stream endpoint, so this NDJSON response (drained by the
+    app only for logging + to gate `await end()`) is returned AFTER the body is read — no
+    duplex needed. If the platform happens to buffer the outbound body, this degrades to a
+    burst at synth-end (the old behaviour) with no regression.
 
-    The blocking work (torch emission + DP + Storage writes) runs in ONE daemon worker
-    thread that processes the whole buffered paragraph to completion server-side —
-    independent of whether the client drains the response. Results stream back as NDJSON
-    (one object per finalized batch, then a final `done`) AND land as alignment_ready rows
-    the client subscribes to; per-paragraph scope (`seg`) bounds the work, and any failure
-    leaves the client on the estimate + batch backstop.
+    The blocking work (torch emission + DP + Storage writes) runs in ONE daemon worker thread
+    that finishes server-side regardless of whether the app drains the response; per-paragraph
+    scope (`seg`) bounds it, and any failure leaves the client on the estimate + batch backstop.
     """
-    try:
-        body = await request.body()
-    except ClientDisconnect:
-        # Client vanished before the body was delivered — the batch backstop still aligns.
-        log("align.stream_client_gone")
-        return Response(status_code=204)
-
-    # Parse the length-prefixed JSON metadata header, then everything after it is PCM.
-    if len(body) < 4:
-        log("align.stream_no_meta", bytes=len(body))
-        return Response(status_code=204)
-    (mlen,) = _META_HEADER.unpack_from(body, 0)
-    if mlen > _MAX_META_BYTES or len(body) < 4 + mlen:
-        log("align.stream_bad_header", mlen=mlen, buf_len=len(body), head=bytes(body[:16]).hex())
-        return Response(status_code=204)
-    try:
-        meta = json.loads(bytes(body[4 : 4 + mlen]))
-    except (ValueError, UnicodeDecodeError) as e:
-        log("align.stream_bad_meta", error=str(e)[:200], head=bytes(body[:16]).hex())
-        return Response(status_code=204)
-    pcm = bytes(body[4 + mlen :])
-    src_rate = int(meta.get("src_rate", 24000) or 24000)
-    log("align.stream_recv", seg=meta.get("seg"), src_rate=src_rate, pcm_bytes=len(pcm))
-
-    out_q: queue.Queue = queue.Queue()  # (kind, value) results back to the client
+    # INCREMENTAL read (live tee): consume `request.stream()` chunk-by-chunk so the worker
+    # ingests PCM AS IT ARRIVES — the aligner emits per-sentence rows DURING synth, not at
+    # synth-end. The client now streams the body via Node `https.request` (a writable body),
+    # which — unlike undici's broken duplex `fetch` (#118) — actually streams; verified by a
+    # spike. If the platform happens to buffer the outbound body, this degrades gracefully
+    # (the whole body arrives in a burst → same as the old buffered path, no regression).
+    in_q: "queue.Queue" = queue.Queue()  # PCM byte-chunks → worker; None = end-of-stream
+    out_q: "queue.Queue" = queue.Queue()  # (kind, value) results → client NDJSON; None = done
+    st: dict = {"meta": None, "src_rate": 24000, "pcm": bytearray(), "started": False}
 
     def _pcm_iter():
-        # Feed the buffered PCM to the online aligner in ~0.5 s slices so its progressive
-        # emission cadence (per-sentence rows ahead of the playhead) is preserved.
-        step = max(2, src_rate)  # src_rate bytes of s16le mono ≈ 0.5 s
-        for i in range(0, len(pcm), step):
-            yield pcm[i : i + step]
+        # Re-slice into ~0.5 s units so the online aligner's progressive emission cadence is
+        # preserved regardless of how the transport chunked the bytes. Blocks on `in_q`.
+        step = max(2, st["src_rate"])  # src_rate bytes of s16le mono ≈ 0.5 s
+        carry = bytearray()
+        while True:
+            item = in_q.get()
+            if item is None:
+                break
+            carry.extend(item)
+            while len(carry) >= step:
+                yield bytes(carry[:step])
+                del carry[:step]
+        if carry:
+            yield bytes(carry)
 
     def _worker() -> None:
+        meta = st["meta"]
         try:
             for ev in stream_align(
                 _store(),
@@ -163,20 +158,18 @@ async def align_stream(request: Request) -> Response:
                 meta["speech_text"],
                 meta["sentence_offsets"],
                 _pcm_iter(),
-                src_rate=src_rate,
+                src_rate=st["src_rate"],
                 snippet_id=meta.get("snippet_id"),
                 seg=meta.get("seg"),
                 force=bool(meta.get("force", False)),
             ):
                 out_q.put(("event", ev))
-            # Best-effort: cache the 16 kHz aligner-input PCM (derived from the teed buffer,
-            # no m4a decode) so a later batch re-align (re-chunk) skips ffmpeg AND is immune
-            # to a poison/truncated m4a — the tee already is, this extends that to the batch
-            # path. After streaming, off the client's critical path; never fails the stream.
+            # The full PCM is complete now (EOS received) → cache the 16 kHz aligner-input
+            # artifact so a later batch re-align skips ffmpeg AND is immune to a poison m4a.
             try:
                 import aligner.audio as _audio
 
-                _store().put_pcm16(meta["audio_key"], _audio.resample_pcm16(pcm, src_rate))
+                _store().put_pcm16(meta["audio_key"], _audio.resample_pcm16(bytes(st["pcm"]), st["src_rate"]))
             except Exception as e:  # noqa: BLE001 — the artifact is an upgrade, not required
                 log("align.pcm_store_failed", error=str(e)[:200], seg=meta.get("seg"))
         except ValueError as e:  # caps / transcript-audio mismatch — expected
@@ -189,10 +182,54 @@ async def align_stream(request: Request) -> Response:
         finally:
             out_q.put(None)
 
-    # Daemon thread: runs to completion (writes rows + canonical object) even if the
-    # client stops reading the NDJSON below.
-    threading.Thread(target=_worker, daemon=True).start()
+    # Read the body INCREMENTALLY in the MAIN coroutine (the documented-pumped pattern — NOT
+    # a detached create_task [#118 trap 1], NOT inside the response generator [needs
+    # full-duplex while sending, which uvicorn/h11 doesn't pump]). As each body chunk
+    # arrives we parse the header, start the worker, and feed PCM to `in_q` — so the worker
+    # ingests PCM LIVE during synth and writes per-sentence `alignment_ready` rows to the DB
+    # live. The CLIENT gets those rows live via the MARKER STREAM (DB), so this NDJSON
+    # response (logging only) is returned AFTER the body is read — no duplex needed.
+    header = bytearray()
+    mlen: int | None = None
+    try:
+        async for chunk in request.stream():
+            if not st["started"]:
+                header.extend(chunk)
+                if mlen is None and len(header) >= 4:
+                    (mlen,) = _META_HEADER.unpack_from(header, 0)
+                    if mlen > _MAX_META_BYTES:
+                        log("align.stream_bad_header", mlen=mlen)
+                        return Response(status_code=204)
+                if mlen is not None and len(header) >= 4 + mlen:
+                    try:
+                        st["meta"] = json.loads(bytes(header[4 : 4 + mlen]))
+                    except (ValueError, UnicodeDecodeError) as e:
+                        log("align.stream_bad_meta", error=str(e)[:200])
+                        return Response(status_code=204)
+                    st["src_rate"] = int(st["meta"].get("src_rate", 24000) or 24000)
+                    st["started"] = True
+                    log("align.stream_recv", seg=st["meta"].get("seg"), src_rate=st["src_rate"], streamed=True)
+                    threading.Thread(target=_worker, daemon=True).start()
+                    rest = bytes(header[4 + mlen :])
+                    if rest:
+                        st["pcm"].extend(rest)
+                        in_q.put(rest)
+            else:
+                st["pcm"].extend(chunk)
+                in_q.put(bytes(chunk))
+    except ClientDisconnect:
+        # Client froze/closed mid-body; the worker finalizes whatever it received. (We await
+        # end()/req 'finish' on the client before the serverless freeze, so the body is
+        # normally complete by here.)
+        log("align.stream_client_gone", seg=(st["meta"] or {}).get("seg"))
 
+    if not st["started"]:
+        log("align.stream_no_meta", bytes=len(header))
+        return Response(status_code=204)
+    in_q.put(None)  # EOS → the worker drains _pcm_iter and finalizes
+
+    # The worker has been running live; drain its remaining output as the NDJSON response
+    # (logging + the route's `await end()`). The alignment_ready rows are already in the DB.
     async def _body():
         loop = asyncio.get_event_loop()
         while True:
