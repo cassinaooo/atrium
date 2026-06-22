@@ -415,6 +415,10 @@ export default function SnippetView({
   // passage; never disturbs a passage you're already controlling.
   const stagedRef = useRef<string | null>(null);
   const [primePending, setPrimePending] = useState<PlaybackMark | null>(null);
+  // True while the passage is STAGED paused at its resume point and playback hasn't
+  // started — suppresses the reading-view auto-scroll so opening never yanks the
+  // view (the highlight still paints; the scrubber still sits at the sentence).
+  const [stagedHold, setStagedHold] = useState(false);
   const currentTrackRef = useRef(currentTrack);
   currentTrackRef.current = currentTrack;
   useEffect(() => {
@@ -444,10 +448,19 @@ export default function SnippetView({
       const target = seekTargetSeconds(w, mark.sentence, state.duration) ?? 0;
       if (target > 0) seek(target);
       setPostSeekHold({ seg: mark.seg, sentence: mark.sentence });
+      setStagedHold(true); // paint the highlight but don't auto-scroll until played
       setPrimePending(null);
     };
     position();
   }, [primePending, activeSegment, state.isPlaying, state.durationFinal, state.duration, weightsBySegment, seek]);
+
+  // The staged hold ends the moment playback starts — from then on the reading
+  // view follows the spoken sentence as usual. (Nested fn keeps the setState off
+  // the effect body — react-hooks/set-state-in-effect.)
+  useEffect(() => {
+    const clear = () => stagedHold && state.isPlaying && setStagedHold(false);
+    clear();
+  }, [state.isPlaying, stagedHold]);
 
   // Tell the player a seek is being prepared (so the MiniPlayer shows its loading
   // state — gradient bars, hidden knob, spinner — even when the target is a cache
@@ -586,6 +599,7 @@ export default function SnippetView({
     weights: weightsBySegment,
     override: seekOverride,
     seeking: seekUi.seeking,
+    suppressScroll: stagedHold,
     refining: refiningKeys,
     onHighlight,
     // Transient per-frame read of the store's display weights → the highlight tracks a
