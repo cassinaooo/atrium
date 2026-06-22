@@ -57,10 +57,9 @@ export function useAlignmentLag({
         allDerived: !!markers && allStartsDerived(markers),
         isFinal: !!markers && markers.final,
       });
-      const exhaustedNoAlign = exhausted.has(seg) && next.allDerived == null;
       if (shouldEmit(next, exhausted.has(seg))) {
         next.reported = true;
-        trackEvent("align.lag", { ...lagEvent(seg, next, cached, exhaustedNoAlign) });
+        trackEvent("align.lag", { ...lagEvent(seg, next, cached, exhausted.has(seg)) });
       }
       marks.current.set(seg, next);
     }

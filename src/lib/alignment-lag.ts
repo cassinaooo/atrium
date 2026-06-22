@@ -51,13 +51,16 @@ export function shouldEmit(m: LagMarks, exhausted: boolean): boolean {
 
 export interface LagEvent {
   seg: number;
-  cached: boolean;
-  exhausted: boolean;
+  // STRINGS, not booleans: the sentry-logs reader only surfaces string/number attributes,
+  // and `cache` is the benchmark's primary grouping dimension (cold-synth vs hit).
+  cache: "hit" | "cold";
+  outcome: "final" | "derived" | "exhausted"; // how it ended at emit time
   ms_audio: number | null; // audio-ready, relative to engage
   ms_first_partial: number | null;
   ms_all_derived: number | null; // start-known (scrubber-enable), relative to engage
   ms_final: number | null; // canonical, relative to engage
-  lag_ms: number | null; // THE headline: all-derived MINUS audio-ready (how far markers lag audio)
+  lag_ms: number | null; // THE headline: all-derived MINUS audio-ready (how far markers lag audio;
+  // negative = markers ready BEFORE audio, the cached-alignment happy case)
 }
 
 export function lagEvent(seg: number, m: LagMarks, cached: boolean, exhausted: boolean): LagEvent {
@@ -66,8 +69,10 @@ export function lagEvent(seg: number, m: LagMarks, cached: boolean, exhausted: b
   const ms_all_derived = rel(m.allDerived);
   return {
     seg,
-    cached,
-    exhausted,
+    cache: cached ? "hit" : "cold",
+    // Emitted at all-derived (≥ derived everywhere) which may precede the canonical, so
+    // distinguish: canonical already in hand (final), derived-only, or gave up (exhausted).
+    outcome: m.allDerived == null && exhausted ? "exhausted" : m.final != null ? "final" : "derived",
     ms_audio,
     ms_first_partial: rel(m.firstPartial),
     ms_all_derived,
