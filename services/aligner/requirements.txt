@@ -13,5 +13,10 @@ httpx==0.28.1
 pydantic==2.13.4
 sentry-sdk[fastapi]==2.63.0
 # Vertex AI auth for co-located Gemini TTS synth (tts.py). Imported LAZILY, so the
-# torch-free unit tests (which mock token minting) don't need it installed.
-google-auth==2.40.3
+# torch-free unit tests (which mock token minting) don't need it installed. The
+# [requests] EXTRA is required: tts.py mints tokens via
+# google.auth.transport.requests.Request (creds.refresh), which needs the `requests`
+# lib at runtime — without it synth raises "requests library is not installed" and the
+# whole co-located path silently falls back to local synth (caught only in a deployed
+# image with real creds; unit tests mock token minting).
+google-auth[requests]==2.40.3
