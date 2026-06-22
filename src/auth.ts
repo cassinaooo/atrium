@@ -1,46 +1,10 @@
 import { cookies } from "next/headers";
 import NextAuth from "next-auth";
-import Google from "next-auth/providers/google";
-import { logger } from "@/lib/logger";
-import { provisionUser } from "@/lib/provision-user";
+import { authConfig } from "@/auth.config";
 
-const nextAuth = NextAuth({
-  providers: [Google],
-  callbacks: {
-    async signIn({ user, account }) {
-      if (account?.provider !== "google") return false;
-
-      // Upsert the user and claim any shares queued for their email.
-      const ok = await provisionUser({
-        googleId: account.providerAccountId,
-        email: user.email!,
-        name: user.name,
-        image: user.image,
-      });
-      if (!ok) return false;
-
-      logger.info("auth.sign_in", { provider: "google" });
-      return true;
-    },
-
-    async session({ session, token }) {
-      if (token.sub) {
-        session.user.id = token.sub; // google_id
-      }
-      return session;
-    },
-
-    async jwt({ token, account }) {
-      if (account) {
-        token.sub = account.providerAccountId;
-      }
-      return token;
-    },
-  },
-  pages: {
-    signIn: "/login",
-  },
-});
+// Auth.js config (providers, callbacks, pages incl. the error-page fix) lives in
+// `src/auth.config.ts` so it can be tested against the @auth/core engine directly.
+const nextAuth = NextAuth(authConfig);
 
 export const { handlers, signIn, signOut } = nextAuth;
 
