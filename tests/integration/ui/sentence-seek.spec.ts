@@ -328,8 +328,17 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
       return starts[2] * a.duration;
     });
 
-    // Drag the range input to ~sentence 2's snap (React-controlled: native value
+    // Begin a REAL gesture: pointerdown (→ scrubStart → seeking=true) so the
+    // drag-preview override is honoured — it only applies while a scrub is active
+    // (a leftover preview after the gesture ends must not pin the highlight). Then
+    // drag the range input to ~sentence 2's snap (React-controlled: native value
     // setter + an `input` event). Slightly past the snap so onChange definitely fires.
+    // scrubStart no-ops until the sentence snaps are published — wait for the markers.
+    await expect
+      .poll(() => page.locator('[data-testid="scrub"] .scrub-marker').count(), { timeout: 20_000 })
+      .toBeGreaterThanOrEqual(4);
+    const seeker = page.locator('[data-testid="mini-seek"]');
+    await seeker.dispatchEvent("pointerdown");
     await page.evaluate((v) => {
       const input = document.querySelector('[data-testid="mini-seek"]') as HTMLInputElement;
       const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
