@@ -7,7 +7,7 @@ import type { Snippet } from "@/lib/snippets-db";
 import { usePlayer } from "@/context/PlayerProvider";
 import { useShare } from "@/context/ShareProvider";
 import { useConfirm } from "@/context/ConfirmProvider";
-import { snippetAudioUrl, segmentTracks } from "@/lib/snippet-audio";
+import { snippetAudioUrl, segmentTracks, passageOwnsTrack } from "@/lib/snippet-audio";
 import { planReading } from "@/lib/plan-reading";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
@@ -143,7 +143,7 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, rebuildCurrent, registerScrubCommit, seekUi, setSeekUi } =
+  const { state, playQueue, primeQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, rebuildCurrent, registerScrubCommit, seekUi, setSeekUi } =
     usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
@@ -407,6 +407,48 @@ export default function SnippetView({
     return () => clearTimeout(id);
   }, [postSeekHold]);
 
+  // ----- Resume staging ----------------------------------------------------
+  // Opening a passage that has a saved last-sentence STAGES its queue PAUSED at
+  // that spot — so the docked player appears for THIS passage showing where you
+  // left off (switching the player here, pausing whatever was playing). A fresh
+  // passage (no mark) stays player-less until you press Listen. Runs once per
+  // passage; never disturbs a passage you're already controlling.
+  const stagedRef = useRef<string | null>(null);
+  const [primePending, setPrimePending] = useState<PlaybackMark | null>(null);
+  const currentTrackRef = useRef(currentTrack);
+  currentTrackRef.current = currentTrack;
+  useEffect(() => {
+    if (stagedRef.current === snippet.id) return;
+    if (refining || !tracks.length) return;
+    const mark = loadLastSentence(snippet.id);
+    if (!mark || !hasResumePoint(mark)) return;
+    stagedRef.current = snippet.id;
+    // Already playing/loaded in this passage? Leave it be (don't pause yourself).
+    if (passageOwnsTrack(currentTrackRef.current?.groupId, snippet.id)) return;
+    primeQueue(tracks, Math.min(mark.seg, tracks.length - 1));
+    setPrimePending(mark);
+  }, [snippet.id, tracks, refining, primeQueue]);
+
+  // Once the staged paragraph is the active clip and its length is trustworthy,
+  // move the PAUSED playhead to the saved sentence so the docked scrubber + the
+  // text highlight sit exactly where you left off (the seek positions currentTime,
+  // which drives both). Bails the moment you start playing — you've taken over.
+  useEffect(() => {
+    const mark = primePending;
+    if (!mark) return;
+    // Nested fn keeps the setState off the effect body (react-hooks/set-state-in-effect).
+    const position = () => {
+      if (state.isPlaying) return setPrimePending(null); // taken over — stop staging
+      if (activeSegment !== mark.seg || !state.durationFinal) return;
+      const w = weightsBySegment[mark.seg] ?? [];
+      const target = seekTargetSeconds(w, mark.sentence, state.duration) ?? 0;
+      if (target > 0) seek(target);
+      setPostSeekHold({ seg: mark.seg, sentence: mark.sentence });
+      setPrimePending(null);
+    };
+    position();
+  }, [primePending, activeSegment, state.isPlaying, state.durationFinal, state.duration, weightsBySegment, seek]);
+
   // Tell the player a seek is being prepared (so the MiniPlayer shows its loading
   // state — gradient bars, hidden knob, spinner — even when the target is a cache
   // hit whose length is already final).
@@ -562,19 +604,30 @@ export default function SnippetView({
   }
 
   // Continue from the last sentence we played — a REQUEST-to-play of the saved
-  // mark, routed through the EXACT same seam as tapping that sentence (cold
-  // start included: the playback machine fades up, switches to the track, and
-  // lands once the clip's duration is final).
+  // mark through the EXACT same seam as a scrubber release: `resume:true` so it
+  // fades in and PLAYS from that sentence whether we're cold (idle) or staged
+  // PAUSED (the resume-staged queue), landing once the clip's duration is final.
   function continuePlayback() {
     if (!lastMark) return play();
-    seekToSentence(lastMark.seg, lastMark.sentence, { via: "tap", hit: true });
+    setPrimePending(null); // we're taking over — drop any pending staged positioning
+    seekToSentence(lastMark.seg, lastMark.sentence, { via: "scrub", resume: true, hit: true });
   }
 
-  // Restart from the top: forget the resume point and play the queue from clip 0.
+  // Restart from the top: forget the resume point and play from clip 0. If this
+  // passage is already the active queue (e.g. staged paused at the resume sentence),
+  // playQueue with the same memoized tracks won't re-fire the engine — so jump to
+  // clip 0 AND seek to 0 explicitly, then play.
   function restartFromTop() {
     clearLastSentence(snippet.id);
     setLastMark(null);
-    play();
+    setPrimePending(null);
+    if (tracks.length && passageOwnsTrack(currentTrack?.groupId, snippet.id)) {
+      goTo(0);
+      seek(0);
+      resumePlayback();
+    } else {
+      play();
+    }
   }
 
   // Tap a SENTENCE: jump playback to the start of the tapped sentence. A tap that

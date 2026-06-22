@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { usePlayer } from "@/context/PlayerProvider";
 import { currentPosition, formatPlayerStatus } from "@/lib/player-status";
 import { snapIndexBiased, nearestSnapBiased } from "@/lib/sentence-seek";
+import { passageOwnsTrack } from "@/lib/snippet-audio";
 import { trackEvent } from "@/lib/telemetry";
 import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { Play, Pause, Prev, Next } from "./atrium-icons";
@@ -18,10 +19,10 @@ function fmt(s: number): string {
 
 // Reading-screen only: the docked player shows on `/snippets/<id>` (the reading
 // view) — never on `/snippets/new` / `…/edit` or any tab — so it can't cover the
-// Collection FAB. Audio keeps playing across navigation; you return to the
-// passage to control it.
-function isReadingRoute(pathname: string): boolean {
-  return /^\/snippets\/[^/]+$/.test(pathname) && pathname !== "/snippets/new";
+// Collection FAB. Returns the passage id when on a reading route, else null.
+function readingPassageId(pathname: string): string | null {
+  const m = pathname.match(/^\/snippets\/([^/]+)$/);
+  return m && m[1] !== "new" ? m[1] : null;
 }
 
 // Docked waveform player (`.mini`). Pinned flush to the viewport bottom so a
@@ -68,7 +69,11 @@ export default function MiniPlayer() {
   }, [state.currentTime, state.duration, state.isPlaying]);
 
   const track = state.tracks[state.currentIndex];
-  const show = !!track && isReadingRoute(pathname);
+  // Scope the docked player to the passage on screen: show it only when the active
+  // queue belongs to THIS passage — never bleed passage A's player onto passage B.
+  // A passage with no queue (no resume point, not playing) gets no player.
+  const passageId = readingPassageId(pathname);
+  const show = !!track && passageId != null && passageOwnsTrack(track.groupId, passageId);
 
   useEffect(() => {
     if (!show) return;
