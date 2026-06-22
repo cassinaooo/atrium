@@ -16,13 +16,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "..", "..");
 const PAPER = "#ece5d6", INK = "#262219", BRONZE = "#8c631c";
 
-// The Portal mark — arch + bronze light shaft — centred in a 100×100 box.
+// The Light Well mark — graphite frame around a bronze core — centred in a 100×100 box.
 const MARK = `
-  <g fill="none" stroke="${INK}" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M32 73 L32 48 A18 18 0 0 1 68 48 L68 73"/>
-    <path d="M28 73 L72 73"/>
-  </g>
-  <rect x="46" y="44" width="8" height="29" rx="4" fill="${BRONZE}"/>`;
+  <rect x="20" y="20" width="60" height="60" rx="11" fill="none" stroke="${INK}" stroke-width="9"/>
+  <rect x="40" y="40" width="20" height="20" rx="4.5" fill="${BRONZE}"/>`;
 
 function tileSvg({ rx = 22, markScale = 1 } = {}) {
   const t =

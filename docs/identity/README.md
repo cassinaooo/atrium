@@ -5,13 +5,13 @@ blue **"Reader"** logo, manifest, and favicon in place; this is the matching ide
 
 ![Before / after](./before-after.png)
 
-## The mark — "The Portal"
+## The mark — "The Light Well"
 
-An atrium is the skylit hall you step into. The mark is an architectural **archway**
-— a doorway into the gallery — with a single **bronze shaft of light** falling through
-it. It reads as a calm threshold and, subtly, as an "A". Chosen over a serif-"A"
-monogram and an aperture-from-above motif because it stays distinctive and legible down
-to a 16px favicon and is least likely to be confused with another app.
+The defining feature of an atrium is the **oculus** — the open well that drops light
+into the centre. The mark is that aperture seen from above: a calm graphite **frame**
+around a **bronze core of light**. Concentric, gallery-like — "each saved piece an
+exhibit on a wall." Chosen by the owner from three rendered directions (an archway
+portal and a serif-"A"-with-beam monogram were the alternatives).
 
 ![Logo directions explored](./logo-directions.png)
 
