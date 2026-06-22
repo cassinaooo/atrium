@@ -430,6 +430,10 @@ export default function SnippetView({
     // Already playing/loaded in this passage? Leave it be (don't pause yourself).
     if (passageOwnsTrack(currentTrackRef.current?.groupId, snippet.id)) return;
     primeQueue(tracks, Math.min(mark.seg, tracks.length - 1));
+    // Suppress the follow-scroll NOW, the instant we stage — the staged paragraph
+    // becomes the active segment immediately (before its audio length is known), so
+    // the highlight nudge would otherwise yank the view during the cold-synth wait.
+    setStagedHold(true);
     setPrimePending(mark);
   }, [snippet.id, tracks, refining, primeQueue]);
 
@@ -447,8 +451,7 @@ export default function SnippetView({
       const w = weightsBySegment[mark.seg] ?? [];
       const target = seekTargetSeconds(w, mark.sentence, state.duration) ?? 0;
       if (target > 0) seek(target);
-      setPostSeekHold({ seg: mark.seg, sentence: mark.sentence });
-      setStagedHold(true); // paint the highlight but don't auto-scroll until played
+      setPostSeekHold({ seg: mark.seg, sentence: mark.sentence }); // pin highlight (scroll already suppressed since prime)
       setPrimePending(null);
     };
     position();

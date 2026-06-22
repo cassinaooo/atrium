@@ -205,7 +205,13 @@ test.describe("Continue from last sentence played", () => {
     uid,
   }) => {
     const id = await insert(uid, { title: "Tall", body_markdown: TALL, position: 1 });
-    await stubTts(page);
+    // COLD synth: delay the audio so the clip's length isn't known for a while. The
+    // staged paragraph becomes the active segment immediately (on prime), so the
+    // suppression must engage at prime time — NOT only once durationFinal lands.
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await new Promise((res) => setTimeout(res, 2500));
+      await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
+    });
 
     await page.goto(`/snippets/${id}`);
     await expect(page.getByTestId("seg-3")).toBeVisible({ timeout: 20_000 });
@@ -216,8 +222,9 @@ test.describe("Continue from last sentence played", () => {
     await expect(page.getByTestId("snippet-play")).toContainText("Continue", { timeout: 20_000 });
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
 
-    // First render must NOT have yanked the view to the resume paragraph: seg-3
-    // stays far below the fold. (Give any errant nudge time to have fired.)
+    // While the audio is still cold (no durationFinal yet), the view must NOT have
+    // been yanked to the resume paragraph: seg-3 stays far below the fold. (1.2s <
+    // the 2.5s TTS delay, so we're squarely inside the cold-synth window.)
     await page.waitForTimeout(1200);
     const topBefore = await segTop(page, 3);
     expect(topBefore).toBeGreaterThan(500);
