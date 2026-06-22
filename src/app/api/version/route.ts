@@ -12,3 +12,5 @@ export function GET() {
     { headers: { "Cache-Control": "no-store, max-age=0" } }
   );
 }
+
+// freshness e2e: trivial follow-up build to verify /api/version reports a new deploy id
