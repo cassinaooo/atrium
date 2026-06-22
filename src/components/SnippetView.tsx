@@ -18,7 +18,7 @@ import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { useAlignment } from "@/hooks/useAlignment";
 import { useAlignmentLag } from "@/hooks/useAlignmentLag";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
-import { alignedWeights, sentenceStartCertain } from "@/lib/alignment-weights";
+import { alignedWeights } from "@/lib/alignment-weights";
 import { allStartsDerived, TRUST } from "@/lib/marker-trust";
 import { markerStore } from "@/lib/marker-store";
 import { feedMarkers, useMarkerVersion, weightsAt } from "@/hooks/useMarkerStore";
@@ -585,8 +585,17 @@ export default function SnippetView({
     const w = weightsRef.current[seg] ?? [];
     const dur = s.durationFinal ? s.duration : effectiveDuration(NaN, w);
     const target = seekTargetSeconds(w, sentence, dur) ?? 0;
+    // PROGRESSIVE-TRUST gate (was the canonical-only `sentenceStartCertain`): the start is
+    // "known" at >= `derived` — a REAL aligned time, a streaming partial's own start OR derived
+    // from the PREVIOUS sentence's known end (marker-trust.ts). Read from the single MarkerStore
+    // source — `getState()` is live, so it's correct at REQUEST time AND inside the machine's
+    // TICK loop (which rebuilds this snapshot). So a cold seek — incl. the LAST sentence, whose
+    // start ≈ the prior sentence's end — lands as soon as that boundary finalizes mid-synth,
+    // not when the late canonical /align object arrives. Consistent with breathing/scrubber.
     const certain =
-      sentence === 0 || !isAlignmentEnabled() || sentenceStartCertain(alignmentsRef.current[seg], sentence);
+      sentence === 0 ||
+      !isAlignmentEnabled() ||
+      (markerStore.getState().getMarkers(seg)?.startTrust[sentence] ?? TRUST.estimate) >= TRUST.derived;
     return {
       now: performance.now(),
       sameClip: s.activeSegment === seg,
@@ -659,8 +668,6 @@ export default function SnippetView({
   seekStateRef.current = { duration: state.duration, durationFinal: state.durationFinal, cached: state.cached, buffered: state.buffered, activeSegment };
   const weightsRef = useRef(weightsBySegment);
   weightsRef.current = weightsBySegment;
-  const alignmentsRef = useRef(alignments);
-  alignmentsRef.current = alignments;
 
   // Effects the machine drives (it touches nothing itself). Rebuilt each render so they
   // close over the latest player methods/state; the actor holds STABLE wrappers (in the

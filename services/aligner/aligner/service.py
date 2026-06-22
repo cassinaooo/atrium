@@ -9,6 +9,7 @@ import sys
 import time
 
 from . import audio as audiolib
+from . import inflight
 from . import config
 from .align import align_waveform
 from .storage import AlignStorage
@@ -244,10 +245,6 @@ def stream_align(
     row. Any failure degrades to the estimate floor (spec invariant); the caller swallows
     it (the live endpoint) or surfaces it as a 422/500 (the batch route).
     """
-    # Local import keeps the torch dependency off the module's import path.
-    from .streaming import StreamingAligner
-
-    t0 = time.time()
     tag = config.offsets_tag(sentence_offsets)
 
     if not force and storage.alignment_exists(audio_key, tag):
@@ -259,6 +256,36 @@ def stream_align(
         yield {"cached": True, "object": config.align_object_key(audio_key, tag)}
         return
 
+    if not inflight.claim(audio_key, tag, force_producer=(source == "synth")):
+        # A concurrent align of this exact clip is already in flight on THIS instance (a
+        # backstop /align re-poll racing the live producer). DEFER: nudge the client to keep
+        # waiting and let the in-flight align write the rows + object — don't burn a second
+        # torch pass that steals CPU from the producer's live finalization.
+        _log("align.stream_inflight_defer", audio_key=audio_key, seg=seg, source=source)
+        if snippet_id is not None and seg is not None:
+            storage.insert_alignment_ready(snippet_id, seg, audio_key, done=False)
+        yield {"deferred": True}
+        return
+
+    try:
+        yield from _run_stream_align(
+            storage, audio_key, speech_text, sentence_offsets, pcm_chunks,
+            src_rate, snippet_id, seg, source, tag,
+        )
+    finally:
+        inflight.release(audio_key, tag)
+
+
+def _run_stream_align(
+    storage, audio_key, speech_text, sentence_offsets, pcm_chunks,
+    src_rate, snippet_id, seg, source, tag,
+):
+    """The streaming-align body — runs only after stream_align claims the single-flight slot
+    (released in its finally). Unchanged from the original inline implementation."""
+    # Local import keeps the torch dependency off the module's import path.
+    from .streaming import StreamingAligner
+
+    t0 = time.time()
     storage.put_manifest(audio_key, speech_text, sentence_offsets)
     sa = StreamingAligner(speech_text, sentence_offsets, src_rate=src_rate)
     n_sent = len(sentence_offsets)
