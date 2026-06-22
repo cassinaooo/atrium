@@ -100,6 +100,15 @@ export type TelemetryEvent =
   | "audio.track_change"
   | "audio.request"
   | "audio.certain"
+  // Freeze diagnostics (rapid-scrub wedge investigation): audio.play_blocked = the
+  // element's play() promise REJECTED (reason/name — e.g. AbortError when a pause
+  // interrupted an in-flight play, the suspected desync); audio.wedge = the app
+  // INTENDS to play (state.isPlaying) but the element isn't progressing (paused /
+  // low readyState / currentTime flat) past a grace window — with the element's
+  // readyState/networkState/paused/seeking so the exact wedge is legible before any
+  // recovery is written.
+  | "audio.play_blocked"
+  | "audio.wedge"
   // Where the reading view SCROLLED in response to the highlight moving — the
   // anchored scroll target as the finger holds the scrubber (mode=seek) or during
   // normal follow (mode=follow). Makes "where it scrolls to while holding" legible.

@@ -143,6 +143,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     const clipTime = Math.round((engineRef.current?.currentClipTime() ?? 0) * 10) / 10;
     return { seg: tr?.segmentIndex ?? -1, clip, clipTime };
   }, []);
+  // Raw <audio> element state for the freeze diagnostics (readyState 0–4,
+  // networkState 0–3, paused/seeking) — the exact wedge signature.
+  const elState = useCallback((): Record<string, number | string> => {
+    const el = audioRef.current;
+    if (!el) return { readyState: -1, networkState: -1, paused: "?", seeking: "?" };
+    return { readyState: el.readyState, networkState: el.networkState, paused: el.paused ? "1" : "0", seeking: el.seeking ? "1" : "0" };
+  }, []);
 
   // Two-way scrubber↔text state (see PlayerContextValue.seekUi).
   const [seekUi, setSeekUiState] = useState<SeekUi>({
@@ -198,7 +205,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         const { durationFinal, buffered } = liveRef.current;
         // durationFinal as a STRING — the Sentry log reader renders only string/number
         // attrs, never booleans (a bool field comes back null). See reference-sentry-logs.
-        trackEvent("audio.stall", { ...audioCtx(), durationFinal: durationFinal ? "final" : "growing", buffered: Math.round(buffered) });
+        trackEvent("audio.stall", { ...audioCtx(), ...elState(), durationFinal: durationFinal ? "final" : "growing", buffered: Math.round(buffered) });
+      },
+      // The element's play() promise rejected (e.g. a pause interrupted an in-flight
+      // play — the suspected rapid-scrub freeze). Log the reason + element state.
+      onPlayError: (err) => {
+        const name = err instanceof Error ? err.name : "unknown";
+        const message = err instanceof Error ? err.message.slice(0, 120) : String(err).slice(0, 120);
+        trackEvent("audio.play_blocked", { ...audioCtx(), ...elState(), reason: name, message });
       },
       // Every engine error path (MSE append/quota, fetch underrun, element error)
       // funnels here. Capture with the strategy + MediaError code so an iOS
@@ -322,6 +336,42 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     if (typeof navigator === "undefined") return;
     setMediaSessionPositionState(navigator, { duration: state.duration, position: state.currentTime });
   }, [state.currentTime, state.duration]);
+
+  // FREEZE DIAGNOSTIC (no recovery yet): while the app INTENDS to play
+  // (state.isPlaying), watch whether the element actually progresses. If currentTime
+  // stays flat for >1.5s while the element is paused, or stalled at a low readyState
+  // and not seeking, emit audio.wedge ONCE with the element state — the exact
+  // rapid-scrub freeze signature, so the recovery can target it precisely.
+  useEffect(() => {
+    if (!state.isPlaying) return;
+    const el = audioRef.current;
+    if (!el || typeof setInterval !== "function" || typeof performance === "undefined") return;
+    let lastT = el.currentTime;
+    let lastChangeAt = performance.now();
+    let reported = false;
+    const id = setInterval(() => {
+      const now = performance.now();
+      const t = el.currentTime;
+      if (t !== lastT) {
+        lastT = t;
+        lastChangeAt = now;
+        reported = false;
+        return;
+      }
+      const flatMs = now - lastChangeAt;
+      const notProgressing = el.paused || (!el.seeking && el.readyState <= 2);
+      if (flatMs > 1500 && notProgressing && !reported) {
+        reported = true;
+        trackEvent("audio.wedge", {
+          ...audioCtx(),
+          ...elState(),
+          flat_ms: Math.round(flatMs),
+          buffered: Math.round(liveRef.current.buffered),
+        });
+      }
+    }, 500);
+    return () => clearInterval(id);
+  }, [state.isPlaying, audioCtx, elState]);
 
   const value: PlayerContextValue = {
     state,
