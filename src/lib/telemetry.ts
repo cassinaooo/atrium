@@ -94,9 +94,12 @@ export type TelemetryEvent =
   | "align.applied"
   // Phase-2 streaming: a per-sentence partial upgrade applied during the first play.
   | "align.stream_partial"
-  // Realtime delivery channel diagnostics: did the browser get a token, did setAuth
-  // run, and what did the postgres_changes subscription settle to (SUBSCRIBED vs
-  // CHANNEL_ERROR/TIMED_OUT)? Makes a silent realtime-auth failure legible.
+  // Same-origin MARKER STREAM (replaces Realtime): the canonical object arrived over the
+  // stream, and the stream lifecycle (open / timeout-reopen / error) for legibility.
+  | "align.stream_canonical"
+  | "align.stream_status"
+  // Realtime delivery channel diagnostics (LEGACY — the Realtime client is being retired
+  // in favour of the marker stream; kept until PR5 cleanup).
   | "align.realtime_token"
   | "align.realtime_status"
   // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
