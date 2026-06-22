@@ -18,6 +18,7 @@ import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { useAlignment } from "@/hooks/useAlignment";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 import { alignedWeights, sentenceStartCertain } from "@/lib/alignment-weights";
+import { deriveSegMarkers, allStartsDerived, TRUST, type SegMarkers } from "@/lib/marker-trust";
 import { refiningSentenceKeys } from "@/lib/refining";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
 import { paragraphSettled } from "@/lib/reading-settle";
@@ -225,9 +226,20 @@ export default function SnippetView({
     if (pendingSeek) set.add(pendingSeek.seg);
     return [...set].filter((s) => s >= 0 && s < segments.length);
   }, [activeSegment, pendingSeek, segments.length]);
+  // The paragraphs the reader is ENGAGED with — active + a tapped pending-seek target.
+  // These get a live marker STREAM (fast progressive delivery); the wider `alignWarm`
+  // prefetch set rides the poll only (no held connection per prefetch). This is also the
+  // breathing scope (see refiningSegments below) — same set, computed once.
+  const engagedSegments = useMemo(() => {
+    const set = new Set<number>();
+    if (activeSegment != null) set.add(activeSegment);
+    if (pendingSeek) set.add(pendingSeek.seg);
+    return [...set].filter((s) => s >= 0 && s < segments.length);
+  }, [activeSegment, pendingSeek, segments.length]);
   const { alignments, ready: alignReady, exhausted: alignExhausted } = useAlignment({
     snippetId: snippet.id,
     segments: alignWarm,
+    streamSegments: engagedSegments,
     enabled: alignmentEnabled,
   });
   const weightsBySegment = useMemo(
@@ -250,29 +262,41 @@ export default function SnippetView({
   // background paragraphs lit up far/unrelated text the reader wasn't looking at). So
   // breathing is scoped tighter than fetching: we still warm-ahead the alignment, we
   // just don't paint the prefetch as "refining".
-  const refiningSegments = useMemo(() => {
-    const set = new Set<number>();
-    if (activeSegment != null) set.add(activeSegment);
-    if (pendingSeek) set.add(pendingSeek.seg);
-    return [...set].filter((s) => s >= 0 && s < segments.length);
-  }, [activeSegment, pendingSeek, segments.length]);
+  // Same set as the marker-stream scope above (active + pending-seek): the reader only
+  // sees "refining" breathing on paragraphs they're engaged with, never the warm-ahead
+  // prefetch.
+  const refiningSegments = engagedSegments;
 
   // Per-sentence REFINING set: a sentence in a breathing segment breathes until it's
   // rendered AND its start is certain. A function of refinement state — position-
   // independent in that a TAPPED far paragraph (pending-seek) breathes regardless of
   // the playhead. The "fetching" case is included (no alignment yet ⇒ not certain).
-  const refiningKeys = useMemo(
-    () =>
-      refiningSentenceKeys({
-        // Estimate-only mode (alignment off): nothing is "refining" — there's no
-        // real-timestamp upgrade to wait for, so sentences never breathe.
-        requested: alignmentEnabled ? refiningSegments : [],
-        rendered: wrapped != null,
-        counts: segments.map((s) => s.wordCounts.length),
-        isCertain: (seg, i) => sentenceStartCertain(alignments[seg], i),
-      }),
-    [alignmentEnabled, refiningSegments, wrapped, segments, alignments]
-  );
+  const refiningKeys = useMemo(() => {
+    // Per-engaged-segment trust markers, computed synchronously from the current
+    // alignment (canonical vs partial via `alignReady`) so the breathe state is never a
+    // render stale. A sentence stops breathing once its start is RESOLVED (≥ derived) —
+    // the progressive-trust rule (was "until startCertain").
+    const markersBySeg = new Map<number, SegMarkers>();
+    for (const seg of refiningSegments) {
+      const a = alignments[seg];
+      markersBySeg.set(
+        seg,
+        deriveSegMarkers({
+          baseWeights: segments[seg]?.weights ?? [],
+          canonical: alignReady.has(seg) ? a ?? null : null,
+          partial: alignReady.has(seg) ? null : a ?? null,
+        })
+      );
+    }
+    return refiningSentenceKeys({
+      // Estimate-only mode (alignment off): nothing is "refining" — there's no
+      // real-timestamp upgrade to wait for, so sentences never breathe.
+      requested: alignmentEnabled ? refiningSegments : [],
+      rendered: wrapped != null,
+      counts: segments.map((s) => s.wordCounts.length),
+      isResolved: (seg, i) => (markersBySeg.get(seg)?.startTrust[i] ?? 0) >= TRUST.derived,
+    });
+  }, [alignmentEnabled, refiningSegments, wrapped, segments, alignments, alignReady]);
 
   // Full visibility into whether the estimate actually upgraded to real timestamps:
   // when a paragraph's alignment first arrives, log how it was applied — `aligned`
@@ -362,6 +386,24 @@ export default function SnippetView({
     [activeSegment, alignmentEnabled, alignReady, alignExhausted]
   );
 
+  // The progressive-trust scrubber gate (owner decision): show markers + enable the
+  // seeker once EVERY sentence start is at least "derived" — then their positions
+  // re-derive toward the certain timestamps as alignment lands (supersedes #128's
+  // withhold-until-settled for marker VISIBILITY; the clip-time readout still rides
+  // `settled`). Estimate mode (or no active clip) → always seekable, exactly as before.
+  // Exhausted (poll gave up, alignment never landed) also reveals — never hang withheld.
+  const activeSeekable = useMemo(() => {
+    if (!alignmentEnabled || activeSegment == null) return true;
+    if (alignExhausted.has(activeSegment)) return true;
+    const a = alignments[activeSegment];
+    const markers = deriveSegMarkers({
+      baseWeights: segments[activeSegment]?.weights ?? [],
+      canonical: alignReady.has(activeSegment) ? a ?? null : null,
+      partial: alignReady.has(activeSegment) ? null : a ?? null,
+    });
+    return allStartsDerived(markers);
+  }, [alignmentEnabled, activeSegment, alignExhausted, alignReady, alignments, segments]);
+
   // Publish the CURRENT clip's sentence-start times so the MiniPlayer can snap the
   // drag to sentence boundaries (chapter stops). Recompute when the playing
   // paragraph, its trustworthy duration, or its sentence weights change.
@@ -375,8 +417,15 @@ export default function SnippetView({
   // Withhold the markers (publish no snaps) until the paragraph settles; once settled,
   // publish the real snaps and flag the player so it reveals markers + the real time.
   useEffect(() => {
-    setSeekUi({ snaps: activeSettled ? activeSnaps : [], settled: activeSettled });
-  }, [activeSnaps, activeSettled, setSeekUi]);
+    setSeekUi({
+      // Markers show once SEEKABLE (all starts ≥ derived); they then re-derive as trust
+      // climbs. The time readout still gates on `settled` (#128).
+      snaps: activeSeekable ? activeSnaps : [],
+      seekable: activeSeekable,
+      settled: activeSettled,
+      biasedSnap: alignmentEnabled,
+    });
+  }, [activeSnaps, activeSeekable, activeSettled, alignmentEnabled, setSeekUi]);
 
   // #128 telemetry — the withhold→reveal is otherwise invisible (pure UI state). Log
   // `scrub.settle` ONCE per active paragraph when it settles: `withheld_ms` = how long
