@@ -80,6 +80,23 @@ const markOf = (page: import("@playwright/test").Page, id: string) =>
     return raw ? (JSON.parse(raw) as { seg: number; sentence: number }) : null;
   }, id);
 
+// A tall multi-paragraph passage so a resume point in a later paragraph sits well
+// below the fold — staging it must NOT scroll the view to it on first render.
+const TALL = [0, 1, 2, 3]
+  .map(
+    (p) =>
+      `Paragraph ${p + 1} opens with a long sentence that comfortably clears the minimum chunk length so the reader keeps it as its own seekable segment without coalescing it away. ` +
+      `It continues with a second roomy sentence, full of clauses and commas, padding the paragraph's height so the document scrolls and later paragraphs start far below the top of the screen. ` +
+      `It closes with a third generous sentence so this block occupies a tall slice of the page on its own before the next paragraph begins.`
+  )
+  .join("\n\n");
+
+const segTop = (page: import("@playwright/test").Page, seg: number) =>
+  page.evaluate((seg) => {
+    const el = document.querySelector(`[data-testid="seg-${seg}"]`);
+    return el ? el.getBoundingClientRect().top : NaN;
+  }, seg);
+
 const setMark = (page: import("@playwright/test").Page, id: string, seg: number, sentence: number) =>
   page.evaluate(
     ({ id, seg, sentence }) =>
@@ -181,6 +198,33 @@ test.describe("Continue from last sentence played", () => {
         });
       }, { timeout: 10_000 })
       .toBeLessThan(0.2);
+  });
+
+  test("staging does NOT scroll the reading view on first render (it follows once playing)", async ({
+    page,
+    uid,
+  }) => {
+    const id = await insert(uid, { title: "Tall", body_markdown: TALL, position: 1 });
+    await stubTts(page);
+
+    await page.goto(`/snippets/${id}`);
+    await expect(page.getByTestId("seg-3")).toBeVisible({ timeout: 20_000 });
+
+    // Resume in the LAST paragraph (well below the fold), then reopen → staged.
+    await setMark(page, id, 3, 1);
+    await page.reload();
+    await expect(page.getByTestId("snippet-play")).toContainText("Continue", { timeout: 20_000 });
+    await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+
+    // First render must NOT have yanked the view to the resume paragraph: seg-3
+    // stays far below the fold. (Give any errant nudge time to have fired.)
+    await page.waitForTimeout(1200);
+    const topBefore = await segTop(page, 3);
+    expect(topBefore).toBeGreaterThan(500);
+
+    // Continue → playback re-engages the follow scroll, bringing seg-3 up.
+    await page.getByTestId("snippet-play").click();
+    await expect.poll(() => segTop(page, 3), { timeout: 20_000 }).toBeLessThan(topBefore - 120);
   });
 
   test("the docked player does NOT bleed across passages", async ({ page, uid }) => {
