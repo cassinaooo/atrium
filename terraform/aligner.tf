@@ -10,9 +10,10 @@
 # Vercel call the service with a Google ID token, no shared secret.
 
 locals {
-  aligner_enabled  = var.enable_aligner ? 1 : 0
-  aligner_ci_grant = (var.enable_aligner && var.aligner_ci_service_account != "") ? 1 : 0
-  aligner_repo_id  = "aligner"
+  aligner_enabled     = var.enable_aligner ? 1 : 0
+  aligner_ci_grant    = (var.enable_aligner && var.aligner_ci_service_account != "") ? 1 : 0
+  aligner_synth_grant = (var.enable_aligner && var.enable_aligner_synth) ? 1 : 0
+  aligner_repo_id     = "aligner"
 }
 
 # Artifact Registry repo for the image (CI builds → pushes here). Every deploy
@@ -81,12 +82,18 @@ resource "google_secret_manager_secret_iam_member" "aligner_sentry_accessor" {
 }
 
 # Co-located synth (PR3): the aligner's /synth endpoint synthesizes TTS via Vertex using ADC
-# (its runtime SA — no JSON key). It needs project-level Vertex access, so codify the grant
-# here under the SAME enable_aligner gate as the rest of the service: it's applied as part of
-# the existing aligner provisioning (no separate flag, no extra operator step). Idempotent if
-# the SA already holds the role.
+# (the runtime SA — no JSON key). Project-level Vertex access, codified here.
+#
+# GATED ON enable_aligner_synth (default FALSE) — NOT enable_aligner — ON PURPOSE: a project-level
+# `google_project_iam_member` needs resourcemanager.projects.setIamPolicy, which the AUTO-APPLY
+# terraform CI SA (`terraform@…`) lacks. With the flag false the CI plan excludes it, so prod
+# `terraform apply` stays green; an OPERATOR provisions it with elevated creds via
+# `TF_VAR_enable_aligner_synth=true terraform apply` (same operator-bootstrap pattern as the rest
+# of this module). Currently inert anyway: the runtime SA `reader-app-runtime@` ALREADY holds
+# aiplatform.user (it's the app's snippet-TTS Vertex SA = GOOGLE_APPLICATION_CREDENTIALS_JSON), so
+# /synth works whether or not this is applied — the resource just keeps the grant DECLARED in IaC.
 resource "google_project_iam_member" "aligner_vertex_user" {
-  count   = local.aligner_enabled
+  count   = local.aligner_synth_grant
   project = var.gcp_project_id
   role    = "roles/aiplatform.user"
   member  = "serviceAccount:${var.aligner_runtime_service_account}"
