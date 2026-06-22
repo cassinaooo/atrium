@@ -50,9 +50,12 @@ describe("alignerTag", () => {
 });
 
 describe("aligner-change detection scope", () => {
-  it("covers code + INFRA (so an infra change still resolves to a preview aligner), not CI config", () => {
+  it("is IMAGE-only (services/aligner) — what aligner.yml builds a preview revision for", () => {
     expect(ALIGNER_PATHS).toContain("services/aligner");
-    expect(ALIGNER_PATHS).toContain("terraform/aligner.tf");
+    // terraform/aligner.tf is EXCLUDED on purpose: a terraform change builds no preview
+    // revision (it applies on merge), so requiring one would hard-block an infra-only preview.
+    // An infra-only change resolves to the prod aligner instead.
+    expect(ALIGNER_PATHS).not.toContain("terraform/aligner.tf");
     expect(ALIGNER_PATHS).not.toContain(".github/workflows/aligner.yml");
   });
 });
