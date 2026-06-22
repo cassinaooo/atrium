@@ -195,6 +195,18 @@ resource "google_cloud_run_v2_service_iam_member" "aligner_invoker" {
   member   = "serviceAccount:${var.aligner_runtime_service_account}"
 }
 
+# Runtime SA may call Vertex AI / Gemini (co-located TTS synth on the cold path,
+# via ADC — no JSON key). Operator hand-granted this live on 2026-06-22 to unblock
+# the co-located synth work; codified here (additive member, so it coexists with the
+# live binding) under the existing enable_aligner gate — NOT a new flag — so a project
+# recreate reprovisions it.
+resource "google_project_iam_member" "aligner_runtime_aiplatform_user" {
+  count   = local.aligner_enabled
+  project = var.gcp_project_id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${var.aligner_runtime_service_account}"
+}
+
 # ── CI deploy grants ─────────────────────────────────────────────────────────
 # Let the GitHub deploy workflow's SA build/push images and deploy new revisions
 # WITHOUT terraform (ongoing redeploys), and actAs the runtime SA so the deployed
