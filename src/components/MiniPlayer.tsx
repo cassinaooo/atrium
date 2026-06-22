@@ -237,11 +237,11 @@ export default function MiniPlayer() {
     downPctRef.current = pctOf(snaps[i] ?? state.currentTime);
     dragCountRef.current = 0;
     maxMovedPctRef.current = 0;
-    // Enter seeking mode, but DON'T seed previewSentence from the playhead: right
-    // after a prior seek `state.currentTime` still lags at the old position, so
-    // seeding it would flash the highlight back to a stale sentence on a quick
-    // re-grab. The first onDrag sets the preview from the finger instead.
-    setSeekUi({ seeking: true });
+    // Enter seeking mode. CLEAR previewSentence (don't seed it from the playhead:
+    // right after a prior seek `state.currentTime` still lags, so seeding would flash
+    // a stale sentence on a quick re-grab) — the first onDrag sets it from the finger.
+    // Clearing also drops any leftover preview from a gesture that didn't clean up.
+    setSeekUi({ seeking: true, previewSentence: null });
     scrubLog("touch", i, snaps[i] ?? state.currentTime);
     dragSamplesRef.current = [];
     if (flushTimerRef.current == null && typeof setInterval === "function") {
