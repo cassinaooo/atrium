@@ -64,6 +64,12 @@ interface Options {
   // the highlight track (so a "previous sentence lit up after a tap" is visible in
   // the logs, distinct from what the user clicked). Change-gated already.
   onHighlight?: (h: { segment: number; index: number; source: "override" | "estimate" }) => void;
+  // Optional TRANSIENT source of per-segment display weights, read EACH FRAME straight
+  // from the MarkerStore (no React render) — so the highlight reflects a marker upgrade
+  // on the very next tick rather than the next reconciliation. Returns undefined for a
+  // segment the store hasn't seen yet; we then fall back to the `weights` prop. Omitted by
+  // the unit tests + estimate-mode callers, leaving the prop path byte-for-byte unchanged.
+  markerSource?: { weightsAt: (seg: number) => number[] | undefined };
 }
 
 type Scroller = {
@@ -88,12 +94,13 @@ export function useSpokenScroll({
   seeking,
   refining,
   onHighlight,
+  markerSource,
 }: Options): void {
   // Live state mirrored into a ref so the rAF loop reads fresh values without
   // re-subscribing every render. (Mirrored in an effect, not during render.)
-  const live = useRef({ activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, refining, onHighlight });
+  const live = useRef({ activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, refining, onHighlight, markerSource });
   useEffect(() => {
-    live.current = { activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, refining, onHighlight };
+    live.current = { activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, refining, onHighlight, markerSource };
   });
 
   // Last known time + the timestamp we learned it, for extrapolation.
@@ -142,7 +149,7 @@ export function useSpokenScroll({
 
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
-      const { activeSegment: seg, duration: rawDur, durationFinal: durFinal, isPlaying: playing, weights: w, override: ov, seeking: seekingNow, refining: ref, onHighlight } = live.current;
+      const { activeSegment: seg, duration: rawDur, durationFinal: durFinal, isPlaying: playing, weights: w, override: ov, seeking: seekingNow, refining: ref, onHighlight, markerSource: mk } = live.current;
       scroller ??= makeScroller(body);
 
       // Refining (breathing) is position-independent: re-applied every frame in this
@@ -158,7 +165,10 @@ export function useSpokenScroll({
         aseg = ov.segment;
         index = ov.index;
       } else if (seg != null) {
-        const sw = w[seg] ?? [];
+        // Best display weights for the playing paragraph: the transient store read when
+        // wired (reflects a marker upgrade next frame), else the `weights` prop. Same
+        // values in estimate mode (store weights === baseWeights === the prop).
+        const sw = mk?.weightsAt(seg) ?? w[seg] ?? [];
         // Use the live per-clip duration ONLY when it's final; while a cold clip
         // streams (durationFinal false, rawDur = a growing bufferedEnd), fall back
         // to the stable char estimate so the highlight advances monotonically
