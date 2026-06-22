@@ -18,7 +18,9 @@ import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { useAlignment } from "@/hooks/useAlignment";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
 import { alignedWeights, sentenceStartCertain } from "@/lib/alignment-weights";
-import { deriveSegMarkers, allStartsDerived, TRUST, type SegMarkers } from "@/lib/marker-trust";
+import { allStartsDerived, TRUST } from "@/lib/marker-trust";
+import { markerStore } from "@/lib/marker-store";
+import { feedMarkers, useMarkerVersion, weightsAt } from "@/hooks/useMarkerStore";
 import { refiningSentenceKeys } from "@/lib/refining";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
 import { createActor, type Actor } from "xstate";
@@ -244,17 +246,27 @@ export default function SnippetView({
     streamSegments: engagedSegments,
     enabled: alignmentEnabled,
   });
+
+  // The global MarkerStore is the SINGLE live, monotonic source of progressive-trust
+  // markers — every reading-view surface (highlight weights, scrubber gate/snaps, pulsing)
+  // reads off it instead of each re-deriving inline. Reset per passage, then fold the live
+  // alignment state in (estimate floor always; canonical/partial alignment-on only). The
+  // `version` bump drives the version-keyed memos below; the rAF highlight reads it
+  // transiently. Estimate mode is unchanged (markers carry `weights === baseWeights`).
+  const markerVersion = useMarkerVersion();
+  useEffect(() => {
+    markerStore.getState().reset();
+  }, [snippet.id]);
+  useEffect(() => {
+    feedMarkers(markerStore, { segments, alignments, alignReady, enabled: alignmentEnabled });
+  }, [segments, alignments, alignReady, alignmentEnabled]);
+
+  // Best-available display weights per segment, sourced from the store (the char-estimate
+  // floor until a real object upgrades them). `markerVersion` re-derives as markers land.
   const weightsBySegment = useMemo(
-    () =>
-      segments.map((s, i) => {
-        const a = alignments[i];
-        if (a) {
-          const w = alignedWeights(s.weights, a);
-          if (w) return w;
-        }
-        return s.weights;
-      }),
-    [segments, alignments]
+    () => segments.map((s, i) => weightsAt(i, s.weights)),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- weightsAt reads the store; markerVersion gates freshness
+    [segments, markerVersion]
   );
 
   // Which segments visibly BREATHE while refining: only what the user is actively
@@ -274,31 +286,18 @@ export default function SnippetView({
   // independent in that a TAPPED far paragraph (pending-seek) breathes regardless of
   // the playhead. The "fetching" case is included (no alignment yet ⇒ not certain).
   const refiningKeys = useMemo(() => {
-    // Per-engaged-segment trust markers, computed synchronously from the current
-    // alignment (canonical vs partial via `alignReady`) so the breathe state is never a
-    // render stale. A sentence stops breathing once its start is RESOLVED (≥ derived) —
-    // the progressive-trust rule (was "until startCertain").
-    const markersBySeg = new Map<number, SegMarkers>();
-    for (const seg of refiningSegments) {
-      const a = alignments[seg];
-      markersBySeg.set(
-        seg,
-        deriveSegMarkers({
-          baseWeights: segments[seg]?.weights ?? [],
-          canonical: alignReady.has(seg) ? a ?? null : null,
-          partial: alignReady.has(seg) ? null : a ?? null,
-        })
-      );
-    }
     return refiningSentenceKeys({
       // Estimate-only mode (alignment off): nothing is "refining" — there's no
       // real-timestamp upgrade to wait for, so sentences never breathe.
       requested: alignmentEnabled ? refiningSegments : [],
       rendered: wrapped != null,
       counts: segments.map((s) => s.wordCounts.length),
-      isResolved: (seg, i) => (markersBySeg.get(seg)?.startTrust[i] ?? 0) >= TRUST.derived,
+      // A sentence stops breathing once the STORE marks its start RESOLVED (≥ derived).
+      // The "fetching" case (no marker yet) reads 0 ⇒ still breathing.
+      isResolved: (seg, i) => (markerStore.getState().getMarkers(seg)?.startTrust[i] ?? 0) >= TRUST.derived,
     });
-  }, [alignmentEnabled, refiningSegments, wrapped, segments, alignments, alignReady]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads the store; markerVersion gates freshness
+  }, [alignmentEnabled, refiningSegments, wrapped, segments, markerVersion]);
 
   // Full visibility into whether the estimate actually upgraded to real timestamps:
   // when a paragraph's alignment first arrives, log how it was applied — `aligned`
@@ -397,14 +396,10 @@ export default function SnippetView({
   const activeSeekable = useMemo(() => {
     if (!alignmentEnabled || activeSegment == null) return true;
     if (alignExhausted.has(activeSegment)) return true;
-    const a = alignments[activeSegment];
-    const markers = deriveSegMarkers({
-      baseWeights: segments[activeSegment]?.weights ?? [],
-      canonical: alignReady.has(activeSegment) ? a ?? null : null,
-      partial: alignReady.has(activeSegment) ? null : a ?? null,
-    });
-    return allStartsDerived(markers);
-  }, [alignmentEnabled, activeSegment, alignExhausted, alignReady, alignments, segments]);
+    const markers = markerStore.getState().getMarkers(activeSegment);
+    return markers ? allStartsDerived(markers) : false;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reads the store; markerVersion gates freshness
+  }, [alignmentEnabled, activeSegment, alignExhausted, markerVersion]);
 
   // Publish the CURRENT clip's sentence-start times so the MiniPlayer can snap the
   // drag to sentence boundaries (chapter stops). Recompute when the playing
@@ -491,6 +486,9 @@ export default function SnippetView({
     seeking: seekUi.seeking,
     refining: refiningKeys,
     onHighlight,
+    // Transient per-frame read of the store's display weights → the highlight tracks a
+    // marker upgrade on the next rAF tick (estimate mode reads === baseWeights, unchanged).
+    markerSource: { weightsAt: (seg) => markerStore.getState().getMarkers(seg)?.weights },
   });
 
   function play() {
