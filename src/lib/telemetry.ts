@@ -98,6 +98,11 @@ export type TelemetryEvent =
   // stream, and the stream lifecycle (open / timeout-reopen / error) for legibility.
   | "align.stream_canonical"
   | "align.stream_status"
+  // Per-clip alignment LAG benchmark: once a (alignment-on) engaged paragraph reaches
+  // "all starts derived" (or exhausts), how long that took relative to its audio being
+  // ready — the single queryable measure of how far markers lag behind audio (the
+  // co-located-synth before/after metric). Indices/timings only, no transcript text.
+  | "align.lag"
   // Realtime delivery channel diagnostics (LEGACY — the Realtime client is being retired
   // in favour of the marker stream; kept until PR5 cleanup).
   | "align.realtime_token"
