@@ -14,6 +14,30 @@ export const TTS_AAC_BITRATE = 64000;
 
 export const FMP4_MIME = 'audio/mp4; codecs="mp4a.40.2"';
 
+// Fixed creation_time so the encoder is a DETERMINISTIC function of its PCM input.
+// mp4-muxer otherwise stamps Date.now() (floored to seconds) into mvhd/tkhd/mdhd, which
+// makes the bytes vary by WHEN they were encoded. No decoder reads creation_time, so
+// pinning it is functionally inert — but it's what lets the content-addressed audio
+// cache be reproducible AND lets a second encoder (the co-located aligner) emit
+// byte-identical fMP4 for the same clip. Guarded by tests/unit/fmp4-deterministic.test.ts.
+// 2001-09-09T01:46:40Z — an arbitrary fixed instant; the exact value is irrelevant, only
+// that it never changes (it's part of the byte-for-byte contract the aligner must match).
+const FIXED_CREATION_EPOCH_MS = 1_000_000_000_000;
+
+// Run `fn` with Date.now() pinned to the fixed epoch. mp4-muxer reads Date.now() exactly
+// once, synchronously, in the Muxer constructor — so we only need to wrap construction,
+// and the single-threaded event loop guarantees nothing else observes the stub (no await
+// inside the window). Restored in `finally` even if construction throws.
+function withPinnedCreationTime<T>(fn: () => T): T {
+  const realNow = Date.now;
+  Date.now = () => FIXED_CREATION_EPOCH_MS;
+  try {
+    return fn();
+  } finally {
+    Date.now = realNow;
+  }
+}
+
 const ADTS_FREQ = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350];
 
 // AudioSpecificConfig for AAC-LC (object type 2) — goes in the mp4 esds box so a
@@ -60,14 +84,18 @@ export async function createFmp4Streamer(
   const bitRate = opts.bitRate ?? TTS_AAC_BITRATE;
 
   const enc: AacEncoder = await createAacEncoder({ sampleRate, bitRate, channels });
-  const muxer = new Muxer({
-    // mp4-muxer requires onData to accept (data, position); fragmented mode
-    // writes strictly forward, so we can ignore position and just append.
-    // eslint-disable-next-line @typescript-eslint/no-unused-vars
-    target: new StreamTarget({ onData: (data, position) => onChunk(data) }),
-    fastStart: "fragmented",
-    audio: { codec: "aac", numberOfChannels: channels, sampleRate },
-  });
+  // Construct under the pinned clock so creation_time is fixed (deterministic output).
+  const muxer = withPinnedCreationTime(
+    () =>
+      new Muxer({
+        // mp4-muxer requires onData to accept (data, position); fragmented mode
+        // writes strictly forward, so we can ignore position and just append.
+        // eslint-disable-next-line @typescript-eslint/no-unused-vars
+        target: new StreamTarget({ onData: (data, position) => onChunk(data) }),
+        fastStart: "fragmented",
+        audio: { codec: "aac", numberOfChannels: channels, sampleRate },
+      })
+  );
   const description = audioSpecificConfig(sampleRate, channels);
   const frameDurUs = Math.round((AAC_FRAME_SAMPLES / sampleRate) * 1e6);
   const frameBytes = AAC_FRAME_SAMPLES * channels * 2;

@@ -80,6 +80,18 @@ resource "google_secret_manager_secret_iam_member" "aligner_sentry_accessor" {
   member    = "serviceAccount:${var.aligner_runtime_service_account}"
 }
 
+# Co-located synth (PR3): the aligner's /synth endpoint synthesizes TTS via Vertex using ADC
+# (its runtime SA — no JSON key). It needs project-level Vertex access, so codify the grant
+# here under the SAME enable_aligner gate as the rest of the service: it's applied as part of
+# the existing aligner provisioning (no separate flag, no extra operator step). Idempotent if
+# the SA already holds the role.
+resource "google_project_iam_member" "aligner_vertex_user" {
+  count   = local.aligner_enabled
+  project = var.gcp_project_id
+  role    = "roles/aiplatform.user"
+  member  = "serviceAccount:${var.aligner_runtime_service_account}"
+}
+
 # The service. Runs as the runtime SA, no public access (IAM-gated invocation).
 resource "google_cloud_run_v2_service" "aligner" {
   count               = local.aligner_enabled

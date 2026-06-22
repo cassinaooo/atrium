@@ -60,7 +60,11 @@ jobs:
         # imports the torch-backed aligner) run locally. test_streaming_online proves the
         # incremental online-Viterbi (pure numpy) equals the offline oracle in CI; the
         # real-audio equivalence is a local gate (needs the TTS fixture + torch).
-        run: pytest tests/test_normalize.py tests/test_fold.py tests/test_confidence.py tests/test_config.py tests/test_streaming_online.py tests/test_pcm_storage.py -q
+        # test_encode shells out to the committed node encoder bundle (node is preinstalled
+        # on ubuntu-latest; it self-skips if absent) — guards the PCM->fMP4 wrapper.
+        # test_tts mocks Vertex (httpx.MockTransport) + token minting, so it needs no creds
+        # and no google-auth (tts.py imports it lazily) — guards the synth wire contract.
+        run: pytest tests/test_normalize.py tests/test_fold.py tests/test_confidence.py tests/test_config.py tests/test_streaming_online.py tests/test_pcm_storage.py tests/test_encode.py tests/test_tts.py tests/test_inflight.py -q
 
   # Did this branch actually change the aligner SERVICE (services/aligner), vs main?
   # This workflow ALSO triggers on changes to itself (.github/workflows/aligner.yml is a
