@@ -33,6 +33,11 @@ export interface EngineCallbacks {
   onEnded(): void;
   onPlaying(): void;
   onPaused(): void;
+  // The element entered `waiting`/`stalled` — playback underran the buffer (a seek
+  // into not-yet-buffered audio, or a cold stream falling behind). Distinct from
+  // onPaused (a deliberate stop). Surfaced so the "frozen scrubber" path is
+  // queryable; non-fatal, recovers when data arrives.
+  onStall?(): void;
   onError(err: unknown): void;
   // Gapless only: the playhead crossed into queue clip `index`. Lets the provider
   // sync currentIndex (highlight + MiniPlayer title) without a reload.
@@ -212,6 +217,10 @@ class Engine implements AudioEngine {
     el.addEventListener("seeking", this.onTime);
     el.addEventListener("seeked", this.onTime);
     el.addEventListener("waiting", this.onTime);
+    // Separately surface the underrun itself (onTime reports position; onStall
+    // reports that playback couldn't continue) so a frozen scrubber is queryable.
+    el.addEventListener("waiting", this.onStall);
+    el.addEventListener("stalled", this.onStall);
     el.addEventListener("progress", this.onProgress);
     el.addEventListener("ended", this.onEnded);
     el.addEventListener("playing", this.onPlaying);
@@ -268,6 +277,7 @@ class Engine implements AudioEngine {
   private onEnded = () => this.cb?.onEnded();
   private onPlaying = () => this.cb?.onPlaying();
   private onPaused = () => this.cb?.onPaused();
+  private onStall = () => this.cb?.onStall?.();
   private onErr = () => {
     if (!this.el?.error) return;
     // A fatal media error: stop feeding the element. Further appendBuffer() calls
@@ -754,6 +764,8 @@ class Engine implements AudioEngine {
       el.removeEventListener("seeking", this.onTime);
       el.removeEventListener("seeked", this.onTime);
       el.removeEventListener("waiting", this.onTime);
+      el.removeEventListener("waiting", this.onStall);
+      el.removeEventListener("stalled", this.onStall);
       el.removeEventListener("progress", this.onProgress);
       el.removeEventListener("ended", this.onEnded);
       el.removeEventListener("playing", this.onPlaying);

@@ -73,6 +73,37 @@ export type TelemetryEvent =
   // Scrubber gesture lifecycle (phase=touch|drag|release in props/info), with the
   // sentence under the seeker — so a drag-seek is replayable like a text tap.
   | "seek.scrub"
+  // A finished scrubber gesture CLASSIFIED as a tap (vs a drag) — a bare grab or a
+  // single click-to-jump on the bar. Carries the gesture kinematics (movedPct,
+  // dragSamples) + the snapped sentence it seeks to. Complements `seek.scrub`
+  // (which logs touch/drag/release) by naming the tap-vs-drag decision explicitly.
+  | "scrub.tap"
+  // Significant AUDIO ELEMENT reactions, emitted from the engine callbacks so the
+  // play/pause/seek/stall/ended lifecycle is QUERYABLE (it previously only reached
+  // the reducer + a breadcrumb visible solely inside an error). No transcript text.
+  //   audio.play / audio.pause  — element actually started / stopped
+  //   audio.stall               — `waiting`/underrun (where a frozen scrubber hides)
+  //   audio.seek                — an engine.seek() landed (from/to/clamped)
+  //   audio.ended               — the clip/queue reached its end
+  //   audio.error               — an engine error (also captureError'd as an Issue)
+  //   audio.track_change        — the playhead crossed into a new queue clip
+  //   audio.request             — a request-to-play (tap/scrub/queue) entered the
+  //                               playback machine (acquiring), with its `via`
+  //   audio.certain             — the audio-certainty gate cleared for a non-zero
+  //                               sentence (real aligned start known → play allowed)
+  | "audio.play"
+  | "audio.pause"
+  | "audio.stall"
+  | "audio.seek"
+  | "audio.ended"
+  | "audio.error"
+  | "audio.track_change"
+  | "audio.request"
+  | "audio.certain"
+  // Where the reading view SCROLLED in response to the highlight moving — the
+  // anchored scroll target as the finger holds the scrubber (mode=seek) or during
+  // normal follow (mode=follow). Makes "where it scrolls to while holding" legible.
+  | "highlight.scroll"
   // #128 — the active paragraph's scrubber SETTLED: estimated snap-markers + clip
   // time were withheld (markers hidden, time "--:--", seeker disabled) until its
   // forced alignment landed, then revealed all-at-once. Props: `seg`, `withheld_ms`

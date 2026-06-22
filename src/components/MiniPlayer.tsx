@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { usePlayer } from "@/context/PlayerProvider";
 import { currentPosition, formatPlayerStatus } from "@/lib/player-status";
-import { snapIndexBiased, nearestSnapBiased } from "@/lib/sentence-seek";
+import { snapIndexBiased, nearestSnapBiased, classifyScrubGesture } from "@/lib/sentence-seek";
 import { trackEvent } from "@/lib/telemetry";
 import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { Play, Pause, Prev, Next } from "./atrium-icons";
@@ -58,6 +58,11 @@ export default function MiniPlayer() {
   const dragSamplesRef = useRef<Array<{ pct: number; bar: number; s: number }>>([]);
   const flushTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const wasPlayingRef = useRef(false); // play state when the drag began (restore on a no-move release)
+  // Gesture kinematics for the tap-vs-drag classifier — these survive the 200ms
+  // flush (dragSamplesRef is emptied each flush, so it can't be used for the count).
+  const downPctRef = useRef(0); // bar % at pointer-down
+  const dragCountRef = useRef(0); // onDrag updates this gesture
+  const maxMovedPctRef = useRef(0); // greatest |Δ%| reached from the down point
   useEffect(() => {
     dragRef.current = drag;
   }, [drag]);
@@ -188,6 +193,22 @@ export default function MiniPlayer() {
     logSeek({ kind: phase === "touch" ? "scrub-touch" : "scrub-commit", seg, sentence, frac, clip, text, target: targetSec, duration: state.duration });
   };
 
+  // Log a finished gesture CLASSIFIED as a tap (a bare grab or a single click-to-jump
+  // on the bar — both seek to the snapped sentence). Carries the kinematics that drove
+  // the classification so a misclassification is debuggable from the logs.
+  const scrubTapLog = (sentence: number, targetSec: number) => {
+    const { seg, clip } = trackMeta();
+    if (sentence < 0) return;
+    const p = pctOf(targetSec);
+    const frac = state.duration > 0 ? targetSec / state.duration : undefined;
+    const movedPct = Math.round(maxMovedPctRef.current);
+    const dragSamples = dragCountRef.current;
+    const info =
+      seekInfo({ seg, sentence, phase: "tap", target: targetSec, duration: state.duration, frac, pct: p, bar: barOf(p), clip }) +
+      ` moved=${movedPct} samples=${dragSamples}`;
+    trackEvent("scrub.tap", { info, seg, sentence, target: targetSec, frac, pct: p, bar: barOf(p), movedPct, dragSamples, clip: clip ?? null });
+  };
+
   // Flush the buffered drag samples as ONE event: the %/bar swept and the sentences
   // crossed in this ~200ms window (the detailed trail goes to window.__seekLog).
   const flushDrag = () => {
@@ -212,6 +233,10 @@ export default function MiniPlayer() {
     pause();
     const i = snapIndexBiased(snaps, state.currentTime, snapBias);
     lastScrubIdx.current = i;
+    // Seed the tap/drag classifier for this gesture.
+    downPctRef.current = pctOf(snaps[i] ?? state.currentTime);
+    dragCountRef.current = 0;
+    maxMovedPctRef.current = 0;
     // Enter seeking mode, but DON'T seed previewSentence from the playhead: right
     // after a prior seek `state.currentTime` still lags at the old position, so
     // seeding it would flash the highlight back to a stale sentence on a quick
@@ -228,10 +253,13 @@ export default function MiniPlayer() {
     setDrag(snapped);
     const i = snaps.length ? snapIndexBiased(snaps, raw, snapBias) : null;
     setSeekUi({ previewSentence: i });
+    // Track kinematics for the classifier (every onDrag, not just snapped ones).
+    const pMoved = pctOf(snapped);
+    dragCountRef.current += 1;
+    maxMovedPctRef.current = Math.max(maxMovedPctRef.current, Math.abs(pMoved - downPctRef.current));
     if (i != null) {
       lastScrubIdx.current = i;
-      const p = pctOf(snapped);
-      dragSamplesRef.current.push({ pct: p, bar: barOf(p), s: i }); // batched (flushDrag)
+      dragSamplesRef.current.push({ pct: pMoved, bar: barOf(pMoved), s: i }); // batched (flushDrag)
     }
   };
   const commit = () => {
@@ -240,16 +268,22 @@ export default function MiniPlayer() {
       flushTimerRef.current = null;
     }
     flushDrag();
+    const kind = classifyScrubGesture({ movedPct: maxMovedPctRef.current, dragSamples: dragCountRef.current });
     if (drag != null && snaps.length) {
       const i = snapIndexBiased(snaps, drag, snapBias);
       scrubLog("release", i, drag);
+      // A click-to-jump (the thumb jumped to the tap point in one onChange) reads as a
+      // TAP — name it explicitly; a multi-frame sweep is logged only via seek.scrub.
+      if (kind === "tap") scrubTapLog(i, drag);
       commitHoldRef.current = { target: drag, at: performance.now() }; // hold the knob until the playhead lands
       setDrag(null);
-      // Play the released sentence EXACTLY as a tap would (seek + postSeekHold + fade
-      // back in, or the deferred resolver) — the reading view owns that logic.
+      // Play the released/tapped sentence EXACTLY as a text tap would (seek +
+      // postSeekHold + fade back in, or the deferred resolver) — the reading view owns it.
       scrubCommit(i);
     } else if (wasPlayingRef.current) {
-      // No movement (a bare grab): just undo the pause/fade we applied on start.
+      // A bare grab (the value never changed): a tap on the current position — log it
+      // then just undo the pause/fade we applied on start (nothing to seek to).
+      if (snaps.length) scrubTapLog(snapIndexBiased(snaps, state.currentTime, snapBias), state.currentTime);
       play();
       fade(1, 150);
     }
