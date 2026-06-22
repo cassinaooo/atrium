@@ -38,6 +38,10 @@ export interface EngineCallbacks {
   // onPaused (a deliberate stop). Surfaced so the "frozen scrubber" path is
   // queryable; non-fatal, recovers when data arrives.
   onStall?(): void;
+  // The element's play() promise REJECTED — usually an AbortError when a pause/seek
+  // interrupted an in-flight play (the suspected rapid-scrub freeze). Diagnostic only;
+  // the element may stay paused while the app still intends to play.
+  onPlayError?(err: unknown): void;
   onError(err: unknown): void;
   // Gapless only: the playhead crossed into queue clip `index`. Lets the provider
   // sync currentIndex (highlight + MiniPlayer title) without a reload.
@@ -640,8 +644,10 @@ class Engine implements AudioEngine {
   }
 
   play(): void {
-    this.el?.play().catch(() => {
-      /* autoplay can reject (gesture/interrupt); the UI reflects real state via events */
+    this.el?.play().catch((e) => {
+      // autoplay can reject (gesture/interrupt). Surface the reason for the freeze
+      // investigation; the UI still reflects real state via the element's events.
+      this.cb?.onPlayError?.(e);
     });
   }
 
