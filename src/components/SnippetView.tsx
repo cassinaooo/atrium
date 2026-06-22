@@ -649,7 +649,13 @@ export default function SnippetView({
     // Request-to-play: a user tap / scrub-release entered the playback machine. Its own
     // queryable event (separate from seek.tap's seek-target detail) so the request→
     // acquire→play→land lifecycle is legible alongside the audio.* element events.
-    trackEvent("audio.request", { seg, sentence, via, resume, deferred: !immediate, certain: snapshot.certain, fromState });
+    // bool fields as STRINGS (the Sentry log reader can't render booleans → null).
+    trackEvent("audio.request", {
+      seg, sentence, via, fromState,
+      resume: resume ? "1" : "0",
+      deferred: immediate ? "0" : "1",
+      certain: snapshot.certain ? "1" : "0",
+    });
     trackEvent("seek.tap", {
       info: seekInfo({ seg, sentence, frac, target: snapshot.target, duration: snapshot.duration, cached: state.cached, clip, text, hit }) + viaSuffix,
       seg, sentence, frac, target: snapshot.target, deferred: !immediate, cached: state.cached, clip: clip ?? null, hit, text: text ?? null,
