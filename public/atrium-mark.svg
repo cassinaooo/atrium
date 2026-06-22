@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100" role="img" aria-label="Atrium">
+  <!-- The Portal: an architectural archway (the skylit atrium hall) with a single
+       bronze shaft of light falling through it. Mark only, transparent ground. -->
+  <g fill="none" stroke="#262219" stroke-width="8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M32 73 L32 48 A18 18 0 0 1 68 48 L68 73"/>
+    <path d="M28 73 L72 73"/>
+  </g>
+  <rect x="46" y="44" width="8" height="29" rx="4" fill="#8c631c"/>
+</svg>
