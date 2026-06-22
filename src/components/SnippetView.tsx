@@ -17,7 +17,7 @@ import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { useAlignment } from "@/hooks/useAlignment";
 import { wrapSentencesHtml } from "@/lib/wrap-sentences";
-import { alignedWeights, sentenceStartCertain } from "@/lib/alignment-weights";
+import { alignedWeights } from "@/lib/alignment-weights";
 import { deriveSegMarkers, allStartsDerived, TRUST, type SegMarkers } from "@/lib/marker-trust";
 import { refiningSentenceKeys } from "@/lib/refining";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
@@ -585,8 +585,22 @@ export default function SnippetView({
     // estimated immediate jump.
     // The gate is alignment-only: in estimate mode there's no certainty mechanism, so
     // seeks land on the estimate exactly as before (!alignmentEnabled ⇒ treat as certain).
-    const startCertain = sentence === 0 || !alignmentEnabled || sentenceStartCertain(alignments[seg], sentence);
-    if (sameClip && state.durationFinal && startCertain) {
+    // PROGRESSIVE-TRUST gate (was the canonical-only `sentenceStartCertain`): the start is
+    // "known" at >= `derived` — a REAL aligned time, either a streaming partial's own value OR
+    // derived from the PREVIOUS sentence's known end (marker-trust.ts). So a cold seek — incl.
+    // the LAST sentence, whose start ≈ the prior sentence's end — lands as soon as that boundary
+    // finalizes mid-synth, instead of waiting for the late canonical /align object. Consistent
+    // with the breathing/scrubber (which already gate on >= derived). Sentence 0 = paragraph
+    // start (always known); estimate mode has no certainty mechanism (land on the estimate).
+    const startKnown =
+      sentence === 0 ||
+      !alignmentEnabled ||
+      (deriveSegMarkers({
+        baseWeights: segments[seg]?.weights ?? [],
+        canonical: alignReady.has(seg) ? alignments[seg] ?? null : null,
+        partial: alignReady.has(seg) ? null : alignments[seg] ?? null,
+      }).startTrust[sentence] ?? TRUST.estimate) >= TRUST.derived;
+    if (sameClip && state.durationFinal && startKnown) {
       // Same clip, TRUSTWORTHY length: seek now — but ONLY if the target is already
       // buffered. Seeking into not-yet-buffered MSE audio clamps to the seekable
       // start (~0) and plays from the beginning, so an unbuffered target must take
@@ -679,6 +693,8 @@ export default function SnippetView({
   weightsRef.current = weightsBySegment;
   const alignmentsRef = useRef(alignments);
   alignmentsRef.current = alignments;
+  const alignReadyRef = useRef(alignReady);
+  alignReadyRef.current = alignReady;
   useEffect(() => {
     if (!pendingSeek) return;
     const startedAt = performance.now();
@@ -693,10 +709,21 @@ export default function SnippetView({
     const liveW = () => weightsRef.current[pendingSeek.seg] ?? [];
     // AUDIO-CERTAINTY GATE: don't land (start audio) until the tapped sentence's start
     // is known with certainty — sentence 0 is the clip start, else a real aligned time.
-    const certain = () =>
-      pendingSeek.sentence === 0 ||
-      !alignmentEnabled ||
-      sentenceStartCertain(alignmentsRef.current[pendingSeek.seg], pendingSeek.sentence);
+    // Same progressive-trust gate as the immediate path, read LIVE via refs so a deferred
+    // jump lands the moment the streaming partial finalizes the target's start (>= derived),
+    // not when the late canonical arrives.
+    const certain = () => {
+      if (pendingSeek.sentence === 0 || !alignmentEnabled) return true;
+      const s = pendingSeek.seg;
+      const a = alignmentsRef.current[s] ?? null;
+      const isCanonical = alignReadyRef.current.has(s);
+      const m = deriveSegMarkers({
+        baseWeights: segments[s]?.weights ?? [],
+        canonical: isCanonical ? a : null,
+        partial: isCanonical ? null : a,
+      });
+      return (m.startTrust[pendingSeek.sentence] ?? TRUST.estimate) >= TRUST.derived;
+    };
     // Char-estimate of the FULL clip length (chars / ~15-per-sec, the same model
     // the highlight uses), for when no trustworthy length is available yet.
     const estDur = () => effectiveDuration(NaN, liveW());
