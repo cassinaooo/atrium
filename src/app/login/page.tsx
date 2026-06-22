@@ -1,10 +1,20 @@
 import { signIn } from "@/auth";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
+import { authErrorMessage } from "@/lib/auth-error";
 
-export default async function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
   const session = await auth();
   if (session?.user) redirect("/");
+
+  // Auth.js redirects callback failures here as ?error=<code> (pages.error in
+  // src/auth.config.ts). Surface a friendly retry banner instead of a 500.
+  const { error } = await searchParams;
+  const errorMessage = authErrorMessage(error);
 
   return (
     <div className="landing">
@@ -16,6 +26,19 @@ export default async function LoginPage() {
         <p style={{ color: "var(--muted)", fontSize: 15, marginBottom: 28, maxWidth: 320 }}>
           Save what you mean to read. Then let it be read aloud.
         </p>
+        {errorMessage && (
+          <p
+            role="alert"
+            style={{
+              color: "var(--danger, #b3261e)",
+              fontSize: 14,
+              marginBottom: 20,
+              maxWidth: 320,
+            }}
+          >
+            {errorMessage}
+          </p>
+        )}
         <form
           style={{ width: "100%", maxWidth: 320 }}
           action={async () => {
