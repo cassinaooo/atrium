@@ -89,6 +89,12 @@ jobs:
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
           ALIGNER_URL: ${{ steps.aligner.outputs.url }}
+          # Give the prebuilt CLI build a real build id: next.config.ts derives
+          # NEXT_PUBLIC_BUILD_ID from VERCEL_DEPLOYMENT_ID || VERCEL_GIT_COMMIT_SHA, neither
+          # of which Vercel sets during a custom `vercel build` (only a native git build /
+          # deploy does), so previews shipped with build="dev" — useless for telemetry
+          # isolation (align.lag) + freshness. Feed the commit SHA so each preview is tagged.
+          VERCEL_GIT_COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
           # --prebuilt uploads the locally-built output, bypassing Vercel's remote build
