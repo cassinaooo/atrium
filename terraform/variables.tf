@@ -63,17 +63,10 @@ variable "enable_push" {
   default     = false
 }
 
-# Realtime alignment delivery. OFF by default so `terraform plan` stays green
-# BEFORE the secret exists. To enable: (1) create the SM secret SUPABASE_JWT_SECRET
-# (the Supabase project's JWT secret — Project Settings → API → JWT Secret) and grant
-# the terraform CI service account secretAccessor on it, then (2) set
-# `TF_VAR_enable_realtime_alignment=true`. Until then /api/realtime/token returns 204
-# and the client receives alignment via the bounded poll (no realtime streaming).
-variable "enable_realtime_alignment" {
-  description = "Wire SUPABASE_JWT_SECRET from Secret Manager so the browser can mint a Supabase JWT and receive streaming alignment_ready rows over Realtime (requires the secret to exist)"
-  type        = bool
-  default     = false
-}
+# (The Realtime alignment delivery path — var.enable_realtime_alignment +
+# SUPABASE_JWT_SECRET — was retired in PR5: the same-origin marker stream replaced
+# Supabase Realtime, so the browser no longer mints a JWT. Any SM SUPABASE_JWT_SECRET
+# that was created is now unused and an operator can delete it.)
 
 # Direct-Postgres data path (feature/direct-pg). OFF by default so `terraform
 # plan` stays green BEFORE the DATABASE_URL secret exists in Secret Manager. To
