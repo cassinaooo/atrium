@@ -19,18 +19,16 @@ portal and a serif-"A"-with-beam monogram were the alternatives).
 
 | Token | Value | Use |
 |---|---|---|
-| Warm paper | `#ece5d6` | icon / splash ground, `theme_color` |
-| Graphite ink | `#262219` | the arch |
-| Bronze | `#8c631c` | the light shaft, accents |
+| Warm paper | `#fdfaf7` (`--paper`) | icon / splash ground, `theme_color` |
+| Graphite ink | `#262219` (`--ink`) | the frame |
+| Bronze | `#a75e0c` (`--accent`) | the core, accents |
 | Wordmark | Inter 600 | "Atrium" |
 | Tagline | Source Serif 4 | "A quiet place to read — and be read to." |
 
-> **Palette note:** the live `src/app/globals.css` currently renders `--paper:#fdfaf7`
-> and `--accent:#a75e0c` — a pre-existing drift from the documented Atrium v2 brand
-> (`#ece5d6` / `#8c631c`). These brand surfaces use the **documented** values. In-app
-> surfaces (login wordmark, thumbnail glyphs) use the CSS vars, so they track whatever
-> `globals.css` defines. Reconciling `globals.css` to the brand values is a one-line
-> change left out of this PR (it repaints the whole app).
+> **`globals.css` is the single source of truth for colour.** These brand surfaces use
+> the exact `--paper` / `--ink` / `--accent` token values; in-app surfaces (login
+> wordmark, thumbnail glyphs) reference the CSS vars directly. If a token changes in
+> `globals.css`, re-run `node scripts/identity/gen-assets.mjs` to re-sync the rasters.
 
 ## Assets
 

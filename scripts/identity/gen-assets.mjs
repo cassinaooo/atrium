@@ -1,5 +1,5 @@
 // Regenerates the rasterised Atrium brand assets (PWA icons, favicon.ico, Apple
-// touch icon, OG/Twitter card) from the canonical "Portal" mark. The committed
+// touch icon, OG/Twitter card) from the canonical "Light Well" mark. The committed
 // PNG/ICO outputs are what ship — run this only when the mark or palette changes:
 //
 //   node scripts/identity/gen-assets.mjs
@@ -14,7 +14,7 @@ import { dirname, join } from "node:path";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "..", "..");
-const PAPER = "#ece5d6", INK = "#262219", BRONZE = "#8c631c";
+const PAPER = "#fdfaf7", INK = "#262219", BRONZE = "#a75e0c";
 
 // The Light Well mark — graphite frame around a bronze core — centred in a 100×100 box.
 const MARK = `

@@ -4,7 +4,8 @@ import { join } from "node:path";
 
 // Guards the Atrium brand identity (logo / PWA shell / favicon) so the manifest,
 // icon set, and name can't silently drift back to the old "Reader" assets.
-// See the atrium-identity PR. Brand surfaces use #ece5d6 / #262219 / #8c631c.
+// See the atrium-identity PR. Colours track globals.css: --paper #fdfaf7,
+// --ink #262219, --accent #a75e0c.
 const ROOT = process.cwd();
 const manifest = JSON.parse(
   readFileSync(join(ROOT, "public/manifest.json"), "utf8"),
@@ -17,8 +18,9 @@ describe("PWA manifest identity", () => {
   });
 
   it("uses the warm-paper brand colours for theme + background", () => {
-    expect(manifest.background_color).toBe("#ece5d6");
-    expect(manifest.theme_color).toBe("#ece5d6");
+    // globals.css is the source of truth for colour (--paper / --accent).
+    expect(manifest.background_color).toBe("#fdfaf7");
+    expect(manifest.theme_color).toBe("#fdfaf7");
   });
 
   it("ships both 192 + 512 icons in 'any' and 'maskable' purposes", () => {
@@ -61,8 +63,8 @@ describe("brand asset files", () => {
   it("the favicon is no longer the old blue Reader mark", () => {
     // The new mark is a paper tile with a graphite frame + bronze core (Light Well).
     const svg = readFileSync(join(ROOT, "src/app/icon.svg"), "utf8");
-    expect(svg).toContain("#ece5d6"); // warm paper ground
-    expect(svg).toContain("#8c631c"); // bronze light shaft
+    expect(svg).toContain("#fdfaf7"); // --paper ground
+    expect(svg).toContain("#a75e0c"); // --accent core
     expect(svg).not.toContain("#2563EB"); // old Reader blue
   });
 });
