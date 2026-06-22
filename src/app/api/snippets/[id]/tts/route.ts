@@ -6,7 +6,7 @@ import { audioCacheKey, getCachedAudio, putCachedAudio, spokenTextForSnippet } f
 import { bufferedAudioResponse, wantsBufferedAudio, streamAudioHeaders } from "@/lib/tts-http";
 import { TTS_SAMPLE_RATE } from "@/lib/fmp4";
 import { renderClip } from "@/lib/render-clip";
-import { requestAlign, startAlignStream, prewarmAligner } from "@/lib/aligner-client";
+import { requestAlign, startAlignStream, prewarmAligner, relaySynthFmp4 } from "@/lib/aligner-client";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
@@ -120,6 +120,46 @@ export const GET = withLogging(async (req, ctx) => {
       });
       warmAlign();
       return bufferedAudioResponse(audio, req);
+    }
+
+    // Cache miss, MSE/MMS streaming, per-paragraph: RELAY the aligner's /synth — one process
+    // synthesizes + encodes + forced-aligns, so alignment is computed against exactly the
+    // audio we serve and lands live (no second PCM hop). The relay streams fMP4 fragments to
+    // the client incrementally and writes the cache itself onComplete (Vercel owns the
+    // write). No feature flag: it engages wherever the aligner is reachable (ALIGNER_URL set
+    // — i.e. preview + prod), and DECLINES (returns null) when ALIGNER_URL is absent
+    // (local/CI), the aligner 502s, or a connection fails — so we fall straight through to
+    // the local synth below, never a silent regression (HARD #5). Per-paragraph only (the
+    // aligner aligns a paragraph); whole-snippet + native keep the local path.
+    if (segIndex !== null) {
+      const relay = await relaySynthFmp4(
+        {
+          audio_key: key,
+          speech_text: text,
+          sentence_offsets: segOffsets,
+          snippet_id: id,
+          seg: segIndex,
+          voice: DEFAULT_VOICE,
+          model: TTS_MODEL,
+        },
+        {
+          onComplete: async (audio) => {
+            await putCachedAudio(key, audio); // within the stream lifecycle -> lands before freeze
+            logger.info("snippet.tts", {
+              id, chars: text.length, bytes: audio.length, voice: DEFAULT_VOICE,
+              cached: false, streamed: true, relay: true,
+              ms_db: Math.round(tDb - tAuth),
+              ms_total: Math.round(performance.now() - t0),
+            });
+          },
+        }
+      );
+      if (relay) {
+        return new NextResponse(relay, { status: 200, headers: streamAudioHeaders() });
+      }
+      // Relay declined -> fall through to local synth (the aligner also handles alignment
+      // via its own backstop, so we don't double-tee here).
+      logger.info("snippet.tts_relay_fallback", { id, seg: segIndex });
     }
 
     // Cache miss, MSE/MMS: stream fragments from Gemini. resolveProjectAndToken

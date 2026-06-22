@@ -18,7 +18,7 @@ from pydantic import BaseModel, Field
 from starlette.requests import ClientDisconnect
 from starlette.responses import Response, StreamingResponse
 
-from . import config
+from . import config, encode, tts
 from .model import warm
 from .service import align_key, backfill, stream_align
 from .storage import AlignStorage
@@ -88,6 +88,131 @@ def align(req: AlignRequest) -> dict:
 def align_batch(force: bool = False) -> dict:
     backfill(_store(), force=force)
     return {"ok": True}
+
+
+class SynthRequest(BaseModel):
+    audio_key: str = Field(..., description="sha256 audio content hash (no extension)")
+    speech_text: str
+    sentence_offsets: list[int]
+    voice: str | None = None
+    model: str | None = None
+    snippet_id: str | None = None
+    seg: int | None = None
+    force: bool = False
+
+
+@app.post("/synth")
+async def synth(req: SynthRequest):
+    """Co-located cold path: synthesize the clip AND align it in one process, streaming
+    fMP4/AAC back to the Vercel relay as it's produced.
+
+    FastAPI reads + validates the small JSON body in the request coroutine (via the model
+    param), so there is no uvicorn `receive` trap here — that hazard is specific to LAZILY
+    reading a streamed body, which this endpoint doesn't do (the audio body is the
+    RESPONSE, not the request).
+
+    The Gemini PCM is TEED:
+      1. the byte-identical encoder (encode.stream_fmp4 — the SAME vo-aacenc WASM the app
+         ships) turns it into the fMP4 fragments that ARE this response; the relay streams
+         them to the client incrementally and writes the audio cache itself on completion
+         (the relay owns the cache write — see PR3), and
+      2. a worker thread drives the SAME StreamingAligner the tee path uses (stream_align),
+         emitting alignment_ready rows + the canonical alignment object.
+    Audio and alignment are DECOUPLED: a slow/failed alignment never stalls playback, and a
+    client disconnect can't stop the server-side alignment finishing.
+
+    Failure policy (HARD #5 — never a silent-audio regression):
+      - BEFORE the first fragment (auth/synth/encode failed, or zero audio) → 502, so the
+        relay falls back to its local synth.
+      - AFTER bytes are flowing, a mid-stream failure ABORTS the response uncleanly so the
+        relay sees an incomplete body and does NOT cache a truncated clip (mirrors the
+        app's own streaming synth, which skips its cache write on a mid-flight error).
+    """
+    voice = req.voice or tts.DEFAULT_VOICE
+    model = req.model or tts.DEFAULT_MODEL
+
+    aligner_q: queue.Queue = queue.Queue()  # PCM chunks tee'd to the aligner worker
+    frag_q: queue.Queue = queue.Queue()  # fMP4 fragments back to the relay
+    pipeline_err: dict = {}
+
+    def _teed_pcm():
+        # Runs in encode.stream_fmp4's internal stdin-writer thread: pull Gemini PCM, tee a
+        # copy to the aligner, hand the original to the encoder. The sentinel ends the
+        # aligner's consumption even if synth raises.
+        try:
+            for chunk in tts.stream_pcm(req.speech_text, voice, model=model):
+                aligner_q.put(chunk)
+                yield chunk
+        finally:
+            aligner_q.put(None)
+
+    def _aligner_chunks():
+        while True:
+            c = aligner_q.get()
+            if c is None:
+                return
+            yield c
+
+    def _align_worker():
+        try:
+            for _ in stream_align(
+                _store(),
+                req.audio_key,
+                req.speech_text,
+                req.sentence_offsets,
+                _aligner_chunks(),
+                src_rate=tts.TTS_SAMPLE_RATE,
+                snippet_id=req.snippet_id,
+                seg=req.seg,
+                force=req.force,
+                source="synth",
+            ):
+                pass
+        except ValueError as e:  # caps / transcript-audio mismatch — expected; estimate floor
+            log("synth.align_rejected", audio_key=req.audio_key, seg=req.seg, reason=str(e)[:200])
+        except Exception as e:  # noqa: BLE001 — alignment is an upgrade, never fatal to audio
+            capture(e, phase="synth_align")
+            log("synth.align_failed", audio_key=req.audio_key, seg=req.seg, error=str(e)[:300])
+
+    def _audio_worker():
+        try:
+            for frag in encode.stream_fmp4(_teed_pcm()):
+                frag_q.put(frag)
+        except Exception as e:  # noqa: BLE001
+            pipeline_err["audio"] = e
+            capture(e, phase="synth_audio")
+            log("synth.audio_failed", audio_key=req.audio_key, seg=req.seg, error=str(e)[:300])
+            aligner_q.put(None)  # unblock the aligner worker if synth died mid-stream
+        finally:
+            frag_q.put(None)
+
+    threading.Thread(target=_align_worker, daemon=True).start()
+    threading.Thread(target=_audio_worker, daemon=True).start()
+
+    # Prime: wait for the first fragment so a synth/auth/encode failure (no audio) becomes a
+    # 502 the relay falls back on, instead of a 200 with zero/partial audio.
+    loop = asyncio.get_event_loop()
+    first = await loop.run_in_executor(None, frag_q.get)
+    if first is None:
+        err = pipeline_err.get("audio")
+        log("synth.no_audio", audio_key=req.audio_key, seg=req.seg, error=(str(err)[:300] if err else None))
+        raise HTTPException(status_code=502, detail="aligner synth produced no audio")
+
+    log("synth.stream_start", audio_key=req.audio_key, seg=req.seg, voice=voice, model=model)
+
+    async def _body():
+        yield first
+        while True:
+            item = await loop.run_in_executor(None, frag_q.get)
+            if item is None:
+                break
+            yield item
+        if pipeline_err.get("audio") is not None:
+            # Mid-stream synth/encode failure: abort so the chunked body ends UNCLEANLY and
+            # the relay won't cache a truncated clip.
+            raise RuntimeError("aligner synth failed mid-stream")
+
+    return StreamingResponse(_body(), media_type="audio/mp4")
 
 
 # Wire format for /align/stream's request body: a length-prefixed JSON metadata header
