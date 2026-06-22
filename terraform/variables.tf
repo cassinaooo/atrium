@@ -96,6 +96,17 @@ variable "enable_aligner" {
   default     = false
 }
 
+# Co-located synth (PR3): grants the aligner runtime SA project-level roles/aiplatform.user (for
+# its own Vertex TTS). OFF by default and SEPARATE from enable_aligner because a project-IAM grant
+# needs setIamPolicy, which the auto-apply terraform CI SA lacks — so the auto-apply must SKIP it
+# (stays green) and an OPERATOR applies it with elevated creds (`TF_VAR_enable_aligner_synth=true`).
+# Inert in practice: the runtime SA already holds aiplatform.user out-of-band (the app's TTS SA).
+variable "enable_aligner_synth" {
+  description = "Grant the aligner runtime SA project-level Vertex (aiplatform.user); operator-applied (CI SA can't setIamPolicy). Default false keeps the auto-apply green."
+  type        = bool
+  default     = false
+}
+
 variable "aligner_region" {
   description = "Cloud Run + Artifact Registry region for the aligner"
   type        = string
