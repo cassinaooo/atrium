@@ -224,6 +224,100 @@ async function drainAlignStream(res: Response, meta: AlignStreamMeta, t0: number
   }
 }
 
+// --- PR3: co-located synth relay (the aligner synthesizes + aligns + encodes) --------
+
+export interface SynthRelayMeta {
+  audio_key: string;
+  speech_text: string;
+  sentence_offsets: number[];
+  voice?: string;
+  model?: string;
+  snippet_id?: string;
+  seg?: number;
+}
+
+// Relay the co-located aligner's `/synth`: it synthesizes the clip, forced-aligns it, and
+// streams back fMP4/AAC fragments (the aligner also writes the alignment rows/object). On a
+// 200 we return the response body as a ReadableStream, tee-ing the FULL clip to `onComplete`
+// (the cache write — Vercel owns it) once the stream ends CLEANLY. The bytes flow to the
+// client incrementally; only the cache write waits for completion.
+//
+// Returns null when the relay is unavailable or DECLINES — no ALIGNER_URL, a non-2xx
+// (the aligner returns 502 when synth produced no audio), or a connection failure — so the
+// caller falls back to local synth (HARD #5: never a silent-audio regression). A failure
+// MID-stream aborts the returned stream WITHOUT calling onComplete, so a truncated clip is
+// never cached (mirrors streamSpeechFmp4, which skips its cache write on a mid-flight error).
+export async function relaySynthFmp4(
+  meta: SynthRelayMeta,
+  opts: { onComplete?: (audio: Buffer) => Promise<void> | void } = {}
+): Promise<ReadableStream<Uint8Array> | null> {
+  const base = process.env.ALIGNER_URL?.replace(/\/$/, "");
+  if (!base) return null;
+
+  let res: Response;
+  try {
+    const client = await idClientFor(base);
+    const headers = new Headers(await client.getRequestHeaders());
+    headers.set("content-type", "application/json");
+    headers.set("accept", "audio/mp4");
+    for (const [k, v] of Object.entries(traceHeaders())) headers.set(k, v);
+    res = await fetch(`${base}/synth`, { method: "POST", body: JSON.stringify(meta), headers });
+  } catch (err) {
+    logger.warn("synth.relay_request_failed", {
+      error: err instanceof Error ? err.message : String(err),
+      seg: meta.seg ?? null,
+    });
+    return null; // fall back to local synth
+  }
+
+  if (!res.ok || !res.body) {
+    logger.warn("synth.relay_declined", { status: res.status, seg: meta.seg ?? null });
+    await res.body?.cancel().catch(() => {});
+    return null; // fall back to local synth
+  }
+
+  const upstream = res.body;
+  const t0 = performance.now();
+  return new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const reader = upstream.getReader();
+      const collected: Uint8Array[] = [];
+      let bytes = 0;
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (value && value.length) {
+            collected.push(value);
+            bytes += value.length;
+            controller.enqueue(value);
+          }
+        }
+        // Clean end → cache the whole clip (best-effort; putCachedAudio logs its own
+        // failures and rejects an invalid/truncated object via isValidFmp4).
+        try {
+          if (opts.onComplete) await opts.onComplete(Buffer.concat(collected));
+        } catch {
+          /* swallowed — the client already received the audio */
+        }
+        logger.info("synth.relay_done", {
+          audio_key: meta.audio_key, seg: meta.seg ?? null, bytes,
+          ms: Math.round(performance.now() - t0),
+        });
+        controller.close();
+      } catch (err) {
+        // Mid-stream abort (the aligner failed after the first fragment): surface a media
+        // error and DON'T cache the partial clip.
+        logger.warn("synth.relay_stream_aborted", {
+          audio_key: meta.audio_key, seg: meta.seg ?? null, bytes,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        controller.error(err);
+      }
+    },
+  });
+}
+
 // Fire-and-forget: requests alignment for an audio key. Resolves quickly (short
 // timeout) and NEVER throws — alignment is an upgrade, never on the critical path.
 // No-op (returns false) when ALIGNER_URL isn't configured (feature off / not yet

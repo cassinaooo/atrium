@@ -20,10 +20,14 @@ vi.mock("@/lib/audio-cache", async () => {
   return { ...actual, getCachedAudio: vi.fn(), putCachedAudio: vi.fn() };
 });
 // Eager-warm: the route fires a (mocked) align request after the audio lands.
+// relaySynthFmp4 returns undefined here (the relay is exercised in snippet-tts-relay.test.ts),
+// so the route falls through to the LOCAL synth path these tests assert — i.e. this file now
+// covers the relay-declined fallback for the streaming per-paragraph case.
 vi.mock("@/lib/aligner-client", () => ({
   requestAlign: vi.fn(),
   startAlignStream: vi.fn(),
   prewarmAligner: vi.fn(),
+  relaySynthFmp4: vi.fn(),
 }));
 vi.mock("@/lib/alignment-flag", () => ({ isAlignmentEnabled: vi.fn() }));
 
