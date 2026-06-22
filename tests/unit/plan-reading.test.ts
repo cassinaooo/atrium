@@ -50,14 +50,14 @@ describe("planReading", () => {
     expect(seg.wordCounts.reduce((a, b) => a + b, 0)).toBe(wc(seg.spoken));
   });
 
-  it("splits a paragraph over the 180s cap at chunk boundaries (never mid-chunk)", () => {
+  it("splits a paragraph over the 90s cap at chunk boundaries (never mid-chunk)", () => {
     // ~16 over-floor sentences ≈ 190s in ONE paragraph (no blank lines).
     const sentences = Array.from({ length: 16 }, (_, i) => S(`Sentence number ${i + 1}`));
     const segs = planReading(sentences.join(" "));
     expect(segs.length).toBeGreaterThan(1); // got split
     const secs = segs.map((s) => s.weights.reduce((a, b) => a + b, 0) / 15);
     // Every piece is within the cap...
-    for (const sec of secs) expect(sec).toBeLessThanOrEqual(180);
+    for (const sec of secs) expect(sec).toBeLessThanOrEqual(90);
     // ...and roughly BALANCED — no tiny tail (greedy-fill would give ~180 + ~12).
     expect(Math.min(...secs)).toBeGreaterThan(0.6 * Math.max(...secs));
     // No chunk was lost across the split.
