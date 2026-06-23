@@ -70,6 +70,11 @@ export default function MiniPlayer() {
   useEffect(() => {
     dragRef.current = drag;
   }, [drag]);
+  // After a release, briefly HOLD the knob at the seek target until the audio playhead
+  // converges to it — else the rAF would draw the pre-seek position for the ~2 frames
+  // before the seek lands (a visible backward flicker at release). Clears on convergence
+  // or a short safety timeout; only masks the hand-off, nothing more.
+  const releaseHoldRef = useRef<{ target: number; at: number } | null>(null);
   useEffect(() => {
     sampleRef.current = { time: state.currentTime, at: typeof performance !== "undefined" ? performance.now() : 0 };
     durRef.current = state.duration;
@@ -98,9 +103,23 @@ export default function MiniPlayer() {
       // While HOLDING the bar, the knob + fill PREVIEW where a release will land — the
       // SNAPPED seek target (dragRef, already snapped to a marker, so it moves in
       // discrete chapter-steps). Otherwise they're a pure echo of the audio. (The knob
-      // never controls anything; the bar's pointer is the control. No post-seek hold /
-      // snap-back — on release the audio seeks to the target and the echo follows it.)
-      const t = dragRef.current != null ? Math.max(0, Math.min(dur || 0, dragRef.current)) : audioLive;
+      // never controls anything; the bar's pointer is the control.)
+      let t: number;
+      if (dragRef.current != null) {
+        t = Math.max(0, Math.min(dur || 0, dragRef.current));
+      } else if (releaseHoldRef.current != null) {
+        // Just released: pin the target until the audio playhead reaches it (no backward
+        // flicker), then hand off to the live echo. Safety timeout so it can't stick.
+        const { target, at } = releaseHoldRef.current;
+        if (Math.abs(audioLive - target) < 0.4 || performance.now() - at > 2000) {
+          releaseHoldRef.current = null;
+          t = audioLive;
+        } else {
+          t = Math.max(0, Math.min(dur || 0, target));
+        }
+      } else {
+        t = audioLive;
+      }
       const p = dur > 0 ? (t / dur) * 100 : 0;
       if (fillRef.current) fillRef.current.style.width = `${p}%`;
       if (knobRef.current) knobRef.current.style.left = `${p}%`;
@@ -268,7 +287,9 @@ export default function MiniPlayer() {
     maxMovedPctRef.current = Math.max(maxMovedPctRef.current, Math.abs(pMoved - downPctRef.current));
     if (i != null) {
       // Crossing into a new marker = a "bump" — each sentence stop feels detented.
-      if (i !== lastScrubIdx.current) haptic("snap");
+      // SKIP the very first move (dragCountRef === 1): a bar click-to-jump's single
+      // onChange already buzzed `tap` on pointer-down, so don't double up.
+      if (i !== lastScrubIdx.current && dragCountRef.current > 1) haptic("snap");
       lastScrubIdx.current = i;
       dragSamplesRef.current.push({ pct: pMoved, bar: barOf(pMoved), s: i }); // batched (flushDrag)
     }
@@ -286,6 +307,9 @@ export default function MiniPlayer() {
       // A click-to-jump (the thumb jumped to the tap point in one onChange) reads as a
       // TAP — name it explicitly; a multi-frame sweep is logged only via seek.scrub.
       if (kind === "tap") scrubTapLog(i, drag);
+      // Hold the knob at the released target until the audio playhead lands there, so it
+      // doesn't flash the pre-seek position for a frame between setDrag(null) and the seek.
+      releaseHoldRef.current = { target: drag, at: performance.now() };
       setDrag(null);
       // Play the released/tapped sentence EXACTLY as a text tap would (seek +
       // postSeekHold + fade back in, or the deferred resolver) — the reading view owns it.
