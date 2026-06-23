@@ -56,8 +56,8 @@ Optional flags:
 - `--routes /a,/b,/c` — routes to capture (default: home, snippets, shared, archive,
   settings, login, and a seeded reading view).
 - `--port <n>` — local server port for the crawl (default 4477).
-- `--skip-build` — reuse the last `.next` build (only safe if the basePath is unchanged,
-  i.e. same `--id`).
+- `--skip-build` — reuse the last `.next` build (only safe if the assetPrefix is
+  unchanged, i.e. same `--id`).
 - `--keep` — leave the local `next start` server running after publish.
 
 The script prints **authed links** of the form:
@@ -85,18 +85,22 @@ After the user opens and uses the preview:
 
 ## How it works (for maintainers)
 
-1. **Build** with `UI_PREVIEW_BASE_PATH=/reader-app-496702-ui-previews/previews/<id>`
-   (`next.config.ts` maps it to `basePath`). This bakes the webpack publicPath so
-   `/_next/*` chunks resolve under the bucket sub-path — the one part that MUST be
-   build-time. Also bakes `DISABLE_AUTH=true` + Sentry `ui_preview`. Every non-preview
-   build (dev/CI/Vercel) is unchanged — the var is only set here.
+1. **Build** with `UI_PREVIEW_ASSET_PREFIX=https://storage.cloud.google.com/<bucket>/previews/<id>`
+   (`next.config.ts` maps it to a fully-qualified `assetPrefix`). This bakes that absolute
+   https URL into both the HTML asset tags AND the webpack runtime publicPath, so every
+   `/_next/*` URL resolves unambiguously on the bucket — the one part that MUST be
+   build-time. A root-absolute `/bucket/...` path (e.g. `basePath`) silently fails to APPLY
+   css/js on `storage.cloud.google.com`, which is why this is a full URL, not a path. Also
+   bakes `DISABLE_AUTH=true` + Sentry `ui_preview`. Every non-preview build (dev/CI/Vercel)
+   is unchanged — the var is only set here.
 2. **Seed** demo items + a fixed-id demo passage for `test-user`.
-3. **`next start`** the prod build under that basePath against the local seeded stack.
+3. **`next start`** the prod build (routes at root; assetPrefix only rewrites asset URLs)
+   against the local seeded stack.
 4. **Capture**: fetch the API GET responses (for the shim), then fetch each route's
    pre-hydration SSR HTML and inject `scripts/ui-preview/preview-fetch-shim.js` +
-   the captured fixtures into `<head>`. The app fetches `/api/*` root-relative (basePath
-   does not prefix `fetch`), so on the static host those 404 → the shim replays the
-   captured JSON so content renders. Mutations pass through to the network → Sentry.
+   the captured fixtures into `<head>`. The app fetches `/api/*` root-relative, so on the
+   static host those 404 → the shim replays the captured JSON so content renders.
+   Mutations pass through to the network → Sentry.
 5. **Mirror** `.next/static` → `_next/static` and `public/*` into the output tree.
 6. **Upload** the tree to `gs://reader-app-496702-ui-previews/previews/<id>/` via
    `gcloud storage rsync -r`.

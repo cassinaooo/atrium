@@ -164,18 +164,22 @@ async function main() {
   const port = args.port;
 
   const prefix = `previews/${id}`;
-  const basePath = `/${BUCKET}/${prefix}`; // baked into the build; routes + _next live here
+  // Fully-qualified asset host — baked into the HTML asset tags AND the webpack runtime
+  // publicPath, so every /_next/* URL is an absolute https URL that resolves no matter
+  // how storage.cloud.google.com resolves the document base. (A root-absolute
+  // /bucket/... path silently fails to APPLY css/js on that authenticated endpoint.)
+  const assetPrefix = `https://storage.cloud.google.com/${BUCKET}/${prefix}`;
   const base = `http://127.0.0.1:${port}`;
   const outDir = path.join(REPO, ".ui-preview-out", id);
 
-  log(`Preview id: ${id}`);
-  log(`basePath:   ${basePath}`);
+  log(`Preview id:   ${id}`);
+  log(`assetPrefix:  ${assetPrefix}`);
 
   const envLocal = loadEnvFile(path.join(REPO, ".env.local"));
   const buildEnv = {
     ...process.env,
     ...envLocal,
-    UI_PREVIEW_BASE_PATH: basePath,
+    UI_PREVIEW_ASSET_PREFIX: assetPrefix,
     DISABLE_AUTH: "true",
     AUTH_SECRET: envLocal.AUTH_SECRET || process.env.AUTH_SECRET || "ui-preview-dummy-secret",
     NEXT_PUBLIC_SENTRY_DSN: SENTRY_DSN,
@@ -185,9 +189,9 @@ async function main() {
   // Sentry MUST be enabled in the snapshot — make sure no test/CI kill-switch leaks in.
   delete buildEnv.NEXT_PUBLIC_SENTRY_DISABLED;
 
-  // 1. Build (basePath baked in). ─────────────────────────────────────────────────────
+  // 1. Build (assetPrefix baked in). ───────────────────────────────────────────────────
   if (!args.skipBuild) {
-    log("Building (next build --webpack, basePath baked, Sentry=ui_preview)…");
+    log("Building (next build --webpack, assetPrefix baked, Sentry=ui_preview)…");
     execFileSync("npm", ["run", "build"], { cwd: REPO, env: buildEnv, stdio: "inherit" });
   } else {
     log("Skipping build (--skip-build).");
@@ -225,7 +229,7 @@ async function main() {
   process.on("exit", stopServer);
 
   try {
-    await waitForServer(`${base}${basePath}/login`);
+    await waitForServer(`${base}/login`);
     log("Server ready.");
 
     // 4. Capture API GET fixtures (root-keyed) for the fetch-shim. ─────────────────────
@@ -233,7 +237,7 @@ async function main() {
     const fixtures = {};
     for (const apiPath of API_FIXTURES) {
       try {
-        const res = await fetch(`${base}${basePath}${apiPath}`, {
+        const res = await fetch(`${base}${apiPath}`, {
           headers: { cookie: "" },
         });
         const text = await res.text();
@@ -264,7 +268,7 @@ async function main() {
     fs.mkdirSync(outDir, { recursive: true });
 
     for (const route of routes) {
-      const url = `${base}${basePath}${route === "/" ? "/" : route}`;
+      const url = `${base}${route === "/" ? "/" : route}`;
       const res = await fetch(url, { headers: { "user-agent": "ui-preview-publisher" } });
       let html = await res.text();
 
