@@ -13,9 +13,9 @@ export type HapticKind =
 
 // Very subtle by design — short pulses (ms). Tunable in one place.
 const PATTERN: Record<HapticKind, number> = {
-  tap: 10,
-  snap: 5,
-  sentence: 8,
+  tap: 8,
+  snap: 4,
+  sentence: 6,
 };
 
 // The page is "active" = visible AND focused — i.e. the user is actually looking at
