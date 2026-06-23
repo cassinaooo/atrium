@@ -1,9 +1,10 @@
-// Regression for the global "hard on every state-changing pointer-down" haptic
-// (src/lib/haptics.ts + HapticsProvider). navigator.vibrate is Android-only and a
-// no-op in headless Chromium, so we STUB it (addInitScript, before any app code) to
-// record every pulse into sessionStorage — which survives client navigations — then
-// assert real pointer-downs on a card, a button, a menu item and a nav tab buzz, and
-// that a plain (non-interactive) element does NOT.
+// Regression for the global "hard on every state-changing tap" haptic
+// (src/lib/haptics.ts + HapticsProvider), which fires on `click` (the landed tap),
+// not first contact. navigator.vibrate is Android-only and a no-op in headless
+// Chromium, so we STUB it (addInitScript, before any app code) to record every pulse
+// into sessionStorage — which survives client navigations — then assert real taps on
+// a card, a button, a menu item and a nav tab buzz, and that a plain
+// (non-interactive) element does NOT.
 import { test, expect, supaInsert } from "./_fixtures";
 
 const HARD_MS = 8;
@@ -69,12 +70,12 @@ test("a hard buzz fires on a card tap, a button, a menu item and a nav tab — n
   expect(await vibes(page)).toContain(HARD_MS);
   await clearVibes(page);
 
-  // 5. NEGATIVE: a pointer-down on a plain, non-interactive element must NOT buzz.
+  // 5. NEGATIVE: a tap (click) on a plain, non-interactive element must NOT buzz.
   await page.evaluate(() => {
     const d = document.createElement("div");
     d.id = "inert-probe";
     document.body.appendChild(d);
-    d.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    d.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
   });
   expect(await vibes(page)).toEqual([]);
 });

@@ -116,7 +116,7 @@ describe("isInteractiveTarget", () => {
 });
 
 describe("installGlobalTapHaptics", () => {
-  it("buzzes hard on a pointerdown on a button, but not on a plain div, and cleans up", () => {
+  it("buzzes hard when a tap LANDS (click) on a button, but not on a plain div, and cleans up", () => {
     const vibrate = vi.fn();
     vi.stubGlobal("navigator", { vibrate });
     const cleanup = installGlobalTapHaptics();
@@ -125,19 +125,34 @@ describe("installGlobalTapHaptics", () => {
     const div = document.createElement("div");
     document.body.append(btn, div);
 
-    btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    btn.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
     expect(vibrate).toHaveBeenCalledTimes(1);
     expect(vibrate).toHaveBeenLastCalledWith(8); // hard
 
-    div.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    div.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
     expect(vibrate).toHaveBeenCalledTimes(1); // unchanged — a plain div isn't a control
 
     cleanup();
-    btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    btn.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 0 }));
     expect(vibrate).toHaveBeenCalledTimes(1); // listener removed
 
     btn.remove();
     div.remove();
+  });
+
+  it("does NOT buzz on first contact (pointerdown) — only on the landed click", () => {
+    const vibrate = vi.fn();
+    vi.stubGlobal("navigator", { vibrate });
+    const cleanup = installGlobalTapHaptics();
+    const btn = document.createElement("button");
+    document.body.append(btn);
+
+    // A press the user slides off of fires pointerdown but no click — no buzz.
+    btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }));
+    expect(vibrate).not.toHaveBeenCalled();
+
+    cleanup();
+    btn.remove();
   });
 
   it("ignores secondary mouse buttons (right-click)", () => {
@@ -147,7 +162,7 @@ describe("installGlobalTapHaptics", () => {
     const btn = document.createElement("button");
     document.body.append(btn);
 
-    btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 2 }));
+    btn.dispatchEvent(new MouseEvent("click", { bubbles: true, button: 2 }));
     expect(vibrate).not.toHaveBeenCalled();
 
     cleanup();
