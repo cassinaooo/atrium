@@ -10,6 +10,8 @@ const eslintConfig = defineConfig([
     // Default ignores of eslint-config-next:
     ".next/**",
     "out/**",
+    // Local build output of the /ui-preview snapshot publisher (gitignored).
+    ".ui-preview-out/**",
     "build/**",
     "next-env.d.ts",
     // Vendored, generated WASM glue (emscripten output) — not ours to lint.

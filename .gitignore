@@ -17,6 +17,9 @@
 /.next/
 /out/
 
+# ui-preview snapshot build output (scripts/ui-preview/publish.mjs)
+/.ui-preview-out/
+
 # production
 /build
 

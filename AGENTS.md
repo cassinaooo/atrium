@@ -112,6 +112,7 @@ wrapper is build-time only.
 | `/interpret-screenshot-with-gemini` | Send an image to Vertex AI Gemini 2.5 Flash, return the text answer. Avoid Claude vision tokens. |
 | `/attach-debugger` | Connect to the V8 inspector, set a breakpoint, evaluate an expression, optionally verify against a log file. Needs `/run-with-logs INSPECT=1`. |
 | `/perf-profile` | Measure/maintain performance against a prod build: `suite` (worker-count sweep, CPU-bound vs I/O-bound, slowest tests), `bundle` (client JS by package), `page-load` (server SSR vs client CPU per route). Needs a test Supabase stack. |
+| `/ui-preview` | Fast UI-only preview of the current branch WITHOUT a CI/Vercel deploy: builds a static **snapshot**, uploads it to the `reader-app-496702-ui-previews` GCS bucket, returns an authed link to open on a phone. Sentry-instrumented as `environment=ui_preview`. SSR/interactivity caveats in the SKILL.md. Needs a local Supabase stack. |
 
 Each `SKILL.md` lists its typical chain at the bottom — read those before invoking.
 

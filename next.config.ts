@@ -25,10 +25,20 @@ const CSP = [
   "form-action 'self'",
 ].join("; ");
 
+// UI-preview snapshots are hosted from a GCS bucket at a SUB-PATH
+// (storage.cloud.google.com/<bucket>/previews/<id>/…), not origin root — so the
+// webpack publicPath (`/_next/…`) baked into the chunk loader must point under that
+// sub-path or dynamic chunk loads 404. `basePath` bakes it in at build time (and
+// prefixes <Link>/router hrefs the same way). Gated on UI_PREVIEW_BASE_PATH so EVERY
+// other build — dev, CI, Vercel prod/preview — is byte-for-byte unchanged (the var is
+// only ever set by scripts/ui-preview/publish.mjs). See .claude/skills/ui-preview.
+const uiPreviewBasePath = process.env.UI_PREVIEW_BASE_PATH;
+
 const nextConfig: NextConfig = {
   // Off by default; the /perf-profile `bundle` skill sets ANALYZE_SM=1 to emit client
   // source maps so it can attribute bundle bytes to packages. Never on in real builds.
   productionBrowserSourceMaps: process.env.ANALYZE_SM === "1",
+  ...(uiPreviewBasePath ? { basePath: uiPreviewBasePath } : {}),
   // Client-freshness (see src/lib/version-check.ts): bake the deployment id into the
   // client bundle at build time so a running client can compare itself against the
   // live deployment (/api/version) and reload onto a new build. Per-deploy on Vercel;
