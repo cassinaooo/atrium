@@ -1,0 +1,114 @@
+// Regenerates the rasterised Atrium brand assets (PWA icons, favicon.ico, Apple
+// touch icon, OG/Twitter card) from the canonical "Light Well" mark. The committed
+// PNG/ICO outputs are what ship — run this only when the mark or palette changes:
+//
+//   node scripts/identity/gen-assets.mjs
+//
+// The hand-authored SVG sources (public/atrium-mark.svg, src/app/icon.svg, …) are
+// edited directly; this script keeps the rasters in sync with them. Needs the
+// Playwright chromium browser (npx playwright install chromium).
+import { chromium } from "playwright";
+import { writeFileSync, mkdirSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO = join(HERE, "..", "..");
+const PAPER = "#fdfaf7", INK = "#262219", BRONZE = "#a75e0c";
+
+// The Light Well mark — graphite frame around a bronze core — centred in a 100×100 box.
+const MARK = `
+  <rect x="20" y="20" width="60" height="60" rx="11" fill="none" stroke="${INK}" stroke-width="9"/>
+  <rect x="40" y="40" width="20" height="20" rx="4.5" fill="${BRONZE}"/>`;
+
+function tileSvg({ rx = 22, markScale = 1 } = {}) {
+  const t =
+    markScale === 1
+      ? ""
+      : `transform="translate(${50 * (1 - markScale)} ${50 * (1 - markScale)}) scale(${markScale})"`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">
+    <rect width="100" height="100" rx="${rx}" fill="${PAPER}"/>
+    <g ${t}>${MARK}</g>
+  </svg>`;
+}
+
+mkdirSync(join(REPO, "public/icons"), { recursive: true });
+const browser = await chromium.launch();
+
+async function raster(svg, size) {
+  const page = await browser.newPage({
+    viewport: { width: size, height: size },
+    deviceScaleFactor: 1,
+  });
+  await page.setContent(
+    `<!doctype html><html><body style="margin:0"><div style="width:${size}px;height:${size}px">${svg.replace(
+      'width="100" height="100"',
+      `width="${size}" height="${size}"`,
+    )}</div></body></html>`,
+  );
+  const buf = await page.screenshot({
+    clip: { x: 0, y: 0, width: size, height: size },
+  });
+  await page.close();
+  return buf;
+}
+
+// PWA "any" icons — rounded tile.
+const anyTile = tileSvg({ rx: 22 });
+for (const s of [192, 512])
+  writeFileSync(join(REPO, `public/icons/icon-${s}.png`), await raster(anyTile, s));
+
+// Maskable — full-bleed paper, mark shrunk inside the 80% safe zone.
+const maskTile = tileSvg({ rx: 0, markScale: 0.82 });
+for (const s of [192, 512])
+  writeFileSync(join(REPO, `public/icons/maskable-${s}.png`), await raster(maskTile, s));
+
+// Apple touch icon — full-bleed paper (iOS applies its own corner mask).
+writeFileSync(join(REPO, "src/app/apple-icon.png"), await raster(tileSvg({ rx: 0 }), 180));
+
+// favicon.ico — pack 16/32/48 PNGs of the rounded tile.
+const icoSizes = [16, 32, 48];
+const pngs = [];
+for (const s of icoSizes) pngs.push(await raster(tileSvg({ rx: 22 }), s));
+writeFileSync(join(REPO, "src/app/favicon.ico"), packIco(icoSizes, pngs));
+
+// OG / social card (1200×630) — also reused as the Twitter card.
+{
+  const page = await browser.newPage({
+    viewport: { width: 1200, height: 630 },
+    deviceScaleFactor: 1,
+  });
+  await page.goto(`file://${join(HERE, "og-template.html")}`);
+  await page.waitForTimeout(1400); // webfonts
+  const buf = await page.screenshot({ clip: { x: 0, y: 0, width: 1200, height: 630 } });
+  writeFileSync(join(REPO, "src/app/opengraph-image.png"), buf);
+  writeFileSync(join(REPO, "src/app/twitter-image.png"), buf);
+  await page.close();
+}
+
+await browser.close();
+console.log("Atrium brand assets regenerated.");
+
+// Minimal ICO container holding PNG payloads (supported by all modern browsers).
+function packIco(sizes, buffers) {
+  const n = sizes.length;
+  const header = Buffer.alloc(6);
+  header.writeUInt16LE(0, 0);
+  header.writeUInt16LE(1, 2);
+  header.writeUInt16LE(n, 4);
+  const dir = Buffer.alloc(16 * n);
+  let offset = 6 + 16 * n;
+  for (let i = 0; i < n; i++) {
+    const s = sizes[i], png = buffers[i], e = 16 * i;
+    dir.writeUInt8(s >= 256 ? 0 : s, e + 0);
+    dir.writeUInt8(s >= 256 ? 0 : s, e + 1);
+    dir.writeUInt8(0, e + 2);
+    dir.writeUInt8(0, e + 3);
+    dir.writeUInt16LE(1, e + 4);
+    dir.writeUInt16LE(32, e + 6);
+    dir.writeUInt32LE(png.length, e + 8);
+    dir.writeUInt32LE(offset, e + 12);
+    offset += png.length;
+  }
+  return Buffer.concat([header, dir, ...buffers]);
+}
