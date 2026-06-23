@@ -1157,24 +1157,27 @@ textarea.field {
   grid-template-columns: repeat(6, 1fr);
   gap: 6px;
 }
+/* Borderless, bronze, icon-only — the same treatment as the passage-page action
+   buttons (.icon-btn): no box, accent colour, 20px glyph, subtle press only. */
 .editor-dock-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: grid;
+  place-items: center;
   min-height: 40px;
-  border: 1px solid var(--rule);
+  color: var(--accent);
   border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--ink-soft);
 }
 .editor-dock-btn:active {
-  background: var(--paper);
+  background: var(--surface-2);
 }
 .editor-dock-btn:disabled {
-  opacity: 0.35;
+  opacity: 0.5;
+}
+.editor-dock-btn svg {
+  width: 20px;
+  height: 20px;
 }
 .editor-dock-glyph {
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 600;
   line-height: 1;
 }

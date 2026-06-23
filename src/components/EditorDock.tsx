@@ -46,13 +46,15 @@ export default function EditorDock({
   editRow,
   navRow,
   style,
+  dockRef,
 }: {
   editRow: DockButton[];
   navRow: DockButton[];
   style?: React.CSSProperties;
+  dockRef?: React.RefObject<HTMLDivElement | null>;
 }) {
   return (
-    <div className="editor-dock" data-testid="editor-dock" style={style} role="toolbar" aria-label="Editor actions">
+    <div ref={dockRef} className="editor-dock" data-testid="editor-dock" style={style} role="toolbar" aria-label="Editor actions">
       <div className="editor-dock-row">
         {editRow.map((b) => (
           <DockBtn key={b.key} b={b} />
