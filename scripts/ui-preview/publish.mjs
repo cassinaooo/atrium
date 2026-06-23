@@ -202,17 +202,19 @@ async function main() {
   seedDemoData();
 
   // 3. Start the production server (routes at root; assetPrefix only rewrites assets). ──
-  // Free the port first — `npm run start`'s SIGTERM doesn't always reach the next-server
-  // worker, so a stale one from a prior run can squat the port (EADDRINUSE).
-  try {
-    const pids = execFileSync("bash", ["-c", `lsof -t -i :${port} || true`]).toString().trim();
-    if (pids) {
-      execFileSync("bash", ["-c", `kill -9 ${pids.split("\n").join(" ")} || true`]);
-      await new Promise((r) => setTimeout(r, 800));
-    }
-  } catch {
-    /* lsof absent or nothing to kill */
-  }
+  // Reap only the LISTENER on the port — `-sTCP:LISTEN` is critical: a plain `lsof -i :PORT`
+  // also lists THIS process's own client connections to the server (from the capture
+  // fetches), so killing those PIDs would SIGKILL the publisher itself mid-run (the upload
+  // step would never run). Free a stale listener first (npm's SIGTERM doesn't always reach
+  // the next-server worker → EADDRINUSE on the next run).
+  const killListener = () => {
+    try {
+      execFileSync("bash", ["-c", `kill -9 $(lsof -t -i :${port} -sTCP:LISTEN) 2>/dev/null || true`]);
+    } catch { /* lsof absent or nothing to kill */ }
+  };
+  killListener();
+  await new Promise((r) => setTimeout(r, 500));
+
   log(`Starting next start on :${port}…`);
   const server = spawn("npm", ["run", "start", "--", "-p", String(port)], {
     cwd: REPO,
@@ -223,8 +225,9 @@ async function main() {
   server.on("exit", () => (serverClosed = true));
   const stopServer = () => {
     if (!serverClosed) try { server.kill("SIGTERM"); } catch { /* ignore */ }
-    // Also reap the next-server worker child, which SIGTERM to npm misses.
-    try { execFileSync("bash", ["-c", `kill -9 $(lsof -t -i :${port}) 2>/dev/null || true`]); } catch { /* ignore */ }
+    // Reap the next-server worker (SIGTERM to npm misses it). LISTEN-only so we never
+    // kill the publisher's own client sockets to the server (see killListener above).
+    killListener();
   };
   process.on("exit", stopServer);
 
@@ -267,6 +270,21 @@ async function main() {
     fs.rmSync(outDir, { recursive: true, force: true });
     fs.mkdirSync(outDir, { recursive: true });
 
+    // Inline the app's CSS directly into each page (<link> → <style>). The stylesheet is
+    // small (~37KB) and inlining removes the ONE subresource whose silent failure-to-apply
+    // on storage.cloud.google.com produced an unstyled page — styles now ship inside the
+    // HTML and apply unconditionally, independent of how the endpoint serves subresources.
+    const inlineCss = (html) =>
+      html.replace(
+        /<link[^>]*rel="stylesheet"[^>]*href="([^"]*\/_next\/static\/css\/[^"]+\.css)"[^>]*>/g,
+        (tag, href) => {
+          const file = href.split("/_next/")[1]; // static/css/<hash>.css
+          const cssPath = path.join(REPO, ".next", file);
+          if (!fs.existsSync(cssPath)) return tag; // leave the <link> if we can't find it
+          return `<style data-ui-preview-inlined>${fs.readFileSync(cssPath, "utf8")}</style>`;
+        }
+      );
+
     for (const route of routes) {
       const url = `${base}${route === "/" ? "/" : route}`;
       const res = await fetch(url, { headers: { "user-agent": "ui-preview-publisher" } });
@@ -275,11 +293,13 @@ async function main() {
       // Inject the fixtures + shim as the first thing in <head> (before the app bundle).
       if (html.includes("<head>")) html = html.replace("<head>", `<head>${injection}`);
       else html = injection + html;
+      html = inlineCss(html);
 
       const dir = route === "/" ? outDir : path.join(outDir, route.replace(/^\//, ""));
       fs.mkdirSync(dir, { recursive: true });
       fs.writeFileSync(path.join(dir, "index.html"), html);
-      process.stdout.write(`   ${route} → ${res.status} (${html.length}b)\n`);
+      const inlined = html.includes("data-ui-preview-inlined");
+      process.stdout.write(`   ${route} → ${res.status} (${html.length}b)${inlined ? " css-inlined" : ""}\n`);
     }
 
     // 6. Mirror build assets + public/ into the output tree. ───────────────────────────
