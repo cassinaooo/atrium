@@ -4,9 +4,12 @@ import "./globals.css";
 import { PlayerProvider } from "@/context/PlayerProvider";
 import { ShareProvider } from "@/context/ShareProvider";
 import { ConfirmProvider } from "@/context/ConfirmProvider";
+import { ProfileProvider } from "@/context/ProfileProvider";
+import { ReaderProvider } from "@/context/ReaderProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
 import PushRegistrar from "@/components/PushRegistrar";
 import SkeletonPulseSync from "@/components/SkeletonPulseSync";
+import HapticsProvider from "@/components/HapticsProvider";
 import VersionWatch from "@/components/VersionWatch";
 
 // ATRIUM type system: Inter (precise grotesque) for UI + headings, Source Serif 4
@@ -80,7 +83,14 @@ export default function RootLayout({
       <body className="h-full antialiased overflow-x-hidden">
         <ConfirmProvider>
           <PlayerProvider>
-            <ShareProvider>{children}</ShareProvider>
+            <ShareProvider>
+              {/* ProfileProvider feeds the reading-view masthead avatar (client);
+                  ReaderProvider owns the instant passage overlay — both wrap the app
+                  so a card on any tab can open a passage with no server round-trip. */}
+              <ProfileProvider>
+                <ReaderProvider>{children}</ReaderProvider>
+              </ProfileProvider>
+            </ShareProvider>
           </PlayerProvider>
         </ConfirmProvider>
         {/* Client instrumentation: forward Web Vitals through the telemetry seam
@@ -97,6 +107,10 @@ export default function RootLayout({
             (handles the bfcache / long-lived-PWA staleness the no-op SW can't).
             No-op in dev / tokenless builds. */}
         <VersionWatch />
+        {/* One global pointerdown listener → a `hard` haptic on every tap that
+            changes UI/system state (buttons, cards, nav, menu items, toggles).
+            No-op without navigator.vibrate (iOS). See src/lib/haptics.ts. */}
+        <HapticsProvider />
         {/* ColorLab (src/components/ColorLab.tsx) is a dev-only palette tweaker —
             intentionally NOT mounted so it's tree-shaken out of the bundle. It
             adds no external deps; re-add <ColorLab /> here to use it again. */}

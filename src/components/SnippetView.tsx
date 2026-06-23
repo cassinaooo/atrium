@@ -8,6 +8,7 @@ import { usePlayer } from "@/context/PlayerProvider";
 import { useShare } from "@/context/ShareProvider";
 import { useConfirm } from "@/context/ConfirmProvider";
 import { snippetAudioUrl, segmentTracks, passageOwnsTrack } from "@/lib/snippet-audio";
+import { notifySnippetRemoved } from "@/lib/snippet-events";
 import { planReading } from "@/lib/plan-reading";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
@@ -111,6 +112,8 @@ export default function SnippetView({
   renderedHtml,
   audioVersion,
   segments,
+  onExit,
+  onContentRefresh,
 }: {
   snippet: Snippet;
   renderedHtml: string;
@@ -120,8 +123,20 @@ export default function SnippetView({
   // Per-paragraph blocks (rendered HTML + audio version), aligned 1:1 with the
   // audio tracks. Empty for a snippet with no spoken content.
   segments: Segment[];
+  // "Leave this passage" (archive/delete done). The client overlay closes itself;
+  // the deep-link route falls back to navigating home. Default: router.push("/").
+  onExit?: () => void;
+  // "Re-pull this snippet" (a refine accept / revert changed it). SnippetReader
+  // refetches + re-derives the view; default falls back to router.refresh() (the
+  // server-rendered route's old behaviour).
+  onContentRefresh?: () => void | Promise<void>;
 }) {
   const router = useRouter();
+  // When SnippetView is driven from client state (overlay / SnippetReader) there is no
+  // server segment to refresh and no route to leave — these seams replace router.* so
+  // the SAME component works in an overlay and on a route.
+  const exit = onExit ?? (() => router.push("/"));
+  const contentRefresh = onContentRefresh ?? (() => router.refresh());
   const [busy, setBusy] = useState(false);
   const title = snippet.title || "Untitled snippet";
 
@@ -618,11 +633,11 @@ export default function SnippetView({
       // can offer Continue. Only while audio is playing (a paused override pin
       // isn't "played"); recordMark is a no-op until it advances.
       if (isPlayingRef.current) recordMark(h.segment, h.index);
-      // Subtle haptic on a real SENTENCE SWITCH while playing — only the time
-      // estimate (not a tap/drag override, which already buzzed on contact/snap).
+      // `medium` haptic on a real SENTENCE SWITCH while playing — only the time
+      // estimate (not a tap/drag override, which already buzzed on contact/detent).
       // requireActive: this fires autonomously, so DON'T buzz a pocketed/backgrounded
       // phone — only when the page is visible + focused.
-      if (h.source === "estimate" && isPlayingRef.current) haptic("sentence", { requireActive: true });
+      if (h.source === "estimate" && isPlayingRef.current) haptic("medium", { requireActive: true });
     },
     [segments, state.duration, recordMark]
   );
@@ -785,9 +800,11 @@ export default function SnippetView({
     opts: { via: "tap" | "scrub"; resume?: boolean; text?: string; hit?: boolean }
   ): void {
     const { via, resume = false, text, hit = true } = opts;
-    // Subtle haptic on a tap-to-seek of a sentence (the bar already buzzed on its
-    // pointer-down; a scrub release shouldn't double-buzz).
-    if (via === "tap") haptic("tap");
+    // `hard` haptic on a tap-to-seek of a sentence — a state-changing pointer-down,
+    // like every button. (The reading body is a plain div, excluded from the global
+    // listener, and this only fires when a tap actually resolves a seek; a scrub
+    // release shouldn't double-buzz.)
+    if (via === "tap") haptic("hard");
     // Record the latest requested target synchronously so the stale-hold guard can
     // tell a previous tap's lingering postSeekHold from this one (prevents the
     // highlight flashing the prior tapped sentence on a rapid/backward re-tap).
@@ -1067,7 +1084,7 @@ export default function SnippetView({
           });
           setInstructions("");
           setIterate(false);
-          router.refresh();
+          await contentRefresh();
           return;
         }
         lastErr = new Error(`HTTP ${res.status} PATCH /api/snippets/[id]`);
@@ -1099,7 +1116,7 @@ export default function SnippetView({
         body: JSON.stringify({ refined_markdown: null }),
       });
       if (!res.ok) throw new Error("revert failed");
-      router.refresh();
+      await contentRefresh();
     } catch {
       setRefineError("Couldn't revert. Try again.");
     } finally {
@@ -1147,8 +1164,8 @@ export default function SnippetView({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ archival_status: "archived" }),
     });
-    router.push("/");
-    router.refresh();
+    notifySnippetRemoved(snippet.id); // drop it from the still-mounted home list (overlay)
+    exit();
   }
 
   async function remove() {
@@ -1160,8 +1177,8 @@ export default function SnippetView({
     if (!ok) return;
     setBusy(true);
     await fetch(`/api/snippets/${snippet.id}`, { method: "DELETE" });
-    router.push("/");
-    router.refresh();
+    notifySnippetRemoved(snippet.id); // drop it from the still-mounted home list (overlay)
+    exit();
   }
 
   const proseClass = "prose";
