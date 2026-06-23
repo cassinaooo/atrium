@@ -140,6 +140,7 @@ export default function MiniPlayer() {
     if (!show || typeof setInterval !== "function") return;
     let lastFrames = frameRef.current;
     let lastP = lastDrawnPRef.current;
+    let lastClip = clipTimeRef.current();
     let flat = 0;
     let reported = false;
     const id = setInterval(() => {
@@ -147,16 +148,21 @@ export default function MiniPlayer() {
       const dFrames = frames - lastFrames;
       lastFrames = frames;
       const p = lastDrawnPRef.current;
-      const holding = dragRef.current != null || releaseHoldRef.current != null;
-      if (isPlayingRef.current && !holding && Math.abs(p - lastP) < 0.01) {
+      const clip = clipTimeRef.current();
+      const clipAdvancing = clip > lastClip + 0.05; // the audio IS moving
+      lastClip = clip;
+      // FREEZE = the audio (clip) advances but the drawn knob % is FLAT. Captures
+      // everything (incl. a stuck `drag`, which pins both knob + time): dFrames=0 ⇒
+      // the rAF loop died; drag≠- ⇒ a gesture never cleared; else a bad dur/clip read.
+      if (clipAdvancing && Math.abs(p - lastP) < 0.01) {
         flat++;
         if (flat >= 2 && !reported) {
           reported = true;
           trackEvent("audio.scrub_render", {
             info:
-              `p=${p.toFixed(1)} dFrames=${dFrames} clip=${clipTimeRef.current().toFixed(1)} ` +
+              `p=${p.toFixed(1)} dFrames=${dFrames} clip=${clip.toFixed(1)} ` +
               `dur=${durRef.current.toFixed(1)} state=${stateTimeRef.current.toFixed(1)} ` +
-              `drag=${dragRef.current ?? "-"} relHold=${releaseHoldRef.current ? 1 : 0}`,
+              `drag=${dragRef.current ?? "-"} relHold=${releaseHoldRef.current ? 1 : 0} playing=${isPlayingRef.current ? 1 : 0}`,
           });
         }
       } else {
