@@ -45,12 +45,14 @@ test.describe("Snippet text-to-speech", () => {
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("mini-status")).toContainText("1/");
 
-    // Paragraph 1 was fetched from its content-addressed (?v=<hash>&seg=0) URL.
-    // (The gapless engine eagerly fetches later segments too, so assert seg=0 is
-    // AMONG the requests rather than pinning the last one.)
+    // Paragraph 1 was fetched from its content-addressed (?v=<token>&seg=0) URL.
+    // The `?v=` is now the client-derived content-stable token (clipVersion, base36) —
+    // a cache-buster, NOT the storage key, which the route derives server-side from
+    // seg=0 (see reader-props / clip-version). (The gapless engine eagerly fetches later
+    // segments too, so assert seg=0 is AMONG the requests rather than pinning the last.)
     await expect
       .poll(() => requestedUrls.find((u) => u.includes("seg=0")) ?? "", { timeout: 20_000 })
-      .toMatch(/[?&]v=[0-9a-f]{64}/);
+      .toMatch(/[?&]v=[0-9a-z]+/);
     expect(requestedUrls.some((u) => u.includes("seg=0"))).toBe(true);
 
     // The shared <audio> loads and exposes a finite, non-zero duration — the
