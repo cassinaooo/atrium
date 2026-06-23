@@ -1151,3 +1151,28 @@ textarea.field {
 .snippet-md-highlight .token.blockquote.punctuation { color: var(--muted); }
 .snippet-md-highlight .token.hr.punctuation { color: var(--muted); }
 .snippet-md-highlight .token.punctuation { color: var(--muted); }
+
+/* ---- Instant reading overlay (home → passage) -------------------------------
+   The passage view rendered as a client overlay over the still-mounted home screen
+   (ReaderProvider), so opening/closing is instant with no navigation. z-index 44 sits
+   ABOVE the home masthead (30) / bottom nav (40) / fab (35) so it fully covers them,
+   but BELOW the docked MiniPlayer (45) — which floats over the reading content as on
+   the route — and below sheets/menus/confirm (50–61). Opaque paper fills the 520px
+   side margins so home never shows through. overflow-y:auto makes this the scroll
+   container; useSpokenScroll detects it (nearest scrollable ancestor) automatically. */
+.reader-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  background: var(--paper);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  animation: reader-in 0.18s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+@keyframes reader-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .reader-overlay { animation: none; }
+}
