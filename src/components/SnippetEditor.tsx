@@ -1,15 +1,32 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import Prism from "prismjs";
-import "prismjs/components/prism-markup";
-import "prismjs/components/prism-markdown";
 import { htmlToMarkdown } from "@/lib/html-to-markdown";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { suggestTitleFromBody } from "@/lib/snippet-stats";
 import { trackEvent } from "@/lib/telemetry";
 import { apiFetch } from "@/lib/api-fetch";
+import {
+  initHistory,
+  record,
+  undo as undoHistory,
+  redo as redoHistory,
+  canUndo,
+  canRedo,
+  type History,
+  type Snapshot,
+} from "@/lib/editor-history";
+import {
+  sentenceBoundaries,
+  paragraphBoundaries,
+  extendToBoundary,
+  extendToDocEdge,
+  currentSentence,
+  type Sel,
+} from "@/lib/editor-selection";
+import EditorDock, { type DockButton } from "@/components/EditorDock";
+import { Copy, Cut, Trash, Paste, Undo, Redo, ToTop, ToBottom } from "@/components/atrium-icons";
 
 export interface EditorInitial {
   id: string;
@@ -22,7 +39,7 @@ export interface EditorInitial {
   raw_html: string | null;
 }
 
-// markdown = edit (syntax-highlighted) · preview = live render.
+// markdown = edit (plain monospace textarea) · preview = live render.
 // (Speech-override and raw-HTML tabs were removed as low-value; speech_text
 // and raw_html stay in the schema/API — existing overrides are preserved by
 // simply not sending the fields on save.)
@@ -30,13 +47,8 @@ type Mode = "markdown" | "preview";
 
 const BODY_PLACEHOLDER = "Paste or type your snippet… formatting from a paste is kept.";
 
-function highlightMarkdown(code: string): string {
-  if (!code) {
-    return `<span style="color:#9ca3af">${BODY_PLACEHOLDER}</span>`;
-  }
-  // Prism escapes the input, so the output is safe to inject as markup.
-  return Prism.highlight(code, Prism.languages.markdown, "markdown");
-}
+// Consecutive keystrokes within this window collapse into one undo step.
+const COALESCE_MS = 500;
 
 export default function SnippetEditor({ initial }: { initial?: EditorInitial }) {
   const router = useRouter();
@@ -45,15 +57,25 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
 
   const [title, setTitle] = useState(initial?.title ?? "");
   const [titleDirty, setTitleDirty] = useState(!!initial?.title);
-  const [body, setBody] = useState(initial?.body_markdown ?? "");
+  // The body lives in an undo/redo history (the canonical edited text is
+  // hist.present.value) — a plain controlled textarea otherwise loses the
+  // browser's native undo stack, and touch has no Ctrl/⌘+Z.
+  const [hist, setHist] = useState<History>(() =>
+    initHistory({ value: initial?.body_markdown ?? "", selStart: 0, selEnd: 0 })
+  );
+  const body = hist.present.value;
   const [rawHtml, setRawHtml] = useState<string | null>(initial?.raw_html ?? null);
   const [mode, setMode] = useState<Mode>("markdown");
   const [sourceUrl, setSourceUrl] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
+  const [engaged, setEngaged] = useState(false);
+  const [kbOffset, setKbOffset] = useState(0);
 
   const bodyRef = useRef<HTMLTextAreaElement>(null);
+  // Selection to (re)apply after a programmatic value change re-renders.
+  const pendingSelRef = useRef<Sel | null>(null);
+  const lastEditRef = useRef<{ at: number; kind: "type" | "op" }>({ at: 0, kind: "op" });
 
   // Prefill from a share-target draft (new snippets only).
   const draftId = !isEdit ? searchParams.get("draft") : null;
@@ -65,7 +87,8 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       if (!res.ok || cancelled) return;
       const { draft } = await res.json();
       if (cancelled) return;
-      setBody(draft.body_markdown ?? "");
+      const value = draft.body_markdown ?? "";
+      setHist(initHistory({ value, selStart: value.length, selEnd: value.length }));
       if (draft.raw_html) setRawHtml(draft.raw_html);
       if (draft.source_url) setSourceUrl(draft.source_url);
       if (draft.title) {
@@ -78,9 +101,8 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     };
   }, [draftId]);
 
-  // Grow the markdown editor to fit its content so it never scrolls
-  // independently — this keeps the highlight overlay perfectly aligned (no
-  // scrollbar to shift wrapping) and lets the page scroll instead.
+  // Grow the editor to fit its content so it never scrolls independently — the
+  // page scrolls instead, which keeps the caret reachable above the dock.
   useEffect(() => {
     const el = bodyRef.current;
     if (!el || mode !== "markdown") return;
@@ -88,29 +110,183 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     el.style.height = `${el.scrollHeight}px`;
   }, [body, mode]);
 
+  // Apply a queued selection after the textarea re-renders with a new value
+  // (programmatic edits otherwise drop the caret to the end).
+  useLayoutEffect(() => {
+    const p = pendingSelRef.current;
+    if (!p) return;
+    pendingSelRef.current = null;
+    const el = bodyRef.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(p.start, p.end);
+  }, [hist]);
+
+  // Keep the dock above the on-screen keyboard on platforms (iOS) where it
+  // overlays rather than resizing the layout viewport.
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const onChange = () => {
+      const overlap = window.innerHeight - vv.height - vv.offsetTop;
+      setKbOffset(Math.max(0, Math.round(overlap)));
+    };
+    vv.addEventListener("resize", onChange);
+    vv.addEventListener("scroll", onChange);
+    onChange();
+    return () => {
+      vv.removeEventListener("resize", onChange);
+      vv.removeEventListener("scroll", onChange);
+    };
+  }, []);
+
   // Auto-suggest the title from the first line until the user edits it.
   // Derived (not stored) so we never setState during render/effects.
   const displayTitle = titleDirty ? title : suggestTitleFromBody(body);
 
+  // --- history-aware mutation -----------------------------------------------
+
+  // Fold a new body snapshot into the history. Typing coalesces into bursts;
+  // discrete ops (cut/paste/delete/dock edits) each form their own undo step.
+  function commit(next: Snapshot, kind: "type" | "op") {
+    const now = Date.now();
+    const coalesce =
+      kind === "type" && lastEditRef.current.kind === "type" && now - lastEditRef.current.at < COALESCE_MS;
+    lastEditRef.current = { at: now, kind };
+    setHist((h) => record(h, next, coalesce));
+  }
+
+  // Replace [range] with `insert`, record it, and queue the caret after it.
+  function replaceRange(range: Sel, insert: string) {
+    const next = body.slice(0, range.start) + insert + body.slice(range.end);
+    const caret = range.start + insert.length;
+    pendingSelRef.current = { start: caret, end: caret };
+    commit({ value: next, selStart: caret, selEnd: caret }, "op");
+  }
+
+  // The textarea's LIVE caret/selection. Dock buttons preventDefault on press so
+  // focus/selection never leave the textarea, and a textarea retains
+  // selectionStart/End even when blurred — so reading it at action time is the
+  // accurate source (no separate tracked-selection state to drift out of sync).
+  function currentSel(): Sel {
+    const el = bodyRef.current;
+    if (!el) return { start: body.length, end: body.length };
+    return { start: el.selectionStart, end: el.selectionEnd };
+  }
+
+  // Move/extend the selection without changing the value (synchronous — the DOM
+  // already holds the current text). NOT recorded (selection-undo is out of scope).
+  function setSelection(s: Sel) {
+    const el = bodyRef.current;
+    if (el) {
+      el.focus();
+      el.setSelectionRange(s.start, s.end);
+    }
+  }
+
+  // The range copy/cut/delete act on: the live selection, or the sentence under
+  // the caret when nothing is selected.
+  function selOrSentence(): Sel {
+    const s = currentSel();
+    if (s.start !== s.end) return s;
+    return currentSentence(body, s.start);
+  }
+
+  function onBodyChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
+    const ta = e.currentTarget;
+    commit({ value: ta.value, selStart: ta.selectionStart, selEnd: ta.selectionEnd }, "type");
+  }
 
   // Capture pasted rich content: convert HTML -> Markdown for the editor and
-  // stash the original HTML as the immutable archive.
+  // stash the original HTML as the immutable archive. Plain-text pastes fall
+  // through to the default (recorded by onChange).
   function handlePaste(e: React.ClipboardEvent<HTMLTextAreaElement>) {
     const html = e.clipboardData.getData("text/html");
-    if (!html || !html.trim()) return; // plain text -> default paste, raw_html stays null
+    if (!html || !html.trim()) return;
     e.preventDefault();
-    const md = htmlToMarkdown(html);
     const el = bodyRef.current;
     const start = el?.selectionStart ?? body.length;
     const end = el?.selectionEnd ?? body.length;
-    const next = body.slice(0, start) + md + body.slice(end);
-    setBody(next);
+    replaceRange({ start, end }, htmlToMarkdown(html));
     setRawHtml(html);
   }
 
-  function switchMode(next: Mode) {
-    if (next === mode) return;
-    setMode(next);
+  // --- dock actions ----------------------------------------------------------
+
+  function writeClipboard(text: string) {
+    // Best-effort: a denied/absent clipboard must never throw or reject loudly.
+    navigator.clipboard?.writeText?.(text)?.catch(() => {});
+  }
+  function doCopy() {
+    const r = selOrSentence();
+    writeClipboard(body.slice(r.start, r.end));
+    setSelection(r); // reflect what was copied
+  }
+  function doCut() {
+    const r = selOrSentence();
+    writeClipboard(body.slice(r.start, r.end));
+    replaceRange(r, "");
+  }
+  function doDelete() {
+    replaceRange(selOrSentence(), "");
+  }
+  async function doPaste() {
+    let md = "";
+    let html: string | null = null;
+    try {
+      const clip = navigator.clipboard;
+      if (clip?.read) {
+        for (const item of await clip.read()) {
+          if (item.types.includes("text/html")) {
+            html = await (await item.getType("text/html")).text();
+            break;
+          }
+        }
+      }
+      if (!html && clip?.readText) md = await clip.readText();
+    } catch {
+      return; // clipboard blocked (no gesture / denied) — no-op
+    }
+    if (html && html.trim()) {
+      md = htmlToMarkdown(html);
+      setRawHtml(html);
+    }
+    if (!md) return;
+    replaceRange(currentSel(), md);
+  }
+  function doUndo() {
+    const h = undoHistory(hist);
+    if (h === hist) return;
+    pendingSelRef.current = { start: h.present.selStart, end: h.present.selEnd };
+    lastEditRef.current = { at: Date.now(), kind: "op" };
+    setHist(h);
+  }
+  function doRedo() {
+    const h = redoHistory(hist);
+    if (h === hist) return;
+    pendingSelRef.current = { start: h.present.selStart, end: h.present.selEnd };
+    lastEditRef.current = { at: Date.now(), kind: "op" };
+    setHist(h);
+  }
+  function navMarker(unit: "sentence" | "paragraph", dir: "next" | "prev") {
+    const b = unit === "sentence" ? sentenceBoundaries(body) : paragraphBoundaries(body);
+    setSelection(extendToBoundary(b, currentSel(), dir));
+  }
+  function navEdge(edge: "first" | "last") {
+    setSelection(extendToDocEdge(body.length, currentSel(), edge));
+  }
+
+  // Ctrl/⌘+Z undo · Ctrl/⌘+Shift+Z (or ⌘+Y) redo, for desktop keyboards.
+  function onBodyKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
+    if (!(e.metaKey || e.ctrlKey)) return;
+    const k = e.key.toLowerCase();
+    if (k === "z" && !e.shiftKey) {
+      e.preventDefault();
+      doUndo();
+    } else if ((k === "z" && e.shiftKey) || k === "y") {
+      e.preventDefault();
+      doRedo();
+    }
   }
 
   async function handleSave() {
@@ -176,10 +352,26 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     { key: "preview", label: "Preview" },
   ];
 
+  const editRow: DockButton[] = [
+    { key: "copy", label: "Copy", testid: "dock-copy", onAction: doCopy, icon: <Copy /> },
+    { key: "cut", label: "Cut", testid: "dock-cut", onAction: doCut, icon: <Cut /> },
+    { key: "delete", label: "Delete sentence", testid: "dock-delete", onAction: doDelete, icon: <Trash /> },
+    { key: "paste", label: "Paste", testid: "dock-paste", onAction: () => void doPaste(), icon: <Paste /> },
+    { key: "undo", label: "Undo", testid: "dock-undo", onAction: doUndo, icon: <Undo />, disabled: !canUndo(hist) },
+    { key: "redo", label: "Redo", testid: "dock-redo", onAction: doRedo, icon: <Redo />, disabled: !canRedo(hist) },
+  ];
+  const navRow: DockButton[] = [
+    { key: "next-sentence", label: "Next sentence", testid: "dock-next-sentence", glyph: "›", onAction: () => navMarker("sentence", "next") },
+    { key: "prev-sentence", label: "Previous sentence", testid: "dock-prev-sentence", glyph: "‹", onAction: () => navMarker("sentence", "prev") },
+    { key: "next-paragraph", label: "Next paragraph", testid: "dock-next-paragraph", glyph: "»", onAction: () => navMarker("paragraph", "next") },
+    { key: "prev-paragraph", label: "Previous paragraph", testid: "dock-prev-paragraph", glyph: "«", onAction: () => navMarker("paragraph", "prev") },
+    { key: "first", label: "First marker", testid: "dock-first", icon: <ToTop />, onAction: () => navEdge("first") },
+    { key: "last", label: "Last marker", testid: "dock-last", icon: <ToBottom />, onAction: () => navEdge("last") },
+  ];
+
   return (
     <>
-      {/* Action bar (Save/Cancel) at the top of the editor. The docked player is
-          reading-screen only, so nothing covers these. */}
+      {/* Action bar (Save/Cancel) at the top of the editor. */}
       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 12 }}>
         <button type="button" onClick={handleCancel} disabled={saving} data-testid="snippet-cancel" className="btn btn-ghost">
           Cancel
@@ -200,7 +392,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
         placeholder="Title"
         data-testid="snippet-title-input"
         className="field"
-        style={{ fontSize: 19, fontWeight: 600 }}
+        style={{ fontSize: 17, fontWeight: 600 }}
       />
 
       {sourceUrl && (
@@ -216,7 +408,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
             key={m.key}
             type="button"
             data-testid={`format-${m.key}`}
-            onClick={() => switchMode(m.key)}
+            onClick={() => setMode(m.key)}
             style={{
               borderRadius: 1,
               padding: "5px 12px",
@@ -232,32 +424,34 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       </div>
 
       {mode === "markdown" && (
-        // Highlight overlay: a Prism-coloured <pre> sits behind a transparent
-        // <textarea>. The textarea keeps all real editing behaviour (caret,
-        // selection, paste); the <pre> just paints the syntax colours.
-        <div className="relative">
-          {/* The Prism-coloured <pre> carries the surface background + the visible
-              text; the <textarea> on top is TRANSPARENT (bg + text) so the overlay
-              shows through — only its caret + selection are visible. (An opaque
-              textarea bg would hide the overlay = white-on-white.) */}
-          <pre
-            aria-hidden="true"
-            data-testid="snippet-md-highlight"
-            className="snippet-md-highlight pointer-events-none absolute inset-0 m-0 overflow-hidden whitespace-pre-wrap break-words px-3 py-2 font-mono text-sm leading-5"
-            style={{ borderRadius: 2, border: "1px solid var(--rule)", background: "var(--surface)", color: "var(--ink)" }}
-            dangerouslySetInnerHTML={{ __html: highlightMarkdown(body) }}
-          />
-          <textarea
-            ref={bodyRef}
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            onPaste={handlePaste}
-            spellCheck={false}
-            data-testid="snippet-body-input"
-            style={{ minHeight: "18rem", borderRadius: 2, border: "1px solid transparent", background: "transparent", caretColor: "var(--ink)", color: "transparent" }}
-            className="relative block w-full resize-none overflow-hidden whitespace-pre-wrap break-words px-3 py-2 font-mono text-sm leading-5 focus:outline-none"
-          />
-        </div>
+        // A single, plain monospace textarea is the source of truth: what you
+        // select is exactly what you see (no overlay to drift out of sync), and
+        // there's no per-keystroke re-highlight cost. Structure-editing affordances
+        // live in the bottom dock instead of inline colours.
+        <textarea
+          ref={bodyRef}
+          value={body}
+          onChange={onBodyChange}
+          onPaste={handlePaste}
+          onKeyDown={onBodyKeyDown}
+          onFocus={() => setEngaged(true)}
+          onBlur={() => setEngaged(false)}
+          spellCheck={false}
+          placeholder={BODY_PLACEHOLDER}
+          data-testid="snippet-body-input"
+          style={{
+            minHeight: "18rem",
+            borderRadius: 2,
+            border: "1px solid var(--rule)",
+            background: "var(--surface)",
+            color: "var(--ink)",
+            fontSize: 13,
+            lineHeight: 1.5,
+            // Leave room so the docked toolbar never covers the last lines.
+            paddingBottom: engaged ? 120 : undefined,
+          }}
+          className="block w-full resize-none overflow-hidden whitespace-pre-wrap break-words px-3 py-2 font-mono focus:outline-none"
+        />
       )}
 
       {mode === "preview" && (
@@ -267,6 +461,10 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
           style={{ minHeight: "18rem", borderRadius: 2, border: "1px solid var(--rule)", background: "var(--surface)", padding: 14 }}
           dangerouslySetInnerHTML={{ __html: renderMarkdownClient(body) }}
         />
+      )}
+
+      {mode === "markdown" && engaged && (
+        <EditorDock editRow={editRow} navRow={navRow} style={{ bottom: kbOffset }} />
       )}
     </>
   );
