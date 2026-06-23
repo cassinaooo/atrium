@@ -49,6 +49,9 @@ export interface EngineCallbacks {
   // clears it. Carries the gap mapping (clipStarts/k/baseIndex…) to pinpoint the
   // desync. Fired once per episode.
   onClipTimeStuck?(detail: { info: string }): void;
+  // TEMP ~2s heartbeat while playing (incl. during a stuck seek) so a frozen-scrubber
+  // window is visible continuously in the logs.
+  onHeartbeat?(): void;
   // The element's play() promise REJECTED — usually an AbortError when a pause/seek
   // interrupted an in-flight play (the suspected rapid-scrub freeze). Diagnostic only;
   // the element may stay paused while the app still intends to play.
@@ -259,6 +262,7 @@ class Engine implements AudioEngine {
   private tuStallReported = false; // once-per-episode guard for audio.timeupdate_stall
   private lastPollClip = -1; // currentClipTime() at the previous poll
   private clipStuckReported = false; // once-per-episode guard for audio.clip_time_stuck
+  private pollCount = 0; // poll ticks, for the ~2s heartbeat
 
   // The real `timeupdate` event: stamp it (so the poll can detect a stall) then report.
   private onTimeupdate = () => {
@@ -272,8 +276,14 @@ class Engine implements AudioEngine {
   // already report via their own events, and we don't want to fight a seek.
   private pollTime = () => {
     const el = this.el;
-    if (!el || el.paused || el.ended || el.seeking) {
+    if (!el || el.ended) return;
+    // TEMP heartbeat: every ~2s while NOT paused — fires EVEN during a stuck `seeking`
+    // (the stall detections below skip seeking), so a freeze is visible continuously.
+    if (!el.paused && ++this.pollCount % 8 === 0) this.cb?.onHeartbeat?.();
+    if (el.paused || el.seeking) {
       this.tuStallReported = false;
+      this.lastPollClip = -1;
+      this.lastPollT = -1;
       return;
     }
     const now = typeof performance !== "undefined" ? performance.now() : 0;

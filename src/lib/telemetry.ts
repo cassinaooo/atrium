@@ -118,6 +118,11 @@ export type TelemetryEvent =
   // freeze while audio plays; only a reload clears it). Carries the gap mapping
   // (clipStarts/k/baseIndex) in `info` to locate the desync.
   | "audio.clip_time_stuck"
+  // TEMP diagnostic heartbeat (~2s while playing): el.currentTime + currentClipTime +
+  // element state, so a frozen-scrubber window is visible continuously in the logs
+  // (the event-driven audio.* don't fire while nothing is touched). Remove once the
+  // scrubber-freeze is fixed.
+  | "audio.heartbeat"
   // A recovery attempt for a SUSTAINED wedge: re-assert play (intent_paused) or
   // rebuild the MediaSource + reseek (stalled_playing — a fresh SourceBuffer is the
   // only lever that clears a frozen-clock element; seeks/toggles reuse the wedged
