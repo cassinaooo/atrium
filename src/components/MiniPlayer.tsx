@@ -7,6 +7,7 @@ import { currentPosition, formatPlayerStatus } from "@/lib/player-status";
 import { snapIndexBiased, nearestSnapBiased, classifyScrubGesture } from "@/lib/sentence-seek";
 import { passageOwnsTrack } from "@/lib/snippet-audio";
 import { trackEvent } from "@/lib/telemetry";
+import { haptic } from "@/lib/haptics";
 import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { Play, Pause, Prev, Next } from "./atrium-icons";
 
@@ -231,6 +232,9 @@ export default function MiniPlayer() {
 
   const scrubStart = () => {
     if (!snaps.length) return;
+    // Subtle haptic on CONTACT (pointer-down) — fires for both a bar tap and a hold,
+    // so we don't have to tell them apart.
+    haptic("tap");
     // Pause + fade the currently-playing audio while you hold the seeker, and tell
     // the reading view we're SEEKING (it fast-follows the previewed sentence).
     wasPlayingRef.current = state.isPlaying;
@@ -263,6 +267,8 @@ export default function MiniPlayer() {
     dragCountRef.current += 1;
     maxMovedPctRef.current = Math.max(maxMovedPctRef.current, Math.abs(pMoved - downPctRef.current));
     if (i != null) {
+      // Crossing into a new marker = a "bump" — each sentence stop feels detented.
+      if (i !== lastScrubIdx.current) haptic("snap");
       lastScrubIdx.current = i;
       dragSamplesRef.current.push({ pct: pMoved, bar: barOf(pMoved), s: i }); // batched (flushDrag)
     }

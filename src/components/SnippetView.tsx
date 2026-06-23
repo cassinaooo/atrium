@@ -13,6 +13,7 @@ import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
 import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent, captureError, breadcrumb } from "@/lib/telemetry";
+import { haptic } from "@/lib/haptics";
 import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { useAlignment } from "@/hooks/useAlignment";
@@ -617,6 +618,9 @@ export default function SnippetView({
       // can offer Continue. Only while audio is playing (a paused override pin
       // isn't "played"); recordMark is a no-op until it advances.
       if (isPlayingRef.current) recordMark(h.segment, h.index);
+      // Subtle haptic on a real SENTENCE SWITCH while playing — only the time
+      // estimate (not a tap/drag override, which already buzzed on contact/snap).
+      if (h.source === "estimate" && isPlayingRef.current) haptic("sentence");
     },
     [segments, state.duration, recordMark]
   );
@@ -779,6 +783,9 @@ export default function SnippetView({
     opts: { via: "tap" | "scrub"; resume?: boolean; text?: string; hit?: boolean }
   ): void {
     const { via, resume = false, text, hit = true } = opts;
+    // Subtle haptic on a tap-to-seek of a sentence (the bar already buzzed on its
+    // pointer-down; a scrub release shouldn't double-buzz).
+    if (via === "tap") haptic("tap");
     // Record the latest requested target synchronously so the stale-hold guard can
     // tell a previous tap's lingering postSeekHold from this one (prevents the
     // highlight flashing the prior tapped sentence on a rapid/backward re-tap).
