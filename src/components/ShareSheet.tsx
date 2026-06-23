@@ -162,7 +162,7 @@ export default function ShareSheet({
 
   return (
     <>
-      <div className="scrim" data-testid="share-sheet" onClick={onClose} />
+      <div className="scrim" data-testid="share-sheet" data-haptic="hard" onClick={onClose} />
       <div className="sheet" role="dialog" aria-label="Share" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-grip" />
 
