@@ -253,9 +253,12 @@ export default function MiniPlayer() {
   const scrubStart = () => {
     if (!snaps.length) return;
     gestureActiveRef.current = true; // a real gesture began (pointer is down)
-    // Subtle haptic on CONTACT (pointer-down) — fires for both a bar tap and a hold,
-    // so we don't have to tell them apart.
-    haptic("tap");
+    // Haptic on CONTACT (pointer-down) — grabbing the scrubber begins a seek (a
+    // state change), so it's `hard`, like every other state-changing pointer-down.
+    // Fires for both a bar tap and a hold, so we don't have to tell them apart.
+    // (The scrubber is an <input type=range>, excluded from the global listener, so
+    // this is the only buzz on grab — no double-up.)
+    haptic("hard");
     // Pause + fade the currently-playing audio while you hold the seeker, and tell
     // the reading view we're SEEKING (it fast-follows the previewed sentence).
     wasPlayingRef.current = state.isPlaying;
@@ -292,9 +295,9 @@ export default function MiniPlayer() {
     maxMovedPctRef.current = Math.max(maxMovedPctRef.current, Math.abs(pMoved - downPctRef.current));
     if (i != null) {
       // Crossing into a new marker = a "bump" — each sentence stop feels detented.
-      // SKIP the very first move (dragCountRef === 1): a bar click-to-jump's single
-      // onChange already buzzed `tap` on pointer-down, so don't double up.
-      if (i !== lastScrubIdx.current && dragCountRef.current > 1) haptic("snap");
+      // The subtlest level. SKIP the very first move (dragCountRef === 1): a bar
+      // click-to-jump's single onChange already buzzed `hard` on pointer-down.
+      if (i !== lastScrubIdx.current && dragCountRef.current > 1) haptic("soft");
       lastScrubIdx.current = i;
       dragSamplesRef.current.push({ pct: pMoved, bar: barOf(pMoved), s: i }); // batched (flushDrag)
     }
