@@ -18,11 +18,6 @@ function fmt(s: number): string {
   return `${m}:${sec.toString().padStart(2, "0")}`;
 }
 
-// Cap how far the seeker extrapolates past the last ~4Hz time sample (s). A `waiting`
-// stall freezes the audio while isPlaying stays true; without this the knob would run
-// ahead at 1x and snap back. Mirrors useSpokenScroll's MAX_EXTRAPOLATION_S.
-const MAX_EXTRAP_S = 1;
-
 // Reading-screen only: the docked player shows on `/snippets/<id>` (the reading
 // view) — never on `/snippets/new` / `…/edit` or any tab — so it can't cover the
 // Collection FAB. Returns the passage id when on a reading route, else null.
@@ -37,7 +32,7 @@ function readingPassageId(pathname: string): string | null {
 // bronze seeker). Mounted by PlayerProvider; renders nothing until a queue is
 // active AND we're on the reading screen.
 export default function MiniPlayer() {
-  const { state, toggle, play, pause, fade, next, prev, canNext, canPrev, seekUi, setSeekUi, scrubCommit } = usePlayer();
+  const { state, toggle, play, pause, fade, next, prev, canNext, canPrev, seekUi, setSeekUi, scrubCommit, clipTime } = usePlayer();
   const [drag, setDrag] = useState<number | null>(null);
   const pathname = usePathname();
 
@@ -45,16 +40,20 @@ export default function MiniPlayer() {
   // only on `timeupdate` (~4Hz) — and we must use that, not the raw <audio>
   // element, because the gapless engine plays the whole queue from one
   // MediaSource (the element's currentTime/duration is the global timeline, often
-  // Infinity). So a rAF loop EXTRAPOLATES between the 4Hz samples with wall-clock
-  // (same trick as useSpokenScroll) and moves the fill/knob imperatively at 60fps.
+  // Infinity). So a rAF loop reads the engine's real per-clip time each frame
+  // (clipTime) and moves the fill/knob imperatively at 60fps.
   const fillRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
   const scrubRef = useRef<HTMLDivElement>(null);
   const [scrubW, setScrubW] = useState(0); // measured bar-track width, to grid-align markers
   const lastScrubIdx = useRef<number>(-1); // last sentence logged during a drag (dedupe)
-  const sampleRef = useRef({ time: 0, at: 0 });
   const durRef = useRef(0);
-  const playingRef = useRef(false);
+  // The engine's real per-clip time, mirrored so the once-mounted rAF reads the
+  // latest closure without re-subscribing (clipTime is recreated each render).
+  const clipTimeRef = useRef(clipTime);
+  useEffect(() => {
+    clipTimeRef.current = clipTime;
+  });
   // Batched drag instrumentation: buffer every %-change while dragging and flush
   // ONE summary log every ~200ms (so we can replay the gesture without flooding).
   const dragSamplesRef = useRef<Array<{ pct: number; bar: number; s: number }>>([]);
@@ -76,10 +75,8 @@ export default function MiniPlayer() {
   // or a short safety timeout; only masks the hand-off, nothing more.
   const releaseHoldRef = useRef<{ target: number; at: number } | null>(null);
   useEffect(() => {
-    sampleRef.current = { time: state.currentTime, at: typeof performance !== "undefined" ? performance.now() : 0 };
     durRef.current = state.duration;
-    playingRef.current = state.isPlaying;
-  }, [state.currentTime, state.duration, state.isPlaying]);
+  }, [state.duration]);
 
   const track = state.tracks[state.currentIndex];
   // Scope the docked player to the passage on screen: show it only when the active
@@ -93,32 +90,30 @@ export default function MiniPlayer() {
     let raf = 0;
     const tick = () => {
       const dur = durRef.current;
-      const s = sampleRef.current;
-      // Audio position, extrapolated between the ~4Hz samples for smoothness, CAPPED
-      // (MAX_EXTRAP_S) so a `waiting` stall (audio frozen while isPlaying stays true)
-      // can't slide the knob ahead of the real position then snap back.
-      const audioLive = playingRef.current
-        ? Math.min(dur || 0, s.time + Math.min((performance.now() - s.at) / 1000, MAX_EXTRAP_S))
-        : Math.max(0, Math.min(dur || 0, s.time));
-      // While HOLDING the bar, the knob + fill PREVIEW where a release will land — the
-      // SNAPPED seek target (dragRef, already snapped to a marker, so it moves in
-      // discrete chapter-steps). Otherwise they're a pure echo of the audio. (The knob
-      // never controls anything; the bar's pointer is the control.)
+      // The knob + fill are the ACTUAL audio position, read straight from the engine
+      // each frame (engine.currentClipTime → el.currentTime mapped per clip). No
+      // sampling/extrapolation/caps — it's the real thing at 60fps, so it can never
+      // disagree with what's playing or stall behind a flaky `timeupdate`.
+      const real = Math.max(0, Math.min(dur || 0, clipTimeRef.current()));
+      // While HOLDING the bar, the knob + fill instead PREVIEW where a release will
+      // land — the SNAPPED seek target (dragRef, already snapped to a marker, so it
+      // steps in discrete chapter-stops). The knob never controls anything; the bar's
+      // pointer is the control.
       let t: number;
       if (dragRef.current != null) {
         t = Math.max(0, Math.min(dur || 0, dragRef.current));
       } else if (releaseHoldRef.current != null) {
         // Just released: pin the target until the audio playhead reaches it (no backward
-        // flicker), then hand off to the live echo. Safety timeout so it can't stick.
+        // flicker), then hand off to the live position. Safety timeout so it can't stick.
         const { target, at } = releaseHoldRef.current;
-        if (Math.abs(audioLive - target) < 0.4 || performance.now() - at > 2000) {
+        if (Math.abs(real - target) < 0.4 || performance.now() - at > 2000) {
           releaseHoldRef.current = null;
-          t = audioLive;
+          t = real;
         } else {
           t = Math.max(0, Math.min(dur || 0, target));
         }
       } else {
-        t = audioLive;
+        t = real;
       }
       const p = dur > 0 ? (t / dur) * 100 : 0;
       if (fillRef.current) fillRef.current.style.width = `${p}%`;
