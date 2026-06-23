@@ -33,6 +33,20 @@ export interface EngineCallbacks {
   onEnded(): void;
   onPlaying(): void;
   onPaused(): void;
+  // The element entered `waiting`/`stalled` — playback underran the buffer (a seek
+  // into not-yet-buffered audio, or a cold stream falling behind). Distinct from
+  // onPaused (a deliberate stop). Surfaced so the "frozen scrubber" path is
+  // queryable; non-fatal, recovers when data arrives.
+  onStall?(): void;
+  // The element is PLAYING and currentTime is advancing, but the `timeupdate` event
+  // has stopped firing (>1s) — so the UI clock/knob/highlight (fed only by onTime via
+  // timeupdate) would freeze while audio plays on. Diagnostic; the 4Hz poll keeps the
+  // UI live regardless. Fired once per stall episode.
+  onTimeupdateStall?(): void;
+  // The element's play() promise REJECTED — usually an AbortError when a pause/seek
+  // interrupted an in-flight play (the suspected rapid-scrub freeze). Diagnostic only;
+  // the element may stay paused while the app still intends to play.
+  onPlayError?(err: unknown): void;
   onError(err: unknown): void;
   // Gapless only: the playhead crossed into queue clip `index`. Lets the provider
   // sync currentIndex (highlight + MiniPlayer title) without a reload.
@@ -195,6 +209,12 @@ class Engine implements AudioEngine {
   private fetchAbort: AbortController | null = null;
   private prefetchAbort: AbortController | null = null;
   private gap: GaplessState | null = null;
+  // A 4Hz fallback timer that reports time independent of the `timeupdate` event.
+  // After some seeks the MSE element keeps PLAYING (currentTime advances) but stops
+  // firing `timeupdate` — so the UI clock/knob/highlight (which read state.currentTime,
+  // fed only by onTime) freeze while the audio plays on. Polling el.currentTime keeps
+  // the UI live regardless. Runs only while playing.
+  private timePollId: ReturnType<typeof setInterval> | null = null;
 
   constructor(gapless: boolean) {
     this.gapless = gapless;
@@ -203,7 +223,12 @@ class Engine implements AudioEngine {
   attach(el: HTMLAudioElement, cb: EngineCallbacks): void {
     this.el = el;
     this.cb = cb;
-    el.addEventListener("timeupdate", this.onTime);
+    // Fallback time poll (see field comment): keep reporting while playing even if
+    // `timeupdate` stalls after a seek. 250ms ≈ the native ~4Hz timeupdate cadence.
+    if (typeof setInterval === "function") this.timePollId = setInterval(this.pollTime, 250);
+    // `timeupdate` goes through a wrapper that timestamps it, so the poll can tell a
+    // genuine event-driven report from the fallback (and flag a `timeupdate` stall).
+    el.addEventListener("timeupdate", this.onTimeupdate);
     el.addEventListener("durationchange", this.onTime);
     // A seek into not-yet-buffered audio STALLS, and `timeupdate` doesn't fire
     // while stalled — so without these the scrubber/highlight froze at the OLD
@@ -212,12 +237,54 @@ class Engine implements AudioEngine {
     el.addEventListener("seeking", this.onTime);
     el.addEventListener("seeked", this.onTime);
     el.addEventListener("waiting", this.onTime);
+    // Separately surface the underrun itself (onTime reports position; onStall
+    // reports that playback couldn't continue) so a frozen scrubber is queryable.
+    el.addEventListener("waiting", this.onStall);
+    el.addEventListener("stalled", this.onStall);
     el.addEventListener("progress", this.onProgress);
     el.addEventListener("ended", this.onEnded);
     el.addEventListener("playing", this.onPlaying);
     el.addEventListener("pause", this.onPaused);
     el.addEventListener("error", this.onErr);
   }
+
+  private lastTimeupdateAt = 0; // perf.now() of the last real `timeupdate` event
+  private lastPollT = -1; // el.currentTime at the previous poll
+  private tuStallReported = false; // once-per-episode guard for audio.timeupdate_stall
+
+  // The real `timeupdate` event: stamp it (so the poll can detect a stall) then report.
+  private onTimeupdate = () => {
+    this.lastTimeupdateAt = typeof performance !== "undefined" ? performance.now() : 0;
+    this.onTime();
+  };
+
+  // 4Hz fallback: re-report time while the element is PLAYING, so a post-seek
+  // `timeupdate` stall (element keeps playing but stops firing the event) can't
+  // freeze the UI clock/knob/highlight. No-op when paused/ended/seeking — those
+  // already report via their own events, and we don't want to fight a seek.
+  private pollTime = () => {
+    const el = this.el;
+    if (!el || el.paused || el.ended || el.seeking) {
+      this.tuStallReported = false;
+      this.lastPollT = -1;
+      return;
+    }
+    const now = typeof performance !== "undefined" ? performance.now() : 0;
+    const advancing = this.lastPollT >= 0 && el.currentTime > this.lastPollT + 0.05;
+    // Playing + advancing, but no real `timeupdate` for >1s → the event has stalled;
+    // this poll is what keeps the UI live. Report once per episode (reset when
+    // timeupdate resumes) so the stall stays observable.
+    if (advancing && now - this.lastTimeupdateAt > 1000) {
+      if (!this.tuStallReported) {
+        this.tuStallReported = true;
+        this.cb?.onTimeupdateStall?.();
+      }
+    } else if (now - this.lastTimeupdateAt < 1000) {
+      this.tuStallReported = false;
+    }
+    this.lastPollT = el.currentTime;
+    this.onTime();
+  };
 
   private onTime = () => {
     if (!this.el) return;
@@ -268,6 +335,7 @@ class Engine implements AudioEngine {
   private onEnded = () => this.cb?.onEnded();
   private onPlaying = () => this.cb?.onPlaying();
   private onPaused = () => this.cb?.onPaused();
+  private onStall = () => this.cb?.onStall?.();
   private onErr = () => {
     if (!this.el?.error) return;
     // A fatal media error: stop feeding the element. Further appendBuffer() calls
@@ -630,8 +698,10 @@ class Engine implements AudioEngine {
   }
 
   play(): void {
-    this.el?.play().catch(() => {
-      /* autoplay can reject (gesture/interrupt); the UI reflects real state via events */
+    this.el?.play().catch((e) => {
+      // autoplay can reject (gesture/interrupt). Surface the reason for the freeze
+      // investigation; the UI still reflects real state via the element's events.
+      this.cb?.onPlayError?.(e);
     });
   }
 
@@ -746,14 +816,18 @@ class Engine implements AudioEngine {
   destroy(): void {
     this.prefetchAbort?.abort();
     this.cancelFade();
+    if (this.timePollId != null) clearInterval(this.timePollId);
+    this.timePollId = null;
     this.teardownSource();
     const el = this.el;
     if (el) {
-      el.removeEventListener("timeupdate", this.onTime);
+      el.removeEventListener("timeupdate", this.onTimeupdate);
       el.removeEventListener("durationchange", this.onTime);
       el.removeEventListener("seeking", this.onTime);
       el.removeEventListener("seeked", this.onTime);
       el.removeEventListener("waiting", this.onTime);
+      el.removeEventListener("waiting", this.onStall);
+      el.removeEventListener("stalled", this.onStall);
       el.removeEventListener("progress", this.onProgress);
       el.removeEventListener("ended", this.onEnded);
       el.removeEventListener("playing", this.onPlaying);
