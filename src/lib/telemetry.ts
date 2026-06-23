@@ -109,6 +109,11 @@ export type TelemetryEvent =
   // recovery is written.
   | "audio.play_blocked"
   | "audio.wedge"
+  // The element kept PLAYING (currentTime advancing) but `timeupdate` stopped firing
+  // for >1s after a seek — so the UI clock/knob/fill/highlight (all fed by
+  // state.currentTime ← onTime ← timeupdate) would freeze while audio plays on. The
+  // 4Hz fallback poll keeps the UI live; this records that the stall happened.
+  | "audio.timeupdate_stall"
   // A recovery attempt for a SUSTAINED wedge: re-assert play (intent_paused) or
   // rebuild the MediaSource + reseek (stalled_playing — a fresh SourceBuffer is the
   // only lever that clears a frozen-clock element; seeks/toggles reuse the wedged

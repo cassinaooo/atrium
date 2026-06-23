@@ -211,6 +211,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         // attrs, never booleans (a bool field comes back null). See reference-sentry-logs.
         trackEvent("audio.stall", { ...audioCtx(), ...elState(), durationFinal: durationFinal ? "final" : "growing", buffered: Math.round(buffered) });
       },
+      // The element kept playing but `timeupdate` stopped firing (>1s) — the UI clock/
+      // knob/highlight would freeze without the engine's fallback poll. Record it.
+      onTimeupdateStall: () => {
+        trackEvent("audio.timeupdate_stall", { ...audioCtx(), ...elState() });
+      },
       // The element's play() promise rejected (e.g. a pause interrupted an in-flight
       // play — the suspected rapid-scrub freeze). Log the reason + element state.
       onPlayError: (err) => {
