@@ -64,6 +64,11 @@ export default function MiniPlayer() {
   const downPctRef = useRef(0); // bar % at pointer-down
   const dragCountRef = useRef(0); // onDrag updates this gesture
   const maxMovedPctRef = useRef(0); // greatest |Δ%| reached from the down point
+  // The current SNAPPED drag target (s) while holding the bar, mirrored for the rAF.
+  const dragRef = useRef<number | null>(null);
+  useEffect(() => {
+    dragRef.current = drag;
+  }, [drag]);
   useEffect(() => {
     sampleRef.current = { time: state.currentTime, at: typeof performance !== "undefined" ? performance.now() : 0 };
     durRef.current = state.duration;
@@ -83,16 +88,18 @@ export default function MiniPlayer() {
     const tick = () => {
       const dur = durRef.current;
       const s = sampleRef.current;
-      // The knob + fill are a VISUAL ECHO of where the AUDIO is — nothing more. They
-      // never control anything (the bar's pointer down/move/release is the control)
-      // and never diverge from playback: no drag-follow, no post-seek hold, no
-      // snap-back. Extrapolate per-clip time between the ~4Hz samples for smoothness,
-      // CAPPED (MAX_EXTRAP_S) so a `waiting` stall (audio frozen while isPlaying stays
-      // true) can't slide the knob ahead of the real position. While the user holds
-      // the bar the knob is hidden (not rendered), so this just keeps the fill honest.
-      const t = playingRef.current
+      // Audio position, extrapolated between the ~4Hz samples for smoothness, CAPPED
+      // (MAX_EXTRAP_S) so a `waiting` stall (audio frozen while isPlaying stays true)
+      // can't slide the knob ahead of the real position then snap back.
+      const audioLive = playingRef.current
         ? Math.min(dur || 0, s.time + Math.min((performance.now() - s.at) / 1000, MAX_EXTRAP_S))
         : Math.max(0, Math.min(dur || 0, s.time));
+      // While HOLDING the bar, the knob + fill PREVIEW where a release will land — the
+      // SNAPPED seek target (dragRef, already snapped to a marker, so it moves in
+      // discrete chapter-steps). Otherwise they're a pure echo of the audio. (The knob
+      // never controls anything; the bar's pointer is the control. No post-seek hold /
+      // snap-back — on release the audio seeks to the target and the echo follows it.)
+      const t = dragRef.current != null ? Math.max(0, Math.min(dur || 0, dragRef.current)) : audioLive;
       const p = dur > 0 ? (t / dur) * 100 : 0;
       if (fillRef.current) fillRef.current.style.width = `${p}%`;
       if (knobRef.current) knobRef.current.style.left = `${p}%`;
@@ -124,14 +131,12 @@ export default function MiniPlayer() {
 
   const pos = currentPosition(state.tracks, state.currentIndex);
   const hasDuration = Number.isFinite(state.duration) && state.duration > 0;
+  // `sliderPos` is the SNAPPED drag target while holding, else the audio position —
+  // which is exactly what the rAF draws (dragRef ?? audioLive), so the React first-paint
+  // value matches the imperative one (no flicker). Feeds the fill/knob + the time readout
+  // + the invisible <input> control.
   const sliderPos = drag ?? state.currentTime;
-  // The fill/knob ECHO the audio position (state.currentTime), NOT the drag — the rAF
-  // above keeps them live; this is just the first-paint value. (sliderPos is only for
-  // the invisible <input> control + the time readout.)
-  const audioPct = hasDuration ? Math.min(100, Math.max(0, (state.currentTime / state.duration) * 100)) : 0;
-  // The user is holding the bar (dragging, or seeking flagged): hide the knob — the
-  // control is the bar + the highlighted sentence preview, not a draggable knob.
-  const holding = drag != null || seekUi.seeking;
+  const pct = hasDuration ? Math.min(100, Math.max(0, (sliderPos / state.duration) * 100)) : 0;
   // The seeker moves in SENTENCE chunks ("chapter stops"): snap the raw drag to
   // the current clip's sentence-start times the reading view published, and tell
   // the reading view which sentence is under the scrubber so it can light it up.
@@ -349,7 +354,7 @@ export default function MiniPlayer() {
         {/* fill/knob positions are driven imperatively by the rAF loop above
             (read live audio time @60fps); rendered only when we have a real
             position to show. */}
-        {!loading && <div ref={fillRef} className="scrub-fill" style={{ width: `${audioPct}%` }} />}
+        {!loading && <div ref={fillRef} className="scrub-fill" style={{ width: `${pct}%` }} />}
         {/* Sentence-start markers — only when the clip actually has MULTIPLE
             sentence chunks. A single-chunk paragraph (one sentence, or short
             sentences merged to one by the chunk floor) has no internal boundaries,
@@ -364,9 +369,9 @@ export default function MiniPlayer() {
             const left = scrubW > 0 ? `${Math.round((frac * scrubW) / 8) * 8}px` : `${frac * 100}%`;
             return <div key={i} className="scrub-marker" style={{ left }} />;
           })}
-        {/* Knob = audio-position echo; HIDDEN while holding the bar (the highlighted
-            sentence is the seek preview). rAF keeps `left` live; audioPct is first paint. */}
-        {!loading && !holding && <div ref={knobRef} className="scrub-knob" style={{ left: `${audioPct}%` }} />}
+        {/* Knob: previews the snapped seek target while holding (where a release lands),
+            echoes the audio otherwise. rAF keeps `left` live; pct is the first paint. */}
+        {!loading && <div ref={knobRef} className="scrub-knob" style={{ left: `${pct}%` }} />}
         <input
           type="range"
           data-testid="mini-seek"
