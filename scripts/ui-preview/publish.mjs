@@ -6,7 +6,7 @@
 // WHY a snapshot (not a real deploy): this Next.js app is SSR/route-handler-heavy and
 // CANNOT be statically exported (`output: 'export'` fails on the 25 API routes +
 // force-dynamic auth guard). A GCS bucket serves static bytes only. So we produce a
-// high-fidelity SNAPSHOT: build with a GCS-sub-path basePath, render each route against
+// high-fidelity SNAPSHOT: build with a fully-qualified GCS assetPrefix, render each route against
 // a local seeded stack (DISABLE_AUTH → test-user), capture the SSR HTML, mirror the
 // build assets, and inline captured API GET responses behind a fetch-shim so the static
 // pages still render real content. Live backend actions don't work (no server) — they
@@ -39,8 +39,8 @@ const SENTRY_ENVIRONMENT = "ui_preview";
 const DEMO_SNIPPET_ID = "11111111-1111-4111-8111-111111111111";
 
 // Root-pathname API GETs to capture for the fetch-shim. The app fetches these
-// CLIENT-SIDE (root-relative, NOT basePath-prefixed), so we record them and key them by
-// the exact root path the browser will request on the static host.
+// CLIENT-SIDE at root-relative paths (assetPrefix rewrites only static assets, not
+// fetch), so we record them and key them by the exact root path the browser requests.
 const API_FIXTURES = [
   "/api/items",
   "/api/items?status=archived",
@@ -201,7 +201,7 @@ async function main() {
   log("Seeding demo content for test-user…");
   seedDemoData();
 
-  // 3. Start the production server under basePath. ─────────────────────────────────────
+  // 3. Start the production server (routes at root; assetPrefix only rewrites assets). ──
   // Free the port first — `npm run start`'s SIGTERM doesn't always reach the next-server
   // worker, so a stale one from a prior run can squat the port (EADDRINUSE).
   try {
