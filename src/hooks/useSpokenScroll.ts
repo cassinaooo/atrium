@@ -215,7 +215,7 @@ export function useSpokenScroll({
         const elNow = sentenceEl(body, aseg, index);
         const scrollTarget = elNow ? Math.max(0, scroller.topOf(elNow) - anchorOffset(scroller)) : undefined;
         const mode: "seek" | "follow" | "idle" =
-          seekingNow ? "seek" : now() - userAt < USER_IDLE_MS ? "idle" : "follow";
+          seekingNow ? "seek" : !ov && now() - userAt < USER_IDLE_MS ? "idle" : "follow";
         onHighlight?.({ segment: aseg, index, source, scrollTarget, scrollFrom: scroller.get(), mode });
       }
 
@@ -249,7 +249,12 @@ export function useSpokenScroll({
 
       // User in control — leave the scroll completely alone, and keep `eased`
       // synced to where they are so the next nudge starts from there (no jump).
-      if (now() - userAt < USER_IDLE_MS) {
+      // EXCEPTION: an `ov` override means a TAP/SEEK navigated the highlight to this
+      // sentence — that's a jump-to intent, not a content scroll, so bring it into
+      // view (a quick tap's own pointerdown sets userAt, which would otherwise suppress
+      // the very nudge that should reveal the tapped sentence "from afar"). The nudge is
+      // still one-shot (nudgedKey), so it won't fight a manual scroll afterwards.
+      if (!ov && now() - userAt < USER_IDLE_MS) {
         eased = scroller.get();
         nudgingKey = null;
         lastFrame = t;

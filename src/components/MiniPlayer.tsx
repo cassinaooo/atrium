@@ -17,6 +17,11 @@ function fmt(s: number): string {
   return `${m}:${sec.toString().padStart(2, "0")}`;
 }
 
+// Cap how far the seeker extrapolates past the last ~4Hz time sample (s). A `waiting`
+// stall freezes the audio while isPlaying stays true; without this the knob would run
+// ahead at 1x and snap back. Mirrors useSpokenScroll's MAX_EXTRAPOLATION_S.
+const MAX_EXTRAP_S = 1;
+
 // Reading-screen only: the docked player shows on `/snippets/<id>` (the reading
 // view) — never on `/snippets/new` / `…/edit` or any tab — so it can't cover the
 // Collection FAB. Returns the passage id when on a reading route, else null.
@@ -86,7 +91,15 @@ export default function MiniPlayer() {
     const tick = () => {
       const dur = durRef.current;
       const s = sampleRef.current;
-      const live = playingRef.current ? s.time + (performance.now() - s.at) / 1000 : s.time;
+      // Extrapolate per-clip time between the ~4Hz samples, but CAP how far past the
+      // last sample we run (MAX_EXTRAP_S). The audio reports `waiting` after almost
+      // every seek (readyState=4 yet stalled) while isPlaying stays true, so an
+      // uncapped 1x extrapolation would slide the knob AHEAD of the frozen audio and
+      // then snap back when the next real sample lands. Capping holds the knob near the
+      // true position during a stall instead of overrunning it.
+      const live = playingRef.current
+        ? s.time + Math.min((performance.now() - s.at) / 1000, MAX_EXTRAP_S)
+        : s.time;
       let t: number;
       if (dragRef.current != null) {
         t = dragRef.current; // finger down — follow the drag
