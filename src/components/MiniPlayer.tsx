@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { usePlayer } from "@/context/PlayerProvider";
 import { currentPosition, formatPlayerStatus } from "@/lib/player-status";
-import { snapIndexBiased, nearestSnapBiased } from "@/lib/sentence-seek";
+import { snapIndexBiased, nearestSnapBiased, classifyScrubGesture } from "@/lib/sentence-seek";
 import { passageOwnsTrack } from "@/lib/snippet-audio";
 import { trackEvent } from "@/lib/telemetry";
+import { haptic } from "@/lib/haptics";
 import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { Play, Pause, Prev, Next } from "./atrium-icons";
 
@@ -31,7 +32,7 @@ function readingPassageId(pathname: string): string | null {
 // bronze seeker). Mounted by PlayerProvider; renders nothing until a queue is
 // active AND we're on the reading screen.
 export default function MiniPlayer() {
-  const { state, toggle, play, pause, fade, next, prev, canNext, canPrev, seekUi, setSeekUi, scrubCommit } = usePlayer();
+  const { state, toggle, play, pause, fade, next, prev, canNext, canPrev, seekUi, setSeekUi, scrubCommit, clipTime } = usePlayer();
   const [drag, setDrag] = useState<number | null>(null);
   const pathname = usePathname();
 
@@ -39,34 +40,49 @@ export default function MiniPlayer() {
   // only on `timeupdate` (~4Hz) — and we must use that, not the raw <audio>
   // element, because the gapless engine plays the whole queue from one
   // MediaSource (the element's currentTime/duration is the global timeline, often
-  // Infinity). So a rAF loop EXTRAPOLATES between the 4Hz samples with wall-clock
-  // (same trick as useSpokenScroll) and moves the fill/knob imperatively at 60fps.
+  // Infinity). So a rAF loop reads the engine's real per-clip time each frame
+  // (clipTime) and moves the fill/knob imperatively at 60fps.
   const fillRef = useRef<HTMLDivElement>(null);
   const knobRef = useRef<HTMLDivElement>(null);
   const scrubRef = useRef<HTMLDivElement>(null);
   const [scrubW, setScrubW] = useState(0); // measured bar-track width, to grid-align markers
-  const dragRef = useRef<number | null>(null);
   const lastScrubIdx = useRef<number>(-1); // last sentence logged during a drag (dedupe)
-  const sampleRef = useRef({ time: 0, at: 0 });
   const durRef = useRef(0);
-  const playingRef = useRef(false);
-  // After release, HOLD the knob at the seeked target until the live playhead
-  // catches up — else the rAF loop draws it at the stale pre-seek currentTime for a
-  // tick and it visibly snaps back (the user's "flicks then snaps back" report).
-  const commitHoldRef = useRef<{ target: number; at: number } | null>(null);
+  // The engine's real per-clip time, mirrored so the once-mounted rAF reads the
+  // latest closure without re-subscribing (clipTime is recreated each render).
+  const clipTimeRef = useRef(clipTime);
+  useEffect(() => {
+    clipTimeRef.current = clipTime;
+  });
   // Batched drag instrumentation: buffer every %-change while dragging and flush
   // ONE summary log every ~200ms (so we can replay the gesture without flooding).
   const dragSamplesRef = useRef<Array<{ pct: number; bar: number; s: number }>>([]);
   const flushTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const wasPlayingRef = useRef(false); // play state when the drag began (restore on a no-move release)
+  // Gesture kinematics for the tap-vs-drag classifier — these survive the 200ms
+  // flush (dragSamplesRef is emptied each flush, so it can't be used for the count).
+  const downPctRef = useRef(0); // bar % at pointer-down
+  const dragCountRef = useRef(0); // onDrag updates this gesture
+  const maxMovedPctRef = useRef(0); // greatest |Δ%| reached from the down point
+  // True only BETWEEN pointer-down (scrubStart) and release (commit). A range input
+  // fires a `change` (→ onDrag) on RELEASE, AFTER pointerup — so onDrag would re-set
+  // `drag` right after commit cleared it, stranding `drag` non-null forever (knob +
+  // time then pinned to that stale value while audio plays; only a reload clears it).
+  // Gate onDrag on this so a post-release change is ignored.
+  const gestureActiveRef = useRef(false);
+  // The current SNAPPED drag target (s) while holding the bar, mirrored for the rAF.
+  const dragRef = useRef<number | null>(null);
   useEffect(() => {
     dragRef.current = drag;
   }, [drag]);
+  // After a release, briefly HOLD the knob at the seek target until the audio playhead
+  // converges to it — else the rAF would draw the pre-seek position for the ~2 frames
+  // before the seek lands (a visible backward flicker at release). Clears on convergence
+  // or a short safety timeout; only masks the hand-off, nothing more.
+  const releaseHoldRef = useRef<{ target: number; at: number } | null>(null);
   useEffect(() => {
-    sampleRef.current = { time: state.currentTime, at: typeof performance !== "undefined" ? performance.now() : 0 };
     durRef.current = state.duration;
-    playingRef.current = state.isPlaying;
-  }, [state.currentTime, state.duration, state.isPlaying]);
+  }, [state.duration]);
 
   const track = state.tracks[state.currentIndex];
   // Scope the docked player to the passage on screen: show it only when the active
@@ -80,25 +96,31 @@ export default function MiniPlayer() {
     let raf = 0;
     const tick = () => {
       const dur = durRef.current;
-      const s = sampleRef.current;
-      const live = playingRef.current ? s.time + (performance.now() - s.at) / 1000 : s.time;
+      // The knob + fill are the ACTUAL audio position, read straight from the engine
+      // each frame (engine.currentClipTime → el.currentTime mapped per clip). No
+      // sampling/extrapolation/caps — it's the real thing at 60fps, so it can never
+      // disagree with what's playing or stall behind a flaky `timeupdate`.
+      const real = Math.max(0, Math.min(dur || 0, clipTimeRef.current()));
+      // While HOLDING the bar, the knob + fill instead PREVIEW where a release will
+      // land — the SNAPPED seek target (dragRef, already snapped to a marker, so it
+      // steps in discrete chapter-stops). The knob never controls anything; the bar's
+      // pointer is the control.
       let t: number;
       if (dragRef.current != null) {
-        t = dragRef.current; // finger down — follow the drag
-      } else if (commitHoldRef.current != null) {
-        // Just released: keep the knob at the target until the playhead converges
-        // (no snap-back), with a safety release so it can't get stuck on a far seek.
-        const { target, at } = commitHoldRef.current;
-        if (Math.abs(live - target) < 0.5 || performance.now() - at > 5000) {
-          commitHoldRef.current = null;
-          t = live;
+        t = Math.max(0, Math.min(dur || 0, dragRef.current));
+      } else if (releaseHoldRef.current != null) {
+        // Just released: pin the target until the audio playhead reaches it (no backward
+        // flicker), then hand off to the live position. Safety timeout so it can't stick.
+        const { target, at } = releaseHoldRef.current;
+        if (Math.abs(real - target) < 0.4 || performance.now() - at > 2000) {
+          releaseHoldRef.current = null;
+          t = real;
         } else {
-          t = target;
+          t = Math.max(0, Math.min(dur || 0, target));
         }
       } else {
-        t = live;
+        t = real;
       }
-      t = Math.max(0, Math.min(dur || 0, t));
       const p = dur > 0 ? (t / dur) * 100 : 0;
       if (fillRef.current) fillRef.current.style.width = `${p}%`;
       if (knobRef.current) knobRef.current.style.left = `${p}%`;
@@ -130,6 +152,10 @@ export default function MiniPlayer() {
 
   const pos = currentPosition(state.tracks, state.currentIndex);
   const hasDuration = Number.isFinite(state.duration) && state.duration > 0;
+  // `sliderPos` is the SNAPPED drag target while holding, else the audio position —
+  // which is exactly what the rAF draws (dragRef ?? audioLive), so the React first-paint
+  // value matches the imperative one (no flicker). Feeds the fill/knob + the time readout
+  // + the invisible <input> control.
   const sliderPos = drag ?? state.currentTime;
   const pct = hasDuration ? Math.min(100, Math.max(0, (sliderPos / state.duration) * 100)) : 0;
   // The seeker moves in SENTENCE chunks ("chapter stops"): snap the raw drag to
@@ -193,6 +219,22 @@ export default function MiniPlayer() {
     logSeek({ kind: phase === "touch" ? "scrub-touch" : "scrub-commit", seg, sentence, frac, clip, text, target: targetSec, duration: state.duration });
   };
 
+  // Log a finished gesture CLASSIFIED as a tap (a bare grab or a single click-to-jump
+  // on the bar — both seek to the snapped sentence). Carries the kinematics that drove
+  // the classification so a misclassification is debuggable from the logs.
+  const scrubTapLog = (sentence: number, targetSec: number) => {
+    const { seg, clip } = trackMeta();
+    if (sentence < 0) return;
+    const p = pctOf(targetSec);
+    const frac = state.duration > 0 ? targetSec / state.duration : undefined;
+    const movedPct = Math.round(maxMovedPctRef.current);
+    const dragSamples = dragCountRef.current;
+    const info =
+      seekInfo({ seg, sentence, phase: "tap", target: targetSec, duration: state.duration, frac, pct: p, bar: barOf(p), clip }) +
+      ` moved=${movedPct} samples=${dragSamples}`;
+    trackEvent("scrub.tap", { info, seg, sentence, target: targetSec, frac, pct: p, bar: barOf(p), movedPct, dragSamples, clip: clip ?? null });
+  };
+
   // Flush the buffered drag samples as ONE event: the %/bar swept and the sentences
   // crossed in this ~200ms window (the detailed trail goes to window.__seekLog).
   const flushDrag = () => {
@@ -210,6 +252,10 @@ export default function MiniPlayer() {
 
   const scrubStart = () => {
     if (!snaps.length) return;
+    gestureActiveRef.current = true; // a real gesture began (pointer is down)
+    // Subtle haptic on CONTACT (pointer-down) — fires for both a bar tap and a hold,
+    // so we don't have to tell them apart.
+    haptic("tap");
     // Pause + fade the currently-playing audio while you hold the seeker, and tell
     // the reading view we're SEEKING (it fast-follows the previewed sentence).
     wasPlayingRef.current = state.isPlaying;
@@ -217,11 +263,15 @@ export default function MiniPlayer() {
     pause();
     const i = snapIndexBiased(snaps, state.currentTime, snapBias);
     lastScrubIdx.current = i;
-    // Enter seeking mode, but DON'T seed previewSentence from the playhead: right
-    // after a prior seek `state.currentTime` still lags at the old position, so
-    // seeding it would flash the highlight back to a stale sentence on a quick
-    // re-grab. The first onDrag sets the preview from the finger instead.
-    setSeekUi({ seeking: true });
+    // Seed the tap/drag classifier for this gesture.
+    downPctRef.current = pctOf(snaps[i] ?? state.currentTime);
+    dragCountRef.current = 0;
+    maxMovedPctRef.current = 0;
+    // Enter seeking mode. CLEAR previewSentence (don't seed it from the playhead:
+    // right after a prior seek `state.currentTime` still lags, so seeding would flash
+    // a stale sentence on a quick re-grab) — the first onDrag sets it from the finger.
+    // Clearing also drops any leftover preview from a gesture that didn't clean up.
+    setSeekUi({ seeking: true, previewSentence: null });
     scrubLog("touch", i, snaps[i] ?? state.currentTime);
     dragSamplesRef.current = [];
     if (flushTimerRef.current == null && typeof setInterval === "function") {
@@ -229,14 +279,24 @@ export default function MiniPlayer() {
     }
   };
   const onDrag = (raw: number) => {
+    // Ignore a `change` that fires after the gesture ended (the range input's
+    // release `change`) — else it re-sets `drag` after commit cleared it (stuck knob).
+    if (!gestureActiveRef.current) return;
     const snapped = snaps.length ? nearestSnapBiased(snaps, raw, snapBias) : raw;
     setDrag(snapped);
     const i = snaps.length ? snapIndexBiased(snaps, raw, snapBias) : null;
     setSeekUi({ previewSentence: i });
+    // Track kinematics for the classifier (every onDrag, not just snapped ones).
+    const pMoved = pctOf(snapped);
+    dragCountRef.current += 1;
+    maxMovedPctRef.current = Math.max(maxMovedPctRef.current, Math.abs(pMoved - downPctRef.current));
     if (i != null) {
+      // Crossing into a new marker = a "bump" — each sentence stop feels detented.
+      // SKIP the very first move (dragCountRef === 1): a bar click-to-jump's single
+      // onChange already buzzed `tap` on pointer-down, so don't double up.
+      if (i !== lastScrubIdx.current && dragCountRef.current > 1) haptic("snap");
       lastScrubIdx.current = i;
-      const p = pctOf(snapped);
-      dragSamplesRef.current.push({ pct: p, bar: barOf(p), s: i }); // batched (flushDrag)
+      dragSamplesRef.current.push({ pct: pMoved, bar: barOf(pMoved), s: i }); // batched (flushDrag)
     }
   };
   const commit = () => {
@@ -245,19 +305,28 @@ export default function MiniPlayer() {
       flushTimerRef.current = null;
     }
     flushDrag();
+    const kind = classifyScrubGesture({ movedPct: maxMovedPctRef.current, dragSamples: dragCountRef.current });
     if (drag != null && snaps.length) {
       const i = snapIndexBiased(snaps, drag, snapBias);
       scrubLog("release", i, drag);
-      commitHoldRef.current = { target: drag, at: performance.now() }; // hold the knob until the playhead lands
+      // A click-to-jump (the thumb jumped to the tap point in one onChange) reads as a
+      // TAP — name it explicitly; a multi-frame sweep is logged only via seek.scrub.
+      if (kind === "tap") scrubTapLog(i, drag);
+      // Hold the knob at the released target until the audio playhead lands there, so it
+      // doesn't flash the pre-seek position for a frame between setDrag(null) and the seek.
+      releaseHoldRef.current = { target: drag, at: performance.now() };
       setDrag(null);
-      // Play the released sentence EXACTLY as a tap would (seek + postSeekHold + fade
-      // back in, or the deferred resolver) — the reading view owns that logic.
+      // Play the released/tapped sentence EXACTLY as a text tap would (seek +
+      // postSeekHold + fade back in, or the deferred resolver) — the reading view owns it.
       scrubCommit(i);
     } else if (wasPlayingRef.current) {
-      // No movement (a bare grab): just undo the pause/fade we applied on start.
+      // A bare grab (the value never changed): a tap on the current position — log it
+      // then just undo the pause/fade we applied on start (nothing to seek to).
+      if (snaps.length) scrubTapLog(snapIndexBiased(snaps, state.currentTime, snapBias), state.currentTime);
       play();
       fade(1, 150);
     }
+    gestureActiveRef.current = false; // gesture over — ignore any trailing release `change`
     lastScrubIdx.current = -1;
     setSeekUi({ previewSentence: null, seeking: false });
   };
@@ -336,6 +405,8 @@ export default function MiniPlayer() {
             const left = scrubW > 0 ? `${Math.round((frac * scrubW) / 8) * 8}px` : `${frac * 100}%`;
             return <div key={i} className="scrub-marker" style={{ left }} />;
           })}
+        {/* Knob: previews the snapped seek target while holding (where a release lands),
+            echoes the audio otherwise. rAF keeps `left` live; pct is the first paint. */}
         {!loading && <div ref={knobRef} className="scrub-knob" style={{ left: `${pct}%` }} />}
         <input
           type="range"

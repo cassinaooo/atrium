@@ -77,6 +77,28 @@ export function nearestSnapBiased(snaps: number[], seconds: number, firstGapBias
   return i < 0 ? seconds : snaps[i];
 }
 
+// Classify a finished scrubber gesture as a TAP vs a DRAG — purely for legibility
+// (both seek to the released/snapped sentence; see decision: a tap on the bar seeks
+// to the tapped point). A deliberate DRAG sweeps the bar across multiple frames AND
+// a meaningful distance; everything else is a TAP — a bare grab (the value never
+// changed) or a single click-to-jump (the browser moves the thumb to the tap point
+// in ONE onChange, so the thumb may have jumped far but the user did not drag).
+export type ScrubKind = "tap" | "drag";
+
+export interface ScrubGestureSummary {
+  movedPct: number; // greatest |Δ%| of the bar reached, relative to the down point
+  dragSamples: number; // how many onDrag updates fired during the gesture
+}
+
+export function classifyScrubGesture(
+  g: ScrubGestureSummary,
+  opts?: { movePctThreshold?: number; minDragSamples?: number }
+): ScrubKind {
+  const movePctThreshold = opts?.movePctThreshold ?? 3;
+  const minDragSamples = opts?.minDragSamples ?? 2;
+  return g.dragSamples >= minDragSamples && g.movedPct >= movePctThreshold ? "drag" : "tap";
+}
+
 // Deciding WHEN a deferred (cross-paragraph / cold-stream) seek is safe to land.
 //
 // On a cold cache-miss stream the per-clip duration is NOT final: the engine

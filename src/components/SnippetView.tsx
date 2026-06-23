@@ -13,6 +13,7 @@ import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
 import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent, captureError, breadcrumb } from "@/lib/telemetry";
+import { haptic } from "@/lib/haptics";
 import { logSeek, seekInfo } from "@/lib/seek-debug";
 import { useSpokenScroll } from "@/hooks/useSpokenScroll";
 import { useAlignment } from "@/hooks/useAlignment";
@@ -28,6 +29,7 @@ import { createActor, type Actor } from "xstate";
 import { playbackMachine, type PlaybackSnapshot, type PlaybackEffects } from "@/lib/playback-machine";
 import { paragraphSettled } from "@/lib/reading-settle";
 import { seekTargetSeconds, sentenceSnapSeconds } from "@/lib/sentence-seek";
+import { resolveSeekOverride, holdIsCurrent } from "@/lib/seek-override";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
@@ -366,12 +368,24 @@ export default function SnippetView({
   // tap was ignored. The hold releases as soon as the estimate reaches the tapped
   // sentence (seamless hand-off) or after a short timeout (a capped/way-off landing).
   const [postSeekHold, setPostSeekHold] = useState<{ seg: number; sentence: number } | null>(null);
+  // The most recent seek the user requested, set SYNCHRONOUSLY at request time (a tap
+  // or scrub release) — before the seek's async land()/currentTime updates land a
+  // render later. The stale-hold guard above compares postSeekHold against this so a
+  // previous tap's lingering hold can't re-pin the highlight.
+  const lastSeekTargetRef = useRef<{ seg: number; sentence: number } | null>(null);
   // The hold is RELEASED (derived, no setState) the instant the time-estimate
   // reaches the tapped sentence — then the estimate continues forward seamlessly
   // with no backward jump. (The state itself is dropped by the timeout effect
   // below; this just stops applying it the moment playback catches up.)
   const holdActive =
     postSeekHold != null &&
+    // STALE-HOLD GUARD: a rapid second tap leaves the PREVIOUS tap's postSeekHold in
+    // React state for a frame; once this (e.g. backward) seek drops currentTime below
+    // that stale target, its estimate-caught test below re-activates it and flashes
+    // the OLD sentence (confirmed on preview: tap s2 flashed the prior tap's s6). Only
+    // honour the hold when it matches the LATEST requested seek (tracked in a ref set
+    // synchronously at request time), so a stale hold is inert until land() updates it.
+    holdIsCurrent(postSeekHold, lastSeekTargetRef.current) &&
     !(() => {
       if (activeSegment !== postSeekHold.seg) return false;
       const sw = weightsBySegment[activeSegment] ?? [];
@@ -389,13 +403,13 @@ export default function SnippetView({
   // rendering, (2) the sentence UNDER THE SCRUBBER while the MiniPlayer drag previews
   // it (active gesture beats a passive hold), (3) the just-tapped sentence we're
   // holding post-land. Otherwise the rAF estimate drives it. The hook glides it in.
-  const seekOverride = pendingSeek
-    ? { segment: pendingSeek.seg, index: pendingSeek.sentence }
-    : seekUi.previewSentence != null && activeSegment != null
-      ? { segment: activeSegment, index: seekUi.previewSentence }
-      : holdActive && postSeekHold
-        ? { segment: postSeekHold.seg, index: postSeekHold.sentence }
-        : null;
+  const seekOverride = resolveSeekOverride({
+    pendingSeek,
+    previewSentence: seekUi.previewSentence,
+    seeking: seekUi.seeking,
+    activeSegment,
+    hold: holdActive ? postSeekHold : null,
+  });
 
   // Safety net: never hold the highlight hostage. The hold normally stops applying
   // the moment the estimate catches up (holdActive above); this drops the stale
@@ -567,7 +581,14 @@ export default function SnippetView({
   // for a beat after I tapped" is visible after the fact — `src=override` is what
   // the user pinned (tap/drag/hold), `src=estimate` is the time-driven guess.
   const onHighlight = useCallback(
-    (h: { segment: number; index: number; source: "override" | "estimate" }) => {
+    (h: {
+      segment: number;
+      index: number;
+      source: "override" | "estimate";
+      scrollTarget?: number;
+      scrollFrom?: number;
+      mode?: "seek" | "follow" | "idle";
+    }) => {
       const clip = segments[h.segment]?.audioVersion;
       // TEMP (PII): include the highlighted sentence's text so the logs show what
       // actually lit up vs. what was tapped (the tap-mapping gap diagnosis).
@@ -584,10 +605,24 @@ export default function SnippetView({
         info: `${seekInfo({ seg: h.segment, sentence: h.index, duration: state.duration, clip, text })} src=${h.source}`,
         seg: h.segment, sentence: h.index, source: h.source, clip: clip ?? null, text: text ?? null,
       });
+      // Where the highlight change scrolled to (esp. mode=seek = holding the scrubber).
+      if (h.scrollTarget != null) {
+        const target = Math.round(h.scrollTarget);
+        const from = h.scrollFrom != null ? Math.round(h.scrollFrom) : null;
+        trackEvent("highlight.scroll", {
+          info: `seg=${h.segment} s=${h.index} mode=${h.mode ?? "follow"} from=${from ?? "?"} to=${target} src=${h.source}`,
+          seg: h.segment, sentence: h.index, mode: h.mode ?? "follow", from, to: target, source: h.source,
+        });
+      }
       // Remember the furthest sentence we've actually played, so a later visit
       // can offer Continue. Only while audio is playing (a paused override pin
       // isn't "played"); recordMark is a no-op until it advances.
       if (isPlayingRef.current) recordMark(h.segment, h.index);
+      // Subtle haptic on a real SENTENCE SWITCH while playing — only the time
+      // estimate (not a tap/drag override, which already buzzed on contact/snap).
+      // requireActive: this fires autonomously, so DON'T buzz a pocketed/backgrounded
+      // phone — only when the page is visible + focused.
+      if (h.source === "estimate" && isPlayingRef.current) haptic("sentence", { requireActive: true });
     },
     [segments, state.duration, recordMark]
   );
@@ -750,6 +785,13 @@ export default function SnippetView({
     opts: { via: "tap" | "scrub"; resume?: boolean; text?: string; hit?: boolean }
   ): void {
     const { via, resume = false, text, hit = true } = opts;
+    // Subtle haptic on a tap-to-seek of a sentence (the bar already buzzed on its
+    // pointer-down; a scrub release shouldn't double-buzz).
+    if (via === "tap") haptic("tap");
+    // Record the latest requested target synchronously so the stale-hold guard can
+    // tell a previous tap's lingering postSeekHold from this one (prevents the
+    // highlight flashing the prior tapped sentence on a rapid/backward re-tap).
+    lastSeekTargetRef.current = { seg, sentence };
     const clip = segments[seg]?.audioVersion;
     const w = weightsBySegment[seg] ?? [];
     const frac = sentenceStartFraction(w, sentence);
@@ -758,7 +800,20 @@ export default function SnippetView({
     // Mirror the machine's canLandImmediate purely for the telemetry `deferred` flag.
     const immediate =
       snapshot.sameClip && snapshot.durationFinal && snapshot.certain && snapshot.buffered + 0.3 >= snapshot.target;
+    // The machine state we're requesting FROM (idle/acquiring/playing/paused) — context
+    // for whether a request restarted a stuck/desynced player (#130).
+    const fromState = String(playbackRef.current?.getSnapshot().value ?? "none");
     playbackRef.current?.send({ type: "REQUEST", target: { seg, sentence, via, resume }, snapshot });
+    // Request-to-play: a user tap / scrub-release entered the playback machine. Its own
+    // queryable event (separate from seek.tap's seek-target detail) so the request→
+    // acquire→play→land lifecycle is legible alongside the audio.* element events.
+    // bool fields as STRINGS (the Sentry log reader can't render booleans → null).
+    trackEvent("audio.request", {
+      seg, sentence, via, fromState,
+      resume: resume ? "1" : "0",
+      deferred: immediate ? "0" : "1",
+      certain: snapshot.certain ? "1" : "0",
+    });
     trackEvent("seek.tap", {
       info: seekInfo({ seg, sentence, frac, target: snapshot.target, duration: snapshot.duration, cached: state.cached, clip, text, hit }) + viaSuffix,
       seg, sentence, frac, target: snapshot.target, deferred: !immediate, cached: state.cached, clip: clip ?? null, hit, text: text ?? null,
@@ -837,6 +892,11 @@ export default function SnippetView({
         const common = { seg: p.seg, sentence: p.sentence, target: p.target, duration: s.duration, buffered: s.buffered, cached: s.cached };
         const info = seekInfo({ ...common, clip }) + (p.estimated ? " est=1" : "") + (p.capped ? " capped=1" : "");
         trackEvent(p.reason === "timeout" ? "seek.timeout" : "seek.resolved", { info, ...common, estimated: p.estimated, capped: p.capped, clip: clip ?? null });
+        // The audio-certainty gate CLEARED: a deferred non-zero jump landed on a REAL
+        // (non-estimated, uncapped) aligned start — playback was allowed to begin there.
+        if (p.reason !== "timeout" && !p.estimated && !p.capped && p.sentence > 0) {
+          trackEvent("audio.certain", { seg: p.seg, sentence: p.sentence, target: p.target });
+        }
         if (p.reason === "timeout") {
           captureError(new Error("sentence_seek.timeout"), { context: "sentence-seek", seg: p.seg, sentence: p.sentence, target: p.target });
         }

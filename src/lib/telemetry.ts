@@ -73,6 +73,61 @@ export type TelemetryEvent =
   // Scrubber gesture lifecycle (phase=touch|drag|release in props/info), with the
   // sentence under the seeker — so a drag-seek is replayable like a text tap.
   | "seek.scrub"
+  // A finished scrubber gesture CLASSIFIED as a tap (vs a drag) — a bare grab or a
+  // single click-to-jump on the bar. Carries the gesture kinematics (movedPct,
+  // dragSamples) + the snapped sentence it seeks to. Complements `seek.scrub`
+  // (which logs touch/drag/release) by naming the tap-vs-drag decision explicitly.
+  | "scrub.tap"
+  // Significant AUDIO ELEMENT reactions, emitted from the engine callbacks so the
+  // play/pause/seek/stall/ended lifecycle is QUERYABLE (it previously only reached
+  // the reducer + a breadcrumb visible solely inside an error). No transcript text.
+  //   audio.play / audio.pause  — element actually started / stopped
+  //   audio.stall               — `waiting`/underrun (where a frozen scrubber hides)
+  //   audio.seek                — an engine.seek() landed (from/to/clamped)
+  //   audio.ended               — the clip/queue reached its end
+  //   audio.error               — an engine error (also captureError'd as an Issue)
+  //   audio.track_change        — the playhead crossed into a new queue clip
+  //   audio.request             — a request-to-play (tap/scrub/queue) entered the
+  //                               playback machine (acquiring), with its `via`
+  //   audio.certain             — the audio-certainty gate cleared for a non-zero
+  //                               sentence (real aligned start known → play allowed)
+  | "audio.play"
+  | "audio.pause"
+  | "audio.stall"
+  | "audio.seek"
+  | "audio.ended"
+  | "audio.error"
+  | "audio.track_change"
+  | "audio.request"
+  | "audio.certain"
+  // Freeze diagnostics (rapid-scrub wedge investigation): audio.play_blocked = the
+  // element's play() promise REJECTED (reason/name — e.g. AbortError when a pause
+  // interrupted an in-flight play, the suspected desync); audio.wedge = the app
+  // INTENDS to play (state.isPlaying) but the element isn't progressing (paused /
+  // low readyState / currentTime flat) past a grace window — with the element's
+  // readyState/networkState/paused/seeking so the exact wedge is legible before any
+  // recovery is written.
+  | "audio.play_blocked"
+  | "audio.wedge"
+  // The element kept PLAYING (currentTime advancing) but `timeupdate` stopped firing
+  // for >1s after a seek — so the UI clock/knob/fill/highlight (all fed by
+  // state.currentTime ← onTime ← timeupdate) would freeze while audio plays on. The
+  // 4Hz fallback poll keeps the UI live; this records that the stall happened.
+  | "audio.timeupdate_stall"
+  // A recovery attempt for a SUSTAINED wedge: re-assert play (intent_paused) or
+  // rebuild the MediaSource + reseek (stalled_playing — a fresh SourceBuffer is the
+  // only lever that clears a frozen-clock element; seeks/toggles reuse the wedged
+  // buffer). Carries the wedge kind, the method, and the position we restored to —
+  // so the next freeze shows whether the recovery actually un-stuck it.
+  | "audio.recover"
+  // An explicit user/UI intent to play or pause (the play/pause button), so a
+  // restart attempt that the engine ignores (intent logged, no audio.play follows)
+  // is visible — the rapid-scrub freeze signature.
+  | "audio.intent"
+  // Where the reading view SCROLLED in response to the highlight moving — the
+  // anchored scroll target as the finger holds the scrubber (mode=seek) or during
+  // normal follow (mode=follow). Makes "where it scrolls to while holding" legible.
+  | "highlight.scroll"
   // #128 — the active paragraph's scrubber SETTLED: estimated snap-markers + clip
   // time were withheld (markers hidden, time "--:--", seeker disabled) until its
   // forced alignment landed, then revealed all-at-once. Props: `seg`, `withheld_ms`

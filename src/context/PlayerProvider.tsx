@@ -127,6 +127,34 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // user-driven jump (next/prev/tap — needs the engine to seek/rebuild).
   const engineIndexRef = useRef(0);
 
+  // Mirror the data the engine callbacks (registered once, on mount) need to stamp
+  // audio.* telemetry with the CURRENT clip context — they close over refs, not the
+  // stale mount-time state. Updated every commit.
+  const liveRef = useRef({ tracks: state.tracks, durationFinal: state.durationFinal, buffered: state.buffered });
+  useEffect(() => {
+    liveRef.current = { tracks: state.tracks, durationFinal: state.durationFinal, buffered: state.buffered };
+  });
+  const lastStallAtRef = useRef(0); // throttle audio.stall (a cold stream can `waiting` repeatedly)
+  // The current clip's seg index + cache token + per-clip playhead, for audio.* logs.
+  const audioCtx = useCallback((): { seg: number; clip: string | null; clipTime: number } => {
+    const tr = liveRef.current.tracks[engineIndexRef.current];
+    let clip: string | null = null;
+    try {
+      clip = tr ? new URL(tr.url, location.href).searchParams.get("v") : null;
+    } catch {
+      /* relative URL parse guard */
+    }
+    const clipTime = Math.round((engineRef.current?.currentClipTime() ?? 0) * 10) / 10;
+    return { seg: tr?.segmentIndex ?? -1, clip, clipTime };
+  }, []);
+  // Raw <audio> element state for the freeze diagnostics (readyState 0–4,
+  // networkState 0–3, paused/seeking) — the exact wedge signature.
+  const elState = useCallback((): Record<string, number | string> => {
+    const el = audioRef.current;
+    if (!el) return { readyState: -1, networkState: -1, paused: "?", seeking: "?" };
+    return { readyState: el.readyState, networkState: el.networkState, paused: el.paused ? "1" : "0", seeking: el.seeking ? "1" : "0" };
+  }, []);
+
   // Two-way scrubber↔text state (see PlayerContextValue.seekUi).
   const [seekUi, setSeekUiState] = useState<SeekUi>({
     snaps: [],
@@ -160,23 +188,59 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       onTime: (currentTime, duration, durationFinal, cached) =>
         dispatch({ type: "TIME", currentTime, duration, durationFinal, cached }),
       onBuffered: (buffered) => dispatch({ type: "BUFFERED", buffered }),
-      onEnded: () => dispatch({ type: "ENDED" }),
-      onPlaying: () => dispatch({ type: "PLAY" }),
-      onPaused: () => dispatch({ type: "PAUSE" }),
+      onEnded: () => {
+        trackEvent("audio.ended", { ...audioCtx() });
+        dispatch({ type: "ENDED" });
+      },
+      onPlaying: () => {
+        trackEvent("audio.play", { ...audioCtx() });
+        dispatch({ type: "PLAY" });
+      },
+      onPaused: () => {
+        trackEvent("audio.pause", { ...audioCtx() });
+        dispatch({ type: "PAUSE" });
+      },
+      // Underrun (`waiting`/`stalled`) — where a frozen scrubber hides. Throttled so
+      // a cold stream that keeps re-entering `waiting` can't flood the logs.
+      onStall: () => {
+        const now = typeof performance !== "undefined" ? performance.now() : 0;
+        if (now - lastStallAtRef.current < 500) return;
+        lastStallAtRef.current = now;
+        const { durationFinal, buffered } = liveRef.current;
+        // durationFinal as a STRING — the Sentry log reader renders only string/number
+        // attrs, never booleans (a bool field comes back null). See reference-sentry-logs.
+        trackEvent("audio.stall", { ...audioCtx(), ...elState(), durationFinal: durationFinal ? "final" : "growing", buffered: Math.round(buffered) });
+      },
+      // The element kept playing but `timeupdate` stopped firing (>1s) — the UI clock/
+      // knob/highlight would freeze without the engine's fallback poll. Record it.
+      onTimeupdateStall: () => {
+        trackEvent("audio.timeupdate_stall", { ...audioCtx(), ...elState() });
+      },
+      // The element's play() promise rejected (e.g. a pause interrupted an in-flight
+      // play — the suspected rapid-scrub freeze). Log the reason + element state.
+      onPlayError: (err) => {
+        const name = err instanceof Error ? err.name : "unknown";
+        const message = err instanceof Error ? err.message.slice(0, 120) : String(err).slice(0, 120);
+        trackEvent("audio.play_blocked", { ...audioCtx(), ...elState(), reason: name, message });
+      },
       // Every engine error path (MSE append/quota, fetch underrun, element error)
       // funnels here. Capture with the strategy + MediaError code so an iOS
       // background underrun arrives with enough context to act on.
       onError: (err) => {
-        captureError(err, {
-          context: "audio-engine",
-          strategy: engine.gapless ? "gapless" : "native",
-          mediaErrorCode: audioRef.current?.error?.code ?? null,
-        });
+        const strategy = engine.gapless ? "gapless" : "native";
+        const code = audioRef.current?.error?.code ?? null;
+        captureError(err, { context: "audio-engine", strategy, mediaErrorCode: code });
+        // Also a queryable structured log (the captureError mints an Issue; this keeps
+        // audio.* filterable end-to-end alongside play/pause/stall).
+        trackEvent("audio.error", { ...audioCtx(), strategy, code });
         dispatch({ type: "ERROR" });
       },
       onTrackChange: (index) => {
+        const from = engineIndexRef.current;
         engineIndexRef.current = index;
         breadcrumb("audio", "track.change", { index });
+        // Engine-driven advance (the playhead crossed a clip boundary on its own).
+        trackEvent("audio.track_change", { from, to: index, driver: "engine" });
         dispatch({ type: "TRACK_CHANGED", index });
       },
       // Recovery, not an error: the engine freed a full SourceBuffer by dropping
@@ -200,6 +264,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       engine.destroy();
       engineRef.current = null;
     };
+    // audioCtx is a stable useCallback([]) — the engine attaches once, on mount.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const current = state.tracks[state.currentIndex];
@@ -264,8 +330,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       pause: () => dispatch({ type: "PAUSE" }),
       previousTrack: () => dispatch({ type: "PREV" }),
       nextTrack: () => dispatch({ type: "NEXT" }),
-      seekTo: (seconds) => engineRef.current?.seek(seconds),
+      seekTo: (seconds) => {
+        const from = Math.round((engineRef.current?.currentClipTime() ?? 0) * 10) / 10;
+        trackEvent("audio.seek", { ...audioCtx(), from, to: Math.round(seconds * 10) / 10, via: "lockscreen" });
+        engineRef.current?.seek(seconds);
+      },
     });
+    // audioCtx is a stable useCallback([]) — mediaSession handlers wire once.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   // Keep the lock-screen scrubber in sync (guarded on finite duration inside).
@@ -273,6 +345,81 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     if (typeof navigator === "undefined") return;
     setMediaSessionPositionState(navigator, { duration: state.duration, position: state.currentTime });
   }, [state.currentTime, state.duration]);
+
+  // FREEZE DIAGNOSTIC (no recovery yet): an ALWAYS-ON detector of intent↔element
+  // desync (the earlier isPlaying-gated version missed the wedge — after the freeze
+  // the reducer's isPlaying goes false, so the restart attempt was never watched).
+  // Two wedge kinds: `intent_paused` = the app intends to play (reducer isPlaying via
+  // playingRef) but the element is PAUSED past a grace window (a play() that didn't
+  // take / a restart the engine ignored); `stalled_playing` = the element claims to
+  // be playing but currentTime is FROZEN and it isn't seeking (the readyState=4,
+  // paused=0 stall seen on preview). Emit ONCE per episode with full element state.
+  useEffect(() => {
+    const el = audioRef.current;
+    if (!el || typeof setInterval !== "function" || typeof performance === "undefined") return;
+    let pausedSince = 0; // when intent-play-but-paused began
+    let lastT = el.currentTime;
+    let lastChangeAt = performance.now();
+    let reported = false;
+    let recoveredAt = 0; // cooldown so a recovery can't fire every tick
+    let recoverCount = 0; // cap attempts per episode (reset when playback resumes)
+    const id = setInterval(() => {
+      const now = performance.now();
+      const intentPlay = playingRef.current;
+      const t = el.currentTime;
+      const advancing = t !== lastT;
+      if (advancing) {
+        lastT = t;
+        lastChangeAt = now;
+        recoverCount = 0; // playback moved → episode over
+      }
+      // No intent to play → nothing can be wedged; reset.
+      if (!intentPlay) {
+        pausedSince = 0;
+        reported = false;
+        recoverCount = 0;
+        return;
+      }
+      const intentPaused = el.paused; // want play, element paused
+      const stalledPlaying = !el.paused && !el.seeking && !advancing && now - lastChangeAt > 2000;
+      if (!intentPaused && !stalledPlaying) {
+        pausedSince = 0;
+        reported = false;
+        return;
+      }
+      if (intentPaused && pausedSince === 0) pausedSince = now;
+      const wedgeMs = intentPaused ? now - pausedSince : now - lastChangeAt;
+      const kind = intentPaused ? "intent_paused" : "stalled_playing";
+      if (wedgeMs > 1200 && !reported) {
+        reported = true;
+        trackEvent("audio.wedge", { ...audioCtx(), ...elState(), kind, flat_ms: Math.round(wedgeMs), buffered: Math.round(liveRef.current.buffered) });
+      }
+      // RECOVERY: a SUSTAINED wedge (give the natural stall ~3.5s to self-clear first;
+      // the 2.8s instances on preview recovered on their own). intent_paused → just
+      // re-assert play(); stalled_playing → the element's clock is frozen on a wedged
+      // MediaSource, which only a FRESH SourceBuffer clears — rebuild at the current
+      // index + reseek to the frozen position. Cooldown 6s, capped per episode.
+      const engine = engineRef.current;
+      if (wedgeMs > 3500 && now - recoveredAt > 6000 && recoverCount < 3 && engine) {
+        recoveredAt = now;
+        recoverCount += 1;
+        const pos = Math.round((engine.currentClipTime?.() ?? el.currentTime) * 10) / 10;
+        if (intentPaused) {
+          trackEvent("audio.recover", { ...audioCtx(), ...elState(), kind, method: "replay", pos, attempt: recoverCount });
+          engine.play();
+        } else if (engine.gapless && liveRef.current.tracks.length) {
+          // engineIndexRef (a ref) is the current clip — state.currentIndex would be
+          // stale here (this effect is mount-once).
+          const idx = engineIndexRef.current;
+          trackEvent("audio.recover", { ...audioCtx(), ...elState(), kind, method: "rebuild", pos, attempt: recoverCount });
+          engine.setQueue(liveRef.current.tracks, idx);
+          if (pos > 0.5) engine.seek(pos); // restore the frozen position in the fresh buffer
+          engine.play();
+        }
+      }
+    }, 400);
+    return () => clearInterval(id);
+  }, [audioCtx, elState]);
 
   const value: PlayerContextValue = {
     state,
@@ -290,13 +437,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       trackEvent("snippet.played", { tracks: 1, startIndex: 0 });
       dispatch({ type: "SET_QUEUE", tracks: [track], startIndex: 0 });
     },
-    toggle: () => dispatch(state.isPlaying ? { type: "PAUSE" } : { type: "PLAY" }),
+    toggle: () => {
+      // Log the play/pause BUTTON intent so a restart attempt the engine ignores
+      // (audio.intent play, then no audio.play) is visible (freeze diagnostic).
+      trackEvent("audio.intent", { ...audioCtx(), ...elState(), action: state.isPlaying ? "pause" : "play", via: "toggle" });
+      dispatch(state.isPlaying ? { type: "PAUSE" } : { type: "PLAY" });
+    },
     play: () => dispatch({ type: "PLAY" }),
     pause: () => dispatch({ type: "PAUSE" }),
     next: () => dispatch({ type: "NEXT" }),
     prev: () => dispatch({ type: "PREV" }),
     goTo: (index) => dispatch({ type: "GO_TO", index }),
-    seek: (seconds) => engineRef.current?.seek(seconds),
+    seek: (seconds) => {
+      const from = Math.round((engineRef.current?.currentClipTime() ?? 0) * 10) / 10;
+      trackEvent("audio.seek", { ...audioCtx(), from, to: Math.round(seconds * 10) / 10, via: "context" });
+      engineRef.current?.seek(seconds);
+    },
     fade: (to, ms) => engineRef.current?.fade(to, ms),
     fadeInAfterSeek: (to, ms, onLanded) => engineRef.current?.fadeInAfterSeek(to, ms, onLanded),
     clipTime: () => engineRef.current?.currentClipTime() ?? 0,
