@@ -619,11 +619,11 @@ export default function SnippetView({
       // can offer Continue. Only while audio is playing (a paused override pin
       // isn't "played"); recordMark is a no-op until it advances.
       if (isPlayingRef.current) recordMark(h.segment, h.index);
-      // Subtle haptic on a real SENTENCE SWITCH while playing — only the time
-      // estimate (not a tap/drag override, which already buzzed on contact/snap).
+      // `medium` haptic on a real SENTENCE SWITCH while playing — only the time
+      // estimate (not a tap/drag override, which already buzzed on contact/detent).
       // requireActive: this fires autonomously, so DON'T buzz a pocketed/backgrounded
       // phone — only when the page is visible + focused.
-      if (h.source === "estimate" && isPlayingRef.current) haptic("sentence", { requireActive: true });
+      if (h.source === "estimate" && isPlayingRef.current) haptic("medium", { requireActive: true });
     },
     [segments, state.duration, recordMark]
   );
@@ -790,9 +790,11 @@ export default function SnippetView({
     // User takeover: from here on the reading view follows the spoken sentence again
     // (ends the staged scroll-suppression). Continue + tap-a-sentence both land here.
     setStagedHold(false);
-    // Subtle haptic on a tap-to-seek of a sentence (the bar already buzzed on its
-    // pointer-down; a scrub release shouldn't double-buzz).
-    if (via === "tap") haptic("tap");
+    // `hard` haptic on a tap-to-seek of a sentence — a state-changing pointer-down,
+    // like every button. (The reading body is a plain div, excluded from the global
+    // listener, and this only fires when a tap actually resolves a seek; a scrub
+    // release shouldn't double-buzz.)
+    if (via === "tap") haptic("hard");
     // Record the latest requested target synchronously so the stale-hold guard can
     // tell a previous tap's lingering postSeekHold from this one (prevents the
     // highlight flashing the prior tapped sentence on a rapid/backward re-tap).
