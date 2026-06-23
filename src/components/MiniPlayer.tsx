@@ -74,9 +74,16 @@ export default function MiniPlayer() {
   // before the seek lands (a visible backward flicker at release). Clears on convergence
   // or a short safety timeout; only masks the hand-off, nothing more.
   const releaseHoldRef = useRef<{ target: number; at: number } | null>(null);
+  // TEMP render-side freeze probe.
+  const frameRef = useRef(0); // rAF ticks (delta ⇒ is the loop alive?)
+  const lastDrawnPRef = useRef(-1); // last knob % the rAF drew
+  const isPlayingRef = useRef(false);
+  const stateTimeRef = useRef(0);
   useEffect(() => {
     durRef.current = state.duration;
-  }, [state.duration]);
+    isPlayingRef.current = state.isPlaying;
+    stateTimeRef.current = state.currentTime;
+  }, [state.duration, state.isPlaying, state.currentTime]);
 
   const track = state.tracks[state.currentIndex];
   // Scope the docked player to the passage on screen: show it only when the active
@@ -118,10 +125,47 @@ export default function MiniPlayer() {
       const p = dur > 0 ? (t / dur) * 100 : 0;
       if (fillRef.current) fillRef.current.style.width = `${p}%`;
       if (knobRef.current) knobRef.current.style.left = `${p}%`;
+      frameRef.current++;
+      lastDrawnPRef.current = p;
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
+  }, [show]);
+
+  // TEMP render-side freeze probe: when the drawn knob % stays FLAT while playing and
+  // not holding, log the rAF frame delta (0 ⇒ the loop died), the drawn %, and the live
+  // clip/dur/state — so a knob-frozen-but-clocks-advancing freeze is pinpointed.
+  useEffect(() => {
+    if (!show || typeof setInterval !== "function") return;
+    let lastFrames = frameRef.current;
+    let lastP = lastDrawnPRef.current;
+    let flat = 0;
+    let reported = false;
+    const id = setInterval(() => {
+      const frames = frameRef.current;
+      const dFrames = frames - lastFrames;
+      lastFrames = frames;
+      const p = lastDrawnPRef.current;
+      const holding = dragRef.current != null || releaseHoldRef.current != null;
+      if (isPlayingRef.current && !holding && Math.abs(p - lastP) < 0.01) {
+        flat++;
+        if (flat >= 2 && !reported) {
+          reported = true;
+          trackEvent("audio.scrub_render", {
+            info:
+              `p=${p.toFixed(1)} dFrames=${dFrames} clip=${clipTimeRef.current().toFixed(1)} ` +
+              `dur=${durRef.current.toFixed(1)} state=${stateTimeRef.current.toFixed(1)} ` +
+              `drag=${dragRef.current ?? "-"} relHold=${releaseHoldRef.current ? 1 : 0}`,
+          });
+        }
+      } else {
+        flat = 0;
+        reported = false;
+      }
+      lastP = p;
+    }, 1000);
+    return () => clearInterval(id);
   }, [show]);
 
   // Measure the scrub track width so sentence markers can snap to the SAME 8px

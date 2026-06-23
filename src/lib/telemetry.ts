@@ -123,6 +123,10 @@ export type TelemetryEvent =
   // (the event-driven audio.* don't fire while nothing is touched). Remove once the
   // scrubber-freeze is fixed.
   | "audio.heartbeat"
+  // TEMP render-side probe: the MiniPlayer's drawn knob % went FLAT while playing —
+  // logs the rAF frame delta (0 ⇒ the loop stopped), the drawn %, and the live
+  // clip/dur/state it should be reading, to locate a render-layer freeze.
+  | "audio.scrub_render"
   // A recovery attempt for a SUSTAINED wedge: re-assert play (intent_paused) or
   // rebuild the MediaSource + reseek (stalled_playing — a fresh SourceBuffer is the
   // only lever that clears a frozen-clock element; seeks/toggles reuse the wedged
