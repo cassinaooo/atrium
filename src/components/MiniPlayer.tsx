@@ -64,6 +64,13 @@ export default function MiniPlayer() {
   const downPctRef = useRef(0); // bar % at pointer-down
   const dragCountRef = useRef(0); // onDrag updates this gesture
   const maxMovedPctRef = useRef(0); // greatest |Δ%| reached from the down point
+  // True only BETWEEN pointer-down (scrubStart) and release (commit). A range input
+  // fires a `change` (→ onDrag) on RELEASE, AFTER pointerup — so onDrag would re-set
+  // `drag` right after commit cleared it, stranding `drag` non-null forever (knob +
+  // time then pinned to that stale value while audio plays; only a reload clears it —
+  // confirmed via audio.scrub_render). Gate onDrag on this so a post-release change
+  // is ignored.
+  const gestureActiveRef = useRef(false);
   // The current SNAPPED drag target (s) while holding the bar, mirrored for the rAF.
   const dragRef = useRef<number | null>(null);
   useEffect(() => {
@@ -296,6 +303,7 @@ export default function MiniPlayer() {
 
   const scrubStart = () => {
     if (!snaps.length) return;
+    gestureActiveRef.current = true; // a real gesture began (pointer is down)
     // Subtle haptic on CONTACT (pointer-down) — fires for both a bar tap and a hold,
     // so we don't have to tell them apart.
     haptic("tap");
@@ -322,6 +330,9 @@ export default function MiniPlayer() {
     }
   };
   const onDrag = (raw: number) => {
+    // Ignore a `change` that fires after the gesture ended (the range input's
+    // release `change`) — else it re-sets `drag` after commit cleared it (stuck knob).
+    if (!gestureActiveRef.current) return;
     const snapped = snaps.length ? nearestSnapBiased(snaps, raw, snapBias) : raw;
     setDrag(snapped);
     const i = snaps.length ? snapIndexBiased(snaps, raw, snapBias) : null;
@@ -366,6 +377,7 @@ export default function MiniPlayer() {
       play();
       fade(1, 150);
     }
+    gestureActiveRef.current = false; // gesture over — ignore any trailing release `change`
     lastScrubIdx.current = -1;
     setSeekUi({ previewSentence: null, seeking: false });
   };
