@@ -2,9 +2,10 @@
 // ONE seam so the durations live in one place and every call is guarded.
 //
 // Vocabulary is INTENSITY, not semantics: `soft` < `medium` < `hard`.
-//   - hard   — a pointer-down that changes UI or system state (tap a card, a
-//              button, a nav tab, a context-menu item, the player controls…).
-//              This is the dominant level; the global listener below fires it.
+//   - hard   — a tap that changes UI or system state (tap a card, a button, a
+//              nav tab, a context-menu item, the player controls…). This is the
+//              dominant level; the global listener below fires it when the tap
+//              actually LANDS (on `click`), not on first contact.
 //   - medium — the spoken sentence advanced while playing (autonomous tick).
 //   - soft   — the scrubber crossed into a new marker while held (a tiny detent
 //              "bump"); the subtlest level.
@@ -47,11 +48,14 @@ export function haptic(level: HapticLevel, opts?: { requireActive?: boolean }): 
   }
 }
 
-// --- Global "hard on every state-changing pointer-down" -------------------------
+// --- Global "hard on every state-changing tap" ----------------------------------
 //
 // Rather than thread a haptic call through ~30 buttons (there is no shared Button
-// component), we listen ONCE for `pointerdown` in the capture phase and fire `hard`
-// when the contact lands on an interactive, enabled control. This selector set is
+// component), we listen ONCE for `click` in the capture phase and fire `hard` when
+// the tap RESOLVES on an interactive, enabled control. Gating on `click` (not
+// `pointerdown`) means a press you slide off of — or a long-press that turns into a
+// drag/reorder, where the synthetic click is suppressed — does NOT buzz: the buzz
+// confirms an action that actually happened, not mere contact. This selector set is
 // the authoritative list of what buzzes:
 //   - button:not([disabled])  every <button>: player play/pause/prev/next, the
 //                             3-dots trigger, Save/Cancel/Allow/Deny/Share/close,
@@ -79,7 +83,7 @@ const INTERACTIVE_SELECTOR = [
   '[data-haptic="hard"]',
 ].join(",");
 
-// Pure decision: does a pointer-down on `el` land on a state-changing control?
+// Pure decision: does a tap on `el` land on a state-changing control?
 // Walks up via closest() so an icon/label inside a button still counts, and treats
 // an aria-disabled ancestor (or an opted-out `data-haptic="off"`) as inert.
 export function isInteractiveTarget(el: EventTarget | null): boolean {
@@ -92,15 +96,16 @@ export function isInteractiveTarget(el: EventTarget | null): boolean {
 }
 
 // Attach the global listener. Returns a cleanup fn. Capture phase so a handler that
-// calls stopPropagation on pointerdown can't suppress the buzz; passive so we never
-// interfere with scrolling/gestures.
+// calls stopPropagation on the click can't suppress the buzz; `click` (not
+// `pointerdown`) so we only fire once the tap actually lands.
 export function installGlobalTapHaptics(): () => void {
   if (typeof document === "undefined") return () => {};
-  const onDown = (e: PointerEvent) => {
-    // Primary contact only — ignore secondary mouse buttons and right-click.
+  const onClick = (e: MouseEvent) => {
+    // Primary button only — right-click fires `contextmenu`, aux fires `auxclick`,
+    // so a stray secondary `button` here is still worth skipping.
     if (typeof e.button === "number" && e.button > 0) return;
     if (isInteractiveTarget(e.target)) haptic("hard");
   };
-  document.addEventListener("pointerdown", onDown, { capture: true, passive: true });
-  return () => document.removeEventListener("pointerdown", onDown, { capture: true });
+  document.addEventListener("click", onClick, { capture: true });
+  return () => document.removeEventListener("click", onClick, { capture: true });
 }
