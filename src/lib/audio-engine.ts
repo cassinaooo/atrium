@@ -550,7 +550,20 @@ class Engine implements AudioEngine {
       // Keep appending past MAX_BUFFER_AHEAD when a far seek needs the buffer to
       // reach `bufferGoal` (else back-pressure strands a >90s-ahead target — even
       // on a cache hit where the bytes are right here).
-      if (this.bufferedAhead() > MAX_BUFFER_AHEAD && bufferedEnd(g.sb) >= g.bufferGoal) return;
+      // ALSO never let back-pressure strand the ACTIVE clip MID-STREAM: the cap is
+      // about not over-buffering AHEAD of the active clip, but the active clip
+      // itself must always buffer to completion so its length finalizes. Otherwise
+      // a resume clip longer than MAX_BUFFER_AHEAD that's merely STAGED (paused —
+      // a cold-start "Continue" point) halts at the cap, never records its next
+      // boundary / endOfStream, so `durationFinal` never flips and the docked
+      // player hangs disabled ("rendering") forever — nothing re-drives the pump
+      // while paused, so only a play/seek interaction (which advances the playhead)
+      // ever un-stuck it. The exemption is bounded to one clip (≤ the split cap)
+      // with the eviction backstop below for quota, and is a no-op during playback
+      // (the active clip fully buffers as the playhead advances regardless).
+      const activeStranded =
+        g.appendingIndex === g.lastNotified && !this.isClipDurationFinal(g.lastNotified - g.baseIndex);
+      if (this.bufferedAhead() > MAX_BUFFER_AHEAD && bufferedEnd(g.sb) >= g.bufferGoal && !activeStranded) return;
       // Peek, don't shift: if appendBuffer throws we must NOT lose the chunk —
       // dropping a fragment corrupts the fMP4 byte stream and the element later
       // fails to decode (MEDIA_ERR_DECODE).

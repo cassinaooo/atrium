@@ -930,3 +930,101 @@ describe("audio-engine — gapless clip-fetch failures", () => {
     expect(cb.onNetworkError).not.toHaveBeenCalled();
   });
 });
+
+// Opening a passage with a saved "Continue" point STAGES the queue PAUSED at the
+// resume clip (primeQueue → setQueue with no play()). The player stays disabled
+// ("rendering") until `durationFinal` flips. A resume clip LONGER than the 90s
+// back-pressure cap, streamed cold (no X-Audio-Duration), used to halt at the cap
+// while paused: its next boundary / endOfStream was never reached, so its length
+// never finalized and — with nothing to re-drive the pump while paused — the docked
+// player hung disabled FOREVER (only a play/seek interaction un-stuck it). The
+// active clip must always buffer to completion even while paused. Each chunk is 50
+// bytes => 0.5s (bytes/100), so the clip lengths below are deterministic.
+describe("audio-engine — gapless staged-paused active clip finalizes its duration", () => {
+  const realFetch = global.fetch;
+  let lastMS: FakeMediaSource | null = null;
+
+  // A cold streamed clip delivered in MANY small chunks (no X-Audio-Duration), so
+  // back-pressure can engage MID-clip — unlike the single-chunk fixtures above.
+  function coldChunked(chunksByUrl: Record<string, number>) {
+    return vi.fn((url: string) => {
+      let i = 0;
+      const total = chunksByUrl[url] ?? 1;
+      const body = {
+        getReader: () => ({
+          read: () =>
+            i >= total
+              ? Promise.resolve({ done: true, value: undefined })
+              : ((i += 1), Promise.resolve({ done: false, value: new Uint8Array(50) })),
+        }),
+      };
+      return Promise.resolve({ ok: true, body, headers: { get: () => null } } as unknown as Response);
+    });
+  }
+  const flushBig = async () => {
+    for (let i = 0; i < 2000; i++) await Promise.resolve();
+  };
+
+  beforeEach(() => {
+    lastMS = null;
+    const Ctor = function (this: unknown) {
+      const ms = new FakeMediaSource();
+      lastMS = ms;
+      return ms;
+    } as unknown as typeof MediaSource;
+    (Ctor as unknown as { isTypeSupported: typeof FakeMediaSource.isTypeSupported }).isTypeSupported =
+      FakeMediaSource.isTypeSupported;
+    (window as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    (global as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    global.URL.createObjectURL = vi.fn(() => "blob:fake");
+    global.URL.revokeObjectURL = vi.fn();
+    // Resume clip 'a' = 200 chunks => 100s (> the 90s cap); clip 'b' is short.
+    global.fetch = coldChunked({
+      "/api/snippets/a/tts?v=1": 200,
+      "/api/snippets/b/tts?v=1": 1,
+      "/api/snippets/c/tts?v=1": 1,
+    }) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+    delete (window as unknown as { MediaSource?: unknown }).MediaSource;
+    delete (global as unknown as { MediaSource?: unknown }).MediaSource;
+    vi.clearAllMocks();
+  });
+
+  it("buffers the >90s active clip to completion while PAUSED so durationFinal flips (no interaction)", async () => {
+    const el = fakeAudio(); // paused, play() never called — staged exactly like primeQueue
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0); // SET_QUEUE {play:false} — staged, not playing
+    lastMS!._open();
+    await flushBig();
+
+    const sb = lastMS!.sourceBuffers[0];
+    // The whole resume clip (all 200 chunks) is appended even though it exceeds the
+    // 90s cap — the active clip is never stranded mid-stream. (Pre-fix: ~181 chunks.)
+    expect(sb.appended.length).toBe(200);
+    // ...and its next boundary is now recorded, so a fresh report carries durationFinal.
+    el.emit("durationchange"); // a paused-state trigger that fires onTime
+    const [, duration, durationFinal] = cb.onTime.mock.calls.at(-1)!;
+    expect(durationFinal).toBe(true);
+    expect(duration).toBeCloseTo(100, 1); // clip 'a' is 100s (clipStarts[1] - clipStarts[0])
+  });
+
+  it("still back-pressures the NEXT clip (the cap is only lifted for the active clip)", async () => {
+    const el = fakeAudio();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, callbacks());
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flushBig();
+
+    const sb = lastMS!.sourceBuffers[0];
+    // clip 'a' (100s) fully buffered → already 100s ahead of the parked playhead, so
+    // clip 'b' stays HELD (not appended). The fix didn't disable back-pressure.
+    expect(sb.appended.length).toBe(200);
+    expect(lastMS!.endOfStream).not.toHaveBeenCalled();
+  });
+});
