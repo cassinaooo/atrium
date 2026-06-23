@@ -100,7 +100,7 @@ export default function NotificationExplainer({
 
   return (
     <>
-      <div data-testid="notification-explainer-backdrop" className="scrim" onClick={onClose} />
+      <div data-testid="notification-explainer-backdrop" className="scrim" data-haptic="hard" onClick={onClose} />
       <div
         role="dialog"
         aria-modal="true"
