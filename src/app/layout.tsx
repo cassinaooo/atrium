@@ -23,14 +23,38 @@ const sourceSerif = Source_Serif_4({
   display: "optional",
 });
 
+// Absolute base for OG/icon URLs in <head> so social cards resolve on preview +
+// prod (Vercel injects the URL envs); falls back to localhost in dev.
+const siteUrl = process.env.VERCEL_PROJECT_PRODUCTION_URL
+  ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+  : process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : "http://localhost:3000";
+
+const APP_NAME = "Atrium";
+const APP_TAGLINE = "A quiet place to read — and be read to.";
+
 export const metadata: Metadata = {
-  title: "Reader",
-  description: "Your personal reading list",
+  metadataBase: new URL(siteUrl),
+  title: APP_NAME,
+  description: APP_TAGLINE,
+  applicationName: APP_NAME,
   manifest: "/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
-    title: "Reader",
+    title: APP_NAME,
+  },
+  openGraph: {
+    type: "website",
+    siteName: APP_NAME,
+    title: APP_NAME,
+    description: APP_TAGLINE,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: APP_NAME,
+    description: APP_TAGLINE,
   },
 };
 

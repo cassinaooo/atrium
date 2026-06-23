@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 100" width="360" height="100" role="img" aria-label="Atrium">
+  <!-- Horizontal lockup: the Light Well mark + the Atrium wordmark (Inter, the UI
+       grotesque). Wordmark tracks ink; the mark's core is bronze. -->
+  <g transform="translate(8 14)">
+    <g transform="scale(0.72)">
+      <rect x="20" y="20" width="60" height="60" rx="11" fill="none" stroke="#262219" stroke-width="9"/>
+      <rect x="40" y="40" width="20" height="20" rx="4.5" fill="#a75e0c"/>
+    </g>
+  </g>
+  <text x="92" y="64" font-family="Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif"
+        font-size="46" font-weight="600" letter-spacing="0.5" fill="#262219">Atrium</text>
+</svg>

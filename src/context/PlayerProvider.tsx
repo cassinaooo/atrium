@@ -24,6 +24,10 @@ interface PlayerContextValue {
   canNext: boolean;
   canPrev: boolean;
   playQueue: (tracks: QueueTrack[], startIndex?: number) => void;
+  // Stage a queue PAUSED at `startIndex` without starting audio — the docked
+  // player appears for that passage at its saved spot (resume-from-last-sentence),
+  // ready to continue. Not counted as a "play".
+  primeQueue: (tracks: QueueTrack[], startIndex?: number) => void;
   playSnippet: (track: QueueTrack) => void;
   toggle: () => void;
   play: () => void;
@@ -397,6 +401,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     playQueue: (tracks, startIndex = 0) => {
       trackEvent("snippet.played", { tracks: tracks.length, startIndex });
       dispatch({ type: "SET_QUEUE", tracks, startIndex });
+    },
+    primeQueue: (tracks, startIndex = 0) => {
+      breadcrumb("audio", "queue.prime", { tracks: tracks.length, startIndex });
+      dispatch({ type: "SET_QUEUE", tracks, startIndex, play: false });
     },
     playSnippet: (track) => {
       trackEvent("snippet.played", { tracks: 1, startIndex: 0 });

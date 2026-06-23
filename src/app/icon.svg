@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100" role="img" aria-label="Atrium">
+  <!-- Favicon / browser-tab tile: warm-paper ground so the mark reads on both
+       light and dark tab bars. The Light Well mark (graphite frame + bronze core). -->
+  <rect width="100" height="100" rx="22" fill="#fdfaf7"/>
+  <rect x="20" y="20" width="60" height="60" rx="11" fill="none" stroke="#262219" stroke-width="9"/>
+  <rect x="40" y="40" width="20" height="20" rx="4.5" fill="#a75e0c"/>
+</svg>
