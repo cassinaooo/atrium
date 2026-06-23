@@ -1,4 +1,26 @@
 import { test, expect, supaInsert, supaGet } from "./_fixtures";
+import type { Page } from "@playwright/test";
+
+// Set the body textarea's caret/selection and notify React (onSelect drives the
+// dock's selRef). Pass one offset for a collapsed caret, two to select a range.
+async function setCaret(page: Page, start: number, end = start) {
+  await page.evaluate(
+    ([s, e]) => {
+      const el = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;
+      el.focus();
+      el.setSelectionRange(s, e);
+      el.dispatchEvent(new Event("select", { bubbles: true }));
+    },
+    [start, end]
+  );
+}
+
+async function selection(page: Page): Promise<{ start: number; end: number }> {
+  return page.evaluate(() => {
+    const el = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;
+    return { start: el.selectionStart, end: el.selectionEnd };
+  });
+}
 
 // Per-worker isolation (see _fixtures.ts): the `uid` fixture gives each test its own
 // user with a clean slate before/after, so empty-list and combined-archive-order
@@ -90,15 +112,79 @@ test.describe("Snippets", () => {
     expect(rows[0].raw_html).toContain("<strong>Bold</strong>");
   });
 
-  test("the markdown editor shows live syntax highlighting", async ({ page }) => {
+  test("the editor action dock appears when the body is engaged", async ({ page }) => {
     await page.goto("/snippets/new");
-    await page.getByTestId("snippet-body-input").fill("# Heading\n\n**bold** and a [link](https://e.com)");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
 
-    // Prism tokenises the markdown into coloured spans in the overlay.
-    const highlight = page.getByTestId("snippet-md-highlight");
-    await expect(highlight.locator(".token.title")).toBeVisible();
-    await expect(highlight.locator(".token.bold").first()).toBeVisible();
-    await expect(highlight.locator(".token.url").first()).toBeVisible();
+    // Hidden until the cursor is engaged.
+    await expect(page.getByTestId("editor-dock")).toHaveCount(0);
+    await body.click();
+    await expect(page.getByTestId("editor-dock")).toBeVisible();
+    // Two rows of six: edit actions + navigation.
+    for (const id of ["dock-copy", "dock-cut", "dock-delete", "dock-paste", "dock-undo", "dock-redo"]) {
+      await expect(page.getByTestId(id)).toBeVisible();
+    }
+    for (const id of ["dock-next-sentence", "dock-prev-sentence", "dock-next-paragraph", "dock-prev-paragraph", "dock-first", "dock-last"]) {
+      await expect(page.getByTestId(id)).toBeVisible();
+    }
+  });
+
+  test("dock delete-sentence removes the sentence under the caret, and undo/redo round-trips it", async ({ page }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await body.fill("One. Two. Three.");
+    await body.click();
+
+    // Caret inside "Two." (offset 6), with nothing selected.
+    await setCaret(page, 6);
+    await page.getByTestId("dock-delete").click();
+    await expect(body).toHaveValue("One. Three.");
+
+    // Content undo is the must-have: it restores the deleted sentence.
+    await page.getByTestId("dock-undo").click();
+    await expect(body).toHaveValue("One. Two. Three.");
+
+    await page.getByTestId("dock-redo").click();
+    await expect(body).toHaveValue("One. Three.");
+  });
+
+  test("dock cut removes the current sentence (and undo restores it)", async ({ page }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await body.fill("Alpha. Beta. Gamma.");
+    await body.click();
+    await setCaret(page, 0); // inside "Alpha."
+
+    await page.getByTestId("dock-cut").click();
+    await expect(body).toHaveValue("Beta. Gamma.");
+    await page.getByTestId("dock-undo").click();
+    await expect(body).toHaveValue("Alpha. Beta. Gamma.");
+  });
+
+  test("dock navigation moves the caret (no selection) and extends it (with a selection)", async ({ page }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await body.fill("One. Two. Three."); // sentence starts at 0, 5, 10
+    await body.click();
+
+    // No selection: "next sentence" moves the caret to the next boundary.
+    await setCaret(page, 0);
+    await page.getByTestId("dock-next-sentence").click();
+    expect(await selection(page)).toEqual({ start: 5, end: 5 });
+
+    // With a selection: "next sentence" extends the trailing edge, anchoring the start.
+    await setCaret(page, 0, 4);
+    await page.getByTestId("dock-next-sentence").click();
+    expect(await selection(page)).toEqual({ start: 0, end: 5 });
+
+    // "Last marker" jumps to end-of-text.
+    await setCaret(page, 2);
+    await page.getByTestId("dock-last").click();
+    expect(await selection(page)).toEqual({ start: 16, end: 16 });
   });
 
   test("the Preview tab renders the markdown being edited", async ({ page }) => {
