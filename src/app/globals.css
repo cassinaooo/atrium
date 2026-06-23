@@ -602,6 +602,13 @@ textarea.field {
   padding: 14px max(16px, env(safe-area-inset-right)) calc(14px + env(safe-area-inset-bottom))
     max(16px, env(safe-area-inset-left));
   animation: slideup 0.28s cubic-bezier(0.2, 0.8, 0.2, 1);
+  /* The docked player is a control surface — nothing in it is meant to be copied.
+     Holding near the edges (the timestamps/title) otherwise starts a text selection
+     / iOS long-press callout instead of a scrub. Disable selection across the whole
+     player so a hold is always a seek, never a copy. */
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 .mini-row {
   display: flex;
