@@ -8,6 +8,7 @@ import { usePlayer } from "@/context/PlayerProvider";
 import { useShare } from "@/context/ShareProvider";
 import { useConfirm } from "@/context/ConfirmProvider";
 import { snippetAudioUrl, segmentTracks, passageOwnsTrack } from "@/lib/snippet-audio";
+import { notifySnippetRemoved } from "@/lib/snippet-events";
 import { planReading } from "@/lib/plan-reading";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { cleanupRefined } from "@/lib/refine-prompt";
@@ -111,6 +112,8 @@ export default function SnippetView({
   renderedHtml,
   audioVersion,
   segments,
+  onExit,
+  onContentRefresh,
 }: {
   snippet: Snippet;
   renderedHtml: string;
@@ -120,8 +123,20 @@ export default function SnippetView({
   // Per-paragraph blocks (rendered HTML + audio version), aligned 1:1 with the
   // audio tracks. Empty for a snippet with no spoken content.
   segments: Segment[];
+  // "Leave this passage" (archive/delete done). The client overlay closes itself;
+  // the deep-link route falls back to navigating home. Default: router.push("/").
+  onExit?: () => void;
+  // "Re-pull this snippet" (a refine accept / revert changed it). SnippetReader
+  // refetches + re-derives the view; default falls back to router.refresh() (the
+  // server-rendered route's old behaviour).
+  onContentRefresh?: () => void | Promise<void>;
 }) {
   const router = useRouter();
+  // When SnippetView is driven from client state (overlay / SnippetReader) there is no
+  // server segment to refresh and no route to leave — these seams replace router.* so
+  // the SAME component works in an overlay and on a route.
+  const exit = onExit ?? (() => router.push("/"));
+  const contentRefresh = onContentRefresh ?? (() => router.refresh());
   const [busy, setBusy] = useState(false);
   const title = snippet.title || "Untitled snippet";
 
@@ -1067,7 +1082,7 @@ export default function SnippetView({
           });
           setInstructions("");
           setIterate(false);
-          router.refresh();
+          await contentRefresh();
           return;
         }
         lastErr = new Error(`HTTP ${res.status} PATCH /api/snippets/[id]`);
@@ -1099,7 +1114,7 @@ export default function SnippetView({
         body: JSON.stringify({ refined_markdown: null }),
       });
       if (!res.ok) throw new Error("revert failed");
-      router.refresh();
+      await contentRefresh();
     } catch {
       setRefineError("Couldn't revert. Try again.");
     } finally {
@@ -1147,8 +1162,8 @@ export default function SnippetView({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ archival_status: "archived" }),
     });
-    router.push("/");
-    router.refresh();
+    notifySnippetRemoved(snippet.id); // drop it from the still-mounted home list (overlay)
+    exit();
   }
 
   async function remove() {
@@ -1160,8 +1175,8 @@ export default function SnippetView({
     if (!ok) return;
     setBusy(true);
     await fetch(`/api/snippets/${snippet.id}`, { method: "DELETE" });
-    router.push("/");
-    router.refresh();
+    notifySnippetRemoved(snippet.id); // drop it from the still-mounted home list (overlay)
+    exit();
   }
 
   const proseClass = "prose";

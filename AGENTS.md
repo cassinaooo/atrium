@@ -265,7 +265,7 @@ The jsdom-free building blocks:
 |---|---|---|---|
 | `src/lib/ssrf-fetch.ts` | No | fetch-meta | SSRF-safe fetch |
 | `src/lib/fetch-meta.ts` | **No** (regex) | link route, share route | page title/og metadata |
-| `src/lib/render-markdown.ts` | **No** (marked + `sanitize-html`) | snippet view page | Markdown → safe HTML (server) |
+| `src/lib/render-markdown.ts` | **No** (marked + `sanitize-html`) | (server-safe primitive; the reading view now renders client-side via `render-markdown-client.ts` — see "Reading view = INSTANT client overlay") | Markdown → safe HTML (server) |
 | `src/lib/render-markdown-client.ts` | **No** (marked + browser DOMPurify) | snippet editor preview (client) | Markdown → safe HTML (client) |
 | `src/lib/html-to-markdown.ts` | **No** (turndown bundles domino) | snippet editor (client) + snippets API | HTML → Markdown |
 | `src/lib/speakable-text.ts` | **No** (marked + regex) | snippet editor (client) + TTS route (server) | Markdown → plain spoken text |
@@ -375,6 +375,38 @@ opt-in funnel is instrumented through the telemetry seam:
 `notif.explainer.{shown,allowed,denied}` + `notif.settings.saved`. Tested in
 `tests/integration/ui/notification-prompt.spec.ts` (stub `Notification.permission`
 + `requestPermission` via `addInitScript`) + Vitest for the pure gating/storage/status.
+
+**Reading view = INSTANT client overlay (home → passage).** Tapping a passage on
+home does **not** navigate — a global `ReaderProvider` (root layout, like
+`ShareProvider`) renders the reading view as a full-screen client **overlay**
+(`ReaderOverlay`, `.reader-overlay` z-index 44 — above home's masthead/nav/fab,
+below the docked `MiniPlayer` 45 and sheets/menus 50+) from the snippet the home
+list **already holds** (`openReader(entry.snippet)`), so there is **zero** server
+round-trip and the transition is instant. The reading-view props that used to be
+computed on the server (`renderedHtml` + per-paragraph `segments` + `audioVersion`)
+are now derived **in the browser** by `src/lib/reader-props.ts`
+(`readerPropsFromSnippet` → `planReading` + `renderMarkdownClient` + `clipVersion`),
+which is why the snippet page no longer SSRs them. The per-paragraph `?v=` audio
+token is `clipVersion` (`src/lib/clip-version.ts`) — a content-stable browser hash,
+**NOT** the server's sha256 storage key: the `/tts` route derives the real cache key
+from `?seg=N` (`renderClip`), so `?v=` only needs to bust the browser cache when the
+text changes. `SnippetReader` wraps `SnippetView` for both surfaces; `SnippetView`
+takes `onExit`/`onContentRefresh` seams so the same component works in the overlay
+(close + refetch) and on the route (`router.push("/")` + `router.refresh()` defaults).
+The URL still becomes `/snippets/[id]` via **native `history.pushState`** (Next 16's
+App Router tracks it through `usePathname`), so deep-link / share / back behave; one
+`usePathname` effect in `ReaderProvider` closes the overlay on navigate-away (Back to
+home, or a forward push to `…/edit`) and **reopens** it (refetched) on Back onto a
+held passage URL — since the native pushState leaves home in the route slot. A **cold
+load** of `/snippets/[id]` (deep-link / refresh / share-open) falls to the real route,
+which is now thin: server does only `auth()` + one `getSnippet`, then mounts the reader
+**client-only** (`SnippetReaderClient` via `next/dynamic({ ssr:false })`, skeleton
+fallback) because `renderMarkdownClient` (DOMPurify) no-ops during SSR. Archiving /
+deleting from the overlay fires `notifySnippetRemoved` (`src/lib/snippet-events.ts`)
+so the still-mounted home `SnippetsContext` drops the row. Measured tap→content
+(localhost, no network): overlay ~70 ms median vs. the old route ~126 ms and far more
+variable — and the gap widens on a real device, where only the old path pays the
+browser→Vercel + DB round-trip.
 
 **Audio player (client):** a global `PlayerProvider` in the root layout
 (`src/app/layout.tsx`) owns one shared `<audio>` + an imperative MSE/native
