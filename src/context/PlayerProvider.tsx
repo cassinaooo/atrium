@@ -216,6 +216,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       onTimeupdateStall: () => {
         trackEvent("audio.timeupdate_stall", { ...audioCtx(), ...elState() });
       },
+      // Global timeline advancing but per-clip mapping frozen — dump the gap state.
+      onClipTimeStuck: (detail) => {
+        trackEvent("audio.clip_time_stuck", { ...audioCtx(), ...elState(), info: detail.info });
+      },
       // The element's play() promise rejected (e.g. a pause interrupted an in-flight
       // play — the suspected rapid-scrub freeze). Log the reason + element state.
       onPlayError: (err) => {

@@ -114,6 +114,10 @@ export type TelemetryEvent =
   // state.currentTime ← onTime ← timeupdate) would freeze while audio plays on. The
   // 4Hz fallback poll keeps the UI live; this records that the stall happened.
   | "audio.timeupdate_stall"
+  // The global timeline advances but the per-clip mapping is frozen (clock/slider
+  // freeze while audio plays; only a reload clears it). Carries the gap mapping
+  // (clipStarts/k/baseIndex) in `info` to locate the desync.
+  | "audio.clip_time_stuck"
   // A recovery attempt for a SUSTAINED wedge: re-assert play (intent_paused) or
   // rebuild the MediaSource + reseek (stalled_playing — a fresh SourceBuffer is the
   // only lever that clears a frozen-clock element; seeks/toggles reuse the wedged
