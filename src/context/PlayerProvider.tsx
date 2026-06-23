@@ -356,6 +356,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     let lastT = el.currentTime;
     let lastChangeAt = performance.now();
     let reported = false;
+    let recoveredAt = 0; // cooldown so a recovery can't fire every tick
+    let recoverCount = 0; // cap attempts per episode (reset when playback resumes)
     const id = setInterval(() => {
       const now = performance.now();
       const intentPlay = playingRef.current;
@@ -364,11 +366,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       if (advancing) {
         lastT = t;
         lastChangeAt = now;
+        recoverCount = 0; // playback moved → episode over
       }
       // No intent to play → nothing can be wedged; reset.
       if (!intentPlay) {
         pausedSince = 0;
         reported = false;
+        recoverCount = 0;
         return;
       }
       const intentPaused = el.paused; // want play, element paused
@@ -380,15 +384,33 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
       if (intentPaused && pausedSince === 0) pausedSince = now;
       const wedgeMs = intentPaused ? now - pausedSince : now - lastChangeAt;
+      const kind = intentPaused ? "intent_paused" : "stalled_playing";
       if (wedgeMs > 1200 && !reported) {
         reported = true;
-        trackEvent("audio.wedge", {
-          ...audioCtx(),
-          ...elState(),
-          kind: intentPaused ? "intent_paused" : "stalled_playing",
-          flat_ms: Math.round(wedgeMs),
-          buffered: Math.round(liveRef.current.buffered),
-        });
+        trackEvent("audio.wedge", { ...audioCtx(), ...elState(), kind, flat_ms: Math.round(wedgeMs), buffered: Math.round(liveRef.current.buffered) });
+      }
+      // RECOVERY: a SUSTAINED wedge (give the natural stall ~3.5s to self-clear first;
+      // the 2.8s instances on preview recovered on their own). intent_paused → just
+      // re-assert play(); stalled_playing → the element's clock is frozen on a wedged
+      // MediaSource, which only a FRESH SourceBuffer clears — rebuild at the current
+      // index + reseek to the frozen position. Cooldown 6s, capped per episode.
+      const engine = engineRef.current;
+      if (wedgeMs > 3500 && now - recoveredAt > 6000 && recoverCount < 3 && engine) {
+        recoveredAt = now;
+        recoverCount += 1;
+        const pos = Math.round((engine.currentClipTime?.() ?? el.currentTime) * 10) / 10;
+        if (intentPaused) {
+          trackEvent("audio.recover", { ...audioCtx(), ...elState(), kind, method: "replay", pos, attempt: recoverCount });
+          engine.play();
+        } else if (engine.gapless && liveRef.current.tracks.length) {
+          // engineIndexRef (a ref) is the current clip — state.currentIndex would be
+          // stale here (this effect is mount-once).
+          const idx = engineIndexRef.current;
+          trackEvent("audio.recover", { ...audioCtx(), ...elState(), kind, method: "rebuild", pos, attempt: recoverCount });
+          engine.setQueue(liveRef.current.tracks, idx);
+          if (pos > 0.5) engine.seek(pos); // restore the frozen position in the fresh buffer
+          engine.play();
+        }
       }
     }, 400);
     return () => clearInterval(id);
