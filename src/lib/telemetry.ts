@@ -109,6 +109,12 @@ export type TelemetryEvent =
   // recovery is written.
   | "audio.play_blocked"
   | "audio.wedge"
+  // A recovery attempt for a SUSTAINED wedge: re-assert play (intent_paused) or
+  // rebuild the MediaSource + reseek (stalled_playing — a fresh SourceBuffer is the
+  // only lever that clears a frozen-clock element; seeks/toggles reuse the wedged
+  // buffer). Carries the wedge kind, the method, and the position we restored to —
+  // so the next freeze shows whether the recovery actually un-stuck it.
+  | "audio.recover"
   // An explicit user/UI intent to play or pause (the play/pause button), so a
   // restart attempt that the engine ignores (intent logged, no audio.play follows)
   // is visible — the rapid-scrub freeze signature.
