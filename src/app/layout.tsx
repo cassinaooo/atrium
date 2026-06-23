@@ -4,6 +4,8 @@ import "./globals.css";
 import { PlayerProvider } from "@/context/PlayerProvider";
 import { ShareProvider } from "@/context/ShareProvider";
 import { ConfirmProvider } from "@/context/ConfirmProvider";
+import { ProfileProvider } from "@/context/ProfileProvider";
+import { ReaderProvider } from "@/context/ReaderProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
 import PushRegistrar from "@/components/PushRegistrar";
 import SkeletonPulseSync from "@/components/SkeletonPulseSync";
@@ -81,7 +83,14 @@ export default function RootLayout({
       <body className="h-full antialiased overflow-x-hidden">
         <ConfirmProvider>
           <PlayerProvider>
-            <ShareProvider>{children}</ShareProvider>
+            <ShareProvider>
+              {/* ProfileProvider feeds the reading-view masthead avatar (client);
+                  ReaderProvider owns the instant passage overlay — both wrap the app
+                  so a card on any tab can open a passage with no server round-trip. */}
+              <ProfileProvider>
+                <ReaderProvider>{children}</ReaderProvider>
+              </ProfileProvider>
+            </ShareProvider>
           </PlayerProvider>
         </ConfirmProvider>
         {/* Client instrumentation: forward Web Vitals through the telemetry seam
