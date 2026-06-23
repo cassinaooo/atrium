@@ -620,7 +620,9 @@ export default function SnippetView({
       if (isPlayingRef.current) recordMark(h.segment, h.index);
       // Subtle haptic on a real SENTENCE SWITCH while playing — only the time
       // estimate (not a tap/drag override, which already buzzed on contact/snap).
-      if (h.source === "estimate" && isPlayingRef.current) haptic("sentence");
+      // requireActive: this fires autonomously, so DON'T buzz a pocketed/backgrounded
+      // phone — only when the page is visible + focused.
+      if (h.source === "estimate" && isPlayingRef.current) haptic("sentence", { requireActive: true });
     },
     [segments, state.duration, recordMark]
   );

@@ -32,4 +32,33 @@ describe("haptic", () => {
     });
     expect(() => haptic("snap")).not.toThrow();
   });
+
+  it("requireActive SKIPS the buzz when the page isn't visible+focused (pocket/locked/bg)", () => {
+    const vibrate = vi.fn();
+    vi.stubGlobal("navigator", { vibrate });
+    // Backgrounded / locked.
+    vi.stubGlobal("document", { visibilityState: "hidden", hasFocus: () => false });
+    haptic("sentence", { requireActive: true });
+    expect(vibrate).not.toHaveBeenCalled();
+    // Visible but another window/tab is focused.
+    vi.stubGlobal("document", { visibilityState: "visible", hasFocus: () => false });
+    haptic("sentence", { requireActive: true });
+    expect(vibrate).not.toHaveBeenCalled();
+  });
+
+  it("requireActive buzzes when the page IS visible+focused", () => {
+    const vibrate = vi.fn();
+    vi.stubGlobal("navigator", { vibrate });
+    vi.stubGlobal("document", { visibilityState: "visible", hasFocus: () => true });
+    haptic("sentence", { requireActive: true });
+    expect(vibrate).toHaveBeenCalledTimes(1);
+  });
+
+  it("touch haptics (no requireActive) still buzz regardless of focus", () => {
+    const vibrate = vi.fn();
+    vi.stubGlobal("navigator", { vibrate });
+    vi.stubGlobal("document", { visibilityState: "hidden", hasFocus: () => false });
+    haptic("tap");
+    expect(vibrate).toHaveBeenCalledTimes(1);
+  });
 });
