@@ -114,19 +114,6 @@ export type TelemetryEvent =
   // state.currentTime ← onTime ← timeupdate) would freeze while audio plays on. The
   // 4Hz fallback poll keeps the UI live; this records that the stall happened.
   | "audio.timeupdate_stall"
-  // The global timeline advances but the per-clip mapping is frozen (clock/slider
-  // freeze while audio plays; only a reload clears it). Carries the gap mapping
-  // (clipStarts/k/baseIndex) in `info` to locate the desync.
-  | "audio.clip_time_stuck"
-  // TEMP diagnostic heartbeat (~2s while playing): el.currentTime + currentClipTime +
-  // element state, so a frozen-scrubber window is visible continuously in the logs
-  // (the event-driven audio.* don't fire while nothing is touched). Remove once the
-  // scrubber-freeze is fixed.
-  | "audio.heartbeat"
-  // TEMP render-side probe: the MiniPlayer's drawn knob % went FLAT while playing —
-  // logs the rAF frame delta (0 ⇒ the loop stopped), the drawn %, and the live
-  // clip/dur/state it should be reading, to locate a render-layer freeze.
-  | "audio.scrub_render"
   // A recovery attempt for a SUSTAINED wedge: re-assert play (intent_paused) or
   // rebuild the MediaSource + reseek (stalled_playing — a fresh SourceBuffer is the
   // only lever that clears a frozen-clock element; seeks/toggles reuse the wedged
