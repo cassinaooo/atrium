@@ -1,14 +1,18 @@
 import { auth } from "@/auth";
 import { redirect, notFound } from "next/navigation";
 import { getSnippet } from "@/lib/snippets-db";
-import { renderMarkdownToSafeHtml } from "@/lib/render-markdown";
-import { readingMarkdown } from "@/lib/reading-markdown";
-import { audioVersionForSnippet, audioCacheKey } from "@/lib/audio-cache";
-import { planReading } from "@/lib/plan-reading";
-import { DEFAULT_VOICE, TTS_MODEL } from "@/lib/tts-config";
-import AppHeader from "@/components/AppHeader";
-import SnippetView from "@/components/SnippetView";
+import { audioVersionForSnippet } from "@/lib/audio-cache";
+import ReaderHeader from "@/components/ReaderHeader";
+import SnippetReaderClient from "@/components/SnippetReaderClient";
 
+// Deep-link / refresh / share-open fallback for a passage. The in-app home→passage
+// tap renders this view INSTANTLY as a client overlay (ReaderProvider) with zero server
+// work; this route only runs for a cold URL load. Even here the heavy lifting —
+// markdown→HTML + paragraph segmentation (planReading) — happens in the BROWSER
+// (SnippetReader → reader-props), so the server does only the cheap, secure bits: auth
+// + a single snippet read. raw_html is never rendered. (This deliberately drops SSR of
+// the reading HTML: behind auth there's no SEO to lose, and the client render is the
+// same path the overlay uses, so both entries are identical.)
 export default async function SnippetPage({
   params,
 }: {
@@ -21,44 +25,15 @@ export default async function SnippetPage({
   const snippet = await getSnippet(session.user.id, id);
   if (!snippet) notFound();
 
-  // Markdown -> sanitized HTML happens here, on the server. raw_html is never
-  // rendered. Display derives from the ACTIVELY-READ markdown — the LLM
-  // refinement when one exists, else the canonical body — so what the user
-  // sees, the paragraph highlight and the audio all come from one text (see
-  // reading-markdown.ts). Revert (refined_markdown = null) restores the
-  // original everywhere.
-  const activeMarkdown = readingMarkdown(snippet);
-  const renderedHtml = renderMarkdownToSafeHtml(activeMarkdown);
-
-  // Content hash of what TTS will speak — the Play URL uses it (?v=) so the
-  // browser caches the audio immutably; an edit OR a refinement busts it
-  // automatically (and reverting restores the original, still-cached hash).
-  const audioVersion = audioVersionForSnippet(snippet);
-
-  // Per-paragraph segments: each rendered (for highlightable display) with its
-  // own audio version (?v= hash of that paragraph's spoken text). The segmenter
-  // is shared with the TTS route so seg N's ?v= matches the route's cache key.
-  // ONE pass (planReading) yields the paragraphs (= TTS clips / tracks) and, per
-  // segment, the sentence partition: word counts the client uses to place
-  // <span data-sentence=k>, weights for the estimate — the SAME chunks the aligner
-  // folds by (so spans ↔ aligned timestamps line up 1:1). The client never re-segments.
-  const segments = planReading(activeMarkdown).map((s) => ({
-    html: renderMarkdownToSafeHtml(s.raw),
-    audioVersion: audioCacheKey(s.spoken, DEFAULT_VOICE, TTS_MODEL),
-    wordCounts: s.wordCounts,
-    weights: s.weights,
-  }));
+  // Attach the canonical whole-snippet audio version (the per-paragraph `?v=` tokens
+  // are derived client-side — see reader-props / clip-version).
+  const withVersion = { ...snippet, audioVersion: audioVersionForSnippet(snippet) };
 
   return (
     <div className="screen">
-      <AppHeader back section="Passage" />
+      <ReaderHeader />
       <main className="content">
-        <SnippetView
-          snippet={snippet}
-          renderedHtml={renderedHtml}
-          audioVersion={audioVersion}
-          segments={segments}
-        />
+        <SnippetReaderClient snippet={withVersion} />
       </main>
     </div>
   );

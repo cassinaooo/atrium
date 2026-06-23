@@ -11,6 +11,7 @@ import type { Snippet } from "@/lib/snippets-db";
 import { apiFetch } from "@/lib/api-fetch";
 import { between } from "@/lib/positions";
 import { useConfirm } from "@/context/ConfirmProvider";
+import { onSnippetRemoved } from "@/lib/snippet-events";
 
 export type SnippetsView = "active" | "archived";
 
@@ -70,6 +71,12 @@ export function SnippetsProvider({
       cancelled = true;
     };
   }, [view]);
+
+  // Archiving / deleting a passage from the reading OVERLAY happens above this provider
+  // (home stays mounted underneath), so it can't call the mutators directly — it fires a
+  // decoupled event instead. Drop the row so the backed-out home list stays in sync (on
+  // the standalone route the home list isn't mounted, so this never fires there).
+  useEffect(() => onSnippetRemoved((id) => setSnippets((prev) => prev.filter((s) => s.id !== id))), []);
 
   const patchStatus = useCallback(
     async (id: string, archival_status: string) => {

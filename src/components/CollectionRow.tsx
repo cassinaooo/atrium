@@ -1,11 +1,10 @@
 "use client";
 
 import { useRef, useState } from "react";
-import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useItems } from "@/context/ItemsContext";
 import { useSnippets } from "@/context/SnippetsContext";
 import { useShare } from "@/context/ShareProvider";
+import { useReader } from "@/context/ReaderProvider";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import type { CollectionEntry } from "@/lib/collection";
 import CardActionsMenu, { type CardAction } from "./CardActionsMenu";
@@ -45,7 +44,7 @@ export default function CollectionRow({
   const items = useItems();
   const snippets = useSnippets();
   const { openShare } = useShare();
-  const router = useRouter();
+  const { openReader } = useReader();
   const [leaving, setLeaving] = useState(false);
   const [faviconFailed, setFaviconFailed] = useState(false);
   const archived = variant === "archived";
@@ -97,7 +96,10 @@ export default function CollectionRow({
       const href = safeHref(entry.item.url);
       if (href) window.open(href, "_blank", "noopener,noreferrer");
     } else {
-      router.push(`/snippets/${entry.id}`);
+      // Open the reading view INSTANTLY from the snippet the list already holds — no
+      // router.push, no server round-trip. The URL still becomes /snippets/[id]
+      // (ReaderProvider history.pushState) so back/deep-link/share behave.
+      openReader(entry.snippet);
     }
   }
 
@@ -166,15 +168,24 @@ export default function CollectionRow({
 
       <div className={`card-actions ${isArticle || archived ? "center" : ""}`}>
         {!isArticle && !archived && (
-          <Link
-            href={`/snippets/${entry.id}?play=1`}
+          // A real link to the passage (deep-linkable, cmd/middle-click opens the route
+          // fallback in a new tab) whose left-click is intercepted to open the reading
+          // view as an INSTANT overlay — progressive enhancement over the /snippets/[id]
+          // route. aria-label "Listen" keeps it the passage's play affordance.
+          <a
+            href={`/snippets/${entry.id}`}
             className="play-chip"
             aria-label="Listen"
-            prefetch={false}
-            onClick={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              // Let the browser handle modifier / non-primary clicks (open in new tab).
+              if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+              e.preventDefault();
+              e.stopPropagation();
+              openReader(entry.snippet);
+            }}
           >
             <Play />
-          </Link>
+          </a>
         )}
         {archived ? (
           <CardActionsMenu actions={archivedActions} />
