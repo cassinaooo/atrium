@@ -204,6 +204,33 @@ test.describe("Snippets", () => {
     await expect(preview.locator("h2")).toHaveText("Changed");
   });
 
+  test("the caret stays in view — the page scrolls to follow it past the fold", async ({ page }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await body.click(); // engage the dock + caret-follow listener
+
+    // A body far taller than the viewport, caret parked at the very end.
+    const long = Array.from({ length: 80 }, (_, i) => `Line ${i + 1} of the passage.`).join("\n");
+    await body.fill(long);
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;
+      el.focus();
+      el.setSelectionRange(el.value.length, el.value.length);
+    });
+
+    // Programmatic selection doesn't scroll on its own — only our ensureCaretVisible
+    // does — so a non-zero scroll proves the caret is followed. The editor page
+    // scrolls <body>, so check whichever element actually moved.
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Math.max(window.scrollY, document.body.scrollTop, document.documentElement.scrollTop)
+        )
+      )
+      .toBeGreaterThan(0);
+  });
+
   test("share-target draft pre-fills the new-snippet editor", async ({ page, uid }) => {
     const [draft] = (await supaInsert("snippet_drafts", [
       {

@@ -50,6 +50,76 @@ const BODY_PLACEHOLDER = "Paste or type your snippet… formatting from a paste 
 // Consecutive keystrokes within this window collapse into one undo step.
 const COALESCE_MS = 500;
 
+// CSS properties a mirror <div> must copy to wrap text identically to a textarea.
+const MIRROR_PROPS = [
+  "boxSizing", "width", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft",
+  "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth",
+  "fontStyle", "fontVariant", "fontWeight", "fontStretch", "fontSize", "lineHeight",
+  "fontFamily", "textAlign", "textTransform", "textIndent", "letterSpacing",
+  "wordSpacing", "tabSize", "whiteSpace", "wordWrap", "wordBreak", "overflowWrap",
+] as const;
+
+// Viewport-relative top/bottom of the caret line. A textarea exposes no caret
+// geometry, so we render an invisible clone with identical text + wrapping and
+// read where a span at the caret offset lands. Browser-only (user-interaction).
+function caretClientRect(el: HTMLTextAreaElement, pos: number): { top: number; bottom: number } {
+  const cs = getComputedStyle(el);
+  const div = document.createElement("div");
+  const s = div.style;
+  s.position = "absolute";
+  s.visibility = "hidden";
+  s.whiteSpace = "pre-wrap";
+  s.wordWrap = "break-word";
+  s.overflow = "hidden";
+  s.height = "auto";
+  s.left = "-9999px";
+  s.top = "0";
+  const sRec = s as unknown as Record<string, string>;
+  const csRec = cs as unknown as Record<string, string>;
+  for (const p of MIRROR_PROPS) sRec[p] = csRec[p];
+  div.textContent = el.value.slice(0, pos);
+  const span = document.createElement("span");
+  span.textContent = el.value.slice(pos) || ".";
+  div.appendChild(span);
+  document.body.appendChild(div);
+  // offsetTop is layout-relative (border-box top → caret line), so it's immune to
+  // WHICH element scrolls; add the textarea's on-screen top for viewport coords.
+  const caretOffset = span.offsetTop - el.scrollTop;
+  document.body.removeChild(div);
+  const top = el.getBoundingClientRect().top + caretOffset;
+  const lineHeight = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5;
+  return { top, bottom: top + lineHeight };
+}
+
+// The nearest ancestor that actually scrolls (the editor page scrolls <body>, not
+// the window) — so we move the right element.
+function scrollContainer(el: HTMLElement): HTMLElement {
+  let n: HTMLElement | null = el.parentElement;
+  while (n) {
+    const oy = getComputedStyle(n).overflowY;
+    if ((oy === "auto" || oy === "scroll") && n.scrollHeight > n.clientHeight) return n;
+    n = n.parentElement;
+  }
+  return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
+}
+
+// Scroll the page so the caret never hides behind the dock or the on-screen
+// keyboard (or, after a big jump, above the top bar). The visible band is the
+// visual viewport minus the dock; we nudge only when the caret leaves it.
+function keepCaretVisible(el: HTMLTextAreaElement | null, dockEl: HTMLElement | null) {
+  if (!el || document.activeElement !== el) return;
+  const { top, bottom } = caretClientRect(el, el.selectionEnd);
+  const vv = window.visualViewport;
+  const viewTop = vv ? vv.offsetTop : 0;
+  const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+  const dockH = dockEl?.offsetHeight ?? 0;
+  const MARGIN = 16;
+  const safeBottom = viewBottom - dockH - MARGIN;
+  const safeTop = viewTop + 56 + MARGIN; // clear the sticky top bar
+  const delta = bottom > safeBottom ? bottom - safeBottom : top < safeTop ? top - safeTop : 0;
+  if (delta !== 0) scrollContainer(el).scrollTop += delta;
+}
+
 export default function SnippetEditor({ initial }: { initial?: EditorInitial }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -73,6 +143,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
   const [kbOffset, setKbOffset] = useState(0);
 
   const bodyRef = useRef<HTMLTextAreaElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
   // Selection to (re)apply after a programmatic value change re-renders.
   const pendingSelRef = useRef<Sel | null>(null);
   const lastEditRef = useRef<{ at: number; kind: "type" | "op" }>({ at: 0, kind: "op" });
@@ -130,6 +201,9 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     const onChange = () => {
       const overlap = window.innerHeight - vv.height - vv.offsetTop;
       setKbOffset(Math.max(0, Math.round(overlap)));
+      // The keyboard just appeared/resized — re-check the caret against the
+      // smaller viewport (after the dock repositions).
+      requestAnimationFrame(() => keepCaretVisible(bodyRef.current, dockRef.current));
     };
     vv.addEventListener("resize", onChange);
     vv.addEventListener("scroll", onChange);
@@ -139,6 +213,24 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       vv.removeEventListener("scroll", onChange);
     };
   }, []);
+
+  // Keep the caret in view on every caret move while editing. `selectionchange`
+  // (unlike React's onSelect) fires for clicks, arrow keys, typing AND our own
+  // programmatic setSelectionRange — so it's the single driver. Coalesced via rAF.
+  useEffect(() => {
+    if (!engaged) return;
+    let raf = 0;
+    const handler = () => {
+      if (document.activeElement !== bodyRef.current) return;
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => keepCaretVisible(bodyRef.current, dockRef.current));
+    };
+    document.addEventListener("selectionchange", handler);
+    return () => {
+      document.removeEventListener("selectionchange", handler);
+      cancelAnimationFrame(raf);
+    };
+  }, [engaged]);
 
   // Auto-suggest the title from the first line until the user edits it.
   // Derived (not stored) so we never setState during render/effects.
@@ -173,6 +265,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     if (!el) return { start: body.length, end: body.length };
     return { start: el.selectionStart, end: el.selectionEnd };
   }
+
 
   // Move/extend the selection without changing the value (synchronous — the DOM
   // already holds the current text). NOT recorded (selection-undo is out of scope).
@@ -361,10 +454,10 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     { key: "redo", label: "Redo", testid: "dock-redo", onAction: doRedo, icon: <Redo />, disabled: !canRedo(hist) },
   ];
   const navRow: DockButton[] = [
-    { key: "next-sentence", label: "Next sentence", testid: "dock-next-sentence", glyph: "›", onAction: () => navMarker("sentence", "next") },
     { key: "prev-sentence", label: "Previous sentence", testid: "dock-prev-sentence", glyph: "‹", onAction: () => navMarker("sentence", "prev") },
-    { key: "next-paragraph", label: "Next paragraph", testid: "dock-next-paragraph", glyph: "»", onAction: () => navMarker("paragraph", "next") },
+    { key: "next-sentence", label: "Next sentence", testid: "dock-next-sentence", glyph: "›", onAction: () => navMarker("sentence", "next") },
     { key: "prev-paragraph", label: "Previous paragraph", testid: "dock-prev-paragraph", glyph: "«", onAction: () => navMarker("paragraph", "prev") },
+    { key: "next-paragraph", label: "Next paragraph", testid: "dock-next-paragraph", glyph: "»", onAction: () => navMarker("paragraph", "next") },
     { key: "first", label: "First marker", testid: "dock-first", icon: <ToTop />, onAction: () => navEdge("first") },
     { key: "last", label: "Last marker", testid: "dock-last", icon: <ToBottom />, onAction: () => navEdge("last") },
   ];
@@ -464,7 +557,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       )}
 
       {mode === "markdown" && engaged && (
-        <EditorDock editRow={editRow} navRow={navRow} style={{ bottom: kbOffset }} />
+        <EditorDock editRow={editRow} navRow={navRow} dockRef={dockRef} style={{ bottom: kbOffset }} />
       )}
     </>
   );
