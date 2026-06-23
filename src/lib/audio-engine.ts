@@ -43,6 +43,12 @@ export interface EngineCallbacks {
   // timeupdate) would freeze while audio plays on. Diagnostic; the 4Hz poll keeps the
   // UI live regardless. Fired once per stall episode.
   onTimeupdateStall?(): void;
+  // The GLOBAL timeline (el.currentTime) is advancing but the PER-CLIP mapping
+  // (currentClipTime = el.currentTime − clipStarts[localClip]) is FROZEN — so the
+  // clock/slider freeze while audio plays on, and only a reload (fresh gap state)
+  // clears it. Carries the gap mapping (clipStarts/k/baseIndex…) to pinpoint the
+  // desync. Fired once per episode.
+  onClipTimeStuck?(detail: { info: string }): void;
   // The element's play() promise REJECTED — usually an AbortError when a pause/seek
   // interrupted an in-flight play (the suspected rapid-scrub freeze). Diagnostic only;
   // the element may stay paused while the app still intends to play.
@@ -251,6 +257,8 @@ class Engine implements AudioEngine {
   private lastTimeupdateAt = 0; // perf.now() of the last real `timeupdate` event
   private lastPollT = -1; // el.currentTime at the previous poll
   private tuStallReported = false; // once-per-episode guard for audio.timeupdate_stall
+  private lastPollClip = -1; // currentClipTime() at the previous poll
+  private clipStuckReported = false; // once-per-episode guard for audio.clip_time_stuck
 
   // The real `timeupdate` event: stamp it (so the poll can detect a stall) then report.
   private onTimeupdate = () => {
@@ -281,6 +289,25 @@ class Engine implements AudioEngine {
     } else if (now - this.lastTimeupdateAt < 1000) {
       this.tuStallReported = false;
     }
+    // DIAGNOSTIC: the global timeline advanced but the PER-CLIP mapping didn't — the
+    // clock/slider freeze while audio plays (only a reload clears it). Dump the gap
+    // mapping so the desync is precisely locatable. Once per episode.
+    const clip = this.currentClipTime();
+    const clipAdvancing = this.lastPollClip >= 0 && clip > this.lastPollClip + 0.05;
+    if (advancing && !clipAdvancing && this.gap && !this.clipStuckReported) {
+      this.clipStuckReported = true;
+      const g = this.gap;
+      const k = this.localClip(el.currentTime);
+      this.cb?.onClipTimeStuck?.({
+        info:
+          `global=${el.currentTime.toFixed(1)} clip=${clip.toFixed(1)} k=${k} ` +
+          `start=${(g.clipStarts[k] ?? -1).toFixed(1)} nStarts=${g.clipStarts.length} ` +
+          `starts=[${g.clipStarts.slice(0, 12).map((x) => x.toFixed(0)).join(",")}] ` +
+          `lastNotified=${g.lastNotified} base=${g.baseIndex}`,
+      });
+    }
+    if (clipAdvancing) this.clipStuckReported = false;
+    this.lastPollClip = clip;
     this.lastPollT = el.currentTime;
     this.onTime();
   };
