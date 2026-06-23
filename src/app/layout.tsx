@@ -7,6 +7,7 @@ import { ConfirmProvider } from "@/context/ConfirmProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
 import PushRegistrar from "@/components/PushRegistrar";
 import SkeletonPulseSync from "@/components/SkeletonPulseSync";
+import HapticsProvider from "@/components/HapticsProvider";
 import VersionWatch from "@/components/VersionWatch";
 
 // ATRIUM type system: Inter (precise grotesque) for UI + headings, Source Serif 4
@@ -97,6 +98,10 @@ export default function RootLayout({
             (handles the bfcache / long-lived-PWA staleness the no-op SW can't).
             No-op in dev / tokenless builds. */}
         <VersionWatch />
+        {/* One global pointerdown listener → a `hard` haptic on every tap that
+            changes UI/system state (buttons, cards, nav, menu items, toggles).
+            No-op without navigator.vibrate (iOS). See src/lib/haptics.ts. */}
+        <HapticsProvider />
         {/* ColorLab (src/components/ColorLab.tsx) is a dev-only palette tweaker —
             intentionally NOT mounted so it's tree-shaken out of the bundle. It
             adds no external deps; re-add <ColorLab /> here to use it again. */}

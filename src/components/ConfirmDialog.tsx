@@ -44,7 +44,7 @@ export default function ConfirmDialog({
 
   return (
     <>
-      <div data-testid="confirm-dialog-backdrop" className="scrim" onClick={onCancel} />
+      <div data-testid="confirm-dialog-backdrop" className="scrim" data-haptic="hard" onClick={onCancel} />
       <div
         role="alertdialog"
         aria-modal="true"
