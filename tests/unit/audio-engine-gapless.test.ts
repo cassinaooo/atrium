@@ -978,7 +978,7 @@ describe("audio-engine — gapless staged-paused active clip finalizes its durat
     (global as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
     global.URL.createObjectURL = vi.fn(() => "blob:fake");
     global.URL.revokeObjectURL = vi.fn();
-    // Resume clip 'a' = 200 chunks => 100s (> the 90s cap); clip 'b' is short.
+    // Resume clip 'a' = 200 chunks => 100s (> the 90s cap); clips 'b'/'c' are short.
     global.fetch = coldChunked({
       "/api/snippets/a/tts?v=1": 200,
       "/api/snippets/b/tts?v=1": 1,
@@ -1006,11 +1006,13 @@ describe("audio-engine — gapless staged-paused active clip finalizes its durat
     // The whole resume clip (all 200 chunks) is appended even though it exceeds the
     // 90s cap — the active clip is never stranded mid-stream. (Pre-fix: ~181 chunks.)
     expect(sb.appended.length).toBe(200);
-    // ...and its next boundary is now recorded, so a fresh report carries durationFinal.
-    el.emit("durationchange"); // a paused-state trigger that fires onTime
-    const [, duration, durationFinal] = cb.onTime.mock.calls.at(-1)!;
-    expect(durationFinal).toBe(true);
-    expect(duration).toBeCloseTo(100, 1); // clip 'a' is 100s (clipStarts[1] - clipStarts[0])
+    // ...and the engine EMITS onTime itself the moment the next boundary is recorded
+    // (NO manual event), so durationFinal reaches React while paused. clip 'a' is a
+    // NON-LAST clip, so it never gets endOfStream's incidental durationchange — the
+    // emit must come from the boundary-record path.
+    const finalReport = cb.onTime.mock.calls.find((c) => c[2] === true);
+    expect(finalReport).toBeTruthy();
+    expect(finalReport![1]).toBeCloseTo(100, 1); // duration = clipStarts[1] - clipStarts[0] = 100s
   });
 
   it("still back-pressures the NEXT clip (the cap is only lifted for the active clip)", async () => {

@@ -471,13 +471,14 @@ export default function SnippetView({
     position();
   }, [primePending, activeSegment, state.isPlaying, state.durationFinal, state.duration, weightsBySegment, seek]);
 
-  // The staged hold ends the moment playback starts — from then on the reading
-  // view follows the spoken sentence as usual. (Nested fn keeps the setState off
-  // the effect body — react-hooks/set-state-in-effect.)
-  useEffect(() => {
-    const clear = () => stagedHold && state.isPlaying && setStagedHold(false);
-    clear();
-  }, [state.isPlaying, stagedHold]);
+  // The staged hold ends when the USER takes over — Continue / Restart / tapping a
+  // sentence (all of which clear it directly). We deliberately do NOT clear it on a
+  // bare `state.isPlaying` flip: the on-load staged seek can momentarily bounce the
+  // <audio> element through a `playing` event on some platforms (a transient that
+  // re-pauses), and clearing on that flip un-suppressed the follow-scroll for the
+  // FIRST staged seek — yanking the view on open even though playback never really
+  // started. Tying the release to the explicit takeover seams keeps that first seek
+  // scroll-free regardless of any spurious element event.
 
   // Tell the player a seek is being prepared (so the MiniPlayer shows its loading
   // state — gradient bars, hidden knob, spinner — even when the target is a cache
@@ -673,6 +674,7 @@ export default function SnippetView({
     clearLastSentence(snippet.id);
     setLastMark(null);
     setPrimePending(null);
+    setStagedHold(false); // user takeover — resume normal follow-scroll from the top
     if (tracks.length && passageOwnsTrack(currentTrack?.groupId, snippet.id)) {
       goTo(0);
       seek(0);
@@ -785,6 +787,9 @@ export default function SnippetView({
     opts: { via: "tap" | "scrub"; resume?: boolean; text?: string; hit?: boolean }
   ): void {
     const { via, resume = false, text, hit = true } = opts;
+    // User takeover: from here on the reading view follows the spoken sentence again
+    // (ends the staged scroll-suppression). Continue + tap-a-sentence both land here.
+    setStagedHold(false);
     // Subtle haptic on a tap-to-seek of a sentence (the bar already buzzed on its
     // pointer-down; a scrub release shouldn't double-buzz).
     if (via === "tap") haptic("tap");

@@ -595,7 +595,17 @@ class Engine implements AudioEngine {
     const isLast = g.appendingIndex >= g.tracks.length - 1;
     if (!isLast) {
       g.clipStarts.push(bufferedEnd(g.sb)); // start time of the next clip
-      this.streamClip(g.appendingIndex + 1);
+      this.streamClip(g.appendingIndex + 1); // advances appendingIndex + resets streamDone
+      // Recording the next boundary makes the JUST-COMPLETED clip's duration FINAL
+      // (clipDuration now reads clipStarts[k+1]-clipStarts[k], no longer a growing
+      // bufferedEnd). While PLAYING the next `timeupdate` re-emits this, but while
+      // PAUSED nothing else fires `onTime` — so a staged resume clip's length would
+      // stay un-final in React forever (the docked player stuck "rendering"). Emit it
+      // now so `durationFinal` reaches the UI without waiting on playback. (The last
+      // clip already gets this for free: endOfStream fires `durationchange` → onTime.)
+      // After streamClip the pump re-entered by onTime no-ops (streamDone reset), so
+      // this can't double-record the boundary.
+      this.onTime();
     } else if (this.mediaSource && this.mediaSource.readyState === "open") {
       try {
         this.mediaSource.endOfStream();
