@@ -130,9 +130,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // Mirror the data the engine callbacks (registered once, on mount) need to stamp
   // audio.* telemetry with the CURRENT clip context — they close over refs, not the
   // stale mount-time state. Updated every commit.
-  const liveRef = useRef({ tracks: state.tracks, durationFinal: state.durationFinal, buffered: state.buffered, currentTime: state.currentTime });
+  const liveRef = useRef({ tracks: state.tracks, durationFinal: state.durationFinal, buffered: state.buffered });
   useEffect(() => {
-    liveRef.current = { tracks: state.tracks, durationFinal: state.durationFinal, buffered: state.buffered, currentTime: state.currentTime };
+    liveRef.current = { tracks: state.tracks, durationFinal: state.durationFinal, buffered: state.buffered };
   });
   const lastStallAtRef = useRef(0); // throttle audio.stall (a cold stream can `waiting` repeatedly)
   // The current clip's seg index + cache token + per-clip playhead, for audio.* logs.
@@ -215,22 +215,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // knob/highlight would freeze without the engine's fallback poll. Record it.
       onTimeupdateStall: () => {
         trackEvent("audio.timeupdate_stall", { ...audioCtx(), ...elState() });
-      },
-      // Global timeline advancing but per-clip mapping frozen — dump the gap state.
-      onClipTimeStuck: (detail) => {
-        trackEvent("audio.clip_time_stuck", { ...audioCtx(), ...elState(), info: detail.info });
-      },
-      // TEMP heartbeat: el.currentTime (raw global) + clip (currentClipTime) + state
-      // time, so a frozen window shows exactly which clock advances and which doesn't.
-      onHeartbeat: () => {
-        const el = audioRef.current;
-        const elTime = el ? Math.round(el.currentTime * 10) / 10 : -1;
-        trackEvent("audio.heartbeat", {
-          ...audioCtx(),
-          ...elState(),
-          elTime,
-          stateTime: Math.round(liveRef.current.currentTime * 10) / 10,
-        });
       },
       // The element's play() promise rejected (e.g. a pause interrupted an in-flight
       // play — the suspected rapid-scrub freeze). Log the reason + element state.
