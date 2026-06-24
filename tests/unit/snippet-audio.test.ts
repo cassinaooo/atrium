@@ -5,12 +5,8 @@ describe("passageOwnsTrack", () => {
   it("matches the passage's own paragraph queue", () => {
     expect(passageOwnsTrack("snipA", "snipA")).toBe(true);
   });
-  it("matches the passage's refine-preview queue", () => {
-    expect(passageOwnsTrack("refine-preview:snipA", "snipA")).toBe(true);
-  });
   it("rejects another passage's track and undefined groupId", () => {
     expect(passageOwnsTrack("snipB", "snipA")).toBe(false);
-    expect(passageOwnsTrack("refine-preview:snipB", "snipA")).toBe(false);
     expect(passageOwnsTrack(undefined, "snipA")).toBe(false);
   });
 });

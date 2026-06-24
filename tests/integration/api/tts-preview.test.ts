@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/tts", () => ({
   synthesizeSpeech: vi.fn(),
+  streamSpeechFmp4: vi.fn(),
   DEFAULT_VOICE: "Orion",
   TTS_MODEL: "test-tts-model",
 }));
@@ -20,7 +21,7 @@ vi.mock("@/lib/logger", () => ({
 }));
 
 import { auth } from "@/auth";
-import { synthesizeSpeech } from "@/lib/tts";
+import { synthesizeSpeech, streamSpeechFmp4 } from "@/lib/tts";
 import { audioCacheKey, getCachedAudio, putCachedAudio } from "@/lib/audio-cache";
 import { rateLimit } from "@/lib/rate-limit";
 import { POST, GET } from "@/app/api/tts/preview/route";
@@ -39,6 +40,16 @@ function post(body: unknown): Request {
 
 function get(v: string): Request {
   return new Request(`http://localhost:3000/api/tts/preview?v=${v}`);
+}
+
+// The refine live-playback path: the audio engine POSTs the spoken text and expects
+// the fMP4 AUDIO back (synth-on-miss), not a JSON key.
+function poststream(body: unknown): Request {
+  return new Request("http://localhost:3000/api/tts/preview?stream=1", {
+    method: "POST",
+    body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json" },
+  });
 }
 
 beforeEach(() => {
@@ -87,6 +98,34 @@ describe("POST /api/tts/preview", () => {
   it("502s when synthesis fails", async () => {
     vi.mocked(synthesizeSpeech).mockRejectedValue(new Error("vertex down"));
     expect((await POST(post({ text: "Hello" }), CTX)).status).toBe(502);
+  });
+});
+
+describe("POST /api/tts/preview?stream=1 (refine live playback)", () => {
+  it("serves the AUDIO directly on a cache hit (no JSON, no synth)", async () => {
+    vi.mocked(getCachedAudio).mockResolvedValue(AUDIO);
+    const res = await POST(poststream({ text: "Section: Hello" }), CTX);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("audio/mp4");
+    expect(synthesizeSpeech).not.toHaveBeenCalled();
+    expect(streamSpeechFmp4).not.toHaveBeenCalled();
+  });
+
+  it("streams synth-on-miss and caches the complete buffer under the shared key", async () => {
+    vi.mocked(getCachedAudio).mockResolvedValue(null);
+    vi.mocked(streamSpeechFmp4).mockImplementation(async (_text, opts) => {
+      await opts?.onComplete?.(AUDIO);
+      return AUDIO as unknown as ReadableStream<Uint8Array>;
+    });
+    const res = await POST(poststream({ text: "Section: Hello" }), CTX);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("audio/mp4");
+    expect(streamSpeechFmp4).toHaveBeenCalledWith("Section: Hello", expect.objectContaining({ voice: "Orion" }));
+    // Same content-addressed key the snippet TTS route + post-promote queue use.
+    expect(putCachedAudio).toHaveBeenCalledWith(
+      audioCacheKey("Section: Hello", "Orion", "test-tts-model"),
+      AUDIO
+    );
   });
 });
 
