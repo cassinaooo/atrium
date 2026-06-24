@@ -18,12 +18,19 @@ import { sentenceRanges } from "./sentence-split";
 
 export const SENTENCE_MARK = "▪";
 export const PARAGRAPH_MARK = "¶";
-const MARK_RE = /[▪¶]/g;
+// A non-breaking space placed AFTER ▪ so the marker isn't glued to the next
+// sentence's first character (the space before ▪ is the canonical inter-sentence
+// space, so we never double it). NBSP keeps the marker attached to its sentence
+// when the line wraps, and — being adjacent to ▪ — is unambiguously strippable.
+export const PRESENTATION_SPACE = " ";
+// A sentence marker (plus its trailing presentation space) or a paragraph marker.
+const STRIP_RE = /▪ ?|¶/g;
+const GLYPH_RE = /[▪¶]/g;
 
-// Strip the presentation markers → canonical text. (Any literal ▪/¶ a user types
-// is treated as a marker too — an accepted edge for two rare glyphs.)
+// Strip the presentation decoration → canonical text. (Any literal ▪/¶ a user
+// types is treated as a marker too — an accepted edge for two rare glyphs.)
 export function stripMarkers(s: string): string {
-  return s.replace(MARK_RE, "");
+  return s.replace(STRIP_RE, "");
 }
 
 // Canonical offset for a decorated offset: how many non-marker chars precede it.
@@ -60,9 +67,11 @@ export function decorate(canonical: string): Decorated {
   for (const p of paragraphSpans(canonical)) {
     const slice = canonical.slice(p.start, p.end);
     if (!slice.trim()) continue;
-    // ▪ at each interior sentence start.
+    // ▪ + a presentation space at each interior sentence start (so the marker
+    // never glues to the next sentence's first character).
     const ranges = sentenceRanges(slice);
-    for (let i = 1; i < ranges.length; i++) add(p.start + ranges[i].start, SENTENCE_MARK);
+    for (let i = 1; i < ranges.length; i++)
+      add(p.start + ranges[i].start, SENTENCE_MARK + PRESENTATION_SPACE);
     // ¶ after the paragraph's last non-space char.
     add(p.start + slice.replace(/\s+$/, "").length, PARAGRAPH_MARK);
   }
@@ -90,5 +99,5 @@ function escapeHtml(s: string): string {
 // span. (The markers aren't touched by HTML-escaping, so escape-then-wrap is safe.)
 export function renderMarkerHtml(decorated: string): string {
   return escapeHtml(decorated)
-    .replace(MARK_RE, (m) => `<span class="editor-mark">${m}</span>`);
+    .replace(GLYPH_RE, (m) => `<span class="editor-mark">${m}</span>`);
 }
