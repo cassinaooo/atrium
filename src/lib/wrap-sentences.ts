@@ -13,6 +13,8 @@
 // so it stays clear of the no-jsdom-in-src rule and runs in the client (and
 // jsdom-env unit tests).
 
+import { SENTENCE_MARK, PARAGRAPH_MARK } from "./editor-markers";
+
 const SENTENCE_CLASS = "ssh-sentence";
 const WRAPPED_ATTR = "data-ssh-wrapped";
 
@@ -37,12 +39,51 @@ function blockOf(node: Node, root: HTMLElement): Element {
 // String form: parse rendered paragraph HTML, wrap its sentences per `wordCounts`,
 // and return the wrapped HTML. SnippetView renders this directly (so the spans live
 // in React's managed tree and survive re-renders). Browser/jsdom only (DOMParser).
-export function wrapSentencesHtml(html: string, wordCounts: number[]): { html: string } {
+// With `opts.markers`, also bake in the bronze break markers (▪ between sentences,
+// ¶ at the end of each block) — the same presentation cue the editor shows.
+export function wrapSentencesHtml(
+  html: string,
+  wordCounts: number[],
+  opts?: { markers?: boolean }
+): { html: string } {
   const doc = new DOMParser().parseFromString(`<div>${html}</div>`, "text/html");
   const root = doc.body.firstElementChild as HTMLElement | null;
   if (!root) return { html };
   wrapSentencesByCounts(root, wordCounts);
+  if (opts?.markers) insertBreakMarkers(root);
   return { html: root.innerHTML };
+}
+
+// A purely-decorative bronze break marker (▪ or ¶). aria-hidden + unselectable so it
+// stays out of the accessibility tree and out of copied text.
+function makeMarker(glyph: string): HTMLSpanElement {
+  const span = document.createElement("span");
+  span.className = "reader-mark";
+  span.setAttribute("aria-hidden", "true");
+  span.textContent = glyph;
+  return span;
+}
+
+// Insert ▪ before each INTERIOR sentence (not a block's first) and ¶ after each
+// block's last sentence — mirroring the editor's markers, grouped per block so a
+// new paragraph/list-item never gets a leading ▪.
+function insertBreakMarkers(root: HTMLElement): void {
+  const spans = Array.from(root.querySelectorAll(`span.${SENTENCE_CLASS}`)) as HTMLElement[];
+  if (!spans.length) return;
+  let blockStart = 0;
+  const flushBlock = (start: number, end: number) => {
+    for (let i = start + 1; i < end; i++) {
+      spans[i].parentNode?.insertBefore(makeMarker(SENTENCE_MARK), spans[i]);
+    }
+    const last = spans[end - 1];
+    last.parentNode?.insertBefore(makeMarker(PARAGRAPH_MARK), last.nextSibling);
+  };
+  for (let i = 1; i <= spans.length; i++) {
+    if (i === spans.length || blockOf(spans[i], root) !== blockOf(spans[blockStart], root)) {
+      flushBlock(blockStart, i);
+      blockStart = i;
+    }
+  }
 }
 
 export function wrapSentencesByCounts(root: HTMLElement, wordCounts: number[]): void {

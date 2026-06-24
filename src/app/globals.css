@@ -942,6 +942,18 @@ textarea.field {
   }
 }
 
+/* Bronze break markers in the reading view (▪ between sentences, ¶ at paragraph
+   ends) — the same structural cue as the editor. Purely decorative: a little
+   breathing room via margin (not added spaces) and unselectable so they never
+   land in copied text. They sit BETWEEN sentence spans, so the spoken-sentence
+   highlight/dim never touches them — they stay a steady bronze. */
+.reader-mark {
+  color: var(--accent);
+  margin: 0 0.18em;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 /* refine panel (inline, streams token-by-token) */
 .refine {
   margin: 16px 0;

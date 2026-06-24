@@ -94,6 +94,30 @@ describe("wrapSentencesByCounts", () => {
     expect(probe.textContent).toBe(s.join(" "));
   });
 
+  it("with markers: ▪ before interior sentences, ¶ at the paragraph end, prose intact", () => {
+    const s = [S("One here"), S("Two here"), S("Three here")];
+    const { html } = wrapSentencesHtml(`<p>${s.join(" ")}</p>`, s.map(wc), { markers: true });
+    const probe = document.createElement("div");
+    probe.innerHTML = html;
+    const marks = [...probe.querySelectorAll(".reader-mark")].map((m) => m.textContent);
+    // Two interior ▪ (before sentence 1 and 2, NOT sentence 0) + one trailing ¶.
+    expect(marks).toEqual(["▪", "▪", "¶"]);
+    // Markers are aria-hidden and carry no data-sentence (highlight/tap ignore them).
+    expect(probe.querySelectorAll(".reader-mark[data-sentence]")).toHaveLength(0);
+    // The canonical prose is untouched (markers are extra nodes, not edits to the text).
+    expect(probe.querySelectorAll("[data-sentence]")).toHaveLength(3);
+    expect(probe.textContent?.replace(/[▪¶]/g, "")).toBe(s.join(" "));
+  });
+
+  it("markers group per block — a new paragraph's first sentence gets no leading ▪", () => {
+    const s = [S("Aaa one"), S("Bbb two")];
+    const { html } = wrapSentencesHtml(`<p>${s[0]}</p><p>${s[1]}</p>`, s.map(wc), { markers: true });
+    const probe = document.createElement("div");
+    probe.innerHTML = html;
+    // Each paragraph: one sentence → no interior ▪, just a trailing ¶. So two ¶, no ▪.
+    expect([...probe.querySelectorAll(".reader-mark")].map((m) => m.textContent)).toEqual(["¶", "¶"]);
+  });
+
   it("handles bare text with no block element", () => {
     const s = [S("Just text here"), S("And more")];
     const text = s.join(" ");

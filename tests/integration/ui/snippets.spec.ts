@@ -111,6 +111,32 @@ test.describe("Snippets", () => {
     await expect(page.getByTestId("view-html")).toHaveCount(0);
   });
 
+  test("the reading view shows the bronze break markers (▪ sentences, ¶ paragraphs)", async ({ page, uid }) => {
+    // Sentences padded to clear the chunk floor so each is its own highlightable
+    // chunk (markers sit between chunk spans, like the highlight).
+    const pad = "with plenty of additional padding words inserted here to comfortably clear the chunk floor";
+    const [snip] = (await supaInsert("snippets", [
+      {
+        user_id: uid,
+        title: "Marked reading",
+        body_markdown: `Alpha ${pad}. Beta ${pad}.\n\nGamma ${pad}.`,
+        position: 1,
+      },
+    ])) as { id: string }[];
+
+    await page.goto(`/snippets/${snip.id}`);
+    const rendered = page.getByTestId("snippet-rendered");
+    await expect(rendered).toContainText("Beta", { timeout: 20_000 });
+
+    // Markers are injected post-mount by the sentence wrapper: a ▪ between the two
+    // chunks of paragraph 1, a ¶ at each paragraph's end.
+    await expect(rendered.locator(".reader-mark").first()).toBeVisible();
+    await expect(rendered.getByText("▪", { exact: true }).first()).toBeVisible();
+    await expect(rendered.getByText("¶", { exact: true }).first()).toBeVisible();
+    // Decorative only: not part of any spoken/tappable sentence span.
+    await expect(rendered.locator(".reader-mark[data-sentence]")).toHaveCount(0);
+  });
+
   test("pasting rich HTML is converted to markdown and keeps the raw HTML archive", async ({ page, uid }) => {
     await page.goto("/snippets/new");
     const body = page.getByTestId("snippet-body-input");

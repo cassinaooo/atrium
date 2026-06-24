@@ -242,7 +242,11 @@ export default function SnippetView({
     // The sentence partition (word counts) is the server's, applied here — the
     // client never re-segments (see plan-reading.ts / wrap-sentences.ts).
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setWrapped(segments.length ? segments.map((s) => wrapSentencesHtml(s.html, s.wordCounts)) : null);
+    setWrapped(
+      segments.length
+        ? segments.map((s) => wrapSentencesHtml(s.html, s.wordCounts, { markers: true }))
+        : null
+    );
     // contentKey already captures the only relevant change in `segments`.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [contentKey]);
