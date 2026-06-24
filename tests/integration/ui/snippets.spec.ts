@@ -289,35 +289,30 @@ test.describe("Snippets", () => {
     await expect(preview.locator("h2")).toHaveText("Changed");
   });
 
-  test("the caret stays in view — the page scrolls to follow it past the fold", async ({ page }) => {
+  test("a dock navigation jump scrolls the off-screen caret to ~25% of the viewport", async ({ page }) => {
     await page.goto("/snippets/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
-    await body.click(); // engage the dock + caret-follow listener
+    await body.click(); // engage the dock
 
-    // A body far taller than the viewport, caret parked in the MIDDLE (so there's
-    // content both above and below — the anchor can land it precisely).
+    // A body far taller than the viewport (80 one-sentence lines = one paragraph).
     const long = Array.from({ length: 80 }, (_, i) => `Line ${i + 1} of the passage.`).join("\n");
     await body.fill(long);
-    await page.evaluate(() => {
-      const el = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;
-      el.focus();
-      const mid = Math.floor(el.value.length / 2);
-      el.setSelectionRange(mid, mid);
-    });
 
-    // Programmatic selection doesn't scroll on its own — only keepCaretVisible does.
-    await expect
-      .poll(() =>
-        page.evaluate(() =>
-          Math.max(window.scrollY, document.body.scrollTop, document.documentElement.scrollTop)
-        )
+    // Park the caret mid-document (off-screen, below the fold). Setting the
+    // selection directly must NOT scroll — only the nav buttons do that now.
+    await setCaret(page, Math.floor(long.length / 2));
+    expect(
+      await page.evaluate(() =>
+        Math.max(window.scrollY, document.body.scrollTop, document.documentElement.scrollTop)
       )
-      .toBeGreaterThan(0);
+    ).toBe(0);
 
-    // The caret line (no wrapping at this width) is re-anchored ~a quarter down the
-    // viewport — high above the docked toolbar / keyboard at the bottom. Poll for it
-    // to settle (the scroll runs in a rAF after the selection change).
+    // A dock navigation jump (next sentence) reveals the caret.
+    await page.getByTestId("dock-next-sentence").click();
+
+    // The caret line (no wrapping at this width) re-anchors ~a quarter down the
+    // viewport — high above the docked toolbar / keyboard. Poll for the rAF scroll.
     const caretRatio = () =>
       page.evaluate(() => {
         const el = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;

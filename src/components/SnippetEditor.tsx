@@ -226,16 +226,15 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
   }, [hist, decorated]);
 
   // Keep the dock above the on-screen keyboard on platforms (iOS) where it
-  // overlays rather than resizing the layout viewport.
+  // overlays rather than resizing the layout viewport. (Caret-following is NOT
+  // wired here or to selectionchange — it would fight the user's own scrolling /
+  // typing. It only runs on the dock's navigation buttons; see `revealCaret`.)
   useEffect(() => {
     const vv = window.visualViewport;
     if (!vv) return;
     const onChange = () => {
       const overlap = window.innerHeight - vv.height - vv.offsetTop;
       setKbOffset(Math.max(0, Math.round(overlap)));
-      // The keyboard just appeared/resized — re-check the caret against the
-      // smaller viewport (after the dock repositions).
-      requestAnimationFrame(() => keepCaretVisible(bodyRef.current, dockRef.current));
     };
     vv.addEventListener("resize", onChange);
     vv.addEventListener("scroll", onChange);
@@ -245,24 +244,6 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       vv.removeEventListener("scroll", onChange);
     };
   }, []);
-
-  // Keep the caret in view on every caret move while editing. `selectionchange`
-  // (unlike React's onSelect) fires for clicks, arrow keys, typing AND our own
-  // programmatic setSelectionRange — so it's the single driver. Coalesced via rAF.
-  useEffect(() => {
-    if (!engaged) return;
-    let raf = 0;
-    const handler = () => {
-      if (document.activeElement !== bodyRef.current) return;
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => keepCaretVisible(bodyRef.current, dockRef.current));
-    };
-    document.addEventListener("selectionchange", handler);
-    return () => {
-      document.removeEventListener("selectionchange", handler);
-      cancelAnimationFrame(raf);
-    };
-  }, [engaged]);
 
   // Auto-suggest the title from the first line until the user edits it.
   // Derived (not stored) so we never setState during render/effects.
@@ -395,12 +376,19 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     lastEditRef.current = { at: Date.now(), kind: "op" };
     setHist(h);
   }
+  // After a dock navigation jump, bring the (possibly off-screen) caret into view
+  // — the ONLY case we auto-scroll, so we never fight manual scrolling/typing.
+  function revealCaret() {
+    requestAnimationFrame(() => keepCaretVisible(bodyRef.current, dockRef.current));
+  }
   function navMarker(unit: "sentence" | "paragraph", dir: "next" | "prev") {
     const b = unit === "sentence" ? sentenceBoundaries(body) : paragraphBoundaries(body);
     setSelection(extendToBoundary(b, currentSel(), dir));
+    revealCaret();
   }
   function navEdge(edge: "first" | "last") {
     setSelection(extendToDocEdge(body.length, currentSel(), edge));
+    revealCaret();
   }
 
   // A presentation char in the decorated value: a marker glyph, or the
