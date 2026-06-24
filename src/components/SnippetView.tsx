@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
@@ -109,6 +109,34 @@ function nearestSentenceSpan(segEl: Element | null, x: number, y: number): Eleme
   return best;
 }
 
+// One reading paragraph. React.memo so an unchanged paragraph (same html + active
+// flag) never re-renders — its dangerouslySetInnerHTML isn't re-committed, so the
+// imperative sentence highlight inside survives sibling/parent re-renders (a
+// timeupdate, or a newly-streamed paragraph being appended). `onTap` is referentially
+// stable (a ref-backed useCallback in SnippetView), so it never breaks the memo.
+const ReadingParagraph = memo(function ReadingParagraph({
+  index,
+  html,
+  active,
+  onTap,
+}: {
+  index: number;
+  html: string;
+  active: boolean;
+  onTap: (seg: number, e: MouseEvent) => void;
+}) {
+  return (
+    <div
+      data-testid={`seg-${index}`}
+      data-active={active ? "true" : undefined}
+      onClick={(e) => onTap(index, e)}
+      title="Tap a sentence to play from there"
+      style={{ cursor: "pointer", margin: "0 -8px", padding: "0 8px", borderRadius: 2 }}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
+  );
+});
+
 export default function SnippetView({
   snippet,
   renderedHtml,
@@ -162,7 +190,7 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, primeQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, rebuildCurrent, registerScrubCommit, seekUi, setSeekUi } =
+  const { state, playQueue, primeQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, rebuildCurrent, registerScrubCommit, seekUi, setSeekUi, clear: clearPlayer } =
     usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
@@ -181,6 +209,21 @@ export default function SnippetView({
 
   const refining = phase === "streaming" || phase === "applying" || phase === "error";
 
+  // Stable handle to the player's hard-stop for effects (clearPlayer is rebuilt each
+  // render). Refining/reverting and leaving the passage all stop + dismiss the player.
+  const clearPlayerRef = useRef(clearPlayer);
+  clearPlayerRef.current = clearPlayer;
+  // Stop + dismiss the docked player and forget the resume point — the passage's
+  // audio queue is about to become invalid (its content/identity is changing on a
+  // refine / promote / revert) and a resume mark from the old content must not
+  // relaunch at the wrong place. Clearing the mark also stops the open-time resume
+  // staging from re-firing (it bails when there's no mark).
+  const resetPlaybackForContentChange = useCallback(() => {
+    clearPlayerRef.current();
+    clearLastSentence(snippet.id);
+    setLastMark(null);
+  }, [snippet.id]);
+
   // While refining, "Refine with LLM" streams its output INTO the standard reading
   // view (one code path): we re-derive reading segments from the streamed text every
   // chunk and play them through the same player/highlight/scrubber a saved passage
@@ -190,12 +233,16 @@ export default function SnippetView({
   // queue hits, so the handoff is a cache hit. Only COMPLETED paragraphs are surfaced
   // (the in-progress tail is excluded — see completedRefinedMarkdown); once the stream
   // is done every paragraph is included.
+  // Compute the COMPLETED-paragraph prefix cheaply (string ops, no marked) every
+  // render; it only CHANGES when a new paragraph closes. Keying the expensive
+  // derivation (cleanupRefined + planReading + render + wrap) on THIS instead of the
+  // raw streamText means it runs once per paragraph, not once per stream chunk — the
+  // fix for the long-doc main-thread freeze (chunks arrive dozens/sec).
+  const completedRefined =
+    refining && streamText ? completedRefinedMarkdown(streamText, phase === "streaming") : "";
   const streamPlan = useMemo(
-    () =>
-      refining && streamText
-        ? planReading(completedRefinedMarkdown(cleanupRefined(streamText), phase === "streaming"))
-        : null,
-    [refining, streamText, phase]
+    () => (completedRefined ? planReading(cleanupRefined(completedRefined)) : null),
+    [completedRefined]
   );
 
   // The reading segments + audio tracks the whole view runs on. Saved passage → the
@@ -236,8 +283,14 @@ export default function SnippetView({
       appliedTextRef.current = null;
       setStreamText("");
       setPhase("idle");
+      // Hand off to the saved view cleanly: stop + dismiss the player rather than swap
+      // the live preview queue under playback (preview→snippet tracks + alignment-on
+      // mid-clip is what produced the wrong-paragraph / stuck-rendering / lost-timestamp
+      // bug). The warmed cache means pressing Listen replays instantly, now with real
+      // forced alignment + correct seeking.
+      resetPlaybackForContentChange();
     }
-  }, [phase, snippet.refined_markdown]);
+  }, [phase, snippet.refined_markdown, resetPlaybackForContentChange]);
 
   // Which paragraph is playing right now — drives highlight + auto-scroll. Both the
   // saved-passage tracks AND the live refine-stream preview tracks carry
@@ -487,6 +540,19 @@ export default function SnippetView({
   const [stagedHold, setStagedHold] = useState(false);
   const currentTrackRef = useRef(currentTrack);
   currentTrackRef.current = currentTrack;
+
+  // Fully dismount the player when LEAVING this passage (overlay close / back to home /
+  // forward to edit). The docked MiniPlayer is global + scoped to the on-screen passage,
+  // so without this it just hides while the audio keeps playing — an orphaned, uncontrollable
+  // clip. On unmount, if this passage still owns the playing queue, hard-stop + dismiss it.
+  useEffect(() => {
+    return () => {
+      if (passageOwnsTrack(currentTrackRef.current?.groupId, snippet.id)) clearPlayerRef.current();
+    };
+    // Unmount-only; reads live values via refs.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useEffect(() => {
     if (stagedRef.current === snippet.id) return;
     if (refining || !tracks.length) return;
@@ -1026,6 +1092,9 @@ export default function SnippetView({
   // ----- Refine actions ----------------------------------------------------
 
   async function runRefine() {
+    // A refinement makes the current passage's audio queue obsolete — stop + dismiss
+    // the player and forget the resume point so nothing resumes at a stale position.
+    resetPlaybackForContentChange();
     setRefineError(null);
     setStreamText("");
     setPhase("streaming");
@@ -1146,6 +1215,9 @@ export default function SnippetView({
 
   async function revert() {
     setBusy(true);
+    // Reverting swaps the passage's content back to the original — stop + dismiss the
+    // player and drop the resume point so it doesn't relaunch at a refined-text spot.
+    resetPlaybackForContentChange();
     try {
       const res = await apiFetch(`/api/snippets/${snippet.id}`, {
         method: "PATCH",
@@ -1187,26 +1259,25 @@ export default function SnippetView({
 
   const proseClass = "prose";
 
-  // The reading paragraphs, MEMOIZED so this subtree is referentially stable
-  // across the ~4Hz timeupdate re-renders (currentTime/duration/isPlaying drive
-  // only the imperative useSpokenScroll highlight, never this markup). Without
-  // this, every timeupdate re-commits the dangerouslySetInnerHTML and recreates
-  // the sentence spans, wiping the highlight a frame before the rAF re-applies it
-  // — that wipe/re-apply at ~250ms, against the 0.25s colour transition, is the
-  // flicker. Deps are only what actually changes the markup (paragraph-level
-  // active state included; the sentence-level highlight is applied imperatively).
+  // The reading paragraphs. Each is a MEMOIZED child (ReadingParagraph) keyed on its
+  // html + active flag, so:
+  //  • the ~4Hz timeupdate re-renders never re-commit the dangerouslySetInnerHTML
+  //    (which would recreate the sentence spans and wipe the imperative highlight —
+  //    the flicker), and
+  //  • while a refine STREAMS, appending a newly-completed paragraph leaves every
+  //    already-rendered paragraph referentially untouched (its html is unchanged), so
+  //    React bails and the playing paragraph's highlight survives — no per-paragraph
+  //    flicker as the list grows.
   const readingList = useMemo(
     () => (
       <div data-testid="snippet-rendered" className={proseClass}>
         {segments.map((seg, i) => (
-          <div
+          <ReadingParagraph
             key={i}
-            data-testid={`seg-${i}`}
-            data-active={activeSegment === i ? "true" : undefined}
-            onClick={(e) => onTap(i, e)}
-            title="Tap a sentence to play from there"
-            style={{ cursor: "pointer", margin: "0 -8px", padding: "0 8px", borderRadius: 2 }}
-            dangerouslySetInnerHTML={{ __html: wrapped?.[i]?.html ?? seg.html }}
+            index={i}
+            html={wrapped?.[i]?.html ?? seg.html}
+            active={activeSegment === i}
+            onTap={onTap}
           />
         ))}
       </div>

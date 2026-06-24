@@ -104,6 +104,9 @@ export interface AudioEngine {
   // far sentence-seek target actually buffer). 0 restores normal back-pressure.
   setBufferGoal(seconds: number): void;
   prefetch(url: string | null): void;
+  // Hard-stop: pause + tear down the source so audio actually stops; the instance
+  // stays reusable (unlike destroy()).
+  stop(): void;
   destroy(): void;
 }
 
@@ -381,6 +384,17 @@ class Engine implements AudioEngine {
       /* seeking before metadata is ready */
     }
     return true;
+  }
+
+  // Hard-stop: pause the element and tear the source down so audio actually STOPS
+  // (a CLEAR that only empties the queue state leaves the MediaSource playing —
+  // teardownSource aborts fetches, drops the SourceBuffer, and clears el.src). The
+  // engine instance + its element listeners stay intact for reuse; use destroy() for
+  // unmount. Called by the provider's clear() when leaving a passage / refining.
+  stop(): void {
+    this.cancelFade();
+    this.el?.pause();
+    this.teardownSource();
   }
 
   // Native-only load (the gapless MSE path uses setQueue/loadGapless). One clip
