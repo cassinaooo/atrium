@@ -1,4 +1,5 @@
 import type { Snippet } from "./snippets-db";
+import { clipVersion } from "./clip-version";
 
 // A single item in the play queue. `url` is the content-addressed TTS endpoint
 // (?v=<hash>) so the browser caches it immutably. Client-safe (no server deps).
@@ -10,6 +11,11 @@ export interface QueueTrack {
   // paragraph index — the view uses these to highlight the playing paragraph.
   groupId?: string;
   segmentIndex?: number;
+  // When set, the audio engine fetches this clip with POST and this JSON body
+  // instead of a plain GET. Used by the refine-stream preview tracks: the spoken
+  // text rides the body so the (content-addressed) preview route can synthesize
+  // on a cache miss — a plain GET can't reverse the audio hash back to text.
+  body?: string;
 }
 
 // Build the TTS audio URL. The version token is the spoken-text content hash
@@ -63,4 +69,27 @@ export function segmentTracks(
     groupId: snippetId,
     segmentIndex: i,
   }));
+}
+
+// One paragraph track for the LIVE refine stream, before the refined text is saved.
+// The audio is content-addressed in the SAME cache the post-promote snippet route
+// hits (`audioCacheKey(spoken)` === the route's `clipKey`), so warmed clips carry
+// straight over with no re-synth. The URL is content-stable (`v` = browser clip
+// hash) so the engine's warmed-set + in-order-append retry behave; the spoken text
+// rides the POST `body` so the preview route can stream synth-on-miss. `groupId` is
+// the snippet so paragraph highlight, `passageOwnsTrack`, and the handoff all work.
+export function previewSegmentTrack(
+  snippetId: string,
+  snippetTitle: string,
+  segIndex: number,
+  spoken: string
+): QueueTrack {
+  return {
+    id: `${snippetId}#preview-${segIndex}`,
+    title: snippetTitle || "Untitled snippet",
+    url: `/api/tts/preview?stream=1&v=${clipVersion(spoken)}`,
+    groupId: snippetId,
+    segmentIndex: segIndex,
+    body: JSON.stringify({ text: spoken }),
+  };
 }

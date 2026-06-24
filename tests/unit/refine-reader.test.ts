@@ -21,7 +21,7 @@ describe("completedRefinedMarkdown — only completed paragraphs while streaming
     const mid = `${P0}\n\n${P1.slice(0, 40)}`;
     const done = completedRefinedMarkdown(mid, true);
     // Only the completed paragraph (P0) survives; the partial tail is dropped.
-    expect(done).toBe(P0);
+    expect(done).toBe(P0.trim());
     expect(done).not.toContain(P1.slice(0, 40));
   });
 
@@ -69,10 +69,18 @@ describe("readerPropsFromMarkdown — same derivation as readerPropsFromSnippet"
 });
 
 describe("previewSegmentTrack — content-addressed audio track for a streamed paragraph", () => {
-  it("points at the hash-addressed preview GET, grouped to the snippet so highlight maps", () => {
-    const key = "a".repeat(64);
-    const track = previewSegmentTrack("snip-1", "My Title", 3, key);
-    expect(track.url).toBe(`/api/tts/preview?v=${key}`);
+  it("carries the spoken text in the body so the engine streams synth-on-miss, grouped to the snippet", () => {
+    const spoken = "First paragraph about the lighthouse keeper.";
+    const track = previewSegmentTrack("snip-1", "My Title", 3, spoken);
+    // The URL is content-stable (v = browser clip hash) so the engine's warmed-set +
+    // in-order-append retry work; the spoken text rides the POST body so the preview
+    // route can synthesize-on-miss (a plain GET can't reverse a hash to text).
+    expect(track.url).toMatch(/^\/api\/tts\/preview\?stream=1&v=[0-9a-z]+$/);
+    expect(track.body).toBe(JSON.stringify({ text: spoken }));
+    // Same v for the same spoken content (stable across stream growth).
+    expect(previewSegmentTrack("x", "y", 0, spoken).url).toBe(
+      previewSegmentTrack("z", "w", 9, spoken).url
+    );
     // groupId === snippetId so passageOwnsTrack + paragraph-highlight + the seamless
     // post-promote handoff all work (the preview clipKey === the snippet route's clipKey).
     expect(track.groupId).toBe("snip-1");

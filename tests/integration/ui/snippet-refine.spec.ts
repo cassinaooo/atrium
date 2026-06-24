@@ -19,7 +19,6 @@ const longPara = (lead: string) =>
   `${lead} ` + "This clause pads the section past the coalescing floor so it stays its own segment. ".repeat(6);
 const BODY = "# Hello\n\nFirst paragraph.\n\nSecond paragraph.";
 const REFINED = `${longPara("Title: Hello")}\n\n${longPara("First paragraph.")}\n\n${longPara("Second paragraph.")}`;
-const FAKE_HASH = "a".repeat(64);
 
 async function seedSnippet(uid: string, extra: Record<string, unknown> = {}) {
   const [row] = await supaInsert<{ id: string }>("snippets", [
@@ -43,16 +42,16 @@ test("refine streams into the STANDARD reader (sentence spans + tap-to-play), pr
   const id = await seedSnippet(uid);
   await interceptRefine(page, id);
 
-  // Preview TTS (the hash-addressed audio path used while streaming, before the
-  // text is saved): POST warms the cache + returns a key; GET serves the clip so
-  // the docked player actually mounts.
+  // Preview TTS (the content-addressed audio path used while streaming, before the
+  // text is saved): the engine POSTs the paragraph's spoken text in the body and the
+  // route streams synth-on-miss, so the docked player mounts on a real clip.
   let previewPosted: string | null = null;
-  await page.route("**/api/tts/preview", async (route) => {
+  await page.route("**/api/tts/preview**", async (route) => {
     if (route.request().method() === "POST") {
       previewPosted = (route.request().postDataJSON() as { text: string }).text;
-      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ v: FAKE_HASH }) });
-    } else {
       await route.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
+    } else {
+      await route.continue();
     }
   });
   // The snippet route should NOT be hit for audio while streaming (text isn't

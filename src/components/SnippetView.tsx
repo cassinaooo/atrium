@@ -7,11 +7,13 @@ import type { Snippet } from "@/lib/snippets-db";
 import { usePlayer } from "@/context/PlayerProvider";
 import { useShare } from "@/context/ShareProvider";
 import { useConfirm } from "@/context/ConfirmProvider";
-import { snippetAudioUrl, segmentTracks, passageOwnsTrack } from "@/lib/snippet-audio";
+import { snippetAudioUrl, segmentTracks, previewSegmentTrack, passageOwnsTrack } from "@/lib/snippet-audio";
 import { notifySnippetRemoved } from "@/lib/snippet-events";
 import { planReading } from "@/lib/plan-reading";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
+import { clipVersion } from "@/lib/clip-version";
 import { cleanupRefined } from "@/lib/refine-prompt";
+import { completedRefinedMarkdown } from "@/lib/refine-reader";
 import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent, captureError, breadcrumb } from "@/lib/telemetry";
 import { haptic } from "@/lib/haptics";
@@ -111,7 +113,7 @@ export default function SnippetView({
   snippet,
   renderedHtml,
   audioVersion,
-  segments,
+  segments: propSegments,
   onExit,
   onContentRefresh,
 }: {
@@ -165,13 +167,6 @@ export default function SnippetView({
   const { openShare } = useShare();
   const confirm = useConfirm();
 
-  // Stable across player-state (timeupdate) re-renders so the memoized reading
-  // body below isn't invalidated four times a second.
-  const tracks = useMemo(
-    () => segmentTracks(snippet.id, title, segments),
-    [snippet.id, title, segments]
-  );
-
   // ----- Refine state ------------------------------------------------------
   const [phase, setPhase] = useState<RefinePhase>("idle");
   const [instructions, setInstructions] = useState("");
@@ -180,23 +175,54 @@ export default function SnippetView({
   const [iterate, setIterate] = useState(false);
   const [streamText, setStreamText] = useState("");
   const [refineError, setRefineError] = useState<string | null>(null);
-  const [loadingSeg, setLoadingSeg] = useState<number | null>(null);
   const promptVersionRef = useRef<string>("unknown");
   const appliedTextRef = useRef<string | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const refining = phase === "streaming" || phase === "applying" || phase === "error";
 
-  // Streamed sections (re-segmented per chunk). While streaming, the LAST one
-  // is usually mid-generation — only the ones before it are complete/playable.
-  const streamSegments = useMemo(
-    () => (streamText ? planReading(streamText) : []),
-    [streamText]
+  // While refining, "Refine with LLM" streams its output INTO the standard reading
+  // view (one code path): we re-derive reading segments from the streamed text every
+  // chunk and play them through the same player/highlight/scrubber a saved passage
+  // uses. The refined text isn't persisted until the run COMPLETES (all-or-nothing
+  // promote), so each paragraph's audio is content-addressed via the preview route
+  // (text in the POST body, synth-on-miss) — the SAME cache the post-promote snippet
+  // queue hits, so the handoff is a cache hit. Only COMPLETED paragraphs are surfaced
+  // (the in-progress tail is excluded — see completedRefinedMarkdown); once the stream
+  // is done every paragraph is included.
+  const streamPlan = useMemo(
+    () =>
+      refining && streamText
+        ? planReading(completedRefinedMarkdown(cleanupRefined(streamText), phase === "streaming"))
+        : null,
+    [refining, streamText, phase]
   );
-  const completeCount =
-    phase === "streaming" ? Math.max(0, streamSegments.length - 1) : streamSegments.length;
 
-  // Once router.refresh() delivers the snippet with OUR applied text, hand
+  // The reading segments + audio tracks the whole view runs on. Saved passage → the
+  // server-derived prop; live refine → the streamed completed-prefix derivation (same
+  // shape) with content-addressed preview tracks. Memoized so the reading body stays
+  // referentially stable across the ~4Hz timeupdate re-renders.
+  const segments: Segment[] = useMemo(
+    () =>
+      streamPlan
+        ? streamPlan.map((s) => ({
+            html: renderMarkdownClient(s.raw),
+            audioVersion: clipVersion(s.spoken),
+            wordCounts: s.wordCounts,
+            weights: s.weights,
+          }))
+        : propSegments,
+    [streamPlan, propSegments]
+  );
+  const tracks = useMemo(
+    () =>
+      streamPlan
+        ? streamPlan.map((s, i) => previewSegmentTrack(snippet.id, title, i, s.spoken))
+        : segmentTracks(snippet.id, title, segments),
+    [streamPlan, snippet.id, title, segments]
+  );
+
+  // Once contentRefresh() delivers the snippet with OUR applied text, hand
   // over to the standard server-rendered view (no flicker in between).
   useEffect(() => {
     // appliedTextRef must be NON-NULL: before the PATCH resolves it's null,
@@ -213,15 +239,12 @@ export default function SnippetView({
     }
   }, [phase, snippet.refined_markdown]);
 
-  // Which paragraph is playing right now — drives highlight + auto-scroll.
-  // Reading mode keys on the snippet's track group; streamed preview sections
-  // key on their own group (same mechanism, so the highlight persists).
-  const previewGroup = `refine-preview:${snippet.id}`;
+  // Which paragraph is playing right now — drives highlight + auto-scroll. Both the
+  // saved-passage tracks AND the live refine-stream preview tracks carry
+  // groupId === snippet.id, so this one mapping covers both.
   const currentTrack = state.tracks[state.currentIndex];
   const activeSegment =
     currentTrack?.groupId === snippet.id ? currentTrack.segmentIndex ?? null : null;
-  const activeStreamSeg =
-    currentTrack?.groupId === previewGroup ? currentTrack.segmentIndex ?? null : null;
 
   // Follow playback at SENTENCE granularity: highlight the spoken sentence within
   // its paragraph (dimming its mates) and smoothly track it down the page. The
@@ -256,7 +279,17 @@ export default function SnippetView({
   // them as per-sentence DURATION weights so the SAME estimate consumers below
   // (highlight, scrubber snaps, tap-to-seek) use the real ~16 ms times with no
   // other change. A miss / low-confidence span falls back to the estimate.
-  const alignmentEnabled = isAlignmentEnabled();
+  // Forced alignment keys off the SAVED snippet, which during a live refine doesn't
+  // hold the streamed text yet — so streaming playback is estimate-mode (the default
+  // floor, which drives highlight/scrubber/seek). Real alignment lights up after the
+  // run promotes + contentRefresh swaps in the saved segments.
+  const alignmentEnabled = isAlignmentEnabled() && !streamPlan;
+  // Live mirror for buildSnapshot's audio-certainty gate: the actor's TICK loop closes
+  // over a render-0 buildSnapshot, so it must read the EFFECTIVE flag (off while
+  // streaming) from a ref, not a stale captured const — else a streamed non-zero
+  // sentence seek would wait on alignment that never comes.
+  const alignmentOnRef = useRef(alignmentEnabled);
+  alignmentOnRef.current = alignmentEnabled;
   // A deferred (not-ready) sentence seek in flight: the tapped {seg, sentence}.
   // Drives the override highlight (below), the resolver effect (further down), AND
   // alignment warming (a tapped cold segment must start aligning at TAP time, not
@@ -780,7 +813,7 @@ export default function SnippetView({
     // not when the late canonical /align object arrives. Consistent with breathing/scrubber.
     const certain =
       sentence === 0 ||
-      !isAlignmentEnabled() ||
+      !alignmentOnRef.current ||
       (markerStore.getState().getMarkers(seg)?.startTrust[sentence] ?? TRUST.estimate) >= TRUST.derived;
     return {
       now: performance.now(),
@@ -1128,39 +1161,6 @@ export default function SnippetView({
     }
   }
 
-  // Play one STREAMED section now (before the refinement is applied):
-  // synthesize into the content-addressed cache, then enqueue the GET url.
-  async function playStreamSegment(i: number) {
-    const seg = streamSegments[i];
-    if (!seg?.spoken.trim()) return;
-    setLoadingSeg(i);
-    try {
-      const res = await apiFetch("/api/tts/preview", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: seg.spoken }),
-      });
-      if (!res.ok) throw new Error("preview failed");
-      const { v } = await res.json();
-      playQueue(
-        [
-          {
-            id: `${snippet.id}#preview-${i}`,
-            title,
-            url: `/api/tts/preview?v=${v}`,
-            groupId: previewGroup,
-            segmentIndex: i,
-          },
-        ],
-        0
-      );
-    } catch {
-      setRefineError("Couldn't play that section. Try again.");
-    } finally {
-      setLoadingSeg(null);
-    }
-  }
-
   async function archive() {
     setBusy(true);
     await fetch(`/api/snippets/${snippet.id}`, {
@@ -1401,7 +1401,7 @@ export default function SnippetView({
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 12 }}>
           <div className="label">
             {phase === "streaming"
-              ? `Refining… ${completeCount} section${completeCount === 1 ? "" : "s"} ready — tap one to listen`
+              ? `Refining… ${segments.length} paragraph${segments.length === 1 ? "" : "s"} ready — tap to listen`
               : phase === "applying"
                 ? "Saving…"
                 : "Refinement not saved"}
@@ -1459,36 +1459,12 @@ export default function SnippetView({
         </div>
       )}
 
-      {/* Body: streamed refined sections while refining (same reading layout,
-          tappable as they complete); otherwise the standard server-rendered
-          paragraphs with the full queue/highlight interaction. */}
+      {/* Body: ONE reading path. A live refine streams its completed paragraphs into
+          the SAME standard reader (sentence spans, highlight, scrubber, tap-to-seek)
+          via `segments`/`tracks` derived from the streamed text; a saved passage uses
+          the server-derived props. No parallel preview renderer. */}
       <div ref={bodyRef}>
-        {refining && streamText ? (
-          <div data-testid="refine-stream" className={proseClass}>
-            {streamSegments.map((seg, i) => {
-              const complete = i < completeCount;
-              return (
-                <div
-                  key={i}
-                  data-testid={`refine-seg-${i}`}
-                  onClick={complete ? () => playStreamSegment(i) : undefined}
-                  title={complete ? "Tap to play this section" : undefined}
-                  data-active={activeStreamSeg === i ? "true" : undefined}
-                  style={{
-                    margin: "0 -8px",
-                    padding: "0 8px",
-                    borderRadius: 2,
-                    cursor: complete ? "pointer" : "default",
-                    opacity: complete ? 1 : 0.6,
-                    background: activeStreamSeg === i ? "var(--lamp)" : loadingSeg === i ? "var(--surface-2)" : undefined,
-                    transition: "background-color 0.3s ease",
-                  }}
-                  dangerouslySetInnerHTML={{ __html: renderMarkdownClient(seg.raw) }}
-                />
-              );
-            })}
-          </div>
-        ) : segments.length ? (
+        {segments.length ? (
           readingList
         ) : (
           <div
