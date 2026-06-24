@@ -123,6 +123,11 @@ test("refine streams into the STANDARD reader (sentence spans + tap-to-play), pr
   });
   await expect(page.getByTestId("refine-revert")).toBeVisible();
 
+  // SEAMLESS handoff: completing the refinement does NOT tear the player down — it
+  // stays docked for the passage (the preview audio is byte-identical to the saved
+  // clips, so nothing is rebuilt). (Revert below DOES reset it.)
+  await expect(page.getByTestId("mini-player")).toBeVisible();
+
   // Revert -> original text everywhere, banner gone.
   const revertDone = page.waitForResponse(
     (r) => r.url().includes(`/api/snippets/${id}`) && r.request().method() === "PATCH"

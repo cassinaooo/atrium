@@ -213,6 +213,15 @@ export default function SnippetView({
   // render). Refining/reverting and leaving the passage all stop + dismiss the player.
   const clearPlayerRef = useRef(clearPlayer);
   clearPlayerRef.current = clearPlayer;
+
+  // SEAMLESS PROMOTE HANDOFF: when a refine completes WHILE its preview is playing,
+  // we keep the audio going (the preview clips are byte-identical to the saved ones —
+  // same content hash) and only turn REAL forced alignment on. But flipping alignment
+  // on mid-clip would withhold the playing paragraph's scrubber/markers ("--:--",
+  // lost timestamps) until its alignment lands. So we HOLD alignment off for the
+  // paragraph that was playing at promote, and let it turn on at the NEXT paragraph
+  // boundary. Null = no hold (normal). Set to the active seg at promote.
+  const [alignmentHoldSeg, setAlignmentHoldSeg] = useState<number | null>(null);
   // Stop + dismiss the docked player and forget the resume point — the passage's
   // audio queue is about to become invalid (its content/identity is changing on a
   // refine / promote / revert) and a resume mark from the old content must not
@@ -222,6 +231,7 @@ export default function SnippetView({
     clearPlayerRef.current();
     clearLastSentence(snippet.id);
     setLastMark(null);
+    setAlignmentHoldSeg(null);
   }, [snippet.id]);
 
   // While refining, "Refine with LLM" streams its output INTO the standard reading
@@ -283,14 +293,18 @@ export default function SnippetView({
       appliedTextRef.current = null;
       setStreamText("");
       setPhase("idle");
-      // Hand off to the saved view cleanly: stop + dismiss the player rather than swap
-      // the live preview queue under playback (preview→snippet tracks + alignment-on
-      // mid-clip is what produced the wrong-paragraph / stuck-rendering / lost-timestamp
-      // bug). The warmed cache means pressing Listen replays instantly, now with real
-      // forced alignment + correct seeking.
-      resetPlaybackForContentChange();
+      // SEAMLESS handoff: the view swaps to the saved segments now (identical content,
+      // so the memoized paragraphs don't even re-render), and the audio keeps playing —
+      // the engine's preview queue is byte-identical to the saved clips, so there's
+      // nothing to rebuild. If a paragraph is currently loaded/playing, HOLD real
+      // alignment off for it (it finishes on the estimate, no mid-clip withhold); the
+      // next paragraph boundary turns alignment on cleanly. This replaces the old
+      // hard-stop that was a workaround for the disruptive mid-clip swap.
+      if (passageOwnsTrack(currentTrackRef.current?.groupId, snippet.id)) {
+        setAlignmentHoldSeg(activeSegmentRef.current);
+      }
     }
-  }, [phase, snippet.refined_markdown, resetPlaybackForContentChange]);
+  }, [phase, snippet.refined_markdown, snippet.id]);
 
   // Which paragraph is playing right now — drives highlight + auto-scroll. Both the
   // saved-passage tracks AND the live refine-stream preview tracks carry
@@ -298,6 +312,21 @@ export default function SnippetView({
   const currentTrack = state.tracks[state.currentIndex];
   const activeSegment =
     currentTrack?.groupId === snippet.id ? currentTrack.segmentIndex ?? null : null;
+  // Live mirror for the promote handoff effect (which reads it via a ref to avoid
+  // depending on activeSegment).
+  const activeSegmentRef = useRef(activeSegment);
+  activeSegmentRef.current = activeSegment;
+
+  // The seamless-promote alignment hold releases at the NEXT paragraph boundary: once
+  // playback leaves the held paragraph, real alignment turns on for everything after.
+  useEffect(() => {
+    const release = () => {
+      if (alignmentHoldSeg != null && activeSegment != null && activeSegment !== alignmentHoldSeg) {
+        setAlignmentHoldSeg(null);
+      }
+    };
+    release();
+  }, [activeSegment, alignmentHoldSeg]);
 
   // Follow playback at SENTENCE granularity: highlight the spoken sentence within
   // its paragraph (dimming its mates) and smoothly track it down the page. The
@@ -336,7 +365,12 @@ export default function SnippetView({
   // hold the streamed text yet — so streaming playback is estimate-mode (the default
   // floor, which drives highlight/scrubber/seek). Real alignment lights up after the
   // run promotes + contentRefresh swaps in the saved segments.
-  const alignmentEnabled = isAlignmentEnabled() && !streamPlan;
+  const alignmentEnabled =
+    isAlignmentEnabled() &&
+    !streamPlan &&
+    // Right after a seamless promote, the paragraph that was playing stays on the
+    // estimate until the next boundary (no mid-clip alignment withhold).
+    !(alignmentHoldSeg != null && activeSegment === alignmentHoldSeg);
   // Live mirror for buildSnapshot's audio-certainty gate: the actor's TICK loop closes
   // over a render-0 buildSnapshot, so it must read the EFFECTIVE flag (off while
   // streaming) from a ref, not a stale captured const — else a streamed non-zero
