@@ -464,6 +464,21 @@ class Engine implements AudioEngine {
     );
   }
 
+  // Fetch one clip. Plain GET for content-addressed (?v=) URLs; POST with the
+  // track's JSON body for refine-stream preview clips, which carry their spoken
+  // text in the body so the preview route can synthesize a cache miss (a hash GET
+  // can't reverse to text). The URL still carries a content-stable ?v= so the
+  // warmed-set + in-order-append retry treat each paragraph distinctly.
+  private clipFetch(track: QueueTrack, signal?: AbortSignal): Promise<Response> {
+    const init: RequestInit = { signal };
+    if (track.body != null) {
+      init.method = "POST";
+      init.body = track.body;
+      init.headers = { "Content-Type": "application/json" };
+    }
+    return fetch(this.resolveUrl(track.url), init);
+  }
+
   // Fire-and-forget warm of the next WARM_AHEAD clips so their in-order append
   // fetches hit a warm (server + browser HTTP) cache instead of cold synthesis.
   // Runs in parallel with the current clip's playback, keeping the buffer ahead.
@@ -471,10 +486,10 @@ class Engine implements AudioEngine {
     const g = this.gap;
     if (!g) return;
     for (let i = fromQueueIndex; i < fromQueueIndex + WARM_AHEAD && i < g.tracks.length; i++) {
-      const url = g.tracks[i].url;
-      if (g.warmed.has(url)) continue;
-      g.warmed.add(url);
-      fetch(url, { signal: g.abort?.signal })
+      const track = g.tracks[i];
+      if (g.warmed.has(track.url)) continue;
+      g.warmed.add(track.url);
+      this.clipFetch(track, g.abort?.signal)
         .then((r) => r.arrayBuffer())
         .catch(() => {
           /* best-effort; the in-order append will retry this URL */
@@ -491,10 +506,10 @@ class Engine implements AudioEngine {
     // Pre-synthesize the clips after this one (parallel) before we serially
     // stream this one — so by the time the append reaches them they're cached.
     this.warmAhead(queueIndex + 1);
-    const url = g.tracks[queueIndex].url;
+    const track = g.tracks[queueIndex];
     (async () => {
       try {
-        const res = await fetch(url, { signal: g.abort!.signal });
+        const res = await this.clipFetch(track, g.abort!.signal);
         if (!res.ok || !res.body) throw new Error(`TTS fetch failed: ${res.status}`);
         // The server advertises this clip's EXACT length (any complete buffer —
         // cache hit or buffered synth). Trust it over the buffering estimate so the
