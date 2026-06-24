@@ -1182,6 +1182,13 @@ textarea.field {
   line-height: 1;
 }
 
+/* Presentation-only break markers (▪ sentence, ¶ paragraph) painted in bronze in
+   the editor's backdrop layer behind the transparent textarea. The backdrop
+   shares the textarea's exact metrics (set inline) so the layers stay aligned. */
+.editor-mark {
+  color: var(--accent);
+}
+
 /* ---- Instant reading overlay (home → passage) -------------------------------
    The passage view rendered as a client overlay over the still-mounted home screen
    (ReaderProvider), so opening/closing is instant with no navigation. z-index 44 sits
