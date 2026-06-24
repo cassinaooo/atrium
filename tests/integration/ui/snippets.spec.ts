@@ -1,25 +1,49 @@
 import { test, expect, supaInsert, supaGet } from "./_fixtures";
 import type { Page } from "@playwright/test";
 
-// Set the body textarea's caret/selection and notify React (onSelect drives the
-// dock's selRef). Pass one offset for a collapsed caret, two to select a range.
+// The textarea shows DECORATED text (with ▪/¶ presentation markers); these helpers
+// work in CANONICAL (marker-free) coords so the assertions read naturally.
+
+// Set the caret/selection by CANONICAL offset (mapped onto the decorated DOM).
 async function setCaret(page: Page, start: number, end = start) {
   await page.evaluate(
-    ([s, e]) => {
+    ([cs, ce]) => {
       const el = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;
+      const v = el.value;
+      const toDec = (c: number) => {
+        let canon = 0;
+        let d = 0;
+        for (; d < v.length && canon < c; d++) if (v[d] !== "▪" && v[d] !== "¶") canon++;
+        return d;
+      };
       el.focus();
-      el.setSelectionRange(s, e);
+      el.setSelectionRange(toDec(cs), toDec(ce));
       el.dispatchEvent(new Event("select", { bubbles: true }));
     },
     [start, end]
   );
 }
 
+// Caret/selection in CANONICAL coords (markers before the offset don't count).
 async function selection(page: Page): Promise<{ start: number; end: number }> {
   return page.evaluate(() => {
     const el = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;
-    return { start: el.selectionStart, end: el.selectionEnd };
+    const strip = (s: string) => s.replace(/[▪¶]/g, "");
+    return {
+      start: strip(el.value.slice(0, el.selectionStart)).length,
+      end: strip(el.value.slice(0, el.selectionEnd)).length,
+    };
   });
+}
+
+// The textarea's CANONICAL value (presentation markers stripped).
+async function bodyValue(page: Page): Promise<string> {
+  return page.evaluate(() =>
+    (document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement).value.replace(
+      /[▪¶]/g,
+      ""
+    )
+  );
 }
 
 // Per-worker isolation (see _fixtures.ts): the `uid` fixture gives each test its own
@@ -112,6 +136,30 @@ test.describe("Snippets", () => {
     expect(rows[0].raw_html).toContain("<strong>Bold</strong>");
   });
 
+  test("break markers render in bronze in the backdrop and are stripped from saved content", async ({ page, uid }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await body.fill("One. Two.\n\nThree.");
+
+    // The backdrop paints ▪ (sentence) and ¶ (paragraph) markers in bronze spans.
+    const backdrop = page.getByTestId("editor-backdrop");
+    await expect(backdrop.locator(".editor-mark")).not.toHaveCount(0);
+    await expect(backdrop).toContainText("▪");
+    await expect(backdrop).toContainText("¶");
+    // They're real (selectable) characters in the textarea value...
+    await expect(body).toHaveValue(/▪/);
+    // ...but presentation-only: the saved snippet is clean canonical text.
+    await page.getByTestId("snippet-save").click();
+    await expect(page.getByTestId("snippet-rendered")).toContainText("Three.", { timeout: 20_000 });
+    const rows = (await supaGet(
+      "snippets",
+      `user_id=eq.${uid}&order=created_at.desc&limit=1&select=body_markdown`
+    )) as { body_markdown: string }[];
+    expect(rows[0].body_markdown).toBe("One. Two.\n\nThree.");
+    expect(rows[0].body_markdown).not.toMatch(/[▪¶]/);
+  });
+
   test("the editor action dock appears when the body is engaged", async ({ page }) => {
     await page.goto("/snippets/new");
     const body = page.getByTestId("snippet-body-input");
@@ -140,14 +188,14 @@ test.describe("Snippets", () => {
     // Caret inside "Two." (offset 6), with nothing selected.
     await setCaret(page, 6);
     await page.getByTestId("dock-delete").click();
-    await expect(body).toHaveValue("One. Three.");
+    await expect.poll(() => bodyValue(page)).toBe("One. Three.");
 
     // Content undo is the must-have: it restores the deleted sentence.
     await page.getByTestId("dock-undo").click();
-    await expect(body).toHaveValue("One. Two. Three.");
+    await expect.poll(() => bodyValue(page)).toBe("One. Two. Three.");
 
     await page.getByTestId("dock-redo").click();
-    await expect(body).toHaveValue("One. Three.");
+    await expect.poll(() => bodyValue(page)).toBe("One. Three.");
   });
 
   test("dock cut removes the current sentence (and undo restores it)", async ({ page }) => {
@@ -159,9 +207,9 @@ test.describe("Snippets", () => {
     await setCaret(page, 0); // inside "Alpha."
 
     await page.getByTestId("dock-cut").click();
-    await expect(body).toHaveValue("Beta. Gamma.");
+    await expect.poll(() => bodyValue(page)).toBe("Beta. Gamma.");
     await page.getByTestId("dock-undo").click();
-    await expect(body).toHaveValue("Alpha. Beta. Gamma.");
+    await expect.poll(() => bodyValue(page)).toBe("Alpha. Beta. Gamma.");
   });
 
   test("dock navigation moves the caret (no selection) and extends it (with a selection)", async ({ page }) => {
@@ -243,9 +291,10 @@ test.describe("Snippets", () => {
     await page.goto(`/snippets/new?draft=${draft.id}`);
 
     // Cold-compile of /snippets/new + the draft API under full-suite load can
-    // exceed the default 5s before the prefill effect resolves.
+    // exceed the default 5s before the prefill effect resolves. (The textarea
+    // shows decorated text, so match the canonical content as a substring.)
     await expect(page.getByTestId("snippet-body-input")).toHaveValue(
-      "Shared highlighted passage.",
+      /Shared highlighted passage\./,
       { timeout: 20_000 }
     );
     await expect(page.getByText("https://example.com/article")).toBeVisible();

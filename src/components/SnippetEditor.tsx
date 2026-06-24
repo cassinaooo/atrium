@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { htmlToMarkdown } from "@/lib/html-to-markdown";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
@@ -25,6 +25,7 @@ import {
   currentSentence,
   type Sel,
 } from "@/lib/editor-selection";
+import { decorate, stripMarkers, toCanonicalOffset, renderMarkerHtml } from "@/lib/editor-markers";
 import EditorDock, { type DockButton } from "@/components/EditorDock";
 import { Copy, Cut, Trash, Paste, Undo, Redo, ToTop, ToBottom } from "@/components/atrium-icons";
 
@@ -144,9 +145,21 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
 
   const bodyRef = useRef<HTMLTextAreaElement>(null);
   const dockRef = useRef<HTMLDivElement>(null);
-  // Selection to (re)apply after a programmatic value change re-renders.
+  // Selection (in CANONICAL coords) to (re)apply after a value change re-renders.
   const pendingSelRef = useRef<Sel | null>(null);
   const lastEditRef = useRef<{ at: number; kind: "type" | "op" }>({ at: 0, kind: "op" });
+  // True between compositionstart/end (IME) — don't re-decorate mid-composition.
+  const composingRef = useRef(false);
+
+  // Display text = canonical body with presentation markers (▪ sentence, ¶
+  // paragraph) inserted, plus a canonical→decorated offset map. The textarea
+  // shows this (transparent text) over a backdrop that paints the markers bronze;
+  // all editing logic stays in canonical coords and maps through `decorated`.
+  const decorated = useMemo(() => decorate(body), [body]);
+  const toDecorated = (canonOffset: number) =>
+    decorated.map[Math.max(0, Math.min(canonOffset, body.length))];
+  const toCanonical = (decoratedOffset: number) =>
+    toCanonicalOffset(decorated.text, decoratedOffset);
 
   // Prefill from a share-target draft (new snippets only).
   const draftId = !isEdit ? searchParams.get("draft") : null;
@@ -181,17 +194,19 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     el.style.height = `${el.scrollHeight}px`;
   }, [body, mode]);
 
-  // Apply a queued selection after the textarea re-renders with a new value
-  // (programmatic edits otherwise drop the caret to the end).
+  // Apply a queued (canonical) selection after the textarea re-renders with the
+  // re-decorated value — mapped into decorated coords so markers don't offset it.
   useLayoutEffect(() => {
     const p = pendingSelRef.current;
     if (!p) return;
     pendingSelRef.current = null;
     const el = bodyRef.current;
     if (!el) return;
+    const map = decorated.map;
+    const toDec = (c: number) => map[Math.max(0, Math.min(c, map.length - 1))];
     el.focus();
-    el.setSelectionRange(p.start, p.end);
-  }, [hist]);
+    el.setSelectionRange(toDec(p.start), toDec(p.end));
+  }, [decorated]);
 
   // Keep the dock above the on-screen keyboard on platforms (iOS) where it
   // overlays rather than resizing the layout viewport.
@@ -256,24 +271,23 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     commit({ value: next, selStart: caret, selEnd: caret }, "op");
   }
 
-  // The textarea's LIVE caret/selection. Dock buttons preventDefault on press so
-  // focus/selection never leave the textarea, and a textarea retains
-  // selectionStart/End even when blurred — so reading it at action time is the
-  // accurate source (no separate tracked-selection state to drift out of sync).
+  // The textarea's LIVE caret/selection, in CANONICAL coords (mapped back from the
+  // decorated DOM offsets). Dock buttons preventDefault on press so focus/selection
+  // never leave the textarea, and a textarea retains selectionStart/End even when
+  // blurred — so reading it at action time is the accurate source.
   function currentSel(): Sel {
     const el = bodyRef.current;
     if (!el) return { start: body.length, end: body.length };
-    return { start: el.selectionStart, end: el.selectionEnd };
+    return { start: toCanonical(el.selectionStart), end: toCanonical(el.selectionEnd) };
   }
 
-
-  // Move/extend the selection without changing the value (synchronous — the DOM
-  // already holds the current text). NOT recorded (selection-undo is out of scope).
+  // Move/extend the selection (canonical) without changing the value — mapped into
+  // decorated coords for the DOM. NOT recorded (selection-undo is out of scope).
   function setSelection(s: Sel) {
     const el = bodyRef.current;
     if (el) {
       el.focus();
-      el.setSelectionRange(s.start, s.end);
+      el.setSelectionRange(toDecorated(s.start), toDecorated(s.end));
     }
   }
 
@@ -285,9 +299,15 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     return currentSentence(body, s.start);
   }
 
+  // The textarea holds DECORATED text; strip markers back to canonical, map the
+  // caret to canonical, and queue it so re-decoration re-places it correctly.
   function onBodyChange(e: React.ChangeEvent<HTMLTextAreaElement>) {
+    if (composingRef.current) return; // wait for compositionend (IME)
     const ta = e.currentTarget;
-    commit({ value: ta.value, selStart: ta.selectionStart, selEnd: ta.selectionEnd }, "type");
+    const value = stripMarkers(ta.value);
+    const caret = toCanonicalOffset(ta.value, ta.selectionEnd);
+    pendingSelRef.current = { start: caret, end: caret };
+    commit({ value, selStart: caret, selEnd: caret }, "type");
   }
 
   // Capture pasted rich content: convert HTML -> Markdown for the editor and
@@ -297,10 +317,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     const html = e.clipboardData.getData("text/html");
     if (!html || !html.trim()) return;
     e.preventDefault();
-    const el = bodyRef.current;
-    const start = el?.selectionStart ?? body.length;
-    const end = el?.selectionEnd ?? body.length;
-    replaceRange({ start, end }, htmlToMarkdown(html));
+    replaceRange(currentSel(), htmlToMarkdown(html));
     setRawHtml(html);
   }
 
@@ -517,34 +534,57 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       </div>
 
       {mode === "markdown" && (
-        // A single, plain monospace textarea is the source of truth: what you
-        // select is exactly what you see (no overlay to drift out of sync), and
-        // there's no per-keystroke re-highlight cost. Structure-editing affordances
-        // live in the bottom dock instead of inline colours.
-        <textarea
-          ref={bodyRef}
-          value={body}
-          onChange={onBodyChange}
-          onPaste={handlePaste}
-          onKeyDown={onBodyKeyDown}
-          onFocus={() => setEngaged(true)}
-          onBlur={() => setEngaged(false)}
-          spellCheck={false}
-          placeholder={BODY_PLACEHOLDER}
-          data-testid="snippet-body-input"
-          style={{
-            minHeight: "18rem",
-            borderRadius: 2,
-            border: "1px solid var(--rule)",
-            background: "var(--surface)",
-            color: "var(--ink)",
-            fontSize: 13,
-            lineHeight: 1.5,
-            // Leave room so the docked toolbar never covers the last lines.
-            paddingBottom: engaged ? 120 : undefined,
-          }}
-          className="block w-full resize-none overflow-hidden whitespace-pre-wrap break-words px-3 py-2 font-mono focus:outline-none"
-        />
+        // Marker-only backdrop overlay: a transparent <textarea> sits over a <pre>
+        // that paints the SAME decorated text, with the ▪/¶ break markers in bronze
+        // (renderMarkerHtml). The textarea owns all editing (caret — bronze via
+        // caret-color — selection, IME, paste); the <pre> only colours the markers.
+        // Both layers hold identical decorated text and identical wrapping CSS, and
+        // only single break-safe glyphs are spanned, so they can't drift (the old
+        // Prism overlay drifted because it spanned long words under break-words).
+        <div className="relative">
+          <pre
+            aria-hidden="true"
+            data-testid="editor-backdrop"
+            className="editor-backdrop pointer-events-none absolute inset-0 m-0 overflow-hidden whitespace-pre-wrap break-words px-3 py-2 font-mono"
+            style={{ fontSize: 13, lineHeight: 1.5, borderRadius: 2, border: "1px solid var(--rule)", background: "var(--surface)", color: "var(--ink)" }}
+            dangerouslySetInnerHTML={{
+              __html: decorated.text
+                ? renderMarkerHtml(decorated.text)
+                : `<span style="color:var(--muted)">${BODY_PLACEHOLDER}</span>`,
+            }}
+          />
+          <textarea
+            ref={bodyRef}
+            value={decorated.text}
+            onChange={onBodyChange}
+            onCompositionStart={() => {
+              composingRef.current = true;
+            }}
+            onCompositionEnd={(e) => {
+              composingRef.current = false;
+              onBodyChange(e as unknown as React.ChangeEvent<HTMLTextAreaElement>);
+            }}
+            onPaste={handlePaste}
+            onKeyDown={onBodyKeyDown}
+            onFocus={() => setEngaged(true)}
+            onBlur={() => setEngaged(false)}
+            spellCheck={false}
+            data-testid="snippet-body-input"
+            style={{
+              minHeight: "18rem",
+              borderRadius: 2,
+              border: "1px solid transparent",
+              background: "transparent",
+              caretColor: "var(--accent)",
+              color: "transparent",
+              fontSize: 13,
+              lineHeight: 1.5,
+              // Leave room so the docked toolbar never covers the last lines.
+              paddingBottom: engaged ? 120 : undefined,
+            }}
+            className="relative block w-full resize-none overflow-hidden whitespace-pre-wrap break-words px-3 py-2 font-mono focus:outline-none"
+          />
+        </div>
       )}
 
       {mode === "preview" && (
