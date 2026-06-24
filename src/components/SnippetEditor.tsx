@@ -112,21 +112,28 @@ function scrollContainer(el: HTMLElement): HTMLElement {
   return (document.scrollingElement as HTMLElement | null) ?? document.documentElement;
 }
 
-// Scroll the page so the caret never hides behind the dock or the on-screen
-// keyboard (or, after a big jump, above the top bar). The visible band is the
-// visual viewport minus the dock; we nudge only when the caret leaves it.
+// Keep the caret comfortably in view. The bottom of the visible area is occluded
+// by BOTH the on-screen keyboard (which shrinks visualViewport) AND the docked
+// toolbar that floats above it — so the usable band ends at viewBottom minus the
+// dock height. We scroll only when the caret leaves that band (or rises above the
+// top bar), and when we do we re-anchor it to a QUARTER of the way down the
+// viewport, which leaves generous room below it regardless of the dock/keyboard.
+const CARET_ANCHOR = 0.25;
 function keepCaretVisible(el: HTMLTextAreaElement | null, dockEl: HTMLElement | null) {
   if (!el || document.activeElement !== el) return;
   const { top, bottom } = caretClientRect(el, el.selectionEnd);
   const vv = window.visualViewport;
   const viewTop = vv ? vv.offsetTop : 0;
-  const viewBottom = vv ? vv.offsetTop + vv.height : window.innerHeight;
+  const viewHeight = vv ? vv.height : window.innerHeight;
+  const viewBottom = viewTop + viewHeight;
   const dockH = dockEl?.offsetHeight ?? 0;
   const MARGIN = 16;
-  const safeBottom = viewBottom - dockH - MARGIN;
   const safeTop = viewTop + 56 + MARGIN; // clear the sticky top bar
-  const delta = bottom > safeBottom ? bottom - safeBottom : top < safeTop ? top - safeTop : 0;
-  if (delta !== 0) scrollContainer(el).scrollTop += delta;
+  const safeBottom = viewBottom - dockH - MARGIN; // clear the dock (+ keyboard)
+  if (top < safeTop || bottom > safeBottom) {
+    // Re-anchor the caret a quarter of the way down the visible viewport.
+    scrollContainer(el).scrollTop += top - (viewTop + viewHeight * CARET_ANCHOR);
+  }
 }
 
 export default function SnippetEditor({ initial }: { initial?: EditorInitial }) {

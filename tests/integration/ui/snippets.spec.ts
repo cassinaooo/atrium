@@ -295,18 +295,18 @@ test.describe("Snippets", () => {
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.click(); // engage the dock + caret-follow listener
 
-    // A body far taller than the viewport, caret parked at the very end.
+    // A body far taller than the viewport, caret parked in the MIDDLE (so there's
+    // content both above and below — the anchor can land it precisely).
     const long = Array.from({ length: 80 }, (_, i) => `Line ${i + 1} of the passage.`).join("\n");
     await body.fill(long);
     await page.evaluate(() => {
       const el = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;
       el.focus();
-      el.setSelectionRange(el.value.length, el.value.length);
+      const mid = Math.floor(el.value.length / 2);
+      el.setSelectionRange(mid, mid);
     });
 
-    // Programmatic selection doesn't scroll on its own — only our ensureCaretVisible
-    // does — so a non-zero scroll proves the caret is followed. The editor page
-    // scrolls <body>, so check whichever element actually moved.
+    // Programmatic selection doesn't scroll on its own — only keepCaretVisible does.
     await expect
       .poll(() =>
         page.evaluate(() =>
@@ -314,6 +314,22 @@ test.describe("Snippets", () => {
         )
       )
       .toBeGreaterThan(0);
+
+    // The caret line (no wrapping at this width) is re-anchored ~a quarter down the
+    // viewport — high above the docked toolbar / keyboard at the bottom. Poll for it
+    // to settle (the scroll runs in a rAF after the selection change).
+    const caretRatio = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;
+        const cs = getComputedStyle(el);
+        const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5;
+        const lineIndex = el.value.slice(0, el.selectionEnd).split("\n").length - 1;
+        const y = el.getBoundingClientRect().top + parseFloat(cs.paddingTop) + lineIndex * lh;
+        const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+        return y / vh;
+      });
+    await expect.poll(caretRatio).toBeLessThan(0.4); // not buried behind the dock
+    expect(await caretRatio()).toBeGreaterThan(0.12); // ~25%, not pinned to the top
   });
 
   test("share-target draft pre-fills the new-snippet editor", async ({ page, uid }) => {
