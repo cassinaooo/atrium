@@ -137,3 +137,51 @@ export const Clock = ({ className }: P) => (
     <path d="M12 8v4l3 2" />
   </L>
 );
+
+// --- passage-editor action dock --------------------------------------------
+export const Copy = ({ className }: P) => (
+  <L className={className}>
+    <rect x="9" y="9" width="11" height="11" rx="1.5" />
+    <path d="M5 15V5a1 1 0 0 1 1-1h9" />
+  </L>
+);
+export const Cut = ({ className }: P) => (
+  <L className={className}>
+    <circle cx="6" cy="6" r="2.5" />
+    <circle cx="6" cy="18" r="2.5" />
+    <path d="M8 7.5 20 18M8 16.5 20 6" />
+  </L>
+);
+export const Paste = ({ className }: P) => (
+  <L className={className}>
+    <path d="M9 4h6v3H9z" />
+    <path d="M9 5.5H6a1 1 0 0 0-1 1V19a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V6.5a1 1 0 0 0-1-1h-3" />
+  </L>
+);
+export const Undo = ({ className }: P) => (
+  <L className={className}>
+    <path d="M9 7 4 12l5 5" />
+    <path d="M4 12h9a6 6 0 0 1 0 12h-1" />
+  </L>
+);
+export const Redo = ({ className }: P) => (
+  <L className={className}>
+    <path d="M15 7l5 5-5 5" />
+    <path d="M20 12h-9a6 6 0 0 0 0 12h1" />
+  </L>
+);
+// Jump to first / last marker (top / bottom of the passage).
+export const ToTop = ({ className }: P) => (
+  <L className={className}>
+    <path d="M5 5h14" />
+    <path d="M12 21V10" />
+    <path d="M8 13l4-4 4 4" />
+  </L>
+);
+export const ToBottom = ({ className }: P) => (
+  <L className={className}>
+    <path d="M5 19h14" />
+    <path d="M12 3v11" />
+    <path d="M8 11l4 4 4-4" />
+  </L>
+);

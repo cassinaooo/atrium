@@ -1,4 +1,55 @@
 import { test, expect, supaInsert, supaGet } from "./_fixtures";
+import type { Page } from "@playwright/test";
+
+// The textarea shows DECORATED text (▪ + a non-breaking presentation space at
+// sentence starts, ¶ at paragraph ends); these helpers work in CANONICAL
+// (decoration-free) coords so the assertions read naturally. The strip pattern
+// mirrors the app's: a ▪ plus its optional trailing NBSP, or a ¶.
+
+// Set the caret/selection by CANONICAL offset (mapped onto the decorated DOM).
+async function setCaret(page: Page, start: number, end = start) {
+  await page.evaluate(
+    ([cs, ce]) => {
+      const el = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;
+      const v = el.value;
+      const deco = (i: number) =>
+        v[i] === "▪" || v[i] === "¶" || (v[i] === " " && v[i - 1] === "▪");
+      const toDec = (c: number) => {
+        let canon = 0;
+        let d = 0;
+        for (; d < v.length && canon < c; d++) if (!deco(d)) canon++;
+        while (d < v.length && deco(d)) d++; // land AFTER any inserted markers
+        return d;
+      };
+      el.focus();
+      el.setSelectionRange(toDec(cs), toDec(ce));
+      el.dispatchEvent(new Event("select", { bubbles: true }));
+    },
+    [start, end]
+  );
+}
+
+// Caret/selection in CANONICAL coords (decoration before the offset doesn't count).
+async function selection(page: Page): Promise<{ start: number; end: number }> {
+  return page.evaluate(() => {
+    const el = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;
+    const strip = (s: string) => s.replace(/▪ ?|¶/g, "");
+    return {
+      start: strip(el.value.slice(0, el.selectionStart)).length,
+      end: strip(el.value.slice(0, el.selectionEnd)).length,
+    };
+  });
+}
+
+// The textarea's CANONICAL value (presentation decoration stripped).
+async function bodyValue(page: Page): Promise<string> {
+  return page.evaluate(() =>
+    (document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement).value.replace(
+      /▪ ?|¶/g,
+      ""
+    )
+  );
+}
 
 // Per-worker isolation (see _fixtures.ts): the `uid` fixture gives each test its own
 // user with a clean slate before/after, so empty-list and combined-archive-order
@@ -90,15 +141,135 @@ test.describe("Snippets", () => {
     expect(rows[0].raw_html).toContain("<strong>Bold</strong>");
   });
 
-  test("the markdown editor shows live syntax highlighting", async ({ page }) => {
+  test("break markers render in bronze in the backdrop and are stripped from saved content", async ({ page, uid }) => {
     await page.goto("/snippets/new");
-    await page.getByTestId("snippet-body-input").fill("# Heading\n\n**bold** and a [link](https://e.com)");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await body.fill("One. Two.\n\nThree.");
 
-    // Prism tokenises the markdown into coloured spans in the overlay.
-    const highlight = page.getByTestId("snippet-md-highlight");
-    await expect(highlight.locator(".token.title")).toBeVisible();
-    await expect(highlight.locator(".token.bold").first()).toBeVisible();
-    await expect(highlight.locator(".token.url").first()).toBeVisible();
+    // The backdrop paints ▪ (sentence) and ¶ (paragraph) markers in bronze spans.
+    const backdrop = page.getByTestId("editor-backdrop");
+    await expect(backdrop.locator(".editor-mark")).not.toHaveCount(0);
+    await expect(backdrop).toContainText("▪");
+    await expect(backdrop).toContainText("¶");
+    // They're real (selectable) characters in the textarea value...
+    await expect(body).toHaveValue(/▪/);
+    // ...but presentation-only: the saved snippet is clean canonical text.
+    await page.getByTestId("snippet-save").click();
+    await expect(page.getByTestId("snippet-rendered")).toContainText("Three.", { timeout: 20_000 });
+    const rows = (await supaGet(
+      "snippets",
+      `user_id=eq.${uid}&order=created_at.desc&limit=1&select=body_markdown`
+    )) as { body_markdown: string }[];
+    expect(rows[0].body_markdown).toBe("One. Two.\n\nThree.");
+    expect(rows[0].body_markdown).not.toMatch(/[▪¶]/);
+  });
+
+  test("backspacing a sentence marker deletes the preceding character (and the caret follows)", async ({ page }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await body.fill("One. Two."); // decorated: "One. ▪ Two."
+    await body.click();
+
+    // Caret just before "Two" (canonical offset 5), i.e. right after the marker.
+    await setCaret(page, 5);
+    await page.keyboard.press("Backspace");
+
+    // Deletes the preceding canonical char (the space), NOT the presentation
+    // marker — and the caret lands there rather than jumping to the end.
+    await expect.poll(() => bodyValue(page)).toBe("One.Two.");
+    expect(await selection(page)).toEqual({ start: 4, end: 4 });
+  });
+
+  test("backspacing a paragraph marker collapses the paragraph break (deletes the following whitespace)", async ({ page }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await body.fill("A. B.\n\nC."); // decorated: "A. ▪ B.¶\n\nC.¶"
+    await body.click();
+
+    // Caret right after the first paragraph's ¶ (canonical offset 5).
+    await setCaret(page, 5);
+    await page.keyboard.press("Backspace");
+
+    // The blank-line break is removed, merging the paragraphs.
+    await expect.poll(() => bodyValue(page)).toBe("A. B.C.");
+  });
+
+  test("the editor action dock appears when the body is engaged", async ({ page }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+
+    // Hidden until the cursor is engaged.
+    await expect(page.getByTestId("editor-dock")).toHaveCount(0);
+    await body.click();
+    await expect(page.getByTestId("editor-dock")).toBeVisible();
+    // Two rows of six: edit actions + navigation.
+    for (const id of ["dock-copy", "dock-cut", "dock-delete", "dock-paste", "dock-undo", "dock-redo"]) {
+      await expect(page.getByTestId(id)).toBeVisible();
+    }
+    for (const id of ["dock-next-sentence", "dock-prev-sentence", "dock-next-paragraph", "dock-prev-paragraph", "dock-first", "dock-last"]) {
+      await expect(page.getByTestId(id)).toBeVisible();
+    }
+  });
+
+  test("dock delete-sentence removes the sentence under the caret, and undo/redo round-trips it", async ({ page }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await body.fill("One. Two. Three.");
+    await body.click();
+
+    // Caret inside "Two." (offset 6), with nothing selected.
+    await setCaret(page, 6);
+    await page.getByTestId("dock-delete").click();
+    await expect.poll(() => bodyValue(page)).toBe("One. Three.");
+
+    // Content undo is the must-have: it restores the deleted sentence.
+    await page.getByTestId("dock-undo").click();
+    await expect.poll(() => bodyValue(page)).toBe("One. Two. Three.");
+
+    await page.getByTestId("dock-redo").click();
+    await expect.poll(() => bodyValue(page)).toBe("One. Three.");
+  });
+
+  test("dock cut removes the current sentence (and undo restores it)", async ({ page }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await body.fill("Alpha. Beta. Gamma.");
+    await body.click();
+    await setCaret(page, 0); // inside "Alpha."
+
+    await page.getByTestId("dock-cut").click();
+    await expect.poll(() => bodyValue(page)).toBe("Beta. Gamma.");
+    await page.getByTestId("dock-undo").click();
+    await expect.poll(() => bodyValue(page)).toBe("Alpha. Beta. Gamma.");
+  });
+
+  test("dock navigation moves the caret (no selection) and extends it (with a selection)", async ({ page }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await body.fill("One. Two. Three."); // sentence starts at 0, 5, 10
+    await body.click();
+
+    // No selection: "next sentence" moves the caret to the next boundary.
+    await setCaret(page, 0);
+    await page.getByTestId("dock-next-sentence").click();
+    expect(await selection(page)).toEqual({ start: 5, end: 5 });
+
+    // With a selection: "next sentence" extends the trailing edge, anchoring the start.
+    await setCaret(page, 0, 4);
+    await page.getByTestId("dock-next-sentence").click();
+    expect(await selection(page)).toEqual({ start: 0, end: 5 });
+
+    // "Last marker" jumps to end-of-text.
+    await setCaret(page, 2);
+    await page.getByTestId("dock-last").click();
+    expect(await selection(page)).toEqual({ start: 16, end: 16 });
   });
 
   test("the Preview tab renders the markdown being edited", async ({ page }) => {
@@ -118,6 +289,44 @@ test.describe("Snippets", () => {
     await expect(preview.locator("h2")).toHaveText("Changed");
   });
 
+  test("a dock navigation jump scrolls the off-screen caret to ~25% of the viewport", async ({ page }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await body.click(); // engage the dock
+
+    // A body far taller than the viewport (80 one-sentence lines = one paragraph).
+    const long = Array.from({ length: 80 }, (_, i) => `Line ${i + 1} of the passage.`).join("\n");
+    await body.fill(long);
+
+    // Park the caret mid-document (off-screen, below the fold). Setting the
+    // selection directly must NOT scroll — only the nav buttons do that now.
+    await setCaret(page, Math.floor(long.length / 2));
+    expect(
+      await page.evaluate(() =>
+        Math.max(window.scrollY, document.body.scrollTop, document.documentElement.scrollTop)
+      )
+    ).toBe(0);
+
+    // A dock navigation jump (next sentence) reveals the caret.
+    await page.getByTestId("dock-next-sentence").click();
+
+    // The caret line (no wrapping at this width) re-anchors ~a quarter down the
+    // viewport — high above the docked toolbar / keyboard. Poll for the rAF scroll.
+    const caretRatio = () =>
+      page.evaluate(() => {
+        const el = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;
+        const cs = getComputedStyle(el);
+        const lh = parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5;
+        const lineIndex = el.value.slice(0, el.selectionEnd).split("\n").length - 1;
+        const y = el.getBoundingClientRect().top + parseFloat(cs.paddingTop) + lineIndex * lh;
+        const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+        return y / vh;
+      });
+    await expect.poll(caretRatio).toBeLessThan(0.4); // not buried behind the dock
+    expect(await caretRatio()).toBeGreaterThan(0.12); // ~25%, not pinned to the top
+  });
+
   test("share-target draft pre-fills the new-snippet editor", async ({ page, uid }) => {
     const [draft] = (await supaInsert("snippet_drafts", [
       {
@@ -130,9 +339,10 @@ test.describe("Snippets", () => {
     await page.goto(`/snippets/new?draft=${draft.id}`);
 
     // Cold-compile of /snippets/new + the draft API under full-suite load can
-    // exceed the default 5s before the prefill effect resolves.
+    // exceed the default 5s before the prefill effect resolves. (The textarea
+    // shows decorated text, so match the canonical content as a substring.)
     await expect(page.getByTestId("snippet-body-input")).toHaveValue(
-      "Shared highlighted passage.",
+      /Shared highlighted passage\./,
       { timeout: 20_000 }
     );
     await expect(page.getByText("https://example.com/article")).toBeVisible();
