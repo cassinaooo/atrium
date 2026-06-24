@@ -33,12 +33,13 @@ export function sharedSnippetAudioUrl(shareId: string, audioVersion: string): st
   return `/api/shares/${shareId}/tts?v=${audioVersion}`;
 }
 
-// Whether a queue track belongs to a given snippet/passage — its own paragraph
-// queue (groupId === snippetId) or that snippet's refine-preview queue. The docked
-// player uses this to scope itself to the passage on screen (it must NOT keep
-// showing passage A's player while you're reading passage B).
+// Whether a queue track belongs to a given snippet/passage. Both a saved passage's
+// paragraph queue AND its live refine-stream preview tracks carry groupId === snippetId
+// (see previewSegmentTrack), so this is a single equality. The docked player uses it
+// to scope itself to the passage on screen (it must NOT keep showing passage A's
+// player while you're reading passage B).
 export function passageOwnsTrack(groupId: string | undefined, snippetId: string): boolean {
-  return groupId != null && (groupId === snippetId || groupId === `refine-preview:${snippetId}`);
+  return groupId != null && groupId === snippetId;
 }
 
 export function snippetToTrack(
