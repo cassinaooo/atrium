@@ -1,4 +1,10 @@
 import { test, expect, supaInsert, supaGet } from "./_fixtures";
+import * as fs from "fs";
+import * as path from "path";
+
+// A short, real fMP4 so the docked player + scrubber actually mount when a
+// streamed paragraph is played through the standard reader.
+const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
 
 // "Refine with LLM" — dissolved INTO the reading view (no tabs): ✨ Refine
 // streams the refined markdown inline in the reading layout, AUTO-APPLIES on
@@ -33,50 +39,67 @@ function interceptRefine(page: import("@playwright/test").Page, id: string, body
   });
 }
 
-test("refine streams inline, auto-applies, and revert restores the original", async ({ page, uid }) => {
+test("refine streams into the STANDARD reader (sentence spans + tap-to-play), promotes once on completion, and revert restores the original", async ({ page, uid }) => {
   const id = await seedSnippet(uid);
   await interceptRefine(page, id);
 
-  // Preview TTS: canned hash, and capture what was posted.
+  // Preview TTS (the hash-addressed audio path used while streaming, before the
+  // text is saved): POST warms the cache + returns a key; GET serves the clip so
+  // the docked player actually mounts.
   let previewPosted: string | null = null;
   await page.route("**/api/tts/preview", async (route) => {
     if (route.request().method() === "POST") {
       previewPosted = (route.request().postDataJSON() as { text: string }).text;
-      await route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({ v: FAKE_HASH }),
-      });
+      await route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ v: FAKE_HASH }) });
     } else {
-      await route.continue();
+      await route.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     }
   });
+  // The snippet route should NOT be hit for audio while streaming (text isn't
+  // saved) — but if anything falls back to it, serve audio so we never hang.
+  await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+    await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
+  });
 
-  // Delay ONLY the first PATCH (the auto-apply) so the streamed view stays up
-  // long enough to exercise tap-to-listen; revert's PATCH goes straight through.
-  let patchCount = 0;
+  // PROMOTE-ON-COMPLETION (all-or-nothing): count + delay the single refined_markdown
+  // PATCH so the streamed reader stays on screen long enough to exercise tap-to-listen.
+  let refinedPatches = 0;
   await page.route(`**/api/snippets/${id}`, async (route) => {
-    if (route.request().method() === "PATCH" && ++patchCount === 1) {
-      await new Promise((r) => setTimeout(r, 4000));
+    const req = route.request();
+    const isRefinePatch =
+      req.method() === "PATCH" && "refined_markdown" in (req.postDataJSON() ?? {});
+    if (isRefinePatch && ++refinedPatches === 1) {
+      await new Promise((r) => setTimeout(r, 12000));
     }
     await route.fallback();
   });
 
   await page.goto(`/snippets/${id}`);
 
-  // No tabs anymore — the ✨ action sits next to Edit.
   await page.getByTestId("snippet-refine").click();
   await page.getByTestId("refine-instructions").fill("Skip footnotes.");
   await page.getByTestId("refine-run").click();
 
-  // Streamed sections render inline in the reading layout; assert + tap
-  // INSIDE the delayed-apply window (after it, the server view takes over).
-  await expect(page.getByTestId("refine-seg-0")).toContainText("Title: Hello");
-  await expect(page.getByTestId("refine-seg-2")).toContainText("Second paragraph.");
-  await page.getByTestId("refine-seg-1").click();
-  await expect.poll(() => previewPosted).toContain("First paragraph.");
+  // The streamed refinement renders in the STANDARD reading view — the same
+  // `snippet-rendered` / `seg-N` blocks a normal passage uses, NOT a parallel
+  // refine-only preview. Assert INSIDE the delayed-promote window.
+  await expect(page.getByTestId("snippet-rendered")).toContainText("Title: Hello", { timeout: 15_000 });
+  await expect(page.getByTestId("seg-2")).toContainText("Second paragraph.");
+  // The parallel one-off preview UI is gone.
+  await expect(page.getByTestId("refine-seg-0")).toHaveCount(0);
 
-  // AUTO-APPLY: persisted without any Accept step…
+  // Bells & whistles: sentences are wrapped as tap-to-seek spans (post-hydration).
+  const sentences = page.locator('[data-testid="seg-1"] [data-sentence]');
+  await expect.poll(() => sentences.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
+
+  // Tap a sentence in a streamed paragraph → it warms preview for THAT paragraph
+  // and docks the standard player (groupId === snippet → paragraph highlight).
+  await page.getByTestId("seg-1").click();
+  await expect.poll(() => previewPosted, { timeout: 15_000 }).toContain("First paragraph.");
+  await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+
+  // PROMOTE happens once, on completion (not progressively): the saved value is the
+  // FULL refinement, and only one refined_markdown PATCH ever fires.
   await expect
     .poll(
       async () =>
@@ -87,6 +110,7 @@ test("refine streams inline, auto-applies, and revert restores the original", as
       { timeout: 15_000 }
     )
     .toBe(REFINED);
+  expect(refinedPatches).toBe(1);
   const [accepted] = await supaGet<{
     refine_prompt_version: string | null;
     body_markdown: string;
@@ -94,9 +118,9 @@ test("refine streams inline, auto-applies, and revert restores the original", as
   expect(accepted.refine_prompt_version).toBe("v2");
   expect(accepted.body_markdown).toBe(BODY); // canonical body untouched
 
-  // …and the standard reading view takes over with the refined text + banner.
+  // …and the standard reading view continues to show the refined text + banner.
   await expect(page.getByTestId("snippet-rendered")).toContainText("Title: Hello", {
-    timeout: 30_000, // auto-apply PATCH + router.refresh under parallel-worker load
+    timeout: 30_000, // promote PATCH + content refresh under parallel-worker load
   });
   await expect(page.getByTestId("refine-revert")).toBeVisible();
 
