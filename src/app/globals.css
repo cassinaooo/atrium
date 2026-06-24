@@ -1131,26 +1131,63 @@ textarea.field {
   overflow: hidden;
 }
 
-/* Markdown syntax highlighting for the snippet editor (Prism tokens), retuned to
-   the warm palette. Scoped to the highlight overlay so token rules never leak. */
-.snippet-md-highlight .token.title,
-.snippet-md-highlight .token.title .token.punctuation {
-  color: var(--accent);
-  font-weight: 600;
+/* Passage-editor action dock — two pinned rows (edit actions + cursor/selection
+   navigation) that appear while the body textarea is engaged. z-index 47 sits
+   above any content; the editor screen carries no bottom nav / mini-player. */
+.editor-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 47;
+  margin: 0 auto;
+  max-width: 520px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px max(10px, env(safe-area-inset-right))
+    calc(8px + env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  background: rgba(246, 244, 239, 0.96);
+  backdrop-filter: blur(8px);
+  border-top: 1px solid var(--rule);
+  box-shadow: var(--shadow-md);
 }
-.snippet-md-highlight .token.bold { font-weight: 700; color: var(--ink); }
-.snippet-md-highlight .token.italic { font-style: italic; color: var(--ink-soft); }
-.snippet-md-highlight .token.strike { text-decoration: line-through; color: var(--muted); }
-.snippet-md-highlight .token.code,
-.snippet-md-highlight .token.code-snippet { color: var(--danger); }
-.snippet-md-highlight .token.url,
-.snippet-md-highlight .token.url .token.content { color: var(--accent); }
-.snippet-md-highlight .token.url .token.url,
-.snippet-md-highlight .token.url-reference { color: var(--accent-soft); }
-.snippet-md-highlight .token.list.punctuation { color: var(--accent); font-weight: 700; }
-.snippet-md-highlight .token.blockquote.punctuation { color: var(--muted); }
-.snippet-md-highlight .token.hr.punctuation { color: var(--muted); }
-.snippet-md-highlight .token.punctuation { color: var(--muted); }
+.editor-dock-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 6px;
+}
+/* Borderless, bronze, icon-only — the same treatment as the passage-page action
+   buttons (.icon-btn): no box, accent colour, 20px glyph, subtle press only. */
+.editor-dock-btn {
+  display: grid;
+  place-items: center;
+  min-height: 40px;
+  color: var(--accent);
+  border-radius: var(--radius);
+}
+.editor-dock-btn:active {
+  background: var(--surface-2);
+}
+.editor-dock-btn:disabled {
+  opacity: 0.5;
+}
+.editor-dock-btn svg {
+  width: 20px;
+  height: 20px;
+}
+.editor-dock-glyph {
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1;
+}
+
+/* Presentation-only break markers (▪ sentence, ¶ paragraph) painted in bronze in
+   the editor's backdrop layer behind the transparent textarea. The backdrop
+   shares the textarea's exact metrics (set inline) so the layers stay aligned. */
+.editor-mark {
+  color: var(--accent);
+}
 
 /* ---- Instant reading overlay (home → passage) -------------------------------
    The passage view rendered as a client overlay over the still-mounted home screen
