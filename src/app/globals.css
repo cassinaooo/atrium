@@ -813,6 +813,12 @@ textarea.field {
   font-size: 18px;
   line-height: 1.8;
   color: #2b2a26;
+  /* Reading content is arbitrary pasted/article markdown — never let it scroll the
+     page sideways. overflow-wrap is INHERITED, so this cascades to the link and
+     sentence spans and forces a break in any otherwise-unbreakable run: a long URL,
+     a long word, OR (the reported seg-37 bug) a run of short link-words joined by
+     non-breaking spaces (U+00A0) that the browser treats as one unwrappable word. */
+  overflow-wrap: break-word;
 }
 .prose > * + * {
   margin-top: 1.1em;
@@ -885,6 +891,13 @@ textarea.field {
 .prose img {
   width: 100%;
   border-radius: 2px;
+}
+/* Defensive: a wide table from pasted content can't push the page sideways either —
+   it scrolls within its own block (like .prose pre's overflow-x: auto). */
+.prose table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
 }
 
 /* Spoken-sentence highlight — a quiet clay wash, gallery-restrained. Bound to the
