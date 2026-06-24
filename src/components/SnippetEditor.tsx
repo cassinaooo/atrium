@@ -25,7 +25,15 @@ import {
   currentSentence,
   type Sel,
 } from "@/lib/editor-selection";
-import { decorate, stripMarkers, toCanonicalOffset, renderMarkerHtml } from "@/lib/editor-markers";
+import {
+  decorate,
+  stripMarkers,
+  toCanonicalOffset,
+  renderMarkerHtml,
+  SENTENCE_MARK,
+  PARAGRAPH_MARK,
+  PRESENTATION_SPACE,
+} from "@/lib/editor-markers";
 import EditorDock, { type DockButton } from "@/components/EditorDock";
 import { Copy, Cut, Trash, Paste, Undo, Redo, ToTop, ToBottom } from "@/components/atrium-icons";
 
@@ -206,7 +214,9 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     const toDec = (c: number) => map[Math.max(0, Math.min(c, map.length - 1))];
     el.focus();
     el.setSelectionRange(toDec(p.start), toDec(p.end));
-  }, [decorated]);
+    // Depend on `hist` too: a presentation-only edit can leave the value (and so
+    // `decorated`) unchanged while a pending caret still needs re-applying.
+  }, [hist, decorated]);
 
   // Keep the dock above the on-screen keyboard on platforms (iOS) where it
   // overlays rather than resizing the layout viewport.
@@ -386,16 +396,59 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
     setSelection(extendToDocEdge(body.length, currentSel(), edge));
   }
 
-  // Ctrl/⌘+Z undo · Ctrl/⌘+Shift+Z (or ⌘+Y) redo, for desktop keyboards.
+  // A presentation char in the decorated value: a marker glyph, or the
+  // non-breaking presentation space we place right after ▪.
+  function isDecorationChar(v: string, i: number): boolean {
+    const ch = v[i];
+    return (
+      ch === SENTENCE_MARK ||
+      ch === PARAGRAPH_MARK ||
+      (ch === PRESENTATION_SPACE && v[i - 1] === SENTENCE_MARK)
+    );
+  }
+
   function onBodyKeyDown(e: React.KeyboardEvent<HTMLTextAreaElement>) {
-    if (!(e.metaKey || e.ctrlKey)) return;
-    const k = e.key.toLowerCase();
-    if (k === "z" && !e.shiftKey) {
-      e.preventDefault();
-      doUndo();
-    } else if ((k === "z" && e.shiftKey) || k === "y") {
-      e.preventDefault();
-      doRedo();
+    // Ctrl/⌘+Z undo · Ctrl/⌘+Shift+Z (or ⌘+Y) redo, for desktop keyboards.
+    if (e.metaKey || e.ctrlKey) {
+      const k = e.key.toLowerCase();
+      if (k === "z" && !e.shiftKey) {
+        e.preventDefault();
+        doUndo();
+      } else if ((k === "z" && e.shiftKey) || k === "y") {
+        e.preventDefault();
+        doRedo();
+      }
+      return;
+    }
+    if (e.altKey || (e.key !== "Backspace" && e.key !== "Delete")) return;
+
+    // Deleting INTO a presentation marker is meaningless (it just re-appears and
+    // the controlled value resets the caret to the end). Redirect the delete to
+    // real content: a sentence marker → delete the adjacent character; a paragraph
+    // marker → delete the whitespace after it (collapse the paragraph break).
+    const el = bodyRef.current;
+    if (!el || el.selectionStart !== el.selectionEnd) return; // only a collapsed caret
+    const v = el.value;
+    const d = el.selectionStart;
+    const back = e.key === "Backspace";
+    const targetIdx = back ? d - 1 : d;
+    if (targetIdx < 0 || targetIdx >= v.length || !isDecorationChar(v, targetIdx)) return;
+
+    e.preventDefault();
+    const markIdx = v[targetIdx] === PRESENTATION_SPACE ? targetIdx - 1 : targetIdx;
+    const c = toCanonical(d);
+    if (v[markIdx] === PARAGRAPH_MARK) {
+      let end = c;
+      while (end < body.length && /\s/.test(body[end])) end++;
+      if (end > c) replaceRange({ start: c, end }, "");
+      else setSelection({ start: c, end: c });
+    } else if (back) {
+      if (c > 0) replaceRange({ start: c - 1, end: c }, "");
+      else setSelection({ start: 0, end: 0 });
+    } else if (c < body.length) {
+      replaceRange({ start: c, end: c + 1 }, "");
+    } else {
+      setSelection({ start: c, end: c });
     }
   }
 

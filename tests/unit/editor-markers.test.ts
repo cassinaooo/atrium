@@ -6,18 +6,20 @@ import {
   renderMarkerHtml,
   SENTENCE_MARK,
   PARAGRAPH_MARK,
+  PRESENTATION_SPACE,
 } from "@/lib/editor-markers";
 
 const S = SENTENCE_MARK; // ▪
 const P = PARAGRAPH_MARK; // ¶
+const NB = PRESENTATION_SPACE; // the (non-breaking) space placed after the marker
 
 describe("decorate", () => {
-  it("inserts ▪ at interior sentence starts and ¶ at the paragraph end", () => {
-    expect(decorate("One. Two. Three.").text).toBe(`One. ${S}Two. ${S}Three.${P}`);
+  it("inserts ▪ (+ a presentation space) at interior sentence starts and ¶ at the paragraph end", () => {
+    expect(decorate("One. Two. Three.").text).toBe(`One. ${S}${NB}Two. ${S}${NB}Three.${P}`);
   });
 
   it("marks each paragraph independently and keeps the blank-line separator", () => {
-    expect(decorate("A. B.\n\nC. D.").text).toBe(`A. ${S}B.${P}\n\nC. ${S}D.${P}`);
+    expect(decorate("A. B.\n\nC. D.").text).toBe(`A. ${S}${NB}B.${P}\n\nC. ${S}${NB}D.${P}`);
   });
 
   it("a single-sentence paragraph gets only the trailing ¶", () => {

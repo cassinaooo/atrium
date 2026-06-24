@@ -1,8 +1,10 @@
 import { test, expect, supaInsert, supaGet } from "./_fixtures";
 import type { Page } from "@playwright/test";
 
-// The textarea shows DECORATED text (with ▪/¶ presentation markers); these helpers
-// work in CANONICAL (marker-free) coords so the assertions read naturally.
+// The textarea shows DECORATED text (▪ + a non-breaking presentation space at
+// sentence starts, ¶ at paragraph ends); these helpers work in CANONICAL
+// (decoration-free) coords so the assertions read naturally. The strip pattern
+// mirrors the app's: a ▪ plus its optional trailing NBSP, or a ¶.
 
 // Set the caret/selection by CANONICAL offset (mapped onto the decorated DOM).
 async function setCaret(page: Page, start: number, end = start) {
@@ -10,10 +12,13 @@ async function setCaret(page: Page, start: number, end = start) {
     ([cs, ce]) => {
       const el = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;
       const v = el.value;
+      const deco = (i: number) =>
+        v[i] === "▪" || v[i] === "¶" || (v[i] === " " && v[i - 1] === "▪");
       const toDec = (c: number) => {
         let canon = 0;
         let d = 0;
-        for (; d < v.length && canon < c; d++) if (v[d] !== "▪" && v[d] !== "¶") canon++;
+        for (; d < v.length && canon < c; d++) if (!deco(d)) canon++;
+        while (d < v.length && deco(d)) d++; // land AFTER any inserted markers
         return d;
       };
       el.focus();
@@ -24,11 +29,11 @@ async function setCaret(page: Page, start: number, end = start) {
   );
 }
 
-// Caret/selection in CANONICAL coords (markers before the offset don't count).
+// Caret/selection in CANONICAL coords (decoration before the offset doesn't count).
 async function selection(page: Page): Promise<{ start: number; end: number }> {
   return page.evaluate(() => {
     const el = document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement;
-    const strip = (s: string) => s.replace(/[▪¶]/g, "");
+    const strip = (s: string) => s.replace(/▪ ?|¶/g, "");
     return {
       start: strip(el.value.slice(0, el.selectionStart)).length,
       end: strip(el.value.slice(0, el.selectionEnd)).length,
@@ -36,11 +41,11 @@ async function selection(page: Page): Promise<{ start: number; end: number }> {
   });
 }
 
-// The textarea's CANONICAL value (presentation markers stripped).
+// The textarea's CANONICAL value (presentation decoration stripped).
 async function bodyValue(page: Page): Promise<string> {
   return page.evaluate(() =>
     (document.querySelector('[data-testid="snippet-body-input"]') as HTMLTextAreaElement).value.replace(
-      /[▪¶]/g,
+      /▪ ?|¶/g,
       ""
     )
   );
@@ -158,6 +163,38 @@ test.describe("Snippets", () => {
     )) as { body_markdown: string }[];
     expect(rows[0].body_markdown).toBe("One. Two.\n\nThree.");
     expect(rows[0].body_markdown).not.toMatch(/[▪¶]/);
+  });
+
+  test("backspacing a sentence marker deletes the preceding character (and the caret follows)", async ({ page }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await body.fill("One. Two."); // decorated: "One. ▪ Two."
+    await body.click();
+
+    // Caret just before "Two" (canonical offset 5), i.e. right after the marker.
+    await setCaret(page, 5);
+    await page.keyboard.press("Backspace");
+
+    // Deletes the preceding canonical char (the space), NOT the presentation
+    // marker — and the caret lands there rather than jumping to the end.
+    await expect.poll(() => bodyValue(page)).toBe("One.Two.");
+    expect(await selection(page)).toEqual({ start: 4, end: 4 });
+  });
+
+  test("backspacing a paragraph marker collapses the paragraph break (deletes the following whitespace)", async ({ page }) => {
+    await page.goto("/snippets/new");
+    const body = page.getByTestId("snippet-body-input");
+    await expect(body).toBeVisible({ timeout: 20_000 });
+    await body.fill("A. B.\n\nC."); // decorated: "A. ▪ B.¶\n\nC.¶"
+    await body.click();
+
+    // Caret right after the first paragraph's ¶ (canonical offset 5).
+    await setCaret(page, 5);
+    await page.keyboard.press("Backspace");
+
+    // The blank-line break is removed, merging the paragraphs.
+    await expect.poll(() => bodyValue(page)).toBe("A. B.C.");
   });
 
   test("the editor action dock appears when the body is engaged", async ({ page }) => {
