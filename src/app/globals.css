@@ -975,15 +975,6 @@ textarea.field {
   border-radius: var(--radius);
   padding: 16px;
 }
-.refine-stream {
-  font-family: var(--font-body);
-  font-size: 16px;
-  line-height: 1.7;
-  color: #2b2a26;
-  white-space: pre-wrap;
-  max-height: 320px;
-  overflow-y: auto;
-}
 .shimmer {
   display: inline-block;
   width: 7px;

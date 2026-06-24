@@ -1,4 +1,5 @@
 import type { Snippet } from "./snippets-db";
+import { clipVersion } from "./clip-version";
 
 // A single item in the play queue. `url` is the content-addressed TTS endpoint
 // (?v=<hash>) so the browser caches it immutably. Client-safe (no server deps).
@@ -10,6 +11,11 @@ export interface QueueTrack {
   // paragraph index — the view uses these to highlight the playing paragraph.
   groupId?: string;
   segmentIndex?: number;
+  // When set, the audio engine fetches this clip with POST and this JSON body
+  // instead of a plain GET. Used by the refine-stream preview tracks: the spoken
+  // text rides the body so the (content-addressed) preview route can synthesize
+  // on a cache miss — a plain GET can't reverse the audio hash back to text.
+  body?: string;
 }
 
 // Build the TTS audio URL. The version token is the spoken-text content hash
@@ -27,12 +33,13 @@ export function sharedSnippetAudioUrl(shareId: string, audioVersion: string): st
   return `/api/shares/${shareId}/tts?v=${audioVersion}`;
 }
 
-// Whether a queue track belongs to a given snippet/passage — its own paragraph
-// queue (groupId === snippetId) or that snippet's refine-preview queue. The docked
-// player uses this to scope itself to the passage on screen (it must NOT keep
-// showing passage A's player while you're reading passage B).
+// Whether a queue track belongs to a given snippet/passage. Both a saved passage's
+// paragraph queue AND its live refine-stream preview tracks carry groupId === snippetId
+// (see previewSegmentTrack), so this is a single equality. The docked player uses it
+// to scope itself to the passage on screen (it must NOT keep showing passage A's
+// player while you're reading passage B).
 export function passageOwnsTrack(groupId: string | undefined, snippetId: string): boolean {
-  return groupId != null && (groupId === snippetId || groupId === `refine-preview:${snippetId}`);
+  return groupId != null && groupId === snippetId;
 }
 
 export function snippetToTrack(
@@ -63,4 +70,27 @@ export function segmentTracks(
     groupId: snippetId,
     segmentIndex: i,
   }));
+}
+
+// One paragraph track for the LIVE refine stream, before the refined text is saved.
+// The audio is content-addressed in the SAME cache the post-promote snippet route
+// hits (`audioCacheKey(spoken)` === the route's `clipKey`), so warmed clips carry
+// straight over with no re-synth. The URL is content-stable (`v` = browser clip
+// hash) so the engine's warmed-set + in-order-append retry behave; the spoken text
+// rides the POST `body` so the preview route can stream synth-on-miss. `groupId` is
+// the snippet so paragraph highlight, `passageOwnsTrack`, and the handoff all work.
+export function previewSegmentTrack(
+  snippetId: string,
+  snippetTitle: string,
+  segIndex: number,
+  spoken: string
+): QueueTrack {
+  return {
+    id: `${snippetId}#preview-${segIndex}`,
+    title: snippetTitle || "Untitled snippet",
+    url: `/api/tts/preview?stream=1&v=${clipVersion(spoken)}`,
+    groupId: snippetId,
+    segmentIndex: segIndex,
+    body: JSON.stringify({ text: spoken }),
+  };
 }

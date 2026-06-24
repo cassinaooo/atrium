@@ -40,22 +40,28 @@ export interface ReaderProps {
 // preview), so this is a proven path. raw_html is never rendered.
 export function readerPropsFromSnippet(snippet: ReaderSnippet): ReaderProps {
   const activeMarkdown = readingMarkdown(snippet);
-  const renderedHtml = renderMarkdownClient(activeMarkdown);
-
   // Whole-snippet token: prefer the canonical one the API already attached; fall
   // back to the content hash (only reached for a snippet with no segments at all).
   const wholeSpoken =
     snippet.speech_text && snippet.speech_text.trim()
       ? snippet.speech_text
       : markdownToSpeakableText(activeMarkdown);
-  const audioVersion = snippet.audioVersion ?? clipVersion(wholeSpoken);
+  return readerPropsFromMarkdown(activeMarkdown, snippet.audioVersion ?? clipVersion(wholeSpoken));
+}
 
+// The same derivation, from raw reading markdown — so a snippet's SAVED text and
+// the live REFINE STREAM both build identical per-paragraph reading segments and
+// drive the one reader. `audioVersion` (whole-snippet cache-buster) is optional;
+// it's only the fallback URL for a snippet with no segments, unused on the stream
+// path (which plays per-paragraph). Browser-safe (no node crypto), so the streaming
+// view re-derives it every chunk without a server round-trip.
+export function readerPropsFromMarkdown(activeMarkdown: string, audioVersion?: string): ReaderProps {
+  const renderedHtml = renderMarkdownClient(activeMarkdown);
   const segments: ReaderSegmentProps[] = planReading(activeMarkdown).map((s) => ({
     html: renderMarkdownClient(s.raw),
     audioVersion: clipVersion(s.spoken),
     wordCounts: s.wordCounts,
     weights: s.weights,
   }));
-
-  return { renderedHtml, audioVersion, segments };
+  return { renderedHtml, audioVersion: audioVersion ?? clipVersion(markdownToSpeakableText(activeMarkdown)), segments };
 }

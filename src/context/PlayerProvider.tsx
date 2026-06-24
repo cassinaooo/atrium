@@ -50,6 +50,12 @@ interface PlayerContextValue {
   // wedged MediaSource (e.g. a deferred seek whose clip never buffered: a torn-down
   // / aborted source feeding nothing). Re-issues setQueue at the current index.
   rebuildCurrent: () => void;
+  // Hard-stop + dismiss: stop the audio engine AND empty the queue so the docked
+  // MiniPlayer unmounts. Use when a passage's content/identity changes out from under
+  // playback (refine / revert) or when leaving the passage — a bare CLEAR only empties
+  // the UI state, leaving the MediaSource playing (the gapless sync effect skips an
+  // empty queue), so this calls engine.stop() too.
+  clear: () => void;
   // Two-way scrubber↔text seam. The reading view publishes the current clip's
   // sentence-start times (`snaps`) so the MiniPlayer can snap the drag to sentence
   // boundaries; the MiniPlayer publishes the snapped sentence index while dragging
@@ -463,6 +469,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       engineIndexRef.current = state.currentIndex;
       engine.setQueue(state.tracks, state.currentIndex);
       if (playingRef.current) engine.play();
+    },
+    clear: () => {
+      engineRef.current?.stop();
+      dispatch({ type: "CLEAR" });
     },
     seekUi,
     setSeekUi,
