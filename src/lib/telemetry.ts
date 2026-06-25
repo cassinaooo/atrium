@@ -166,6 +166,18 @@ export type TelemetryEvent =
   // Client-freshness: a returning/open client detected a newer deploy and forced a
   // one-time reload onto it (VersionWatch). Props: { from, to }.
   | "app.update_reload"
+  // Offline download lifecycle (warming the reading cache so a passage reads with
+  // no network). Props are ids/counts/flags only — no transcript text.
+  //   offline.download.start    — user tapped Download
+  //   offline.download.done     — the warm completed (available offline); `align`
+  //                               = whether forced-alignment paragraphs all settled
+  //   offline.download.error    — the warm failed (audio/payload incomplete)
+  //   offline.download.removed  — the user removed an offline copy (or it was busted
+  //                               by an edit/refine)
+  | "offline.download.start"
+  | "offline.download.done"
+  | "offline.download.error"
+  | "offline.download.removed"
   | "web_vital";
 
 // Props are bounded primitives (by type). Values are forwarded to Sentry as-is —

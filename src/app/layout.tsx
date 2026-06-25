@@ -11,6 +11,8 @@ import PushRegistrar from "@/components/PushRegistrar";
 import SkeletonPulseSync from "@/components/SkeletonPulseSync";
 import HapticsProvider from "@/components/HapticsProvider";
 import VersionWatch from "@/components/VersionWatch";
+import OfflineBanner from "@/components/OfflineBanner";
+import OfflineManifestSync from "@/components/OfflineManifestSync";
 
 // ATRIUM type system: Inter (precise grotesque) for UI + headings, Source Serif 4
 // (warm reading serif) for the reading body — a gallery's sans/serif contrast.
@@ -93,6 +95,11 @@ export default function RootLayout({
             </ShareProvider>
           </PlayerProvider>
         </ConfirmProvider>
+        {/* Global offline indicator (navigator.onLine). Renders nothing online. */}
+        <OfflineBanner />
+        {/* Keeps the service worker's "downloaded snippets" manifest in sync so it
+            serves only downloaded passages offline. No-op without a SW. */}
+        <OfflineManifestSync />
         {/* Client instrumentation: forward Web Vitals through the telemetry seam
             (→ Sentry logs). No-op without a Sentry DSN. */}
         <WebVitalsReporter />

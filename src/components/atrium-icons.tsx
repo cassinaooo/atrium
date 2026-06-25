@@ -111,6 +111,15 @@ export const Restore = ({ className }: P) => (
     <path d="M4 4v5h5" />
   </L>
 );
+// Download-for-offline: an arrow dropping into a tray. Used left of Edit in the
+// reading view to warm the offline cache.
+export const Download = ({ className }: P) => (
+  <L className={className}>
+    <path d="M12 4v10" />
+    <path d="M8 11l4 4 4-4" />
+    <path d="M5 19h14" />
+  </L>
+);
 export const Plus = ({ className }: P) => (
   <L className={className}>
     <path d="M12 5v14M5 12h14" />
