@@ -17,6 +17,7 @@
 // (NEXT_PUBLIC_SENTRY_DISABLED=1) and every DSN-less build.
 import { breadcrumb, setSentryClient } from "@/lib/telemetry";
 import { registerLifecycle } from "@/lib/lifecycle";
+import { registerInstall } from "@/lib/install-client";
 import { resolveSentrySettings } from "@/lib/sentry-config";
 
 // Gate on DSN-PRESENCE (not environment) on purpose: NEXT_PUBLIC_SENTRY_DSN is wired
@@ -77,6 +78,10 @@ if (SENTRY_ENABLED) {
 // product events still flow to Vercel, and the seam no-ops cleanly if neither
 // vendor is configured.
 registerLifecycle();
+
+// Capture beforeinstallprompt + appinstalled before React mounts — the event
+// fires early and once, so the listener must be attached at instrumentation time.
+registerInstall();
 
 // Navigation breadcrumbs — the trail that leads to an error. Path only (no query
 // string), so we never capture content that a saved link/snippet might put in the
