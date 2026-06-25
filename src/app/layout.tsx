@@ -83,6 +83,9 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} ${sourceSerif.variable} h-full overflow-x-hidden`}>
       <body className="h-full antialiased overflow-x-hidden">
+        {/* In-flow sticky strip at the very top — pushes the sticky masthead down
+            when offline instead of covering it. Renders nothing while online. */}
+        <OfflineBanner />
         <ConfirmProvider>
           <PlayerProvider>
             <ShareProvider>
@@ -95,8 +98,6 @@ export default function RootLayout({
             </ShareProvider>
           </PlayerProvider>
         </ConfirmProvider>
-        {/* Global offline indicator (navigator.onLine). Renders nothing online. */}
-        <OfflineBanner />
         {/* Keeps the service worker's "downloaded snippets" manifest in sync so it
             serves only downloaded passages offline. No-op without a SW. */}
         <OfflineManifestSync />

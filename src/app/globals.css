@@ -90,9 +90,43 @@ body {
    opaque bar (header text centred on solid paper) with the opacity gradient
    living just BELOW the bar — no divider. Hugs the top (safe-area), kept tight
    so collapsing browser chrome doesn't bloat it. */
-.masthead {
+/* Offline banner: an in-flow sticky strip at the top of the document. Because it
+   takes real space it pushes the page (incl. the sticky masthead) down rather than
+   covering it; while scrolling it stays pinned and the masthead sticks just below
+   it (see --offline-banner-h offset). */
+:root {
+  --offline-banner-h: calc(env(safe-area-inset-top) + 28px);
+}
+.offline-banner {
   position: sticky;
   top: 0;
+  z-index: 61;
+  min-height: var(--offline-banner-h);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(env(safe-area-inset-top) + 5px) 12px 5px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: var(--paper);
+  background: var(--ink);
+}
+/* While offline, every `.masthead` (home + reader header) sticks just below the
+   banner; the banner already cleared the notch, so drop the masthead's own
+   safe-area top padding to avoid doubling it. */
+html.is-offline {
+  --masthead-top: var(--offline-banner-h);
+}
+html.is-offline .masthead {
+  padding-top: 11px;
+}
+
+.masthead {
+  position: sticky;
+  /* Sits below the offline banner while it's shown; flush to the top otherwise. */
+  top: var(--masthead-top, 0px);
   z-index: 30;
   display: flex;
   align-items: center;
