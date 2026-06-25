@@ -1267,3 +1267,16 @@ textarea.field {
 @media (prefers-reduced-motion: reduce) {
   .reader-overlay { animation: none; }
 }
+/* The overlay is `position:fixed; inset:0`, so — unlike the home masthead and the
+   cold `/snippets/[id]` route, which are in normal flow and get pushed down by the
+   in-flow offline banner — it covers from the viewport top and its masthead would
+   render UNDER the banner (banner z-61 > overlay z-44). While offline, drop the
+   overlay below the banner and pin its masthead flush to the overlay's now-offset
+   top (without this the masthead's own `--masthead-top` would DOUBLE the offset and
+   leave a gap above it on scroll). */
+html.is-offline .reader-overlay {
+  top: var(--masthead-top);
+}
+html.is-offline .reader-overlay .masthead {
+  top: 0;
+}
