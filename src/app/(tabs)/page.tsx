@@ -3,7 +3,7 @@ import { ItemsProvider } from "@/context/ItemsContext";
 import { SnippetsProvider } from "@/context/SnippetsContext";
 import AddItemBar from "@/components/AddItemBar";
 import CollectionList from "@/components/CollectionList";
-import NotificationExplainerGate from "@/components/NotificationExplainerGate";
+import BootPrompts from "@/components/BootPrompts";
 import { Pencil } from "@/components/atrium-icons";
 
 // The merged "Collection" home — links (Articles) and snippets (Passages) in ONE
@@ -21,8 +21,9 @@ export default function Home() {
           <Pencil />
         </Link>
 
-        {/* First, once-per-client pre-permission explainer for notifications. */}
-        <NotificationExplainerGate surface="home" />
+        {/* Boot-time prompts (install + notification explainer), sequenced so at
+            most one shows per launch and they never collide. */}
+        <BootPrompts />
       </SnippetsProvider>
     </ItemsProvider>
   );

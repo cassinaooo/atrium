@@ -58,6 +58,15 @@ export type TelemetryEvent =
   | "notif.explainer.allowed"
   | "notif.explainer.denied"
   | "notif.settings.saved"
+  // PWA install funnel. The prompt appeared (`install.prompt.shown`, with
+  // method=native|ios-guide + surface=boot|settings); the user accepted / dismissed
+  // ("not now" → 48h cooldown) / denied (explicit decline → never auto-shown again);
+  // `install.choice` records the raw native-chooser outcome. See install-gating.ts.
+  | "install.prompt.shown"
+  | "install.accepted"
+  | "install.dismissed"
+  | "install.denied"
+  | "install.choice"
   // Sentence-seek lifecycle → Structured Logs (queryable after the fact; a silent
   // seek bug captures no error, so breadcrumbs alone wouldn't be retrievable). The
   // sentence TEXT is kept OUT of these (only indices/timings/clip hash); the text
