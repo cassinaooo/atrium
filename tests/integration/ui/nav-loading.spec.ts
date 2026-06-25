@@ -39,9 +39,14 @@ test.describe("Top bar + loading states (PR3)", () => {
     await expect(page).toHaveURL(/\/$/, { timeout: 10_000 });
   });
 
-  test("the list shows a skeleton while data is loading", async ({ page }) => {
-    // Delay the items fetch so the loading skeleton is observable.
-    await page.route("**/api/items**", async (route) => {
+  test("the list shows a skeleton while data is loading", async ({ page, context }) => {
+    // Delay the items fetch so the loading skeleton is observable. Use
+    // `context.route` (NOT `page.route`): once the service worker controls the
+    // page it serves /api/items network-first, and a `page.route` delay never
+    // reaches the SW's OWN fetch (only context.route does — same gotcha the
+    // offline specs rely on). Delaying at the context level applies whether or
+    // not the SW is in control, so the skeleton is observable either way.
+    await context.route("**/api/items**", async (route) => {
       await new Promise((r) => setTimeout(r, 1500));
       await route.continue();
     });

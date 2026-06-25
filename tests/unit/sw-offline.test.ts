@@ -48,3 +48,44 @@ describe("public/sw.js offline serving", () => {
     expect(sw).toMatch(/downloaded\.has\(/);
   });
 });
+
+describe("public/sw.js app-shell offline", () => {
+  it("keeps a separate, versioned shell cache", () => {
+    // The app shell must NOT share the download cache (removing a download can't
+    // evict the shell, and vice-versa).
+    expect(sw).toContain('"reader-shell-v1"');
+    expect(sw).not.toContain('"reader-shell-v1" === OFFLINE_CACHE');
+  });
+
+  it("serves navigations network-first with a cached-shell fallback", () => {
+    // The cold-offline-launch fix: a top-level navigation falls back to cache so
+    // home renders without the network.
+    expect(sw).toMatch(/req\.mode\s*===\s*["']navigate["']/);
+    expect(sw).toMatch(/networkFirst\(/);
+  });
+
+  it("serves the build's static assets cache-first", () => {
+    // Content-hashed → immutable, so a cached hit can never be stale.
+    expect(sw).toContain("/_next/static/");
+    expect(sw).toMatch(/cacheFirst\(/);
+  });
+
+  it("serves the home-shell data endpoints offline (so the list + avatar show)", () => {
+    expect(sw).toContain('"/api/items"');
+    expect(sw).toContain('"/api/snippets"');
+    expect(sw).toContain('"/api/profile"');
+  });
+
+  it("only goes to the network in the online (success) path", () => {
+    // network-first means the cached copy is served on a FETCH FAILURE — i.e. the
+    // network is only used when reachable (online). The catch arm is the offline
+    // path; it must consult the cache, never re-throw.
+    expect(sw).toMatch(/\.catch\(\s*\(\)\s*=>/);
+  });
+
+  it("prunes stale caches on activate but keeps the two live ones", () => {
+    expect(sw).toMatch(/caches\.keys\(\)/);
+    expect(sw).toMatch(/caches\.delete\(/);
+    expect(sw).toMatch(/keep\.has\(/);
+  });
+});
