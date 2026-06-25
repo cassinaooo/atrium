@@ -35,6 +35,12 @@ export function useOfflineDownload(snippet: ReaderSnippet): OfflineDownload {
   const [status, setStatus] = useState<OfflineStatus>("idle");
   const [progress, setProgress] = useState(0);
   const abortRef = useRef<AbortController | null>(null);
+  // Live mirror of status so `start` can guard against a double-fire (StrictMode /
+  // a rapid double-tap) WITHOUT putting side effects in a setState updater.
+  const statusRef = useRef(status);
+  useEffect(() => {
+    statusRef.current = status;
+  }, [status]);
 
   // Reflect the persisted record on mount and whenever the content version moves.
   // (Nested fn to dodge react-hooks/set-state-in-effect — same pattern as the
@@ -52,15 +58,16 @@ export function useOfflineDownload(snippet: ReaderSnippet): OfflineDownload {
   useEffect(() => () => abortRef.current?.abort(), []);
 
   const start = useCallback(() => {
-    setStatus((prev) => {
-      if (prev === "downloading" || prev === "available") return prev;
-      const ctrl = new AbortController();
-      abortRef.current = ctrl;
-      setProgress(0);
-      saveDownload(id, audioVersion, false); // in-flight marker → resumable
-      trackEvent("offline.download.start", { id });
+    if (statusRef.current === "downloading" || statusRef.current === "available") return;
+    const ctrl = new AbortController();
+    abortRef.current = ctrl;
+    statusRef.current = "downloading";
+    setStatus("downloading");
+    setProgress(0);
+    saveDownload(id, audioVersion, false); // in-flight marker → resumable
+    trackEvent("offline.download.start", { id });
 
-      void (async () => {
+    void (async () => {
         const cache = await openOfflineCache();
         if (!cache) {
           setStatus("error");
@@ -93,10 +100,7 @@ export function useOfflineDownload(snippet: ReaderSnippet): OfflineDownload {
           captureError(err, { context: "offline.download", id });
           setStatus("error");
         }
-      })();
-
-      return "downloading";
-    });
+    })();
   }, [snippet, id, audioVersion]);
 
   const cancel = useCallback(() => {
