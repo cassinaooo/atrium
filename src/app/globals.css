@@ -115,7 +115,11 @@ body {
 }
 /* While offline, every `.masthead` (home + reader header) sticks just below the
    banner; the banner already cleared the notch, so drop the masthead's own
-   safe-area top padding to avoid doubling it. */
+   safe-area top padding to avoid doubling it. `--offline-banner-h` is the
+   single-line FIRST-PAINT estimate; OfflineBanner measures the banner's real
+   height (which grows when the text wraps on narrow viewports) and overrides
+   `--masthead-top` with an inline px value so the masthead never sits too high
+   and gets covered by the banner. */
 html.is-offline {
   --masthead-top: var(--offline-banner-h);
 }
