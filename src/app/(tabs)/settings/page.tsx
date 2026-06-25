@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getUserProfile } from "@/lib/db";
 import ProfileSettings from "@/components/ProfileSettings";
 import NotificationSettings from "@/components/NotificationSettings";
+import InstallSettings from "@/components/InstallSettings";
 
 // Settings is now a primary bottom-nav tab (the shell — masthead + bottom nav —
 // comes from `(tabs)/layout`). Page title sits left (`.rule-flourish`); the
@@ -31,6 +32,13 @@ export default async function SettingsPage() {
       </div>
       <section data-testid="settings-section-notifications" className="setting-card">
         <NotificationSettings />
+      </section>
+
+      <div className="label" style={{ margin: "22px 4px 8px" }}>
+        App
+      </div>
+      <section data-testid="settings-section-install" className="setting-card">
+        <InstallSettings />
       </section>
 
       <div className="label" style={{ margin: "22px 4px 8px" }}>
