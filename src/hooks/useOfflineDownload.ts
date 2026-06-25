@@ -6,6 +6,7 @@ import { readerPropsFromSnippet, type ReaderSnippet } from "@/lib/reader-props";
 import { runDownload } from "@/lib/offline-download";
 import { openOfflineCache, clearSnippetFromCache } from "@/lib/offline-cache";
 import { isDownloaded, saveDownload, clearDownload } from "@/lib/offline-state";
+import { postManifestToSW } from "@/lib/offline-manifest";
 import { trackEvent, captureError } from "@/lib/telemetry";
 
 export type OfflineStatus = "idle" | "downloading" | "available" | "error";
@@ -80,6 +81,7 @@ export function useOfflineDownload(snippet: ReaderSnippet): OfflineDownload {
           }
           if (res.ok) {
             saveDownload(id, audioVersion, true);
+            postManifestToSW(); // let the SW serve this snippet offline now
             setProgress(1);
             setStatus("available");
             trackEvent("offline.download.done", { id, align: res.alignComplete });
@@ -108,6 +110,7 @@ export function useOfflineDownload(snippet: ReaderSnippet): OfflineDownload {
     abortRef.current?.abort();
     clearDownload(id);
     await clearSnippetFromCache(id);
+    postManifestToSW(); // stop the SW serving this snippet
     setStatus("idle");
     setProgress(0);
     trackEvent("offline.download.removed", { id });
