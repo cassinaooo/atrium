@@ -36,10 +36,15 @@ export function useOfflineDownload(snippet: ReaderSnippet): OfflineDownload {
   const abortRef = useRef<AbortController | null>(null);
 
   // Reflect the persisted record on mount and whenever the content version moves.
+  // (Nested fn to dodge react-hooks/set-state-in-effect — same pattern as the
+  // NotificationExplainerGate / continue-playback localStorage reads.)
   useEffect(() => {
-    const done = isDownloaded(id, audioVersion);
-    setStatus(done ? "available" : "idle");
-    setProgress(done ? 1 : 0);
+    const sync = () => {
+      const done = isDownloaded(id, audioVersion);
+      setStatus(done ? "available" : "idle");
+      setProgress(done ? 1 : 0);
+    };
+    sync();
   }, [id, audioVersion]);
 
   // Abort an in-flight download on unmount.

@@ -7,6 +7,7 @@ import type { Snippet } from "@/lib/snippets-db";
 import { usePlayer } from "@/context/PlayerProvider";
 import { useShare } from "@/context/ShareProvider";
 import { useConfirm } from "@/context/ConfirmProvider";
+import { useOfflineDownload } from "@/hooks/useOfflineDownload";
 import { snippetAudioUrl, segmentTracks, previewSegmentTrack, passageOwnsTrack } from "@/lib/snippet-audio";
 import { notifySnippetRemoved } from "@/lib/snippet-events";
 import { planReading } from "@/lib/plan-reading";
@@ -36,7 +37,7 @@ import { resolveSeekOverride, holdIsCurrent } from "@/lib/seek-override";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
-import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore } from "./atrium-icons";
+import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore, Download } from "./atrium-icons";
 import {
   loadLastSentence,
   saveLastSentence,
@@ -194,6 +195,39 @@ export default function SnippetView({
     usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
+
+  // ----- Offline download --------------------------------------------------
+  // Warming the reader's data cache so this passage reads with no network.
+  const offline = useOfflineDownload(snippet);
+  const downloading = offline.status === "downloading";
+
+  // Editing/refining changes the content, so it invalidates a downloaded copy.
+  // Warn first, and bust the offline copy on confirm. Returns false to abort.
+  async function confirmBustIfDownloaded(action: "edit" | "refine"): Promise<boolean> {
+    if (!offline.available) return true;
+    const ok = await confirm({
+      title: action === "edit" ? "Edit this passage?" : "Refine this passage?",
+      message: `It's saved for offline listening — ${
+        action === "edit" ? "editing" : "refining"
+      } it will remove the offline copy.`,
+      confirmLabel: "Continue",
+      danger: false,
+    });
+    if (ok) await offline.remove();
+    return ok;
+  }
+
+  async function removeOffline() {
+    if (
+      await confirm({
+        title: "Remove offline copy?",
+        message: "This passage was downloaded for listening offline. Remove?",
+        confirmLabel: "Remove",
+      })
+    ) {
+      await offline.remove();
+    }
+  }
 
   // ----- Refine state ------------------------------------------------------
   const [phase, setPhase] = useState<RefinePhase>("idle");
@@ -1329,6 +1363,21 @@ export default function SnippetView({
       <div className="read-meta">
         <Clock />
         <span>{minutes} min listen</span>
+        {offline.available && (
+          <>
+            <span className="dot" />
+            <button
+              type="button"
+              onClick={removeOffline}
+              data-testid="offline-available"
+              aria-label="Saved offline — tap to remove"
+              title="Saved offline — tap to remove"
+              style={{ color: "var(--accent)" }}
+            >
+              available offline
+            </button>
+          </>
+        )}
         {snippet.refined_markdown && (
           <>
             <span className="dot" />
@@ -1367,14 +1416,17 @@ export default function SnippetView({
           {isThisPlaying ? <Pause /> : <Play />}
           {isThisPlaying ? "Pause" : canResume ? "Continue" : "Listen"}
         </button>
-        {!refining && phase !== "panel" && (
+        {!refining && phase !== "panel" && !downloading && (
           <button
             type="button"
-            onClick={() => {
-              setIterate(false);
-              setRefineError(null);
-              setPhase("panel");
-            }}
+            onClick={() =>
+              void (async () => {
+                if (!(await confirmBustIfDownloaded("refine"))) return;
+                setIterate(false);
+                setRefineError(null);
+                setPhase("panel");
+              })()
+            }
             data-testid="snippet-refine"
             aria-label="Refine for listening"
             className="btn btn-ghost btn-lg"
@@ -1384,10 +1436,33 @@ export default function SnippetView({
         )}
       </div>
 
-      {/* Secondary actions (edit / share / archive / delete). */}
+      {/* Secondary actions (download / edit / share / archive / delete). The
+          download icon sits LEFT of Edit and disappears once available offline.
+          Downloading and refining are mutually exclusive. */}
       <div style={{ display: "flex", gap: 2, marginBottom: 4 }}>
+        {!offline.available && !downloading && !refining && phase !== "panel" && (
+          <button
+            type="button"
+            onClick={offline.start}
+            data-testid="snippet-download"
+            aria-label="Download for offline listening"
+            title="Download for offline"
+            className="icon-btn"
+          >
+            <Download />
+          </button>
+        )}
         <Link
           href={`/snippets/${snippet.id}/edit`}
+          onClick={(e) => {
+            if (!offline.available) return; // normal navigation
+            e.preventDefault();
+            void (async () => {
+              if (await confirmBustIfDownloaded("edit")) {
+                router.push(`/snippets/${snippet.id}/edit`);
+              }
+            })();
+          }}
           data-testid="snippet-edit-button"
           aria-label="Edit snippet"
           title="Edit"
@@ -1430,16 +1505,39 @@ export default function SnippetView({
         </button>
       </div>
 
+      {/* Download progress — mirrors the refine streaming header. */}
+      {downloading && (
+        <div className="label" data-testid="offline-downloading" style={{ marginTop: 6 }}>
+          Downloading — {Math.round(offline.progress * 100)}%
+        </div>
+      )}
+      {offline.status === "error" && (
+        <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 8 }}>
+          <span style={{ fontSize: 13, color: "var(--danger)" }}>Couldn’t download for offline.</span>
+          <button
+            type="button"
+            onClick={offline.start}
+            data-testid="offline-retry"
+            style={{ fontSize: 13, color: "var(--accent)" }}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* Refined-active banner: instant lossless revert + iterate. */}
       {snippet.refined_markdown && phase === "idle" && (
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginTop: 8 }}>
           <button
             type="button"
-            onClick={() => {
-              setIterate(true);
-              setRefineError(null);
-              setPhase("panel");
-            }}
+            onClick={() =>
+              void (async () => {
+                if (!(await confirmBustIfDownloaded("refine"))) return;
+                setIterate(true);
+                setRefineError(null);
+                setPhase("panel");
+              })()
+            }
             data-testid="refine-iterate-open"
             style={{ fontSize: 13, color: "var(--accent)" }}
           >
