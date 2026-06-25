@@ -40,4 +40,11 @@ describe("public/sw.js offline serving", () => {
   it("only stores a successful (200) response", () => {
     expect(sw).toMatch(/status\s*===\s*200/);
   });
+
+  it("only intervenes for DOWNLOADED snippets (manifest-gated, never hijacks normal playback)", () => {
+    // The SW keeps an in-memory set fed by postMessage, and bails out for any
+    // snippet not in it — so non-downloaded reads pass through to the network.
+    expect(sw).toContain("offline:manifest");
+    expect(sw).toMatch(/downloaded\.has\(/);
+  });
 });

@@ -14,7 +14,8 @@ export interface DownloadRecord {
   completed: boolean;
 }
 
-const keyFor = (id: string) => `offline:download:${id}`;
+export const OFFLINE_KEY_PREFIX = "offline:download:";
+const keyFor = (id: string) => `${OFFLINE_KEY_PREFIX}${id}`;
 
 function store(): Storage | null {
   try {
@@ -62,6 +63,31 @@ export function clearDownload(id: string): void {
   } catch {
     /* no-op */
   }
+}
+
+// Every snippet id with a COMPLETED download record — the manifest the service
+// worker gates its offline serving on (see offline-manifest.ts). Version-agnostic:
+// a stale record's audio URLs just miss the cache and pass through, and the record
+// is cleared on edit/refine anyway.
+export function downloadedIds(): string[] {
+  const s = store();
+  if (!s) return [];
+  const ids: string[] = [];
+  try {
+    for (let i = 0; i < s.length; i++) {
+      const k = s.key(i);
+      if (!k || !k.startsWith(OFFLINE_KEY_PREFIX)) continue;
+      try {
+        const v: unknown = JSON.parse(s.getItem(k) ?? "");
+        if (isValid(v) && v.completed) ids.push(k.slice(OFFLINE_KEY_PREFIX.length));
+      } catch {
+        /* skip malformed */
+      }
+    }
+  } catch {
+    /* storage iteration blocked */
+  }
+  return ids;
 }
 
 // "Available offline" = a COMPLETED download whose version still matches the

@@ -4,6 +4,7 @@ import {
   saveDownload,
   clearDownload,
   isDownloaded,
+  downloadedIds,
 } from "@/lib/offline-state";
 
 // Minimal in-memory Storage for the node Vitest environment (no jsdom), mirroring
@@ -58,5 +59,13 @@ describe("offline-state", () => {
   it("ignores malformed stored JSON", () => {
     localStorage.setItem("offline:download:abc", "{not json");
     expect(loadDownload("abc")).toBeNull();
+  });
+
+  it("downloadedIds lists only COMPLETED records (the SW manifest)", () => {
+    saveDownload("done-1", "v1", true);
+    saveDownload("done-2", "v1", true);
+    saveDownload("in-flight", "v1", false); // not yet complete
+    localStorage.setItem("unrelated:key", "x");
+    expect(downloadedIds().sort()).toEqual(["done-1", "done-2"]);
   });
 });

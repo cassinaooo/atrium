@@ -1,28 +1,51 @@
 self.addEventListener("install", () => self.skipWaiting());
-self.addEventListener("activate", (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", (e) =>
+  e.waitUntil(
+    (async () => {
+      await self.clients.claim();
+      // A fresh/updated worker starts with an empty manifest — ask any controlled
+      // page to (re)send which snippets are downloaded so we serve them offline.
+      const clients = await self.clients.matchAll({ includeUncontrolled: true });
+      clients.forEach((c) => c.postMessage({ type: "offline:need-manifest" }));
+    })(),
+  ),
+);
 
 // ---- Offline reading cache --------------------------------------------------
 // Serve the reading view's DATA calls from one named cache so a downloaded
 // passage reads with zero network. This MUST stay in sync with
 // src/lib/offline-cache.ts (cache name + which paths are cacheable) — guarded by
 // tests/unit/sw-offline.test.ts. "Download" warms this cache from the page
-// (offline-download.ts cache.put); the SW only SERVES it (+ opportunistically
-// warms immutable audio on normal plays).
+// (offline-download.ts cache.put) and announces the snippet id below.
 const OFFLINE_CACHE = "reader-offline-v1";
 
-// Classify a same-origin reader path into the cacheable resource it is, or null
-// (marker stream / refine / reorder / list / anything else are NEVER cached —
-// offline, useAlignment's /align poll resolves from this cache instead of the
-// live /clip/markers stream).
+// The set of snippet ids the user has downloaded. The SW only intervenes for
+// THESE — every other request passes through untouched, so normal playback and
+// the e2e `page.route` stubs are never hijacked. The page keeps this in sync via
+// postMessage (full-list replace) on load, after a download/remove, and when we
+// ask (offline:need-manifest above). In-memory by design: the data-only offline
+// scope means the app stays loaded, and the page re-announces on load/focus.
+let downloaded = new Set();
+self.addEventListener("message", (event) => {
+  const data = event.data;
+  if (data && data.type === "offline:manifest" && Array.isArray(data.ids)) {
+    downloaded = new Set(data.ids);
+  }
+});
+
+// Classify a same-origin reader path into the cacheable resource it is + its
+// snippet id, or null (marker stream / refine / reorder / list / anything else
+// are NEVER cached — offline, useAlignment's /align poll resolves from this cache
+// instead of the live /clip/markers stream).
 function classifyReaderPath(pathname) {
   const parts = pathname.split("/").filter(Boolean); // ["api","snippets",id,sub?]
   if (parts[0] !== "api" || parts[1] !== "snippets") return null;
   const id = parts[2];
   if (!id) return null; // the list endpoint
   const sub = parts[3];
-  if (sub === undefined) return "snippet";
-  if (sub === "tts") return "audio";
-  if (sub === "align") return "align";
+  if (sub === undefined) return { kind: "snippet", id };
+  if (sub === "tts") return { kind: "audio", id };
+  if (sub === "align") return { kind: "align", id };
   return null; // clip/markers, refine, reorder, …
 }
 
@@ -36,51 +59,33 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (url.origin !== self.location.origin) return;
-  const kind = classifyReaderPath(url.pathname);
-  if (!kind) return; // pass through to the network untouched
+  const res = classifyReaderPath(url.pathname);
+  // Only take over requests for a DOWNLOADED snippet; everything else is left to
+  // the network exactly as if this handler didn't exist.
+  if (!res || !downloaded.has(res.id)) return;
 
-  if (kind === "snippet") {
+  if (res.kind === "snippet") {
     // Mutable: stay fresh online (network-first), fall back to the downloaded
     // copy offline.
     event.respondWith(
       fetch(req)
-        .then((res) => {
-          if (res && res.status === 200) {
-            const copy = res.clone();
+        .then((r) => {
+          if (r && r.status === 200) {
+            const copy = r.clone();
             caches.open(OFFLINE_CACHE).then((c) => c.put(req, copy)).catch(() => {});
           }
-          return res;
+          return r;
         })
-        .catch(() => caches.open(OFFLINE_CACHE).then((c) => c.match(req)).then((hit) => hit || Response.error()))
+        .catch(() => caches.open(OFFLINE_CACHE).then((c) => c.match(req)).then((hit) => hit || Response.error())),
     );
     return;
   }
 
-  if (kind === "audio") {
-    // Immutable (?v= is content-addressed): cache-first, and opportunistically
-    // warm so even a normal online play helps a later offline read.
-    event.respondWith(
-      caches.open(OFFLINE_CACHE).then((cache) =>
-        cache.match(req).then((hit) => {
-          if (hit) return hit;
-          return fetch(req).then((res) => {
-            if (res && res.status === 200) cache.put(req, res.clone()).catch(() => {});
-            return res;
-          });
-        })
-      )
-    );
-    return;
-  }
-
-  // align: serve the downloaded alignment cache-first; on a miss go to the
-  // network WITHOUT storing (the URL isn't content-addressed — only the explicit
-  // download writes it, paired with bust-on-edit). A 204 "not ready" is never a
-  // hit, so it naturally falls through to the network.
+  // audio (immutable ?v=) + align: cache-first. A hit serves with no network; a
+  // miss (or a 204 "not ready" for align) falls through to the network. The
+  // download is the only writer, so there's no opportunistic store here.
   event.respondWith(
-    caches.open(OFFLINE_CACHE).then((cache) =>
-      cache.match(req).then((hit) => hit || fetch(req))
-    )
+    caches.open(OFFLINE_CACHE).then((cache) => cache.match(req).then((hit) => hit || fetch(req))),
   );
 });
 
