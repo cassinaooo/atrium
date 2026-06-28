@@ -8,6 +8,10 @@ terraform {
       source  = "hashicorp/google"
       version = "~> 6.0"
     }
+    cloudflare = {
+      source  = "cloudflare/cloudflare"
+      version = "~> 5.0"
+    }
   }
 
   backend "gcs" {
@@ -25,6 +29,13 @@ provider "vercel" {
 # account already holds narrow `secretAccessor` on the TTS secret below.
 provider "google" {
   project = var.gcp_project_id
+}
+
+# DNS for the production custom domain (atriumreader.com). Token is a scoped
+# Zone:DNS:Edit credential supplied via TF_VAR_cloudflare_api_token (GH secret
+# CLOUDFLARE_OPERATOR_TOKEN). Records are in domains.tf, run DNS-only.
+provider "cloudflare" {
+  api_token = var.cloudflare_api_token
 }
 
 # Service-account JSON key for the snippet TTS feature (Vertex AI Gemini TTS).

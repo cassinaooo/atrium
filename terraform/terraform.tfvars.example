@@ -2,6 +2,7 @@
 # Get vercel_api_token from: https://vercel.com/account/tokens
 
 vercel_api_token         = ""
+cloudflare_api_token     = ""   # Zone:DNS:Edit token for the atriumreader.com zone
 auth_secret              = ""   # openssl rand -base64 32
 auth_google_id           = ""
 auth_google_secret       = ""
