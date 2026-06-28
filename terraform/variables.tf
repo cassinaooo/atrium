@@ -10,6 +10,18 @@ variable "vercel_team_id" {
   default     = "team_ZUV9snRPvaIUeUq4CEKD90LD"
 }
 
+variable "cloudflare_api_token" {
+  description = "Cloudflare API token with Zone:DNS:Edit on the atriumreader.com zone (GH secret CLOUDFLARE_OPERATOR_TOKEN)"
+  type        = string
+  sensitive   = true
+}
+
+variable "cloudflare_zone_id" {
+  description = "Cloudflare zone ID for atriumreader.com"
+  type        = string
+  default     = "cc42682ed36fd885717ce8dd583759a8"
+}
+
 variable "gcp_project_id" {
   description = "GCP project that holds the Secret Manager secrets (TTS SA key)"
   type        = string
