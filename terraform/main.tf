@@ -138,7 +138,15 @@ resource "vercel_project" "reader_app" {
   }
 
   lifecycle {
-    # Vercel auto-generates this secret; managing it via Terraform would rotate it.
-    ignore_changes = [protection_bypass_for_automation_secret]
+    # Both Protection-Bypass-for-Automation fields are managed out-of-band by
+    # Vercel/CI, not by this config: the *_secret is auto-generated (managing it
+    # would rotate it), and the boolean toggle gets enabled when the automation
+    # bypass is set up for preview-deploy.yml. Terraform sees the live `true` as
+    # drift and tries to unset it (→ null), which Vercel's API rejects
+    # ("unexpected error setting Protection") and fails the auto-apply. Ignore both.
+    ignore_changes = [
+      protection_bypass_for_automation_secret,
+      protection_bypass_for_automation,
+    ]
   }
 }
