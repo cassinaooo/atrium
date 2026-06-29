@@ -19,6 +19,12 @@ const eslintConfig = defineConfig([
     // The forced-alignment service is self-contained Python — out of the Node
     // toolchain entirely (it has its own pytest CI in aligner.yml).
     "services/**",
+    // design-sync (claude.ai/design) inputs + generated build output: tooling
+    // scripts and preview fixtures that import the published "reader-app" global,
+    // not app code. See .design-sync/NOTES.md.
+    ".design-sync/**",
+    ".ds-sync/**",
+    "ds-bundle/**",
   ]),
 ]);
 
