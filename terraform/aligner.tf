@@ -127,14 +127,13 @@ resource "google_cloud_run_v2_service" "aligner" {
     max_instance_request_concurrency = 4
 
     scaling {
-      # Keep ONE instance warm so a cold mid-paragraph play lands real timestamps on the
-      # FIRST play — a scale-to-zero cold start (container boot + ~360 MB model load)
-      # would blow the streaming deadline, dropping that paragraph to the estimate +
-      # batch backstop. ~R$270/mo (4 vCPU + 4 GiB idle); the model stays resident between
-      # requests. With concurrency=4 above, this one warm instance also covers the
-      # session-start burst, so min stays 1 (cheapest); raise it only if a wider burst
-      # than 4 still cold-boots. Batch-only deployments can set this back to 0.
-      min_instance_count = 1
+      # Scale to zero when idle — no warm instance, no ~R$270/mo (4 vCPU + 4 GiB) idle cost.
+      # Tradeoff: the FIRST play after a cold period eats a cold start (container boot +
+      # ~360 MB model load), which blows the streaming deadline and drops that paragraph to
+      # the estimate + batch backstop; subsequent plays hit the now-warm instance. Set
+      # min_instance_count back to 1 to keep one instance warm if that first-play latency
+      # matters more than the idle cost.
+      min_instance_count = 0
       max_instance_count = 5
     }
 
