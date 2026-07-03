@@ -1,7 +1,7 @@
 # Atrium — Implementation report
 
 > **Companion documents:** [← Discovery (why the app exists)](./DISCOVERY.md) ·
-> [Visual identity — "The Light Well" →](../identity/README.md)
+> [Visual identity →](../identity/README.md)
 >
 > Read the discovery report first for *why the app exists* and the calls we
 > locked. This report covers *what shipped* — the **Atrium** design that is the

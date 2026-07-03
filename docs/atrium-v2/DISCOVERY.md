@@ -1,7 +1,7 @@
 # Discovery — the reading room we built
 
 > **Companion documents:** [Atrium — Implementation report →](./IMPLEMENTATION.md) ·
-> [Visual identity — "The Light Well" →](../identity/README.md)
+> [Visual identity →](../identity/README.md)
 >
 > This file is the *why* behind the design that shipped. It traces the thinking
 > that led to **Atrium** — the production UI today — and how it feels in use.

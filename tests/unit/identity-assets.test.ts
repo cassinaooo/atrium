@@ -61,10 +61,10 @@ describe("brand asset files", () => {
   });
 
   it("the favicon is no longer the old blue Reader mark", () => {
-    // The new mark is a paper tile with a graphite frame + bronze core (Light Well).
+    // The mark is a warm-paper tile with the graphite squared-A + bronze crossbar.
     const svg = readFileSync(join(ROOT, "src/app/icon.svg"), "utf8");
     expect(svg).toContain("#fdfaf7"); // --paper ground
-    expect(svg).toContain("#a75e0c"); // --accent core
+    expect(svg).toContain("#a75e0c"); // --accent crossbar
     expect(svg).not.toContain("#2563EB"); // old Reader blue
   });
 });

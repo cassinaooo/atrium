@@ -1,5 +1,5 @@
 // Regenerates the rasterised Atrium brand assets (PWA icons, favicon.ico, Apple
-// touch icon, OG/Twitter card) from the canonical "Light Well" mark. The committed
+// touch icon, OG/Twitter card) from the canonical Atrium mark. The committed
 // PNG/ICO outputs are what ship — run this only when the mark or palette changes:
 //
 //   node scripts/identity/gen-assets.mjs
@@ -16,12 +16,15 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO = join(HERE, "..", "..");
 const PAPER = "#fdfaf7", INK = "#262219", BRONZE = "#a75e0c";
 
-// The Light Well mark — graphite frame around a bronze core — centred in a 100×100 box.
+// The Atrium mark — a squared letter A (graphite) crossed by a bent bronze
+// crossbar — authored to fill a 100×100 box.
 const MARK = `
-  <rect x="20" y="20" width="60" height="60" rx="11" fill="none" stroke="${INK}" stroke-width="9"/>
-  <rect x="40" y="40" width="20" height="20" rx="4.5" fill="${BRONZE}"/>`;
+  <path fill="${INK}" d="M 19.5 88 L 28.01 22.46 Q 28.65 17.5 33.65 17.5 L 66.35 17.5 Q 71.35 17.5 71.99 22.46 L 80.5 88 L 69.5 88 L 62.17 31.48 Q 61.78 28.5 58.78 28.5 L 41.22 28.5 Q 38.22 28.5 37.83 31.48 L 30.5 88 Z"/>
+  <path fill="${BRONZE}" d="M 12.17 60.17 Q 12.43 58.19 14.4 58.52 L 48.03 64.17 Q 50 64.5 51.97 64.17 L 85.6 58.52 Q 87.57 58.19 87.83 60.17 L 88.74 67.21 Q 89 69.19 87.03 69.51 L 51.97 75.18 Q 50 75.5 48.03 75.18 L 12.97 69.51 Q 11 69.19 11.26 67.21 Z"/>`;
 
-function tileSvg({ rx = 22, markScale = 1 } = {}) {
+// Rounded "any"/apple/favicon tiles inset the mark ~10% for optical padding;
+// the maskable tiles pass markScale: 0.82 explicitly (80% safe zone).
+function tileSvg({ rx = 22, markScale = 0.9 } = {}) {
   const t =
     markScale === 1
       ? ""
