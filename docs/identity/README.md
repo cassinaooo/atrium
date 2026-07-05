@@ -34,17 +34,20 @@ Hand-authored SVG sources:
 - `src/app/icon.svg` — favicon tile (auto-served by Next at `/icon.svg`)
 
 Rasterised outputs (regenerate with `node scripts/identity/gen-assets.mjs`):
-- `public/icons/icon-{192,512}.png` — PWA "any" icons (rounded tile, mark inset ~10%)
-- `public/icons/maskable-{192,512}.png` — PWA maskable (full-bleed, 80% safe zone)
+- `public/icons/icon-{192,512}.png` — PWA "any" icons (rounded tile, mark at scale 0.72)
+- `public/icons/maskable-{192,512}.png` — PWA maskable (full-bleed, mark 0.72, well inside 80% safe zone)
 - `src/app/apple-icon.png` — Apple touch icon (180px)
 - `src/app/favicon.ico` — 16/32/48 multi-size ICO
 - `src/app/opengraph-image.png` / `twitter-image.png` — 1200×630 social card
 
 ![Asset contact sheet](./asset-contact-sheet.png)
 
-The rounded "any"/apple/favicon tiles inset the mark ~10% for optical padding; the
-maskable tiles shrink it into the 80% safe zone so Android's adaptive-icon crop never
-clips it.
+All tiles set the mark to **scale 0.72** for comfortable breathing room — enough that
+the A's legs clear every launcher mask (circle / rounded-square / squircle) and stay well
+inside the maskable 80% safe zone. The mark itself is **optically centered**: it's nudged
+up `translate(0 -4.79)` in its 100-unit box so its *visual mass center* (not its bounding
+box) lands at the tile center — it's bottom-heavy, so bbox-centering read as sitting low.
+See [`optical-centering/`](./optical-centering/README.md).
 
 ## Where it's wired
 
