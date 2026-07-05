@@ -14,6 +14,7 @@ export default function Home() {
   return (
     <ItemsProvider initialView="active">
       <SnippetsProvider initialView="active">
+        <h1 className="sr-only">Collection</h1>
         <AddItemBar />
         <CollectionList />
 

@@ -5,6 +5,7 @@ import SharedList from "@/components/SharedList";
 export default function SharedPage() {
   return (
     <SharedProvider>
+      <h1 className="sr-only">Inbox</h1>
       <SharedList />
     </SharedProvider>
   );

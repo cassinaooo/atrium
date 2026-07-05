@@ -48,6 +48,8 @@ export default function CardActionsMenu({
     ];
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   // Close on any outside pointerdown.
   useEffect(() => {
@@ -58,6 +60,34 @@ export default function CardActionsMenu({
     document.addEventListener("pointerdown", onDocPointerDown);
     return () => document.removeEventListener("pointerdown", onDocPointerDown);
   }, [open]);
+
+  // On open, move focus to the first menu item (keyboard/SR users).
+  useEffect(() => {
+    if (!open) return;
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [open]);
+
+  // Close + return focus to the trigger.
+  function closeToTrigger() {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }
+
+  // Escape closes; Up/Down move between items (roving focus).
+  function onMenuKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "Escape") {
+      e.stopPropagation();
+      closeToTrigger();
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const els = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+    if (!els.length) return;
+    const i = els.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === "ArrowDown" ? (i + 1) % els.length : (i - 1 + els.length) % els.length;
+    els[next].focus();
+  }
 
   // Stop the card's tap-to-open from firing when interacting with the menu.
   const swallow = (e: React.SyntheticEvent) => e.stopPropagation();
@@ -73,6 +103,7 @@ export default function CardActionsMenu({
   return (
     <div ref={ref} className="relative" style={{ flex: "0 0 auto" }} onPointerDown={swallow} onClick={swallow}>
       <button
+        ref={triggerRef}
         type="button"
         data-testid="card-menu-button"
         aria-label="More actions"
@@ -88,7 +119,7 @@ export default function CardActionsMenu({
       </button>
 
       {open && (
-        <div role="menu" data-testid="card-menu" className="menu">
+        <div ref={menuRef} role="menu" data-testid="card-menu" className="menu" onKeyDown={onMenuKeyDown}>
           {items.map((item) => (
             <button
               key={item.testid}

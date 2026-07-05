@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useFocusTrap } from "@/hooks/useFocusTrap";
 import NotificationToggleList from "./NotificationToggleList";
 import NotificationDeniedGuidance from "./NotificationDeniedGuidance";
 import NotificationInstallGuidance from "./NotificationInstallGuidance";
@@ -32,6 +33,10 @@ export default function NotificationExplainer({
   const [busy, setBusy] = useState(false);
   const [denied, setDenied] = useState(false);
   const [needsInstall, setNeedsInstall] = useState(false);
+
+  // Move focus into the modal, trap Tab, restore focus on close.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
 
   // Escape dismisses (same "nothing happens" affordance as ConfirmDialog).
   useEffect(() => {
@@ -102,6 +107,7 @@ export default function NotificationExplainer({
     <>
       <div data-testid="notification-explainer-backdrop" className="scrim" data-haptic="hard" onClick={onClose} />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="notification-explainer-title"

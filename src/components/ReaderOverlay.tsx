@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import SnippetReader from "./SnippetReader";
 import ReaderHeader from "./ReaderHeader";
+import { useFocusTrap } from "@/hooks/useFocusTrap";
 import type { ReaderSnippet } from "@/lib/reader-props";
 
 // The reading view rendered as an instant client OVERLAY over the home screen (which
@@ -31,8 +32,28 @@ export default function ReaderOverlay({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
+  // The passage opens as a pushState overlay (no navigation), so nothing would
+  // otherwise be announced. Move focus onto the NAMED dialog (so a screen reader
+  // reads the passage title), trap Tab inside it, and restore focus to the card
+  // on close. `title` names the dialog via aria-label.
+  const overlayRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(overlayRef, { initialFocus: overlayRef });
+  const title = snippet.title || "Untitled passage";
+
   return (
-    <div className="reader-overlay" role="dialog" aria-modal="true" data-testid="reader-overlay">
+    <div
+      ref={overlayRef}
+      className="reader-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      tabIndex={-1}
+      data-testid="reader-overlay"
+    >
+      {/* Belt-and-braces spoken announcement of the (otherwise silent) open. */}
+      <p role="status" aria-live="polite" className="sr-only">
+        Reading: {title}
+      </p>
       <div className="screen">
         <ReaderHeader onBack={onClose} />
         <main className="content">

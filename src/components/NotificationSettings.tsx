@@ -151,7 +151,7 @@ export default function NotificationSettings() {
           {saving ? "Saving…" : "Save"}
         </button>
         {saved && !showDeniedGuidance && (
-          <span data-testid="notif-saved" style={{ fontSize: 13, color: "var(--accent)" }}>
+          <span role="status" data-testid="notif-saved" style={{ fontSize: 13, color: "var(--accent)" }}>
             Saved
           </span>
         )}
