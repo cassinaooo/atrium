@@ -1,7 +1,11 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100" role="img" aria-label="Atrium">
   <!-- The Atrium mark: a squared letter A — the rounded-square frame minus its
        lower half, legs tapering inward — crossed by a bronze crossbar gently
-       bent like an open book. Mark only, transparent ground. -->
-  <path fill="#262219" d="M 19.5 88 L 28.01 22.46 Q 28.65 17.5 33.65 17.5 L 66.35 17.5 Q 71.35 17.5 71.99 22.46 L 80.5 88 L 69.5 88 L 62.17 31.48 Q 61.78 28.5 58.78 28.5 L 41.22 28.5 Q 38.22 28.5 37.83 31.48 L 30.5 88 Z"/>
-  <path fill="#a75e0c" d="M 12.17 60.17 Q 12.43 58.19 14.4 58.52 L 48.03 64.17 Q 50 64.5 51.97 64.17 L 85.6 58.52 Q 87.57 58.19 87.83 60.17 L 88.74 67.21 Q 89 69.19 87.03 69.51 L 51.97 75.18 Q 50 75.5 48.03 75.18 L 12.97 69.51 Q 11 69.19 11.26 67.21 Z"/>
+       bent like an open book. Mark only, transparent ground.
+       Nudged up 4.79 (translate(0 -4.79)) so the visual mass centre — not the
+       bounding box — sits at the 100×100 centre (optical centering). -->
+  <g transform="translate(0 -4.79)">
+    <path fill="#262219" d="M 19.5 88 L 28.01 22.46 Q 28.65 17.5 33.65 17.5 L 66.35 17.5 Q 71.35 17.5 71.99 22.46 L 80.5 88 L 69.5 88 L 62.17 31.48 Q 61.78 28.5 58.78 28.5 L 41.22 28.5 Q 38.22 28.5 37.83 31.48 L 30.5 88 Z"/>
+    <path fill="#a75e0c" d="M 12.17 60.17 Q 12.43 58.19 14.4 58.52 L 48.03 64.17 Q 50 64.5 51.97 64.17 L 85.6 58.52 Q 87.57 58.19 87.83 60.17 L 88.74 67.21 Q 89 69.19 87.03 69.51 L 51.97 75.18 Q 50 75.5 48.03 75.18 L 12.97 69.51 Q 11 69.19 11.26 67.21 Z"/>
+  </g>
 </svg>
