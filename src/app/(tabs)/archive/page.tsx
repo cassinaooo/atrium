@@ -7,6 +7,7 @@ export default function ArchivePage() {
   return (
     <ItemsProvider initialView="archived">
       <SnippetsProvider initialView="archived">
+        <h1 className="sr-only">Archive</h1>
         <ArchiveView />
       </SnippetsProvider>
     </ItemsProvider>

@@ -29,12 +29,16 @@ import { ListSkeleton } from "./skeletons";
 // dragged row (the held card rides in a DragOverlay so it keeps its real size).
 // Hold-to-reorder (touch) + ≥10px drag (mouse); a quick tap still opens the row.
 function SortableRow({ entry }: { entry: CollectionEntry }) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
+  const { listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: entry.id });
   return (
+    // Only `listeners` (pointer/touch drag) are spread — NOT `attributes`, which
+    // add `role="button"` + `tabIndex` for keyboard drag-and-drop. There's no
+    // KeyboardSensor configured, so those add nothing functional but DO wrap the
+    // card's own focusable controls in a focusable ancestor (a WCAG 4.1.2
+    // nested-interactive violation). Dropping them leaves pointer reorder intact.
     <div
       ref={setNodeRef}
-      {...attributes}
       {...listeners}
       style={{
         transform: CSS.Transform.toString(transform),

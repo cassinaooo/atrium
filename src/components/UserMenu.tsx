@@ -18,6 +18,8 @@ export default function UserMenu({
 }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -28,9 +30,31 @@ export default function UserMenu({
     return () => document.removeEventListener("pointerdown", onDown);
   }, [open]);
 
+  // On open, focus the first item; keyboard nav + Escape-to-close-and-restore.
+  useEffect(() => {
+    if (!open) return;
+    menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
+  }, [open]);
+
+  function onMenuKeyDown(e: React.KeyboardEvent) {
+    if (e.key === "Escape") {
+      setOpen(false);
+      triggerRef.current?.focus();
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    e.preventDefault();
+    const els = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+    if (!els.length) return;
+    const i = els.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === "ArrowDown" ? (i + 1) % els.length : (i - 1 + els.length) % els.length;
+    els[next].focus();
+  }
+
   return (
     <div className="relative" ref={ref} style={{ flex: "0 0 auto" }}>
       <button
+        ref={triggerRef}
         type="button"
         data-testid="user-avatar"
         aria-label="User menu"
@@ -56,7 +80,7 @@ export default function UserMenu({
       </button>
 
       {open && (
-        <div role="menu" data-testid="user-menu" className="menu">
+        <div ref={menuRef} role="menu" data-testid="user-menu" className="menu" onKeyDown={onMenuKeyDown}>
           <Link
             href="/settings"
             role="menuitem"

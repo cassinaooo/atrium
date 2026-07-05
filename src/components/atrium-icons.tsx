@@ -3,8 +3,11 @@ import React from "react";
 // Atrium v2 icon set — a consistent front-view line family (1.5 stroke) plus a
 // few filled transport glyphs. Ported from proto/atrium-v2. Presentational only.
 type P = { className?: string };
+// Icons are purely presentational — every control that renders one supplies its
+// own accessible name (aria-label / visible text), so the glyph is hidden from
+// assistive tech to avoid a redundant or bare-SVG announcement.
 const S = (props: React.SVGProps<SVGSVGElement>) => (
-  <svg width={20} height={20} viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" {...props} />
+  <svg aria-hidden="true" focusable="false" width={20} height={20} viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" {...props} />
 );
 
 // Filled transport

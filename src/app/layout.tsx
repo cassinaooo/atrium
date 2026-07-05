@@ -67,7 +67,8 @@ export const viewport: Viewport = {
   themeColor: "#fdfaf7",
   width: "device-width",
   initialScale: 1,
-  maximumScale: 1,
+  // No `maximumScale`/`user-scalable` cap — low-vision users must be able to
+  // pinch-zoom the page (WCAG 1.4.4 Resize Text). See docs/accessibility-audit.md.
   // Draw under the rounded corners / notch / home indicator so that
   // `env(safe-area-inset-*)` resolves to real values on iOS. Without this the
   // insets are 0 and edge-anchored controls (the MiniPlayer + the snippet

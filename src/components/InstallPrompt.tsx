@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useFocusTrap } from "@/hooks/useFocusTrap";
 import {
   recordDenied,
   recordDismissed,
@@ -32,6 +33,8 @@ export default function InstallPrompt({
   onClose: () => void;
 }) {
   const [busy, setBusy] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
 
   useEffect(() => {
     trackEvent("install.prompt.shown", { method, surface });
@@ -86,6 +89,7 @@ export default function InstallPrompt({
     <>
       <div data-testid="install-prompt-backdrop" className="scrim" data-haptic="hard" onClick={dismiss} />
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-labelledby="install-prompt-title"

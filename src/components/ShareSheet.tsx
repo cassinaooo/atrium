@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { useFocusTrap } from "@/hooks/useFocusTrap";
 import { isValidEmail } from "@/lib/share-payload";
 import { avatarInitial, firstName } from "@/lib/display-name";
 import { apiFetch } from "@/lib/api-fetch";
@@ -79,6 +80,11 @@ export default function ShareSheet({
   const [recents, setRecents] = useState<RecentRecipient[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Move focus into the sheet (respecting the email input's autoFocus), trap Tab,
+  // close on Escape, and restore focus to the trigger on close.
+  const sheetRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(sheetRef, { onEscape: onClose });
 
   const emailValid = isValidEmail(email);
 
@@ -163,7 +169,7 @@ export default function ShareSheet({
   return (
     <>
       <div className="scrim" data-testid="share-sheet" data-haptic="hard" onClick={onClose} />
-      <div className="sheet" role="dialog" aria-label="Share" onClick={(e) => e.stopPropagation()}>
+      <div ref={sheetRef} className="sheet" role="dialog" aria-modal="true" aria-label="Share" onClick={(e) => e.stopPropagation()}>
         <div className="sheet-grip" />
 
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -220,7 +226,7 @@ export default function ShareSheet({
                   {busy ? "…" : "Continue"}
                 </button>
               </div>
-              {error && <p style={{ fontSize: 13, color: "var(--danger)" }}>{error}</p>}
+              {error && <p role="alert" style={{ fontSize: 13, color: "var(--danger)" }}>{error}</p>}
             </form>
           </div>
         )}
@@ -256,7 +262,7 @@ export default function ShareSheet({
                 {busy ? "Sharing…" : "Share"}
               </button>
             </div>
-            {error && <p style={{ fontSize: 13, color: "var(--danger)" }}>{error}</p>}
+            {error && <p role="alert" style={{ fontSize: 13, color: "var(--danger)" }}>{error}</p>}
           </div>
         )}
 

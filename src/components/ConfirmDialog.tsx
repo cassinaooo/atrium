@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { useFocusTrap } from "@/hooks/useFocusTrap";
 
 export interface ConfirmDialogProps {
   title: string;
@@ -26,8 +27,13 @@ export default function ConfirmDialog({
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
+  // Trap Tab within the dialog and restore focus to the trigger on close.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useFocusTrap(dialogRef);
+
   // Park focus on Cancel so a stray keypress (Enter/Space) dismisses rather than
-  // confirms — Cancel is always the safe default.
+  // confirms — Cancel is always the safe default. (Runs after the trap's
+  // initial focus; Cancel is the intended landing spot, not just the first tab.)
   const cancelRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     cancelRef.current?.focus();
@@ -46,6 +52,7 @@ export default function ConfirmDialog({
     <>
       <div data-testid="confirm-dialog-backdrop" className="scrim" data-haptic="hard" onClick={onCancel} />
       <div
+        ref={dialogRef}
         role="alertdialog"
         aria-modal="true"
         aria-labelledby="confirm-dialog-title"

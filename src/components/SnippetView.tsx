@@ -120,18 +120,33 @@ const ReadingParagraph = memo(function ReadingParagraph({
   html,
   active,
   onTap,
+  onKeyActivate,
 }: {
   index: number;
   html: string;
   active: boolean;
   onTap: (seg: number, e: MouseEvent) => void;
+  // Keyboard/SR activation — pointer picks a sentence by coordinate, but a
+  // keyboard has none, so Enter/Space plays from the paragraph's start.
+  onKeyActivate: (seg: number) => void;
 }) {
   return (
     <div
       data-testid={`seg-${index}`}
       data-active={active ? "true" : undefined}
+      // Operable by pointer AND keyboard (WCAG 2.1.1): `role="button"` + tabIndex
+      // make it focusable; the paragraph text remains its accessible name so the
+      // content is still conveyed. Enter/Space plays from the paragraph start.
+      role="button"
+      tabIndex={0}
       onClick={(e) => onTap(index, e)}
-      title="Tap a sentence to play from there"
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onKeyActivate(index);
+        }
+      }}
+      title="Tap a sentence to play from there (Enter plays from the top)"
       style={{ cursor: "pointer", margin: "0 -8px", padding: "0 8px", borderRadius: 2 }}
       dangerouslySetInnerHTML={{ __html: html }}
     />
@@ -1018,6 +1033,12 @@ export default function SnippetView({
   };
   const onTap = useCallback((seg: number, e: MouseEvent) => tapRef.current(seg, e), []);
 
+  // Keyboard/SR activation of a paragraph: play from its start (sentence 0).
+  // Stable, ref-backed like onTap so the memoized body isn't broken.
+  const keyActivateRef = useRef<(seg: number) => void>(() => {});
+  keyActivateRef.current = (seg) => seekToSentence(seg, 0, { via: "tap", hit: false });
+  const onKeyActivate = useCallback((seg: number) => keyActivateRef.current(seg), []);
+
   // SCRUBBER RELEASE → play the sentence under the seeker exactly as a tap would
   // (reusing seekToSentence: same-clip seek + postSeekHold, or the deferred
   // resolver). The scrubber only moves within the CURRENT clip, so `seg` is the
@@ -1346,11 +1367,12 @@ export default function SnippetView({
             html={wrapped?.[i]?.html ?? seg.html}
             active={activeSegment === i}
             onTap={onTap}
+            onKeyActivate={onKeyActivate}
           />
         ))}
       </div>
     ),
-    [segments, wrapped, activeSegment, onTap, proseClass]
+    [segments, wrapped, activeSegment, onTap, onKeyActivate, proseClass]
   );
 
   const isThisPlaying =
@@ -1512,7 +1534,7 @@ export default function SnippetView({
         </div>
       )}
       {offline.status === "error" && (
-        <div style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 8 }}>
+        <div role="alert" style={{ marginTop: 6, display: "flex", alignItems: "center", gap: 8 }}>
           <span style={{ fontSize: 13, color: "var(--danger)" }}>Couldn’t download for offline.</span>
           <button
             type="button"
@@ -1570,6 +1592,7 @@ export default function SnippetView({
             value={instructions}
             onChange={(e) => setInstructions(e.target.value)}
             placeholder="Extra instructions (optional)… e.g. Skip the footnotes section."
+            aria-label="Refine instructions (optional)"
             data-testid="refine-instructions"
             className="field"
             rows={2}
@@ -1632,7 +1655,7 @@ export default function SnippetView({
         </div>
       )}
 
-      {refineError && <p style={{ marginTop: 8, fontSize: 14, color: "var(--danger)" }}>{refineError}</p>}
+      {refineError && <p role="alert" style={{ marginTop: 8, fontSize: 14, color: "var(--danger)" }}>{refineError}</p>}
 
       <div className="rule-flourish">◦</div>
 
