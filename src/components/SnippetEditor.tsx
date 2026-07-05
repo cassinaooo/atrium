@@ -538,7 +538,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
           {saving ? "Saving…" : "Save"}
         </button>
       </div>
-      {error && <p style={{ marginBottom: 8, fontSize: 14, color: "var(--danger)" }}>{error}</p>}
+      {error && <p role="alert" style={{ marginBottom: 8, fontSize: 14, color: "var(--danger)" }}>{error}</p>}
 
       <input
         type="text"
@@ -548,6 +548,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
           setTitleDirty(true);
         }}
         placeholder="Title"
+        aria-label="Snippet title"
         data-testid="snippet-title-input"
         className="field"
         style={{ fontSize: 17, fontWeight: 600 }}
@@ -566,6 +567,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
             key={m.key}
             type="button"
             data-testid={`format-${m.key}`}
+            aria-pressed={mode === m.key}
             onClick={() => setMode(m.key)}
             style={{
               borderRadius: 1,
@@ -617,6 +619,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
             onFocus={() => setEngaged(true)}
             onBlur={() => setEngaged(false)}
             spellCheck={false}
+            aria-label="Snippet body"
             data-testid="snippet-body-input"
             style={{
               minHeight: "18rem",

@@ -57,6 +57,54 @@ body {
   background: var(--lamp);
 }
 
+/* --- accessibility primitives --------------------------------------------- */
+/* Visually-hidden but exposed to assistive tech (page headings, live-region
+   text, the skip link's resting state). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+/* Keyboard skip link — off-screen until focused, then it lands top-left. */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 100;
+  padding: 8px 14px;
+  background: var(--surface);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-150%);
+}
+.skip-link:focus {
+  transform: translateY(0);
+}
+/* Visible keyboard-focus indicator. `:focus-visible` shows ONLY for keyboard
+   (Tab) navigation — never on tap/click — so touch/mouse users see no change. */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+[tabindex]:focus-visible,
+[role="button"]:focus-visible,
+[role="link"]:focus-visible,
+[role="menuitem"]:focus-visible,
+[role="switch"]:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: var(--radius);
+}
+
 /* --- typography helpers --------------------------------------------------- */
 .display {
   font-family: var(--font-display);
@@ -1279,4 +1327,23 @@ html.is-offline .reader-overlay {
 }
 html.is-offline .reader-overlay .masthead {
   top: 0;
+}
+
+/* --- reduced motion (WCAG 2.3.3) ------------------------------------------ */
+/* Entrance/loop animations that don't already carry their own reduced-motion
+   fallback: disable them for users who ask the OS to minimise motion. The
+   highlight breathe, follow-scroll, spinner and reader-overlay handle
+   themselves above; this covers the rest (menus, sheets, dialogs, the docked
+   player, card-exit, skeletons, the refine shimmer). */
+@media (prefers-reduced-motion: reduce) {
+  .menu,
+  .scrim,
+  .sheet,
+  .dialog,
+  .mini,
+  .card.exit,
+  .skeleton,
+  .shimmer {
+    animation: none !important;
+  }
 }
