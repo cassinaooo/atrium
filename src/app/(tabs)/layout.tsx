@@ -30,8 +30,13 @@ export default async function TabsLayout({
 
   return (
     <div className="screen">
+      <a href="#main-content" className="skip-link">
+        Skip to content
+      </a>
       <AppHeader />
-      <main className="content">{children}</main>
+      <main id="main-content" className="content">
+        {children}
+      </main>
       <MainNav />
     </div>
   );

@@ -369,7 +369,12 @@ export default function MiniPlayer() {
               </span>
             )}
           </div>
-          <div className="mini-sub">{loading ? loadingWord : state.isPlaying ? "reading aloud" : "paused"}</div>
+          {/* Announce playback STATE changes to screen readers (play/pause/loading).
+              Polite + only this low-churn text (not the ~4Hz time readout), so it
+              doesn't flood the SR queue. */}
+          <div className="mini-sub" role="status" aria-live="polite">
+            {loading ? loadingWord : state.isPlaying ? "reading aloud" : "paused"}
+          </div>
         </div>
 
         <button type="button" className="mini-step" onClick={prev} disabled={!canPrev} aria-label="Previous">
@@ -424,6 +429,9 @@ export default function MiniPlayer() {
           onPointerUp={commit}
           onKeyUp={commit}
           aria-label="Seek"
+          // Speak the position as time ("1:04 of 3:20"), not the raw seconds the
+          // value/max would otherwise announce.
+          aria-valuetext={hasDuration ? `${fmt(sliderPos)} of ${fmt(state.duration)}` : "loading"}
           style={{
             position: "absolute",
             inset: 0,
@@ -442,7 +450,7 @@ export default function MiniPlayer() {
       </div>
 
       {state.status === "error" && (
-        <p data-testid="mini-error" style={{ marginTop: 6, textAlign: "center", fontSize: 12, color: "var(--danger)" }}>
+        <p data-testid="mini-error" role="alert" style={{ marginTop: 6, textAlign: "center", fontSize: 12, color: "var(--danger)" }}>
           Couldn&apos;t play this passage.
         </p>
       )}

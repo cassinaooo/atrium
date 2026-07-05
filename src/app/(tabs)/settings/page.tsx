@@ -18,6 +18,7 @@ export default async function SettingsPage() {
 
   return (
     <>
+      <h1 className="sr-only">Settings</h1>
       <div className="label" data-testid="settings-title" style={{ margin: "4px 4px 8px" }}>
         Profile
       </div>

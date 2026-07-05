@@ -70,11 +70,11 @@ export default function ProfileSettings({
           {saving ? "…" : "Save"}
         </button>
         {saved && (
-          <span data-testid="profile-saved" style={{ fontSize: 13, color: "var(--accent)", whiteSpace: "nowrap" }}>
+          <span role="status" data-testid="profile-saved" style={{ fontSize: 13, color: "var(--accent)", whiteSpace: "nowrap" }}>
             Saved
           </span>
         )}
-        {error && <span style={{ fontSize: 13, color: "var(--danger)" }}>{error}</span>}
+        {error && <span role="alert" style={{ fontSize: 13, color: "var(--danger)" }}>{error}</span>}
       </div>
     </form>
   );

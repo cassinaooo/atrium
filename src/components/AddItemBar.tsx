@@ -44,6 +44,7 @@ export default function AddItemBar() {
           value={url}
           onChange={(e) => setUrl(e.target.value)}
           placeholder="Paste a link to read later…"
+          aria-label="Paste a link to read later"
           className="field"
           disabled={saving}
         />
@@ -57,7 +58,7 @@ export default function AddItemBar() {
         </button>
       </form>
       {error && (
-        <p style={{ marginTop: 6, fontSize: 12, color: "var(--danger)" }}>{error}</p>
+        <p role="alert" style={{ marginTop: 6, fontSize: 12, color: "var(--danger)" }}>{error}</p>
       )}
     </div>
   );
