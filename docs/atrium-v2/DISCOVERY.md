@@ -133,9 +133,10 @@ What the interface *communicates*, grounded in the shipped screens:
   serenity, effortlessly guided*. It's the single screen that sells the whole
   product.
 
-The same idea carried into the **brand mark** that later shipped: the *oculus* of
-an atrium — a calm graphite frame around a bronze core of light. The logo *is* the
-lit sentence, abstracted. (See the [visual‑identity report](../identity/README.md).)
+The same idea carried into the **brand mark** that later shipped: a squared letter
+"A" in graphite, crossed by a bronze crossbar bent like an open book — the accent
+bronze of the lit sentence, abstracted into the letterform. (See the
+[visual‑identity report](../identity/README.md).)
 
 Who it's for: a reader who values attention — the commuter, the
 student, the knowledge‑worker who *means* to read the long thing and wants to be
@@ -168,7 +169,7 @@ This is no longer a prototype. The original four explorations ran on a faithful
 *mock* backend so we could move fast on feel; **Atrium shipped for real** — wired
 to Supabase, Vertex/Gemini TTS and Refine, the gapless background‑audio engine,
 and a green test/CI suite. The look settled, and so did the **name**: the
-**"Light Well"** identity (logo, PWA shell, favicon, social card) shipped on top,
+**Atrium** brand identity (logo, PWA shell, favicon, social card) shipped on top,
 retiring the old blue "Reader" placeholder so the sign‑in screen and the in‑app
 masthead finally speak with one voice. Everything in the implementation report is
 captured from the live app. The "feel" decisions held; the room is built.
