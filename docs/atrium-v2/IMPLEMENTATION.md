@@ -26,7 +26,7 @@ It began as one of four exploratory "brand worlds" (see the discovery report);
 Atrium — the *modern‑gallery* interpretation of the warm‑serious‑study brief —
 is the one that shipped, then was refined into the real product (`globals.css`
 design system + `atrium-icons`, wired to the live backend with green CI). The
-matching brand mark — the **"Light Well"** logo, PWA shell, favicon and social
+matching brand mark — the **Atrium** logo, PWA shell, favicon and social
 card — shipped alongside it; see the [visual‑identity report](../identity/README.md).
 
 ## The design system, and why each choice
@@ -152,7 +152,7 @@ than the old swipe gesture.
 
 ![Login](./shots/18-login.png)
 
-One calm screen: the **"Light Well"** mark over the **Atrium** wordmark, the line
+One calm screen: the **Atrium mark** over the **Atrium** wordmark, the line
 **"A quiet place to read — and be read to,"** and *Continue with Google*. The
 sign‑in screen and the in‑app masthead now speak with **one name** — the earlier
 mid‑rename (an "Atrium" masthead over a "READER" sign‑in) was resolved when the
@@ -167,5 +167,5 @@ could move fast on feel — **this is the shipped product**. The captures above 
 the live app: real Supabase storage, real Vertex/Gemini TTS and Refine,
 optimistic mutations, the gapless background‑audio engine, and the full
 test/CI suite green. Atrium is now just *the UI* — `globals.css`, the
-`atrium-icons` set, the Inter/Source‑Serif pairing, and the "Light Well"
+`atrium-icons` set, the Inter/Source‑Serif pairing, and the Atrium brand
 identity — sitting on the real logic.
