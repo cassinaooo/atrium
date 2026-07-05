@@ -80,6 +80,8 @@ is worth passing on, send it to **one person, by email**.
 - One warm, single-column reading room — no ads, no algorithm
 - **Share a passage with a friend**; it waits in their stack until they sign in
 - **Installs like an app** on Android, iPhone (iOS 17.1+) and desktop Chrome
+- **Built to work with VoiceOver and TalkBack** — the flow is spoken and reachable
+  by ear
 
 ---
 
@@ -221,6 +223,29 @@ Quiet and human-scale, the way sharing used to feel.
 
 ---
 
+### 3.7 · Made to be heard — including with a screen reader
+
+**Left — pain prompt & copy**
+
+> Read by ear? Atrium is built to work with **VoiceOver** and **TalkBack** — bring
+> your text in, press Listen, and control playback without needing the screen.
+
+Atrium's whole job is turning text into audio, which makes it a natural fit if you
+already navigate by ear. It's built on real, labelled structure — so a screen reader
+carries you through the flow: opening a passage **announces the title and moves
+focus** into the reader, playback **speaks its state** ("playing," "paused," which
+paragraph), the scrubber reads out **"2:22 of 5:00,"** and every control has a name.
+The payoff — your saved text, read aloud — is reachable without a single glance.
+
+**Right — demo (storyboard placeholder)** 🎬
+
+> _Screen-recording with VoiceOver (or TalkBack) audio captions on: focus lands on
+> the passage title as the reader opens and announces **"Reading: {title}"**; swipe
+> to **Listen** and double-tap; the player announces **"Playing"** and the current
+> paragraph; drag the scrubber and hear **"2:22 of 5:00."** No visual reliance._
+
+---
+
 ## 4 · Close / call to action
 
 _Layout: a final quiet band. Wordmark, one line, one button._
@@ -250,4 +275,6 @@ thread.
 | Share with friends | ✅ | Showcase 3.6. |
 | Multi-platform | ✅ **as a PWA** | "Installs like an app" (Android / iOS 17.1+ / desktop Chrome). Not native apps. |
 | **Listen to books / audiobooks** | ❌ **not supported** | **Dropped.** No EPUB/book import, no chapters; passages are pasted text. Recommend not claiming "audiobooks." |
-| Accessibility / visually-impaired | ⏸ **unverified** | **Omitted** pending the separate a11y audit — no accessibility claims made. |
+| Screen-reader use (VoiceOver / TalkBack) | ✅ **now claimable, scoped** | Showcase 3.7 + §2. Audit blockers (silent overlay, no live regions, unlabelled controls) **closed by PR #181**; flow now announces + focus-moves + speaks playback. Claim scoped to VoiceOver/TalkBack. |
+| Low-vision (contrast / large text) | ⚠️ **partial — do NOT claim** | Zoom re-enabled + focus ring added (#181), but **contrast (audit finding 6) is deferred / still sub-AA**. Copy makes **no** low-vision or "fully accessible" claim — screen-reader angle only. |
+| On-device screen-reader pass | ⏸ **not yet confirmed** | Audit fixed the *code* findings but recommended a hands-on VoiceOver+TalkBack pass before marketing. Wording is "**built to work with**" (design intent), not "certified/tested." See PR note. |
