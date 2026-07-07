@@ -96,7 +96,14 @@ test.describe("Drag to reorder", () => {
   test("item card idle appearance is unchanged after DnD is enabled", async ({
     page,
   }) => {
+    // The pixel baseline was captured with the link-saving AddItemBar present at
+    // the top of home; it's now behind the default-OFF "Links" flag (see
+    // links-flag.spec.ts). Enable it so the card sits at its baseline Y (an absent
+    // bar shifts the row up ~1px and fails the snapshot), and wait for the bar to
+    // render before shooting so the layout has settled.
+    await page.addInitScript(`localStorage.setItem("links.enabled", "true");`);
     await page.goto("/");
+    await expect(page.getByPlaceholder(/Paste a link/)).toBeVisible({ timeout: 10_000 });
     const card = page.locator('[data-testid="item-card"]').first();
     await expect(card).toBeVisible({ timeout: 10_000 });
 
