@@ -22,7 +22,7 @@ async function seedPassage(uid: string) {
 test.describe("Instant passage overlay", () => {
   test("tapping a passage opens the reading overlay over the still-mounted home", async ({ page, uid }) => {
     await seedPassage(uid);
-    await page.goto("/");
+    await page.goto("/app");
 
     const card = page.getByTestId("snippet-card-link").first();
     await expect(card).toBeVisible({ timeout: 20_000 });
@@ -43,7 +43,7 @@ test.describe("Instant passage overlay", () => {
 
   test("the in-app back button closes the overlay and returns to home (no reload)", async ({ page, uid }) => {
     await seedPassage(uid);
-    await page.goto("/");
+    await page.goto("/app");
     await page.getByTestId("snippet-card-link").first().click();
     await expect(page.getByTestId("reader-overlay")).toBeVisible();
 
@@ -60,7 +60,7 @@ test.describe("Instant passage overlay", () => {
 
   test("browser Back closes the overlay too", async ({ page, uid }) => {
     await seedPassage(uid);
-    await page.goto("/");
+    await page.goto("/app");
     await page.getByTestId("snippet-card-link").first().click();
     await expect(page).toHaveURL(/\/snippets\//);
     await expect(page.getByTestId("reader-overlay")).toBeVisible();
@@ -72,7 +72,7 @@ test.describe("Instant passage overlay", () => {
 
   test("archiving from the overlay drops the passage from the home list", async ({ page, uid }) => {
     await seedPassage(uid);
-    await page.goto("/");
+    await page.goto("/app");
     await expect(page.getByTestId("snippet-card")).toHaveCount(1);
 
     await page.getByTestId("snippet-card-link").first().click();
@@ -88,7 +88,7 @@ test.describe("Instant passage overlay", () => {
 
   test("a cold deep-link to /snippets/[id] still renders the reading view (route fallback)", async ({ page, uid }) => {
     const id = await seedPassage(uid);
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
 
     await expect(page.getByTestId("snippet-rendered")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole("heading", { name: "Overlay Passage" })).toBeVisible();

@@ -1324,7 +1324,7 @@ export default function SnippetView({
 
   async function archive() {
     setBusy(true);
-    await fetch(`/api/snippets/${snippet.id}`, {
+    await apiFetch(`/api/snippets/${snippet.id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ archival_status: "archived" }),
@@ -1341,7 +1341,7 @@ export default function SnippetView({
     });
     if (!ok) return;
     setBusy(true);
-    await fetch(`/api/snippets/${snippet.id}`, { method: "DELETE" });
+    await apiFetch(`/api/snippets/${snippet.id}`, { method: "DELETE" });
     notifySnippetRemoved(snippet.id); // drop it from the still-mounted home list (overlay)
     exit();
   }

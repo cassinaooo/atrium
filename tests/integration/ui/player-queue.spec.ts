@@ -35,7 +35,7 @@ test.describe("Audio queue player", () => {
 
     // Open via the list (client-side) so history has /snippets for the back
     // button + persistence check later.
-    await page.goto("/snippets");
+    await page.goto("/app/snippets");
     await page.getByTestId("snippet-card-link").first().click();
     await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 20_000 });
     const play = page.getByTestId("snippet-play");

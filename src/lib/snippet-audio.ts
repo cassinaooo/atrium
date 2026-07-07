@@ -1,4 +1,5 @@
 import type { Snippet } from "./snippets-db";
+import { withBase } from "./base-path";
 import { clipVersion } from "./clip-version";
 
 // A single item in the play queue. `url` is the content-addressed TTS endpoint
@@ -22,7 +23,7 @@ export interface QueueTrack {
 // (computed server-side) so the URL changes when the content does. Pass
 // `{ seg }` to address one paragraph of the snippet.
 export function snippetAudioUrl(id: string, audioVersion: string, opts?: { seg?: number }): string {
-  const base = `/api/snippets/${id}/tts?v=${audioVersion}`;
+  const base = withBase(`/api/snippets/${id}/tts?v=${audioVersion}`);
   return opts?.seg != null ? `${base}&seg=${opts.seg}` : base;
 }
 
@@ -30,7 +31,7 @@ export function snippetAudioUrl(id: string, audioVersion: string, opts?: { seg?:
 // before accepting). Mirrors snippetAudioUrl but targets the share-scoped TTS
 // route; the version token still makes it browser-cacheable + content-matched.
 export function sharedSnippetAudioUrl(shareId: string, audioVersion: string): string {
-  return `/api/shares/${shareId}/tts?v=${audioVersion}`;
+  return withBase(`/api/shares/${shareId}/tts?v=${audioVersion}`);
 }
 
 // Whether a queue track belongs to a given snippet/passage. Both a saved passage's
@@ -88,7 +89,7 @@ export function previewSegmentTrack(
   return {
     id: `${snippetId}#preview-${segIndex}`,
     title: snippetTitle || "Untitled snippet",
-    url: `/api/tts/preview?stream=1&v=${clipVersion(spoken)}`,
+    url: withBase(`/api/tts/preview?stream=1&v=${clipVersion(spoken)}`),
     groupId: snippetId,
     segmentIndex: segIndex,
     body: JSON.stringify({ text: spoken }),

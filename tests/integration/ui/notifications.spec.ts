@@ -53,10 +53,10 @@ test.describe("Share notifications — push subscription registration", () => {
     });
 
     const saved = page.waitForResponse(
-      (r) => r.url().endsWith("/api/push/subscribe") && r.request().method() === "POST",
+      (r) => r.url().endsWith("/app/api/push/subscribe") && r.request().method() === "POST",
       { timeout: 20_000 }
     );
-    await page.goto("/");
+    await page.goto("/app");
     await saved;
 
     const subs = await supaGet<{ endpoint: string }>(

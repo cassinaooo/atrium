@@ -4,6 +4,17 @@
 This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` before writing any code. Heed deprecation notices.
 <!-- END:nextjs-agent-rules -->
 
+## The app lives under /app (basePath)
+
+`next.config.ts` sets `basePath: "/app"`: every route, API, and public asset is
+served under `/app/…` (tests `goto("/app/…")`, `curl :3000/app/api/…`). The apex
+`/` is the separately-deployed static landing page (`landing/`, its own Vercel
+project) — the app project rewrites `/` there, 307s logged-in users (session
+cookie) to `/app`, and 308s legacy root paths (incl. the `/api/auth` OAuth
+callback) into `/app`. URLs Next doesn't auto-prefix (raw fetch, audio src,
+pushState, SW) go through `withBase()` from `src/lib/base-path.ts` — `apiFetch`
+already applies it. Full map: `docs/landing-page-deploy.md`.
+
 ## Form factor
 
 Primary target is **Galaxy Z Fold 6 unfolded** inner display, portrait: 884×1104 CSS px, `isMobile`, `hasTouch`. Don't author UI or screenshots against desktop viewports.

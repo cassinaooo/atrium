@@ -8,7 +8,7 @@ import { test, expect, supaInsert } from "./_fixtures";
 // that: after one online visit, a fresh navigation with the network DEAD still
 // boots home and shows the last-seen passages.
 //
-// We can't truly "relaunch a PWA" in Playwright, but a fresh `page.goto("/")`
+// We can't truly "relaunch a PWA" in Playwright, but a fresh `page.goto("/app")`
 // with every network call aborted is the same code path: a top-level navigation
 // the service worker must satisfy from cache. As in offline-download.spec.ts we
 // kill the network at the ROUTE layer (abort) because `setOffline` does NOT route
@@ -38,7 +38,7 @@ test.describe("Offline cold launch (installed PWA)", () => {
     });
 
     // ---- ONLINE: take SW control, then warm the shell + list caches ----
-    await page.goto("/");
+    await page.goto("/app");
     await page.evaluate(() => navigator.serviceWorker.ready);
     // The SW claims on activate; the FIRST navigation isn't controlled yet, so
     // wait for control then reload — that controlled navigation + its list fetch
@@ -53,7 +53,7 @@ test.describe("Offline cold launch (installed PWA)", () => {
     const warmed = await page.evaluate(async () => {
       const c = await caches.open("reader-shell-v1");
       const paths = (await c.keys()).map((r) => new URL(r.url).pathname);
-      return { hasShell: paths.includes("/"), hasList: paths.includes("/api/snippets") };
+      return { hasShell: paths.includes("/"), hasList: paths.includes("/app/api/snippets") };
     });
     expect(warmed.hasShell).toBe(true);
     expect(warmed.hasList).toBe(true);
@@ -64,7 +64,7 @@ test.describe("Offline cold launch (installed PWA)", () => {
     await context.setOffline(true);
 
     // ---- COLD LAUNCH: a fresh start_url navigation with the network dead ----
-    await page.goto("/");
+    await page.goto("/app");
 
     // Home renders — the banner, the compose FAB, and the cached passage — instead
     // of an offline wall.

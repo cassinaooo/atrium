@@ -112,7 +112,7 @@ test.describe("Continue from last sentence played", () => {
   test("no record → plain Listen, no restart, no docked player", async ({ page, uid }) => {
     const id = await insert(uid, { title: "Fresh", body_markdown: LIGHTHOUSE, position: 1 });
     await stubTts(page);
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("snippet-play")).toContainText("Listen", { timeout: 20_000 });
     await expect(page.getByTestId("snippet-restart")).toHaveCount(0);
     // First render of a fresh passage shows NO docked player.
@@ -126,7 +126,7 @@ test.describe("Continue from last sentence played", () => {
     const id = await insert(uid, { title: "Lighthouse", body_markdown: LIGHTHOUSE, position: 1 });
     await stubTts(page);
 
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     const sentences = page.locator('[data-testid="seg-0"] [data-sentence]');
     await expect.poll(() => sentences.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
@@ -180,7 +180,7 @@ test.describe("Continue from last sentence played", () => {
     const id = await insert(uid, { title: "Lighthouse restart", body_markdown: LIGHTHOUSE, position: 1 });
     await stubTts(page);
 
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await setMark(page, id, 0, 2);
     await page.reload();
     await expect(page.getByTestId("snippet-restart")).toBeVisible({ timeout: 20_000 });
@@ -213,7 +213,7 @@ test.describe("Continue from last sentence played", () => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-3")).toBeVisible({ timeout: 20_000 });
 
     // Resume in the LAST paragraph (well below the fold), then reopen → staged.
@@ -240,12 +240,12 @@ test.describe("Continue from last sentence played", () => {
     await stubTts(page);
 
     // Play A.
-    await page.goto(`/snippets/${a}`);
+    await page.goto(`/app/snippets/${a}`);
     await page.getByTestId("snippet-play").click();
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
 
     // Navigate to fresh B (no resume point): A's player must NOT show here.
-    await page.goto(`/snippets/${b}`);
+    await page.goto(`/app/snippets/${b}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("snippet-play")).toContainText("Listen");
     await expect(page.getByTestId("mini-player")).toHaveCount(0);

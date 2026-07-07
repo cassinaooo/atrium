@@ -44,7 +44,7 @@ jobs:
             echo "app=true" >> "$GITHUB_OUTPUT"; exit 0   # unknown base → deploy to be safe
           fi
           changed="$(git diff --name-only "$before" "${{ github.sha }}")"
-          prod="$(printf '%s\n' "$changed" | grep -vE '(\.md$|^tests/|^playwright\.config\.ts$|^\.github/|^\.claude/|^supabase/config\.toml$|^supabase/seed\.sql$|^services/|^prototypes/)' || true)"
+          prod="$(printf '%s\n' "$changed" | grep -vE '(\.md$|^tests/|^playwright\.config\.ts$|^\.github/|^\.claude/|^supabase/config\.toml$|^supabase/seed\.sql$|^services/|^prototypes/|^landing/|^scripts/landing-demo/)' || true)"
           echo "prod-relevant changes:"; printf '%s\n' "${prod:-<none>}"
           [ -n "$prod" ] && echo "app=true" >> "$GITHUB_OUTPUT" || echo "app=false" >> "$GITHUB_OUTPUT"
 

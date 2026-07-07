@@ -77,7 +77,7 @@ const ttsWav = `${OUT_DIR}/tts.wav`;
   const segs = [];
   const seg0 = marks.startSeg ?? 0; // playback began at the tapped paragraph
   for (let seg = seg0; seg <= seg0 + 2; seg++) { // 0-based paragraph clips
-    const r = await fetch(`${BASE_URL}/api/snippets/${snippetId}/tts?seg=${seg}&buffered=1`);
+    const r = await fetch(`${BASE_URL}/app/api/snippets/${snippetId}/tts?seg=${seg}&buffered=1`);
     if (!r.ok) break;
     const f = `${OUT_DIR}/tts-seg${seg}.m4a`;
     writeFileSync(f, Buffer.from(await r.arrayBuffer()));

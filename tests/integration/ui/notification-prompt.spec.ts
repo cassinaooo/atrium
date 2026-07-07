@@ -62,7 +62,7 @@ test.describe("Pre-permission explainer — Home surface", () => {
     context,
   }) => {
     await context.addInitScript(stubNotifications("default"));
-    await page.goto("/");
+    await page.goto("/app");
 
     await expect(dialog(page)).toBeVisible();
     await expect(page.getByText("Enable notifications?")).toBeVisible();
@@ -87,7 +87,7 @@ test.describe("Pre-permission explainer — Home surface", () => {
 
   test("Allow proceeds to the real OS permission request", async ({ page, context }) => {
     await context.addInitScript(stubNotifications("default", "granted"));
-    await page.goto("/");
+    await page.goto("/app");
 
     await expect(dialog(page)).toBeVisible();
     expect(await page.evaluate(() => window.__permRequests)).toBe(0);
@@ -103,7 +103,7 @@ test.describe("Settings — Notifications section", () => {
     context,
   }) => {
     await context.addInitScript(stubNotifications("default", "granted"));
-    await page.goto("/settings");
+    await page.goto("/app/settings");
 
     const section = page.getByTestId("settings-section-notifications");
     await expect(section).toBeVisible();
@@ -129,7 +129,7 @@ test.describe("Settings — Notifications section", () => {
     context,
   }) => {
     await context.addInitScript(stubNotifications("denied"));
-    await page.goto("/settings");
+    await page.goto("/app/settings");
 
     await expect(page.getByTestId("settings-section-notifications")).toBeVisible();
     // Guidance surfaces immediately (we already know the OS blocked us); Save has
@@ -146,7 +146,7 @@ test.describe("Settings — Notifications section", () => {
   }) => {
     // permission granted → no pending OS ask, so Save is purely change-gated.
     await context.addInitScript(stubNotifications("granted"));
-    await page.goto("/settings");
+    await page.goto("/app/settings");
 
     const save = page.getByTestId("notif-save");
     const toggle = page.getByTestId("notif-toggle-shared");
@@ -165,7 +165,7 @@ test.describe("Settings — Notifications section", () => {
 
   test("status line reflects the effective state", async ({ page, context }) => {
     await context.addInitScript(stubNotifications("granted"));
-    await page.goto("/settings");
+    await page.goto("/app/settings");
     // granted + the default-on pref → "On".
     await expect(page.getByTestId("notif-status")).toHaveAttribute("data-status", "on");
     await expect(page.getByTestId("notif-status")).toContainText("On");
@@ -173,7 +173,7 @@ test.describe("Settings — Notifications section", () => {
 
   test("status line shows 'Blocked' when denied at the OS", async ({ page, context }) => {
     await context.addInitScript(stubNotifications("denied"));
-    await page.goto("/settings");
+    await page.goto("/app/settings");
     await expect(page.getByTestId("notif-status")).toHaveAttribute("data-status", "blocked");
     await expect(page.getByTestId("notif-status")).toContainText("Blocked in device settings");
   });
@@ -201,7 +201,7 @@ test.describe("Shared-with-me — second, conditional surface", () => {
       },
     ]);
 
-    await page.goto("/shared");
+    await page.goto("/app/shared");
     await expect(dialog(page)).toBeVisible();
     await expect(page.getByText("Enable notifications?")).toBeVisible();
   });
@@ -213,7 +213,7 @@ test.describe("Shared-with-me — second, conditional surface", () => {
     await context.addInitScript(`localStorage.setItem("notif.explainer.home.seen", "1");`);
     await context.addInitScript(stubNotifications("denied"));
 
-    await page.goto("/shared");
+    await page.goto("/app/shared");
     await expect(page.getByTestId("shared-empty")).toBeVisible();
     await expect(dialog(page)).toBeHidden();
   });

@@ -62,7 +62,7 @@ export default defineConfig({
     ? undefined
     : {
         command: prodMode ? "npm run start" : "npm run dev",
-        url: "http://localhost:3000",
+        url: "http://localhost:3000/app", // the app home (the bare apex is the landing rewrite, disabled locally)
         reuseExistingServer: !prodMode,
         timeout: 120_000,
         // In CI, fully silence the Next dev server's "[WebServer] …" output — a

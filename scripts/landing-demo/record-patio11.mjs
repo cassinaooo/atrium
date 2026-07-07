@@ -56,7 +56,7 @@ for (const seed of [
       "A great deal of harm is being done in the modern world by belief in the virtuousness of work.",
   },
 ]) {
-  const res = await fetch(`${BASE_URL}/api/snippets`, {
+  const res = await fetch(`${BASE_URL}/app/api/snippets`, {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify(seed),
@@ -269,7 +269,7 @@ async function fadeOut() {
 // Everything until `appSwitch` is played back at 2× by the producer, so the
 // beats here are deliberately roomy (they'll read at half these durations).
 
-await page.goto(`${BASE_URL}/__test__/landing-demo/timeline.html`, {
+await page.goto(`${BASE_URL}/app/__test__/landing-demo/timeline.html`, {
   waitUntil: "networkidle",
 });
 mark("content");
@@ -318,7 +318,7 @@ await pause(1100);
 await caption(null);
 await fadeOut();
 mark("appSwitch"); // ← 2× section ends here
-await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
+await page.goto(`${BASE_URL}/app`, { waitUntil: "networkidle" });
 // Don't linger on loading skeletons — wait for the seeded cards to render.
 await page.getByText("In praise of idleness").waitFor({ timeout: 10000 });
 await caption("open Atrium");

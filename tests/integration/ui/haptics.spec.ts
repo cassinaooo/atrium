@@ -45,7 +45,7 @@ test("a hard buzz fires on a card tap, a button, a menu item and a nav tab — n
       archival_status: "active",
     },
   ]);
-  await page.goto("/");
+  await page.goto("/app");
   await expect(page.getByText("Haptic Article")).toBeVisible();
   await clearVibes(page);
 

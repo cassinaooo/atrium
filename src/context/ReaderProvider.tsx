@@ -1,5 +1,6 @@
 "use client";
 
+import { withBase } from "@/lib/base-path";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import ReaderOverlay from "@/components/ReaderOverlay";
@@ -32,7 +33,8 @@ interface ReaderContextValue {
 const ReaderContext = createContext<ReaderContextValue | null>(null);
 
 function readerPath(id: string): string {
-  return `/snippets/${id}`;
+  // Native pushState is NOT basePath-aware (unlike router.push) — prefix here.
+  return withBase(`/snippets/${id}`);
 }
 
 interface ActiveReader {

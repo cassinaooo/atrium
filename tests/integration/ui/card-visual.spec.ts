@@ -33,7 +33,7 @@ test.describe("Card visual refresh (PR1)", () => {
   });
 
   test("link cards show a thumbnail and an ARTICLE type tag (no 'Link' badge)", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     const card = page.getByTestId("item-card").first();
     await expect(card).toBeVisible({ timeout: 20_000 });
 
@@ -47,7 +47,7 @@ test.describe("Card visual refresh (PR1)", () => {
   });
 
   test("passage cards show a glyph and a PASSAGE type tag (no 'Snippet' badge)", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     const card = page.getByTestId("snippet-card").first();
     await expect(card).toBeVisible({ timeout: 20_000 });
 
@@ -59,7 +59,7 @@ test.describe("Card visual refresh (PR1)", () => {
   });
 
   test("card title clamps to two lines (no overflow)", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     const title = page.getByTestId("item-card").first().locator(".card-title").first();
     await expect(title).toBeVisible({ timeout: 20_000 });
 

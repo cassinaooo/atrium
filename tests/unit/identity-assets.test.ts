@@ -35,11 +35,12 @@ describe("PWA manifest identity", () => {
 
   it("points only at static icon files that exist (no dynamic /api/icon route)", () => {
     for (const icon of manifest.icons as Array<{ src: string }>) {
-      expect(icon.src.startsWith("/icons/"), `${icon.src} should be static`).toBe(
+      // Icons live under the /app base path; on disk they are public/icons/*.
+      expect(icon.src.startsWith("/app/icons/"), `${icon.src} should be static`).toBe(
         true,
       );
       expect(
-        existsSync(join(ROOT, "public", icon.src)),
+        existsSync(join(ROOT, "public", icon.src.replace(/^\/app\//, ""))),
         `${icon.src} should exist on disk`,
       ).toBe(true);
     }

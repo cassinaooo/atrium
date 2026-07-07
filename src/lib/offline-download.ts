@@ -17,6 +17,7 @@
 // is unit-tested without a real Cache or network, and resumes from a partial
 // download by skipping anything already cached.
 
+import { withBase } from "./base-path";
 import { readerPropsFromSnippet, type ReaderSnippet } from "./reader-props";
 import { segmentTracks } from "./snippet-audio";
 
@@ -67,10 +68,10 @@ export function planDownload(
   tracks.forEach((t, seg) => items.push({ kind: "audio", url: t.url, seg }));
   if (opts.alignmentEnabled) {
     props.segments.forEach((_, seg) =>
-      items.push({ kind: "align", url: `/api/snippets/${snippet.id}/align?seg=${seg}`, seg }),
+      items.push({ kind: "align", url: withBase(`/api/snippets/${snippet.id}/align?seg=${seg}`), seg }),
     );
   }
-  items.push({ kind: "snippet", url: `/api/snippets/${snippet.id}` });
+  items.push({ kind: "snippet", url: withBase(`/api/snippets/${snippet.id}`) });
   return items;
 }
 

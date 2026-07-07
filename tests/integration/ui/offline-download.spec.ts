@@ -56,7 +56,7 @@ test.describe("Offline download", () => {
     await context.route(ttsPattern, ttsStub);
 
     // ---- ONLINE: open the passage and download it ----
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await page.evaluate(() => navigator.serviceWorker.ready);
     // The SW claims clients on activate; wait until it actually controls this page,
     // otherwise its fetch handler won't serve the cache.
@@ -76,8 +76,8 @@ test.describe("Offline download", () => {
       const urls = (await c.keys()).map((r) => r.url);
       const paths = urls.map((u) => new URL(u).pathname);
       return {
-        audioUrls: urls.filter((u) => new URL(u).pathname === `/api/snippets/${sid}/tts`),
-        hasPayload: paths.includes(`/api/snippets/${sid}`),
+        audioUrls: urls.filter((u) => new URL(u).pathname === `/app/api/snippets/${sid}/tts`),
+        hasPayload: paths.includes(`/app/api/snippets/${sid}`),
       };
     }, id);
     expect(cached.audioUrls.length).toBeGreaterThanOrEqual(2);
@@ -89,7 +89,7 @@ test.describe("Offline download", () => {
     await context.unrouteAll({ behavior: "ignoreErrors" });
 
     // ---- Load home (online) so the list is in memory, then GO OFFLINE ----
-    await page.goto("/");
+    await page.goto("/app");
     await expect(page.getByTestId("snippet-card-link").first()).toBeVisible({ timeout: 20_000 });
 
     // Kill the data network. We do it at the ROUTE layer (abort) because Playwright's
@@ -126,7 +126,7 @@ test.describe("Offline download", () => {
 
     const controlFailed = await page.evaluate(async (oid) => {
       try {
-        const r = await fetch(`/api/snippets/${oid}/tts?v=nope&seg=0`);
+        const r = await fetch(`/app/api/snippets/${oid}/tts?v=nope&seg=0`);
         return !r.ok; // a network error throws (caught below); a non-ok is also a fail
       } catch {
         return true;

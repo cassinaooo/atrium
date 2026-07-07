@@ -40,7 +40,7 @@ async function snap(label) {
 //   - Use getByRole({name}) instead of generic selectors — multiple buttons
 //     may share type=submit (e.g. the Sign out button).
 
-await page.goto(BASE_URL, { waitUntil: 'networkidle' });
+await page.goto(`${BASE_URL}/app`, { waitUntil: 'networkidle' }); // app lives under /app
 await snap('home');
 
 // EXAMPLE: paste a URL, click Save, screenshot the new item in the list.

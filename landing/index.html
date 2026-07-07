@@ -1,0 +1,238 @@
+<!doctype html>
+<!-- Atrium landing page. Hand-written static HTML: no framework, no JS.
+     Copy is the locked prototype in docs/landing-page.md; design tokens are
+     the app's globals.css (paper/ink/bronze). Deployed as its OWN Vercel
+     project (see docs/landing-page-deploy.md) — the app project rewrites "/"
+     here, so this bundle never ships app JS and the app never ships this. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Atrium — listen to the things you meant to read</title>
+<meta name="description" content="Atrium reads your saved text aloud, lighting up each sentence as it goes. Paste it in, press play, follow along.">
+<link rel="icon" href="/media/icon-192.png">
+<link rel="apple-touch-icon" href="/media/icon-192.png">
+<meta property="og:title" content="Atrium — listen to the things you meant to read">
+<meta property="og:description" content="Atrium reads your saved text aloud, lighting up each sentence as it goes.">
+<meta property="og:image" content="https://atriumreader.com/media/patio11-poster.jpg">
+<meta property="og:url" content="https://atriumreader.com/">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#fdfaf7">
+<link rel="preload" href="/media/fonts/source-serif-4-latin.woff2" as="font" type="font/woff2" crossorigin>
+<style>
+  @font-face {
+    font-family: "Source Serif 4";
+    font-style: normal;
+    font-weight: 400 600;
+    font-display: swap;
+    src: url(/media/fonts/source-serif-4-latin.woff2) format("woff2");
+  }
+  @font-face {
+    font-family: "Source Serif 4";
+    font-style: italic;
+    font-weight: 400;
+    font-display: swap;
+    src: url(/media/fonts/source-serif-4-italic-latin.woff2) format("woff2");
+  }
+  :root {
+    --paper: #fdfaf7;
+    --ink: #262219;
+    --ink-soft: #58503f;
+    --accent: #a75e0c;
+    --rule: #c8bda3;
+    --serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+    --sans: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    font: 400 17px/1.65 var(--serif);
+    -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 680px; margin: 0 auto; padding: 0 22px; }
+  a { color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 2px; }
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+
+  /* hero */
+  .hero { text-align: center; padding: 84px 0 72px; }
+  .hero img { width: 72px; height: 72px; }
+  .hero .wordmark { font: 600 30px var(--serif); letter-spacing: .01em; margin-top: 14px; }
+  .hero h1 {
+    font: 600 clamp(30px, 6vw, 40px)/1.2 var(--serif);
+    max-width: 15em; margin: 26px auto 40px;
+  }
+  .cta {
+    display: inline-block; background: var(--accent); color: var(--paper);
+    font: 600 16px var(--sans); text-decoration: none;
+    padding: 14px 28px; border-radius: 10px;
+  }
+  .cta:hover { background: #8f4f0a; }
+
+  /* feature blocks */
+  .features {
+    display: grid; gap: 44px; padding: 56px 0;
+    border-top: 1px solid var(--rule);
+  }
+  @media (min-width: 620px) { .features { grid-template-columns: 1fr 1fr; } }
+  .features h2 { font: 600 21px var(--serif); margin-bottom: 8px; }
+  .features p { color: var(--ink-soft); margin-bottom: 10px; }
+  .features ul { padding-left: 20px; color: var(--ink-soft); }
+  .features li { margin: 6px 0; }
+  .features li::marker { color: var(--accent); }
+  .features strong { color: var(--ink); font-weight: 600; }
+
+  /* showcases */
+  .show { border-top: 1px solid var(--rule); padding: 64px 0; }
+  .show blockquote {
+    font: italic 400 clamp(21px, 4vw, 26px)/1.45 var(--serif);
+    max-width: 21em;
+  }
+  .show blockquote strong { font-style: normal; color: var(--accent); font-weight: 600; }
+  .show.with-demo { display: grid; gap: 40px; align-items: center; }
+  @media (min-width: 720px) { .show.with-demo { grid-template-columns: 1fr auto; } }
+  .demo video {
+    display: block; width: min(340px, 82vw); height: auto;
+    border: 1px solid var(--rule); border-radius: 22px;
+    background: #141210;
+  }
+
+  /* braille row */
+  .braille-line {
+    font: 400 clamp(18px, 3.4vw, 24px)/1.9 var(--serif);
+    color: var(--ink); letter-spacing: .06em; max-width: 24em;
+  }
+
+  /* close */
+  .close {
+    text-align: center; border-top: 1px solid var(--rule); padding: 80px 0 96px;
+  }
+  .close p { font: 600 clamp(24px, 5vw, 30px) var(--serif); margin-bottom: 34px; }
+
+  footer {
+    border-top: 1px solid var(--rule); padding: 26px 22px 40px;
+    text-align: center; font: 13px var(--sans); color: var(--ink-soft);
+  }
+</style>
+</head>
+<body>
+
+<main>
+  <header class="hero">
+    <img src="/media/atrium-mark.svg" alt="" width="72" height="72">
+    <div class="wordmark">Atrium</div>
+    <h1>Listen to the things you meant to read.</h1>
+    <a class="cta" href="/app">Continue with Google</a>
+  </header>
+
+  <section class="features" aria-label="What Atrium does">
+    <div>
+      <h2>Listen and follow along</h2>
+      <p>Atrium lets you read with your ears. It will read to you out loud,
+      highlighting each sentence as it goes.</p>
+      <ul>
+        <li>Best text-to-speech synthesis</li>
+        <li>Scrolls to and lights up each sentence as it's read, keeping you focused</li>
+        <li>You can start to listen from any sentence in a couple of seconds. Just tap it!</li>
+        <li>Atrium remembers the last line you heard and continues from where you left off</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Capture</h2>
+      <p>Paste in text from anywhere and it will sound good on Atrium.</p>
+      <ul>
+        <li>Preserves rich formatting from original source</li>
+        <li>Automatically converts passages to markdown</li>
+        <li>Built-in editor with helpful shortcuts for quick trims</li>
+        <li>Save any selected text on Android by sharing with Atrium</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Refine</h2>
+      <p>Prepare passages for reading, without changing the text.</p>
+      <ul>
+        <li>Automatically fixes formatting errors</li>
+        <li>Fully preserves prose</li>
+        <li>Interprets tables, figures, code snippets to make them more convenient to listen to</li>
+        <li>Supports custom instructions</li>
+      </ul>
+    </div>
+    <div>
+      <h2>Anywhere, handsfree</h2>
+      <p>Atrium works around your lifestyle. Whether you're at your desktop,
+      running an errand with headphones or getting on a plane,
+      atriumreader.com works out of the box.</p>
+      <ul>
+        <li>Plays in the background and with screen locked on all platforms</li>
+        <li>Install it on Android, iOS or just access it from a browser. Your collection will be waiting for you</li>
+        <li>Download any passage to listen to offline</li>
+        <li>Atrium saves everything it reads to you on device, using no data on repeat reads</li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="show with-demo" aria-label="Save text to be listened to">
+    <blockquote>
+      Found a really interesting post or paper but can't be on your screen
+      right now? <strong>Paste it in</strong> and let Atrium read it to you in
+      the background.
+    </blockquote>
+    <div class="demo">
+      <video controls playsinline preload="metadata"
+             poster="/media/patio11-poster.jpg"
+             aria-label="Demo: copying a long article from a social feed, pasting it into Atrium, and listening with each sentence highlighted as it is read"
+             width="786" height="1700">
+        <source src="/media/patio11-demo.mp4" type="video/mp4">
+        <track kind="captions" src="/media/patio11-demo.vtt" srclang="en" label="English" default>
+      </video>
+    </div>
+  </section>
+
+  <section class="show" aria-label="Read and listen together">
+    <blockquote>
+      Eyes slide off the page? <strong>Read and listen at the same time.</strong>
+      The spoken sentence is in focus at all times so your attention has a rail
+      to hold.
+    </blockquote>
+  </section>
+
+  <section class="show" aria-label="Listen on the go">
+    <blockquote>
+      Commute, dishes, a walk around the block. The day is full of time your
+      eyes are busy but your ears are free. <strong>Lock the screen and keep
+      listening.</strong>
+    </blockquote>
+  </section>
+
+  <section class="show" aria-label="Listen offline">
+    <blockquote>
+      Flight, tunnel, dead zone? <strong>Download a passage</strong> to listen
+      offline.
+    </blockquote>
+  </section>
+
+  <section class="show" aria-label="Made to be heard">
+    <p class="braille-line" aria-hidden="true">⠠⠗⠑⠁⠙ ⠃⠽ ⠑⠁⠗⠦ ⠠⠁⠞⠗⠊⠥⠍ ⠊⠎ ⠃⠥⠊⠇⠞ ⠞⠕ ⠺⠕⠗⠅ ⠺⠊⠞⠓ ⠠⠧⠕⠊⠉⠑⠠⠕⠧⠑⠗ ⠁⠝⠙ ⠠⠞⠁⠇⠅⠠⠃⠁⠉⠅⠲ ⠠⠃⠗⠊⠝⠛ ⠽⠕⠥⠗ ⠞⠑⠭⠞ ⠊⠝⠂ ⠏⠗⠑⠎⠎ ⠠⠇⠊⠎⠞⠑⠝⠂ ⠁⠝⠙ ⠉⠕⠝⠞⠗⠕⠇ ⠏⠇⠁⠽⠃⠁⠉⠅ ⠺⠊⠞⠓⠕⠥⠞ ⠑⠧⠑⠗ ⠝⠑⠑⠙⠊⠝⠛ ⠞⠓⠑ ⠎⠉⠗⠑⠑⠝⠲</p>
+    <p class="sr-only">Original text in braille: Read by ear? Atrium is built to
+    work with VoiceOver and TalkBack. Bring your text in, press Listen, and
+    control playback without ever needing the screen.</p>
+  </section>
+
+  <section class="close" aria-label="Get started">
+    <p>Something to read to you.</p>
+    <a class="cta" href="/app">Continue with Google</a>
+  </section>
+</main>
+
+<footer>
+  Atrium · atriumreader.com
+</footer>
+
+</body>
+</html>

@@ -30,12 +30,12 @@ test.describe("Snippet text-to-speech", () => {
     // it matches the content-addressed ?v=<hash> query.
     const audioBody = fakeAudio();
     const requestedUrls: string[] = [];
-    await page.route(new RegExp(`/api/snippets/${snip.id}/tts`), async (route) => {
+    await page.route(new RegExp(`/app/api/snippets/${snip.id}/tts`), async (route) => {
       requestedUrls.push(route.request().url());
       await route.fulfill({ status: 200, contentType: "audio/mp4", body: audioBody });
     });
 
-    await page.goto(`/snippets/${snip.id}`);
+    await page.goto(`/app/snippets/${snip.id}`);
     const play = page.getByTestId("snippet-play");
     await expect(play).toBeVisible({ timeout: 20_000 });
     await play.click();
@@ -79,7 +79,7 @@ test.describe("Snippet text-to-speech", () => {
       },
     ])) as { id: string }[];
 
-    await page.goto(`/snippets/${snip.id}/edit`);
+    await page.goto(`/app/snippets/${snip.id}/edit`);
     // Only Markdown + Preview remain.
     await expect(page.getByTestId("format-markdown")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("format-preview")).toBeVisible();
@@ -100,11 +100,11 @@ test.describe("Snippet text-to-speech", () => {
       { user_id: uid, title: "Broken audio", body_markdown: "body", position: 1 },
     ])) as { id: string }[];
 
-    await page.route(new RegExp(`/api/snippets/${snip.id}/tts`), async (route) => {
+    await page.route(new RegExp(`/app/api/snippets/${snip.id}/tts`), async (route) => {
       await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "boom" }) });
     });
 
-    await page.goto(`/snippets/${snip.id}`);
+    await page.goto(`/app/snippets/${snip.id}`);
     // Wait for the button (and React hydration) before clicking, else the
     // onClick no-ops on a cold page.
     const play = page.getByTestId("snippet-play");

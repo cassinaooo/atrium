@@ -4,7 +4,7 @@ test.describe("PWA installability", () => {
   test("manifest.json has required fields and valid icon sizes", async ({
     request,
   }) => {
-    const res = await request.get("/manifest.json");
+    const res = await request.get("/app/manifest.json");
     expect(res.status()).toBe(200);
     expect(res.headers()["content-type"]).toContain("application/json");
 
@@ -25,7 +25,7 @@ test.describe("PWA installability", () => {
   test("manifest icons are reachable with correct content type", async ({
     request,
   }) => {
-    const manifestRes = await request.get("/manifest.json");
+    const manifestRes = await request.get("/app/manifest.json");
     const manifest = await manifestRes.json();
 
     const seen = new Set<string>();
@@ -43,7 +43,7 @@ test.describe("PWA installability", () => {
   });
 
   test("service worker registers on the home page", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     await page.waitForLoadState("networkidle");
 
     const registered = await page.evaluate(async () => {

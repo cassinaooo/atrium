@@ -64,7 +64,7 @@ export function setMediaSessionMetadata(nav: Navigator, track: MediaSessionTrack
     ms.metadata = new MediaMetadata({
       title: track.title,
       artist: track.artist ?? "Atrium",
-      artwork: track.artwork ?? [{ src: "/icons/icon-512.png", sizes: "512x512", type: "image/png" }],
+      artwork: track.artwork ?? [{ src: "/app/icons/icon-512.png", sizes: "512x512", type: "image/png" }],
     });
   } catch {
     /* MediaMetadata unavailable in some webviews */
