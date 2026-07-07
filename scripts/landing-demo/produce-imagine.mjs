@@ -28,9 +28,6 @@ const html = `
   <div style="font:800 64px/1.2 sans-serif;color:#262219;letter-spacing:.05em;max-width:9em">
     USE YOUR<br>IMAGINATION
   </div>
-  <div style="font:400 34px/1.8 Georgia,serif;color:#58503f;letter-spacing:.06em;max-width:16em">
-    ⠠⠗⠑⠁⠙ ⠃⠽ ⠑⠁⠗⠦
-  </div>
   <div style="font:400 26px sans-serif;color:#58503f;max-width:18em">
     a real screen-reader session, recorded as heard
   </div>

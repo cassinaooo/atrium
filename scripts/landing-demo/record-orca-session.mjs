@@ -66,21 +66,11 @@ await play.waitFor();
 await play.focus();
 await p.waitForTimeout(2200);
 await play.click();
-await p.waitForTimeout(8000); // the scene plays uninterrupted
-
-// Pause — same focused button (Listen ⇄ Pause), no focus move → the ONLY
-// speech is the app's new "paused" announcement, in silence.
-await play.click();
-await p.waitForTimeout(2500);
-
-// Next — focus moves while PAUSED, Orca announces the button in silence.
-// Activating it advances a paragraph AND resumes playback (reducer behavior),
-// so the narration carries straight through to the punchline, clean.
-const next = p.getByLabel("Next").last();
-await next.focus();
-await p.waitForTimeout(2200);
-await next.click();
-await p.waitForTimeout(16000); // "Inconceivable!" → Inigo's line, uninterrupted
+// The whole demo beat: the narration runs CLEAN — no focus moves, no app
+// announcements (the a11y fixes), nothing for the screen reader to say.
+// (The owner's brief refocused this session on the home → select → listen
+// journey; the pause/Next choreography caused churn in every earlier take.)
+await p.waitForTimeout(16000);
 
 console.log("SESSION_AUDIO_DONE");
 await new Promise((r) => setTimeout(r, 800));

@@ -55,15 +55,8 @@ await pause(350);
 await tap(first);
 await captureAudioStart();
 
-/* ---------------- tiktok-style word captions, app-state driven ------------ */
-// Driven by the REAL active sentence + audio clock, so the burned captions
-// stay in sync with the narration the producer mixes in from the same clips.
-await page.evaluate(async () => {
-  // Montserrat 800 from the app origin (CSP font-src 'self').
-  const face = new FontFace("Montserrat", "url(/app/__test__/landing-demo/fonts/montserrat-800.woff2)", { weight: "800" });
-  await face.load();
-  document.fonts.add(face);
-});
+// Captions are POST-BURNED from word-level timestamps (align-captions.mjs)
+// — the in-page estimator drifted from the spoken words (owner's catch).
 await page.evaluate(() => {
   const box = document.createElement("div");
   box.id = "__tiktok";
