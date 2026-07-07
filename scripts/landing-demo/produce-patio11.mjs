@@ -75,7 +75,8 @@ const snippetId = marks.snippetUrl.match(/snippets\/([^/?]+)/)[1];
 const ttsWav = `${OUT_DIR}/tts.wav`;
 {
   const segs = [];
-  for (let seg = 0; seg <= 2; seg++) { // 0-based paragraph clips
+  const seg0 = marks.startSeg ?? 0; // playback began at the tapped paragraph
+  for (let seg = seg0; seg <= seg0 + 2; seg++) { // 0-based paragraph clips
     const r = await fetch(`${BASE_URL}/api/snippets/${snippetId}/tts?seg=${seg}&buffered=1`);
     if (!r.ok) break;
     const f = `${OUT_DIR}/tts-seg${seg}.m4a`;
@@ -84,18 +85,23 @@ const ttsWav = `${OUT_DIR}/tts.wav`;
   }
   if (!segs.length) throw new Error("no TTS segments fetched");
   const inputs = segs.flatMap((f) => ["-i", f]);
+  // Trim any intra-clip offset the take started at (sentence-tap seeks land on
+  // the estimate, usually ~0 for a paragraph start).
+  const offset = marks.audioOffset > 0.05 ? `,atrim=start=${marks.audioOffset.toFixed(3)},asetpts=PTS-STARTPTS` : "";
   const graph =
-    segs.map((_, i) => `[${i}:a]`).join("") + `concat=n=${segs.length}:v=0:a=1[a]`;
+    segs.map((_, i) => `[${i}:a]`).join("") + `concat=n=${segs.length}:v=0:a=1${offset}[a]`;
   execFileSync(FFMPEG, ["-y", ...inputs, "-filter_complex", graph, "-map", "[a]", ttsWav], { stdio: "ignore" });
 }
 
 /* ------------------------ 3 · synthesize the tap tick --------------------- */
-// A soft UI tick: 1.1 kHz sine, fast exponential decay, 60 ms.
+// An atonal, mechanical click (owner: no pure sine — it reads as musical):
+// a 50 ms pink-noise burst, band-limited, with a very fast decay. Kept LOW.
 const tick = `${OUT_DIR}/tick.wav`;
 execFileSync(FFMPEG, [
   "-y", "-f", "lavfi",
-  "-i", "aevalsrc=sin(2*PI*1100*t)*exp(-55*t):s=44100:d=0.06",
-  "-af", "volume=0.5", tick,
+  "-i", "anoisesrc=r=44100:d=0.05:color=pink:seed=7:amplitude=0.8",
+  "-af", "highpass=f=1500,lowpass=f=7000,afade=t=out:st=0.004:d=0.045,volume=0.12",
+  tick,
 ], { stdio: "ignore" });
 
 /* ----------------------------- 4 · the filtergraph ------------------------ */
@@ -131,13 +137,19 @@ F.push(
   `[1:a]afade=t=in:d=0.3,afade=t=out:st=${ttsFadeOut.toFixed(2)}:d=1.8,` +
   `adelay=${Math.round(ttsAt * 1000)}|${Math.round(ttsAt * 1000)},apad[tts]`,
 );
-// music: true ambience — low bed, faded in/out, and DUCKED a further 6 dB
-// under the narration (smooth 0.8 s ramp starting just before the TTS).
+// music: ambience until the narration, then ZERO under the TTS, swelling back
+// in as the TTS fades out — carrying the "Listen" title drop (owner's cut).
 if (hasMusic) {
-  const duckT = Math.max(0, ttsAt - 0.15).toFixed(2);
+  const T1 = Math.max(0, ttsAt - 0.15); // fade to zero here (0.8 s ramp)
+  const T2 = endCardAt - 1.8; // return as the TTS fade-out begins (1.5 s ramp)
+  const env =
+    `if(lt(t,${T1.toFixed(2)}),1,` +
+    `if(lt(t,${(T1 + 0.8).toFixed(2)}),1-(t-${T1.toFixed(2)})/0.8,` +
+    `if(lt(t,${T2.toFixed(2)}),0,` +
+    `if(lt(t,${(T2 + 1.5).toFixed(2)}),(t-${T2.toFixed(2)})/1.5,1))))`;
   F.push(
-    `[2:a]volume='0.08*if(lt(t,${duckT}),1,if(lt(t,${duckT}+0.8),1-0.5*(t-${duckT})/0.8,0.5))':eval=frame,` +
-    `afade=t=in:d=2,afade=t=out:st=${(durFinal - 2.5).toFixed(2)}:d=2.5,apad[mus]`,
+    `[2:a]volume='0.08*${env}':eval=frame,` +
+    `afade=t=in:d=2,afade=t=out:st=${(durFinal - 2).toFixed(2)}:d=2,apad[mus]`,
   );
 }
 // taps

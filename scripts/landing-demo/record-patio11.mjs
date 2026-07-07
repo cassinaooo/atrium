@@ -275,7 +275,7 @@ await page.goto(`${BASE_URL}/__test__/landing-demo/timeline.html`, {
 mark("content");
 await pause(1200);
 
-await caption("Found something great —");
+await caption("Found something great :)");
 await glide(430, 1100);
 await pause(900);
 await glide(330, 900);
@@ -287,7 +287,7 @@ await pause(1800); // title + opening on screen
 
 /* --------------------- 2 · the article — clearly long --------------------- */
 
-await caption("— but it's 12 minutes long.");
+await caption("But it's 12 minutes long :(");
 await glide(900, 1400);
 await pause(600);
 await glide(1100, 1400);
@@ -357,9 +357,10 @@ await pause(1800); // reading view settles
 
 /* ------------------------------- 4 · Listen ------------------------------- */
 
-await caption("Press Listen.");
-// Hook the (single, global) audio element so the mix can place the real TTS
-// at the exact moment sound started in the take.
+// Start-anywhere beat (owner's call): no Listen press — scroll to the
+// "Crime rates are a policy choice" heading and TAP it; playback starts there.
+// Hook the (single, global) audio element first so the mix can place the real
+// TTS at the exact moment sound started in the take.
 await page.evaluate(() => {
   const a = document.querySelector("audio");
   window.__audioAt = 0;
@@ -371,8 +372,16 @@ await page.evaluate(() => {
         if (e === "playing") window.__audioAt ||= Date.now();
       });
 });
-await pause(600);
-await tap(page.getByTestId("snippet-play"));
+const target = page
+  .locator('[data-sentence]', { hasText: "Crime rates are a policy choice" })
+  .first();
+await target.waitFor({ timeout: 10000 });
+// Ease the heading to mid-screen like a human thumb would (no robotic jump).
+const dy = await target.evaluate((el) => el.getBoundingClientRect().top - innerHeight * 0.4);
+await glide(dy, 1000);
+await caption("Start anywhere. Just tap.");
+await pause(1300);
+await tap(target);
 // NOTE: waitForFunction's 2nd param is ARG; options ride 3rd.
 await page
   .waitForFunction(() => window.__audioAt > 0, null, { timeout: 60000 })
@@ -389,6 +398,16 @@ await page
     throw e;
   });
 marks.audioStart = (await page.evaluate(() => window.__audioAt)) - t0;
+marks.startSeg = await page.evaluate(() => {
+  const el =
+    document.querySelector('[data-active-sentence="true"]') ??
+    document.querySelector("[data-sentence]");
+  const seg = el?.closest('[data-testid^="seg-"]')?.dataset.testid;
+  return seg ? Number(seg.slice(4)) : 0;
+});
+marks.audioOffset = await page.evaluate(
+  () => document.querySelector("audio")?.currentTime ?? 0,
+);
 await page
   .locator('[data-active-sentence="true"]')
   .first()
@@ -411,7 +430,8 @@ await page.evaluate(() => {
     "opacity:0;transition:opacity .7s ease;";
   card.innerHTML =
     "<div style=\"font:600 38px Georgia,'Source Serif 4',serif;color:#262219\">Atrium</div>" +
-    "<div style=\"font:400 17px Georgia,'Source Serif 4',serif;color:#6b6255\">Listen to the things you meant to read.</div>";
+    "<div style=\"font:400 17px Georgia,'Source Serif 4',serif;color:#6b6255\">" +
+    "<span style='color:#a75e0c'>Listen</span> to the things you meant to read.</div>";
   document.body.appendChild(card);
   requestAnimationFrame(() => (card.style.opacity = "1"));
 });
