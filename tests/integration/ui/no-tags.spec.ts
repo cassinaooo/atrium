@@ -5,7 +5,7 @@ test.describe("No unsupported-format badges on home screen", () => {
   // intentional affordance. What must never appear are badges for formats the app
   // doesn't support (PDF / EPUB were never real types).
   test("home screen shows no PDF or EPUB badges", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     await page.waitForLoadState("networkidle");
 
     for (const text of ["PDF", "EPUB"]) {

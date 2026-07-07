@@ -15,7 +15,7 @@ async function seedItems(uid: string) {
 test.describe("Card actions (3-dots menu)", () => {
   test.beforeEach(async ({ page, uid }) => {
     await seedItems(uid);
-    await page.goto("/");
+    await page.goto("/app");
     // First /-route hit cold-compiles in dev — allow generous time.
     await expect(page.locator('[data-testid="item-card"]').first()).toBeVisible({
       timeout: 20_000,

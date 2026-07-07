@@ -22,7 +22,7 @@ test.use({ viewport: { width: 884, height: 1104 }, isMobile: true, hasTouch: tru
 test("a touch hold-drag reorders a card (no PointerSensor/selection interference)", async ({ page, uid }) => {
   test.setTimeout(60_000);
   await seedItems(uid);
-  await page.goto("/");
+  await page.goto("/app");
   const cards = page.getByTestId("item-card");
   await expect(cards.first()).toBeVisible({ timeout: 20_000 });
 

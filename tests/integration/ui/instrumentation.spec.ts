@@ -12,7 +12,7 @@ import { test, expect } from "@playwright/test";
 // — if any of those threw, there'd be no fallback to assert on.
 test.describe("client instrumentation", () => {
   test("error boundary catches a render crash and offers recovery", async ({ page }) => {
-    await page.goto("/dev/crash");
+    await page.goto("/app/dev/crash");
     await expect(page.getByText("Something went wrong")).toBeVisible();
     await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   });

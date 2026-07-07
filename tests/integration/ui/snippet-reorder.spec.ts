@@ -21,7 +21,7 @@ test.describe("Passage drag to reorder (merged Collection)", () => {
   });
 
   test("drag passage 3 to position 1 reorders DOM and persists across reload", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     const cards = page.locator('[data-testid="snippet-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
 
@@ -38,7 +38,7 @@ test.describe("Passage drag to reorder (merged Collection)", () => {
     const dropY = box1.y + 4;
 
     const reorderDone = page.waitForResponse(
-      (resp) => resp.url().includes("/api/collection/reorder") && resp.status() === 200,
+      (resp) => resp.url().includes("/app/api/collection/reorder") && resp.status() === 200,
       { timeout: 15_000 }
     );
 

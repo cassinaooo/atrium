@@ -18,6 +18,8 @@
 // matcher below is shared in spirit with the inline copy in public/sw.js; keep
 // the cache name and path rules in sync (guarded by tests/unit/sw-offline.test.ts).
 
+import { BASE_PATH } from "./base-path";
+
 export const OFFLINE_CACHE_NAME = "reader-offline-v1";
 
 export type ReaderResourceKind = "audio" | "align" | "snippet";
@@ -36,6 +38,10 @@ export function classifyReaderUrl(rawUrl: string): ReaderResource | null {
     pathname = new URL(rawUrl, "http://_").pathname;
   } catch {
     return null;
+  }
+  // Base-path tolerant: served under /app in the real app, bare in unit tests.
+  if (BASE_PATH && pathname.startsWith(`${BASE_PATH}/`)) {
+    pathname = pathname.slice(BASE_PATH.length);
   }
   // ["", "api", "snippets", id?, sub?]
   const parts = pathname.split("/").filter((p) => p.length > 0);

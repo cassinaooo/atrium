@@ -44,7 +44,8 @@ export const metadata: Metadata = {
   title: APP_NAME,
   description: APP_TAGLINE,
   applicationName: APP_NAME,
-  manifest: "/manifest.json",
+  // Next metadata URLs are NOT basePath-prefixed — spell out /app.
+  manifest: "/app/manifest.json",
   appleWebApp: {
     capable: true,
     statusBarStyle: "default",
@@ -125,7 +126,19 @@ export default function RootLayout({
             adds no external deps; re-add <ColorLab /> here to use it again. */}
         <script dangerouslySetInnerHTML={{ __html: `
           if ('serviceWorker' in navigator) {
-            navigator.serviceWorker.register('/sw.js');
+            // Scope must be "/app" (not the default "/app/") so the SW controls
+            // the start_url itself; paired with the Service-Worker-Allowed
+            // header in next.config.ts.
+            navigator.serviceWorker.register('/app/sw.js', { scope: '/app' });
+            // One-time migration: kill any pre-/app registration at the origin
+            // root. Its push subscription dies with it — otherwise the old SW
+            // keeps firing share notifications ALONGSIDE the new one (double
+            // notifications), and its stale shell cache lingers.
+            navigator.serviceWorker.getRegistrations().then(function (regs) {
+              regs.forEach(function (r) {
+                if (new URL(r.scope).pathname === '/') r.unregister();
+              });
+            }).catch(function () {});
           }
         `}} />
       </body>

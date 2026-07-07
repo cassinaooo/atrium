@@ -19,7 +19,7 @@ test.describe("Merged Collection", () => {
   });
 
   test("shows links and snippets in one list, tagged ARTICLE / PASSAGE", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     const list = page.getByTestId("collection-list");
     await expect(list).toBeVisible({ timeout: 20_000 });
 
@@ -36,7 +36,7 @@ test.describe("Merged Collection", () => {
   });
 
   test("a passage only has a play-ring; an article opens externally (no play-ring)", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     const passage = page.getByTestId("snippet-card");
     const article = page.getByTestId("item-card");
     await expect(passage).toBeVisible({ timeout: 20_000 });
@@ -47,7 +47,7 @@ test.describe("Merged Collection", () => {
   });
 
   test("cross-type drag reorders the merged list and persists", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     const cards = page.locator('[data-testid="item-card"], [data-testid="snippet-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 20_000 });
     // Initial order: Passage (cp 1) above Article (cp 2).
@@ -60,7 +60,7 @@ test.describe("Merged Collection", () => {
     const startY = bottom.y + bottom.height / 2;
 
     const reordered = page.waitForResponse(
-      (r) => r.url().includes("/api/collection/reorder") && r.status() === 200,
+      (r) => r.url().includes("/app/api/collection/reorder") && r.status() === 200,
       { timeout: 15_000 }
     );
     // Drag the Article above the Passage.

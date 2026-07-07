@@ -28,7 +28,7 @@ async function seedItems(uid: string) {
 test.describe("Archived view", () => {
   test.beforeEach(async ({ page, uid }) => {
     await seedItems(uid);
-    await page.goto("/");
+    await page.goto("/app");
     await expect(page.locator('[data-testid="item-card"]').first()).toBeVisible({ timeout: 10_000 });
   });
 

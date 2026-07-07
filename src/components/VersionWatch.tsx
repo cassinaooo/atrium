@@ -1,5 +1,6 @@
 "use client";
 
+import { apiFetch } from "@/lib/api-fetch";
 import { useEffect, useRef } from "react";
 import { RUNNING_BUILD_ID, shouldReload } from "@/lib/version-check";
 import { trackEvent, breadcrumb } from "@/lib/telemetry";
@@ -31,7 +32,7 @@ export default function VersionWatch() {
 
       let latest: string | null = null;
       try {
-        const res = await fetch("/api/version", { cache: "no-store" });
+        const res = await apiFetch("/api/version", { cache: "no-store" });
         if (!res.ok) return;
         latest = ((await res.json()) as { buildId?: string }).buildId ?? null;
       } catch {

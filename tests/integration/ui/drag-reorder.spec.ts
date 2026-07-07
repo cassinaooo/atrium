@@ -27,7 +27,7 @@ test.describe("Drag to reorder", () => {
   test("drag item 3 to position 1 reorders DOM and persists to API", async ({
     page,
   }) => {
-    await page.goto("/");
+    await page.goto("/app");
     const cards = page.locator('[data-testid="item-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
 
@@ -50,7 +50,7 @@ test.describe("Drag to reorder", () => {
     // Next.js builds can take several seconds).
     const reorderDone = page.waitForResponse(
       (resp) =>
-        resp.url().includes("/api/collection/reorder") && resp.status() === 200,
+        resp.url().includes("/app/api/collection/reorder") && resp.status() === 200,
       { timeout: 15_000 }
     );
 
@@ -102,7 +102,7 @@ test.describe("Drag to reorder", () => {
     // bar shifts the row up ~1px and fails the snapshot), and wait for the bar to
     // render before shooting so the layout has settled.
     await page.addInitScript(`localStorage.setItem("links.enabled", "true");`);
-    await page.goto("/");
+    await page.goto("/app");
     await expect(page.getByPlaceholder(/Paste a link/)).toBeVisible({ timeout: 10_000 });
     const card = page.locator('[data-testid="item-card"]').first();
     await expect(card).toBeVisible({ timeout: 10_000 });

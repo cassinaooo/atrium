@@ -24,14 +24,14 @@ test("restoring an archived item moves it to the top of the active list", async 
   await seed(uid);
 
   // Open the Archive tab and find the archived card.
-  await page.goto("/archive");
+  await page.goto("/app/archive");
   await expect(page.getByText("Restored Z")).toBeVisible({ timeout: 20_000 }); // /archive lazy-compiles on first hit
 
   // Restore via the 3-dots menu ("Restore" in the Archive tab). Wait for the
   // PATCH to land so the active-list refetch can't race the write.
   const card = page.locator('[data-testid="item-card"]').first();
   const patched = page.waitForResponse(
-    (r) => r.url().includes("/api/items/") && r.request().method() === "PATCH",
+    (r) => r.url().includes("/app/api/items/") && r.request().method() === "PATCH",
     { timeout: 20_000 }
   );
   await card.getByTestId("card-menu-button").click();

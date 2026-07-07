@@ -63,7 +63,7 @@ test.describe("Snippets", () => {
   });
 
   test("create a snippet via the editor, then see it in the list and viewer", async ({ page }) => {
-    await page.goto("/snippets");
+    await page.goto("/app/snippets");
     await page.getByTestId("new-snippet-fab").click();
     // Dev server lazy-compiles /snippets/new on first hit — wait on the editor.
     await expect(page.getByTestId("snippet-body-input")).toBeVisible({ timeout: 20_000 });
@@ -81,7 +81,7 @@ test.describe("Snippets", () => {
     await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/);
 
     // And appears as a card in the list.
-    await page.goto("/snippets");
+    await page.goto("/app/snippets");
     const card = page.getByTestId("snippet-card").first();
     await expect(card).toContainText("My first snippet");
     await expect(card).toContainText("min listen");
@@ -98,7 +98,7 @@ test.describe("Snippets", () => {
       },
     ])) as { id: string }[];
 
-    await page.goto(`/snippets/${snip.id}`);
+    await page.goto(`/app/snippets/${snip.id}`);
 
     // Rendered: real HTML element.
     await expect(page.locator('[data-testid="snippet-rendered"] strong')).toHaveText("bold", {
@@ -124,7 +124,7 @@ test.describe("Snippets", () => {
       },
     ])) as { id: string }[];
 
-    await page.goto(`/snippets/${snip.id}`);
+    await page.goto(`/app/snippets/${snip.id}`);
     const rendered = page.getByTestId("snippet-rendered");
     await expect(rendered).toContainText("Beta", { timeout: 20_000 });
 
@@ -138,7 +138,7 @@ test.describe("Snippets", () => {
   });
 
   test("pasting rich HTML is converted to markdown and keeps the raw HTML archive", async ({ page, uid }) => {
-    await page.goto("/snippets/new");
+    await page.goto("/app/snippets/new");
     const body = page.getByTestId("snippet-body-input");
     await body.click();
 
@@ -168,7 +168,7 @@ test.describe("Snippets", () => {
   });
 
   test("break markers render in bronze in the backdrop and are stripped from saved content", async ({ page, uid }) => {
-    await page.goto("/snippets/new");
+    await page.goto("/app/snippets/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.fill("One. Two.\n\nThree.");
@@ -192,7 +192,7 @@ test.describe("Snippets", () => {
   });
 
   test("backspacing a sentence marker deletes the preceding character (and the caret follows)", async ({ page }) => {
-    await page.goto("/snippets/new");
+    await page.goto("/app/snippets/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.fill("One. Two."); // decorated: "One. ▪ Two."
@@ -209,7 +209,7 @@ test.describe("Snippets", () => {
   });
 
   test("backspacing a paragraph marker collapses the paragraph break (deletes the following whitespace)", async ({ page }) => {
-    await page.goto("/snippets/new");
+    await page.goto("/app/snippets/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.fill("A. B.\n\nC."); // decorated: "A. ▪ B.¶\n\nC.¶"
@@ -224,7 +224,7 @@ test.describe("Snippets", () => {
   });
 
   test("the editor action dock appears when the body is engaged", async ({ page }) => {
-    await page.goto("/snippets/new");
+    await page.goto("/app/snippets/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
 
@@ -242,7 +242,7 @@ test.describe("Snippets", () => {
   });
 
   test("dock delete-sentence removes the sentence under the caret, and undo/redo round-trips it", async ({ page }) => {
-    await page.goto("/snippets/new");
+    await page.goto("/app/snippets/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.fill("One. Two. Three.");
@@ -262,7 +262,7 @@ test.describe("Snippets", () => {
   });
 
   test("dock cut removes the current sentence (and undo restores it)", async ({ page }) => {
-    await page.goto("/snippets/new");
+    await page.goto("/app/snippets/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.fill("Alpha. Beta. Gamma.");
@@ -276,7 +276,7 @@ test.describe("Snippets", () => {
   });
 
   test("dock navigation moves the caret (no selection) and extends it (with a selection)", async ({ page }) => {
-    await page.goto("/snippets/new");
+    await page.goto("/app/snippets/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.fill("One. Two. Three."); // sentence starts at 0, 5, 10
@@ -299,7 +299,7 @@ test.describe("Snippets", () => {
   });
 
   test("the Preview tab renders the markdown being edited", async ({ page }) => {
-    await page.goto("/snippets/new");
+    await page.goto("/app/snippets/new");
     await page.getByTestId("snippet-body-input").fill("# Live Heading\n\n**bolded** preview");
 
     await page.getByTestId("format-preview").click();
@@ -316,7 +316,7 @@ test.describe("Snippets", () => {
   });
 
   test("a dock navigation jump scrolls the off-screen caret to ~25% of the viewport", async ({ page }) => {
-    await page.goto("/snippets/new");
+    await page.goto("/app/snippets/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.click(); // engage the dock
@@ -362,7 +362,7 @@ test.describe("Snippets", () => {
       },
     ])) as { id: string }[];
 
-    await page.goto(`/snippets/new?draft=${draft.id}`);
+    await page.goto(`/app/snippets/new?draft=${draft.id}`);
 
     // Cold-compile of /snippets/new + the draft API under full-suite load can
     // exceed the default 5s before the prefill effect resolves. (The textarea
@@ -381,14 +381,14 @@ test.describe("Snippets", () => {
   test("share-target POST replies 303 (POST->GET) so the PWA doesn't crash on launch", async ({ page }) => {
     // The installed-PWA crash was a 307 redirect re-POSTing to a GET-only page.
     // Verify the real server now answers with 303 See Other + a GET destination.
-    const textShare = await page.request.post("/api/share", {
+    const textShare = await page.request.post("/app/api/share", {
       form: { text: "A shared thought to keep." },
       maxRedirects: 0,
     });
     expect(textShare.status()).toBe(303);
     expect(textShare.headers()["location"]).toContain("/snippets/new");
 
-    const emptyShare = await page.request.post("/api/share", {
+    const emptyShare = await page.request.post("/app/api/share", {
       form: {},
       maxRedirects: 0,
     });
@@ -400,17 +400,17 @@ test.describe("Snippets", () => {
       { user_id: uid, title: "Archive me", body_markdown: "body to archive", position: 1 },
     ])) as { id: string }[];
 
-    await page.goto(`/snippets/${snip.id}`);
+    await page.goto(`/app/snippets/${snip.id}`);
     await expect(page.getByTestId("snippet-archive")).toBeVisible({ timeout: 20_000 });
     await page.getByTestId("snippet-archive").click();
-    await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/app$/, { timeout: 20_000 });
 
     // No longer in the active list.
     await expect(page.getByText("Archive me")).toHaveCount(0);
 
     // Present in the Archive tab. Type badges were dropped (type is inferrable):
     // a snippet card surfaces a word-count / listen-time footer instead.
-    await page.goto("/archive");
+    await page.goto("/app/archive");
     const card = page.getByTestId("snippet-card").filter({ hasText: "Archive me" });
     await expect(card).toBeVisible({ timeout: 20_000 }); // first /archive hit cold-compiles
     await expect(card).toContainText("min listen");
@@ -430,7 +430,7 @@ test.describe("Snippets", () => {
       { user_id: uid, title: "Snippet 4th", body_markdown: "b", position: 2, archival_status: "archived", updated_at: "2026-01-01T00:00:00Z" },
     ]);
 
-    await page.goto("/archive");
+    await page.goto("/app/archive");
     const cards = page.locator('[data-testid="item-card"], [data-testid="snippet-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 20_000 });
     await expect(cards).toHaveCount(4);
@@ -456,7 +456,7 @@ test.describe("Snippets", () => {
       },
     ])) as { id: string }[];
 
-    await page.goto("/archive");
+    await page.goto("/app/archive");
     await page
       .getByTestId("snippet-card")
       .filter({ hasText: "Archived readable" })

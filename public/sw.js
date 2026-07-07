@@ -38,17 +38,18 @@ const OFFLINE_CACHE = "reader-offline-v1";
 // All three only reach the network when ONLINE; offline they serve the cached
 // copy instead of failing. Kept separate from OFFLINE_CACHE so an explicit
 // "remove download" never evicts the shell, and vice-versa.
-const SHELL_CACHE = "reader-shell-v1";
+// v2: shell entries are keyed under /app since the basePath move.
+const SHELL_CACHE = "reader-shell-v2";
 
 // A same-origin static asset safe to serve cache-first: Next's content-hashed
 // build output (new content ⇒ new URL, so a stale hit is impossible) plus the
 // installable-PWA chrome (icons, manifest, favicon).
 function isStaticAsset(pathname) {
   return (
-    pathname.startsWith("/_next/static/") ||
-    pathname.startsWith("/icons/") ||
-    pathname === "/manifest.json" ||
-    pathname === "/favicon.ico"
+    pathname.startsWith("/app/_next/static/") ||
+    pathname.startsWith("/app/icons/") ||
+    pathname === "/app/manifest.json" ||
+    pathname === "/app/favicon.ico"
   );
 }
 
@@ -58,9 +59,9 @@ function isStaticAsset(pathname) {
 // (/api/snippets/<id>/…) are the downloaded-data cache's job, not this.
 function isShellData(pathname) {
   return (
-    pathname === "/api/items" ||
-    pathname === "/api/snippets" ||
-    pathname === "/api/profile"
+    pathname === "/app/api/items" ||
+    pathname === "/app/api/snippets" ||
+    pathname === "/app/api/profile"
   );
 }
 
@@ -80,7 +81,7 @@ function networkFirst(req, rootFallback) {
       caches.open(SHELL_CACHE).then((c) =>
         c
           .match(req)
-          .then((hit) => hit || (rootFallback ? c.match("/") : undefined))
+          .then((hit) => hit || (rootFallback ? c.match("/app") : undefined))
           .then((hit) => hit || Response.error()),
       ),
     );
@@ -122,7 +123,9 @@ self.addEventListener("message", (event) => {
 // are NEVER cached — offline, useAlignment's /align poll resolves from this cache
 // instead of the live /clip/markers stream).
 function classifyReaderPath(pathname) {
-  const parts = pathname.split("/").filter(Boolean); // ["api","snippets",id,sub?]
+  // Served under the /app base path — shift it off before matching.
+  const parts = pathname.split("/").filter(Boolean); // ["app","api","snippets",id,sub?]
+  if (parts[0] === "app") parts.shift();
   if (parts[0] !== "api" || parts[1] !== "snippets") return null;
   const id = parts[2];
   if (!id) return null; // the list endpoint
@@ -201,9 +204,9 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: data.body || "",
-      icon: "/icons/icon-192.png",
-      badge: "/icons/icon-192.png",
-      data: { url: data.url || "/shared" },
+      icon: "/app/icons/icon-192.png",
+      badge: "/app/icons/icon-192.png",
+      data: { url: data.url || "/app/shared" },
     })
   );
 });
@@ -212,7 +215,7 @@ self.addEventListener("push", (event) => {
 // or opens a new one.
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const url = (event.notification.data && event.notification.data.url) || "/shared";
+  const url = (event.notification.data && event.notification.data.url) || "/app/shared";
   event.waitUntil(
     self.clients
       .matchAll({ type: "window", includeUncontrolled: true })

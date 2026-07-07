@@ -29,7 +29,7 @@ test.describe("Edge padding / safe-area for interactive controls", () => {
   });
 
   test("the viewport opts into safe-area insets (viewport-fit=cover)", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     const content = await page
       .locator('meta[name="viewport"]')
       .getAttribute("content");
@@ -37,7 +37,7 @@ test.describe("Edge padding / safe-area for interactive controls", () => {
   });
 
   test("the snippet Play button clears the right screen edge", async ({ page, viewport }) => {
-    await page.goto("/snippets");
+    await page.goto("/app/snippets");
     await page.getByTestId("snippet-card-link").first().click();
     await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 30_000 });
 
@@ -50,7 +50,7 @@ test.describe("Edge padding / safe-area for interactive controls", () => {
   });
 
   test("the MiniPlayer play button clears the left screen edge (rounded corner)", async ({ page }) => {
-    await page.goto("/snippets");
+    await page.goto("/app/snippets");
     await page.getByTestId("snippet-card-link").first().click();
     await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 30_000 });
 

@@ -5,7 +5,7 @@ import { test, expect } from "@playwright/test";
 // a valid session, so /login redirects away and / never redirects to /login).
 // We probe /api/items: 401 ⇒ auth is live, 200 ⇒ DISABLE_AUTH is on.
 test.beforeAll(async ({ request }) => {
-  const res = await request.get("/api/items");
+  const res = await request.get("/app/api/items");
   test.skip(
     res.status() === 200,
     "Server is running with DISABLE_AUTH=true; login tests are not applicable",
@@ -14,7 +14,7 @@ test.beforeAll(async ({ request }) => {
 
 test.describe("Login page", () => {
   test("renders the sign-in form with the Google button", async ({ page }) => {
-    await page.goto("/login");
+    await page.goto("/app/login");
 
     await expect(page.getByText("Atrium", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: /A quiet place to read/i })).toBeVisible();
@@ -23,7 +23,7 @@ test.describe("Login page", () => {
   });
 
   test("redirects unauthenticated users from / to /login", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     await page.waitForURL(/\/login/);
     await expect(page).toHaveURL(/\/login/);
   });
