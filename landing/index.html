@@ -63,7 +63,7 @@
   /* hero */
   .hero { text-align: center; padding: 84px 0 72px; }
   .hero img { width: 72px; height: 72px; }
-  .hero .wordmark { font: 600 30px var(--serif); letter-spacing: .01em; margin-top: 14px; }
+  .hero .wordmark { font: 600 28px var(--sans); letter-spacing: .04em; margin-top: 14px; }
   .hero h1 {
     font: 600 clamp(30px, 6vw, 40px)/1.2 var(--serif);
     max-width: 15em; margin: 26px auto 40px;
@@ -71,7 +71,7 @@
   .cta {
     display: inline-block; background: var(--accent); color: var(--paper);
     font: 600 16px var(--sans); text-decoration: none;
-    padding: 14px 28px; border-radius: 10px;
+    padding: 14px 28px; border-radius: 4px;
   }
   .cta:hover { background: #8f4f0a; }
 
@@ -81,11 +81,11 @@
     border-top: 1px solid var(--rule);
   }
   @media (min-width: 620px) { .features { grid-template-columns: 1fr 1fr; } }
-  .features h2 { font: 600 21px var(--serif); margin-bottom: 8px; }
+  .features h2 { font: 600 19px var(--sans); color: var(--accent); margin-bottom: 8px; }
   .features p { color: var(--ink-soft); margin-bottom: 10px; }
-  .features ul { padding-left: 20px; color: var(--ink-soft); }
+  .features ul { padding-left: 20px; color: var(--ink-soft); font: 400 15px/1.6 var(--sans); }
   .features li { margin: 6px 0; }
-  .features li::marker { color: var(--accent); }
+  .features li::marker { color: var(--ink); }
   .features strong { color: var(--ink); font-weight: 600; }
 
   /* showcases */
@@ -99,7 +99,7 @@
   @media (min-width: 720px) { .show.with-demo { grid-template-columns: 1fr auto; } }
   .demo video {
     display: block; width: min(340px, 82vw); height: auto;
-    border: 1px solid var(--rule); border-radius: 22px;
+    border: 1px solid var(--rule); border-radius: 10px;
     background: #141210;
   }
 
@@ -128,8 +128,47 @@
     <img src="/media/atrium-mark.svg" alt="" width="72" height="72">
     <div class="wordmark">Atrium</div>
     <h1>Listen to the things you meant to read.</h1>
-    <a class="cta" href="/app">Continue with Google</a>
+    <a class="cta" href="/app">Try the app</a>
   </header>
+
+  <section class="show with-demo" aria-label="Save text to be listened to">
+    <blockquote>
+      Found a really interesting post or paper but can't be on your screen
+      right now? Paste it in and let Atrium <strong>read it to you</strong> in
+      the background.
+    </blockquote>
+    <div class="demo">
+      <video controls playsinline preload="metadata"
+             poster="/media/patio11-poster.jpg"
+             aria-label="Demo: copying a long article from a social feed, pasting it into Atrium, and listening with each sentence highlighted as it is read"
+             width="786" height="1700">
+        <source src="/media/patio11-demo.mp4" type="video/mp4">
+        <track kind="captions" src="/media/patio11-demo.vtt" srclang="en" label="English" default>
+      </video>
+    </div>
+  </section>
+
+  <section class="show" aria-label="Read and listen together">
+    <blockquote>
+      Eyes slide off the page? <strong>Read and listen at the same time.</strong>
+      The spoken sentence is in focus at all times so your attention has a rail
+      to hold.
+    </blockquote>
+  </section>
+
+  <section class="show" aria-label="Listen offline">
+    <blockquote>
+      Flight, tunnel, dead zone? <strong>Download a passage</strong> to listen
+      offline.
+    </blockquote>
+  </section>
+
+  <section class="show" aria-label="Made to be heard">
+    <p class="braille-line" aria-hidden="true">⠠⠗⠑⠁⠙ ⠃⠽ ⠑⠁⠗⠦ ⠠⠁⠞⠗⠊⠥⠍ ⠊⠎ ⠃⠥⠊⠇⠞ ⠞⠕ ⠺⠕⠗⠅ ⠺⠊⠞⠓ ⠠⠧⠕⠊⠉⠑⠠⠕⠧⠑⠗ ⠁⠝⠙ ⠠⠞⠁⠇⠅⠠⠃⠁⠉⠅⠲ ⠠⠃⠗⠊⠝⠛ ⠽⠕⠥⠗ ⠞⠑⠭⠞ ⠊⠝⠂ ⠏⠗⠑⠎⠎ ⠠⠇⠊⠎⠞⠑⠝⠂ ⠁⠝⠙ ⠉⠕⠝⠞⠗⠕⠇ ⠏⠇⠁⠽⠃⠁⠉⠅ ⠺⠊⠞⠓⠕⠥⠞ ⠑⠧⠑⠗ ⠝⠑⠑⠙⠊⠝⠛ ⠞⠓⠑ ⠎⠉⠗⠑⠑⠝⠲</p>
+    <p class="sr-only">Original text in braille: Read by ear? Atrium is built to
+    work with VoiceOver and TalkBack. Bring your text in, press Listen, and
+    control playback without ever needing the screen.</p>
+  </section>
 
   <section class="features" aria-label="What Atrium does">
     <div>
@@ -177,56 +216,9 @@
     </div>
   </section>
 
-  <section class="show with-demo" aria-label="Save text to be listened to">
-    <blockquote>
-      Found a really interesting post or paper but can't be on your screen
-      right now? <strong>Paste it in</strong> and let Atrium read it to you in
-      the background.
-    </blockquote>
-    <div class="demo">
-      <video controls playsinline preload="metadata"
-             poster="/media/patio11-poster.jpg"
-             aria-label="Demo: copying a long article from a social feed, pasting it into Atrium, and listening with each sentence highlighted as it is read"
-             width="786" height="1700">
-        <source src="/media/patio11-demo.mp4" type="video/mp4">
-        <track kind="captions" src="/media/patio11-demo.vtt" srclang="en" label="English" default>
-      </video>
-    </div>
-  </section>
-
-  <section class="show" aria-label="Read and listen together">
-    <blockquote>
-      Eyes slide off the page? <strong>Read and listen at the same time.</strong>
-      The spoken sentence is in focus at all times so your attention has a rail
-      to hold.
-    </blockquote>
-  </section>
-
-  <section class="show" aria-label="Listen on the go">
-    <blockquote>
-      Commute, dishes, a walk around the block. The day is full of time your
-      eyes are busy but your ears are free. <strong>Lock the screen and keep
-      listening.</strong>
-    </blockquote>
-  </section>
-
-  <section class="show" aria-label="Listen offline">
-    <blockquote>
-      Flight, tunnel, dead zone? <strong>Download a passage</strong> to listen
-      offline.
-    </blockquote>
-  </section>
-
-  <section class="show" aria-label="Made to be heard">
-    <p class="braille-line" aria-hidden="true">⠠⠗⠑⠁⠙ ⠃⠽ ⠑⠁⠗⠦ ⠠⠁⠞⠗⠊⠥⠍ ⠊⠎ ⠃⠥⠊⠇⠞ ⠞⠕ ⠺⠕⠗⠅ ⠺⠊⠞⠓ ⠠⠧⠕⠊⠉⠑⠠⠕⠧⠑⠗ ⠁⠝⠙ ⠠⠞⠁⠇⠅⠠⠃⠁⠉⠅⠲ ⠠⠃⠗⠊⠝⠛ ⠽⠕⠥⠗ ⠞⠑⠭⠞ ⠊⠝⠂ ⠏⠗⠑⠎⠎ ⠠⠇⠊⠎⠞⠑⠝⠂ ⠁⠝⠙ ⠉⠕⠝⠞⠗⠕⠇ ⠏⠇⠁⠽⠃⠁⠉⠅ ⠺⠊⠞⠓⠕⠥⠞ ⠑⠧⠑⠗ ⠝⠑⠑⠙⠊⠝⠛ ⠞⠓⠑ ⠎⠉⠗⠑⠑⠝⠲</p>
-    <p class="sr-only">Original text in braille: Read by ear? Atrium is built to
-    work with VoiceOver and TalkBack. Bring your text in, press Listen, and
-    control playback without ever needing the screen.</p>
-  </section>
-
   <section class="close" aria-label="Get started">
     <p>Something to read to you.</p>
-    <a class="cta" href="/app">Continue with Google</a>
+    <a class="cta" href="/app">Try the app</a>
   </section>
 </main>
 
