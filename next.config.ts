@@ -40,9 +40,15 @@ const BASE_PATH = "/app";
 // local dev / CI have no landing to proxy to, so the apex rewrite is disabled
 // there (hermetic — nothing local ever requests "/"). Override with
 // LANDING_ORIGIN ("" disables anywhere).
+// NB: the TEAM-SCOPED project URL, NOT atrium-landing.vercel.app — bare
+// <project>.vercel.app subdomains are global and that one is squatted by an
+// unrelated third-party site (which the apex briefly proxied on launch day).
+// Only ever point this at a URL we own.
 const LANDING_ORIGIN =
   process.env.LANDING_ORIGIN ??
-  (process.env.VERCEL ? "https://atrium-landing.vercel.app" : "");
+  (process.env.VERCEL
+    ? "https://atrium-landing-willianscfa-3853s-projects.vercel.app"
+    : "");
 
 const nextConfig: NextConfig = {
   basePath: BASE_PATH,
