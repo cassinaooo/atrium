@@ -151,6 +151,8 @@ The mock pages the demo records against live at
   native `history.pushState`, `MediaMetadata` artwork, `metadata.manifest`,
   or anything inside `public/sw.js` — all routed through `withBase()` /
   spelled out. It DOES prefix `next/link`, router pushes, and built assets.
-- Auth.js needed `basePath: "/app/api/auth"` in `auth.config.ts` and
-  origin-absolute `pages.error: "/app/login"`.
+- Auth.js `basePath` STAYS `/api/auth`: **Next strips its basePath from the
+  URL before route handlers run**, so Auth.js sees `/api/auth/*` at runtime —
+  setting `/app/api/auth` 400s every auth endpoint (launch-day sign-in
+  outage, hotfix PR #184). `pages.error` is browser-facing → `/app/login`.
 - The SW shell cache bumped to `reader-shell-v2` (old caches keyed `/`).
