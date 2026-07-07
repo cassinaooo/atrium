@@ -65,9 +65,8 @@ Prepare passages for reading, without changing the text.
 
 ### Anywhere, handsfree
 
-Atrium works around your lifestyle. Whether you're at your desktop, running an
-errand with headphones or getting on a plane, atriumreader.com works out of the
-box.
+Whether you're at your desktop, running an errand with headphones or getting on
+a plane, Atrium works around your lifestyle.
 
 - Plays in the background and with screen locked on all platforms
 - Install it on Android, iOS or just access it from a browser. Your collection

@@ -1337,3 +1337,49 @@ html.is-offline .reader-overlay .masthead {
     animation: none !important;
   }
 }
+
+/* --- desktop (owner ruling, PR #185): the phone column opens up ------------ */
+/* 1200px so the Fold 6 (884 portrait / 1104 landscape CSS px — the primary
+   device) NEVER trips these rules; phones/tablets keep the 520px column. */
+@media (min-width: 1200px) {
+  /* Masthead spans the full viewport: title hard left, avatar hard right
+     (its own 20px inset is the only gap). Applies to every .screen surface —
+     tabs, detail routes, and the reader overlay. */
+  .screen {
+    max-width: none;
+  }
+  /* Main content — card list, passage text, editors — at 80vw, centered. */
+  .content {
+    width: 80vw;
+    margin-inline: auto;
+  }
+  /* Bottom drawer: the bar's background + top border run edge-to-edge, but
+     the icon cluster keeps its exact phone placement (520px, centered). */
+  .tabbar {
+    max-width: none;
+    padding-inline: max(8px, calc((100vw - 520px) / 2));
+  }
+  /* Docked player at 70vw. */
+  .mini {
+    max-width: 70vw;
+  }
+}
+
+/* Desktop affordance: every clickable shows the hand cursor. Gated on a real
+   pointing device so touch layouts are untouched. */
+@media (hover: hover) and (pointer: fine) {
+  a,
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  label,
+  summary,
+  input[type="range"],
+  [data-sentence] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
+}

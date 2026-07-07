@@ -62,11 +62,11 @@
 
   /* hero */
   .hero { text-align: center; padding: 84px 0 72px; }
-  .hero img { width: 72px; height: 72px; }
-  .hero .wordmark { font: 600 28px var(--sans); letter-spacing: .04em; margin-top: 14px; }
+  .hero img { width: 88px; height: 88px; }
+  .hero .wordmark { font: 600 32px var(--sans); letter-spacing: .04em; margin-top: 14px; }
   .hero h1 {
-    font: 600 clamp(30px, 6vw, 40px)/1.2 var(--serif);
-    max-width: 15em; margin: 26px auto 40px;
+    font: 600 clamp(24px, 4.5vw, 32px)/1.25 var(--serif);
+    max-width: 17em; margin: 24px auto 38px;
   }
   .cta {
     display: inline-block; background: var(--accent); color: var(--paper);
@@ -82,23 +82,24 @@
   }
   @media (min-width: 620px) { .features { grid-template-columns: 1fr 1fr; } }
   .features h2 { font: 600 19px var(--sans); color: var(--accent); margin-bottom: 8px; }
-  .features p { color: var(--ink-soft); margin-bottom: 10px; }
-  .features ul { padding-left: 20px; color: var(--ink-soft); font: 400 15px/1.6 var(--sans); }
+  .features p { color: var(--ink-soft); margin-bottom: 10px; font: 400 15px/1.6 var(--sans); }
+  .features ul { padding-left: 20px; color: var(--ink-soft); font: 400 16px/1.65 var(--serif); }
   .features li { margin: 6px 0; }
-  .features li::marker { color: var(--ink); }
+  .features li::marker { color: var(--accent); }
   .features strong { color: var(--ink); font-weight: 600; }
 
   /* showcases */
   .show { border-top: 1px solid var(--rule); padding: 64px 0; }
   .show blockquote {
-    font: italic 400 clamp(21px, 4vw, 26px)/1.45 var(--serif);
-    max-width: 21em;
+    font: italic 400 clamp(18px, 3vw, 22px)/1.5 var(--serif);
+    max-width: 24em;
   }
   .show blockquote strong { font-style: normal; color: var(--accent); font-weight: 600; }
   .show.with-demo { display: grid; gap: 40px; align-items: center; }
   @media (min-width: 720px) { .show.with-demo { grid-template-columns: 1fr auto; } }
   .demo video {
     display: block; width: min(340px, 82vw); height: auto;
+    margin-inline: auto;
     border: 1px solid var(--rule); border-radius: 10px;
     background: #141210;
   }
@@ -204,9 +205,8 @@
     </div>
     <div>
       <h2>Anywhere, handsfree</h2>
-      <p>Atrium works around your lifestyle. Whether you're at your desktop,
-      running an errand with headphones or getting on a plane,
-      atriumreader.com works out of the box.</p>
+      <p>Whether you're at your desktop, running an errand with headphones or
+      getting on a plane, Atrium works around your lifestyle.</p>
       <ul>
         <li>Plays in the background and with screen locked on all platforms</li>
         <li>Install it on Android, iOS or just access it from a browser. Your collection will be waiting for you</li>

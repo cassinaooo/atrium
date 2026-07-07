@@ -40,7 +40,13 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
-      use: { ...devices["Desktop Chrome"] },
+      // Desktop Chrome device, but at the app's PRIMARY form factor (Galaxy
+      // Z Fold 6 unfolded portrait, 884×1104 CSS px — see AGENTS.md). The
+      // device default (1280×720) crosses the ≥1200px desktop-layout media
+      // query added in PR #185, which would render every spec (and every
+      // screenshot baseline) in the desktop layout instead of the phone
+      // column the suite was written against.
+      use: { ...devices["Desktop Chrome"], viewport: { width: 884, height: 1104 } },
     },
   ],
   // Start the app automatically when BASE_URL is not set (local dev).
