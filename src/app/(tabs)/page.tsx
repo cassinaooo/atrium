@@ -4,7 +4,7 @@ import { SnippetsProvider } from "@/context/SnippetsContext";
 import AddItemBar from "@/components/AddItemBar";
 import CollectionList from "@/components/CollectionList";
 import BootPrompts from "@/components/BootPrompts";
-import { Pencil } from "@/components/atrium-icons";
+import { Plus } from "@/components/atrium-icons";
 
 // The merged "Collection" home — links (Articles) and snippets (Passages) in ONE
 // list. The shell (masthead, bottom nav, auth guard) comes from `(tabs)/layout`;
@@ -18,8 +18,8 @@ export default function Home() {
         <AddItemBar />
         <CollectionList />
 
-        <Link href="/snippets/new" aria-label="Write a passage" className="fab" data-testid="new-snippet-fab">
-          <Pencil />
+        <Link href="/snippets/new" aria-label="New passage" className="fab" data-testid="new-snippet-fab">
+          <Plus />
         </Link>
 
         {/* Boot-time prompts (install + notification explainer), sequenced so at
