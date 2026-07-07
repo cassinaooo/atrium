@@ -109,7 +109,7 @@ The mock pages the demo records against live at
 2. Trigger the landing's first production deploy: push any change under
    `landing/` to main (or redeploy from the Vercel dashboard).
 3. Verify, in order:
-   - `https://atrium-landing.vercel.app/` serves the landing directly.
+   - `https://atrium-landing-willianscfa-3853s-projects.vercel.app/` serves the landing directly (the TEAM-SCOPED URL — bare `atrium-landing.vercel.app` is a squatted third-party site; never target it).
    - `https://atriumreader.com/` serves the landing (rewrite) when logged out.
    - `https://atriumreader.com/` redirects to `/app` with a session cookie.
    - `https://atriumreader.com/app` is the app; sign-in round-trips (the
