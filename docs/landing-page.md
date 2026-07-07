@@ -19,7 +19,7 @@
 
 > ## Listen to the things you meant to read.
 
-**Continue with Google**
+**Try the app**
 
 _Layout: centered wordmark + mark, tagline in Source Serif 4, one button, nothing
 else. Warm paper, graphite ink, one bronze accent — the same surface as the app.
@@ -28,6 +28,10 @@ No supporting line._
 ---
 
 ## 2 · What it does
+
+> **Page order note (owner, 2026-07-07):** on the BUILT page the demo showcases
+> (§3) render FIRST, this features block second. Titles/bullets in sans; titles
+> bronze. Kept in doc order here for readability.
 
 _Layout: four short blocks under the hero. Sans headings, tight bullets._
 
@@ -61,9 +65,8 @@ Prepare passages for reading, without changing the text.
 
 ### Anywhere, handsfree
 
-Atrium works around your lifestyle. Whether you're at your desktop, running an
-errand with headphones or getting on a plane, atriumreader.com works out of the
-box.
+Whether you're at your desktop, running an errand with headphones or getting on
+a plane, Atrium works around your lifestyle.
 
 - Plays in the background and with screen locked on all platforms
 - Install it on Android, iOS or just access it from a browser. Your collection
@@ -87,7 +90,7 @@ first. We polish the **first** demo (patio11) before building the others._
 **Left — pain prompt**
 
 > Found a really interesting post or paper but can't be on your screen right now?
-> Paste it in and let Atrium read it to you in the background.
+> Paste it in and let Atrium *read it to you* in the background.
 
 **Right — demo (storyboard placeholder)** 🎬 _(this is the one we polish first)_
 
@@ -122,21 +125,6 @@ first. We polish the **first** demo (patio11) before building the others._
 > a punchline and let the delivery visibly perform it while the captions track.
 > Note: delivery control is not a user-facing app feature yet, so the demo
 > showcases the voice quality without a copy claim — see PR note._
-
----
-
-### 3.3 · Reading time, in the cracks of the day
-
-**Left — pain prompt**
-
-> Commute, dishes, a walk around the block. The day is full of time your eyes are
-> busy but your ears are free. Lock the screen and keep listening.
-
-**Right — demo (storyboard placeholder)** 🎬
-
-> _Phone locks; the lock screen shows Atrium's now-playing with the passage title
-> and transport controls; user taps play/pause and skip from the lock screen; audio
-> continues seamlessly across paragraphs._
 
 ---
 
@@ -195,7 +183,7 @@ _Layout: a final quiet band. Wordmark, one line, one button._
 
 > ### Something to read to you.
 
-**Continue with Google**
+**Try the app**
 
 ---
 

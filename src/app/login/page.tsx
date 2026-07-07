@@ -22,12 +22,10 @@ export default async function LoginPage({
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/app/atrium-mark.svg" alt="" width={52} height={52} style={{ marginBottom: 10 }} />
         <div className="wordmark" style={{ fontSize: 22, letterSpacing: "0.06em" }}>Atrium</div>
-        <h1 className="landing-tag" style={{ textAlign: "center" }}>
-          A quiet place to read — and be read to.
+        {/* The landing page's tagline, verbatim — one voice at both doors. */}
+        <h1 className="landing-tag" style={{ textAlign: "center", fontSize: 24, marginBottom: 28 }}>
+          Listen to the things you meant to read.
         </h1>
-        <p style={{ color: "var(--muted)", fontSize: 15, marginBottom: 28, maxWidth: 320 }}>
-          Save what you mean to read. Then let it be read aloud.
-        </p>
         {errorMessage && (
           <p
             role="alert"

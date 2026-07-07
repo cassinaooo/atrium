@@ -51,8 +51,8 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-/* flat paper — no background gradient (the only fade in the app is the top bar's
-   opacity gradient below the masthead). */
+/* flat paper — no background gradients anywhere (the below-masthead fade was
+   removed by owner request: it read as a top-left shadow). */
 ::selection {
   background: var(--lamp);
 }
@@ -135,9 +135,9 @@ select:focus-visible,
   position: relative;
 }
 /* One top-bar treatment for EVERY screen (tabs AND detail back-nav): a fully
-   opaque bar (header text centred on solid paper) with the opacity gradient
-   living just BELOW the bar — no divider. Hugs the top (safe-area), kept tight
-   so collapsing browser chrome doesn't bloat it. */
+   opaque bar (header text centred on solid paper), hard edge — no divider, no
+   fade. Hugs the top (safe-area), kept tight so collapsing browser chrome
+   doesn't bloat it. */
 /* Offline banner: an in-flow sticky strip at the top of the document. Because it
    takes real space it pushes the page (incl. the sticky masthead) down rather than
    covering it; while scrolling it stays pinned and the masthead sticks just below
@@ -187,16 +187,6 @@ html.is-offline .masthead {
   padding: 11px 20px;
   padding-top: calc(11px + env(safe-area-inset-top));
   background: var(--paper);
-}
-.masthead::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  top: 100%;
-  height: 9px;
-  background: linear-gradient(var(--paper), rgba(253, 250, 247, 0));
-  pointer-events: none;
 }
 /* The page title is merged INTO the masthead: "Atrium · {Section}". */
 .masthead-left {
@@ -1345,5 +1335,51 @@ html.is-offline .reader-overlay .masthead {
   .skeleton,
   .shimmer {
     animation: none !important;
+  }
+}
+
+/* --- desktop (owner ruling, PR #185): the phone column opens up ------------ */
+/* 1200px so the Fold 6 (884 portrait / 1104 landscape CSS px — the primary
+   device) NEVER trips these rules; phones/tablets keep the 520px column. */
+@media (min-width: 1200px) {
+  /* Masthead spans the full viewport: title hard left, avatar hard right
+     (its own 20px inset is the only gap). Applies to every .screen surface —
+     tabs, detail routes, and the reader overlay. */
+  .screen {
+    max-width: none;
+  }
+  /* Main content — card list, passage text, editors — at 80vw, centered. */
+  .content {
+    width: 80vw;
+    margin-inline: auto;
+  }
+  /* Bottom drawer: the bar's background + top border run edge-to-edge, but
+     the icon cluster keeps its exact phone placement (520px, centered). */
+  .tabbar {
+    max-width: none;
+    padding-inline: max(8px, calc((100vw - 520px) / 2));
+  }
+  /* Docked player at 70vw. */
+  .mini {
+    max-width: 70vw;
+  }
+}
+
+/* Desktop affordance: every clickable shows the hand cursor. Gated on a real
+   pointing device so touch layouts are untouched. */
+@media (hover: hover) and (pointer: fine) {
+  a,
+  button,
+  [role="button"],
+  [role="tab"],
+  [role="menuitem"],
+  label,
+  summary,
+  input[type="range"],
+  [data-sentence] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
   }
 }
