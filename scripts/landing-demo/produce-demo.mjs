@@ -1,0 +1,117 @@
+// Produces a SHORT feature demo (focus / offline / …) from its raw take +
+// marks: red-flash time calibration, the passage's real TTS placed at the
+// recorded audio-start (offset-trimmed), the sampled tap at every tap, h264
+// mp4. Unlike produce-patio11.mjs there is no 2× pre-app cut and no music bed
+// — these rows are product close-ups, the hero demo carries the score.
+//
+// Run: node scripts/landing-demo/produce-demo.mjs <name>   (e.g. focus)
+
+import { execFileSync, execSync } from "node:child_process";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+
+const NAME = process.argv[2];
+if (!NAME) throw new Error("usage: produce-demo.mjs <name>");
+const OUT_DIR = process.env.OUT_DIR ?? "/tmp/landing-demo";
+const BASE_URL = process.env.BASE_URL ?? "http://localhost:3000";
+const FFMPEG =
+  process.env.FFMPEG ??
+  execSync("ls -d ~/tools/ffmpeg-*-static/ffmpeg", { shell: "/bin/bash" }).toString().trim();
+const FFPROBE = FFMPEG.replace(/ffmpeg$/, "ffprobe");
+
+const marks = JSON.parse(readFileSync(`${OUT_DIR}/marks-${NAME}.json`, "utf8"));
+const RAW = marks.videoPath;
+
+/* ---------------- calibrate marks against the video (red flash) ----------- */
+const probe = execFileSync(FFPROBE, [
+  "-f", "lavfi", "-i", `movie=${RAW},signalstats`,
+  "-show_entries", "frame=pts_time:frame_tags=lavfi.signalstats.UAVG,lavfi.signalstats.VAVG",
+  "-of", "csv=p=0", "-read_intervals", "%+8",
+]).toString();
+let flashSeen = false;
+let contentStartV = null;
+for (const line of probe.trim().split("\n")) {
+  const [pts, uavg, vavg] = line.split(",").map(Number);
+  const red = vavg > 180 && uavg < 110;
+  if (red) flashSeen = true;
+  else if (flashSeen) { contentStartV = pts; break; }
+}
+if (contentStartV == null) throw new Error("calibration flash not found");
+const v = (ms) => contentStartV + (ms - marks.flashEnd) / 1000;
+const fin = (raw) => raw - contentStartV; // no speed remap on the short demos
+
+const durRaw = Number(
+  execFileSync(FFPROBE, ["-v", "quiet", "-show_entries", "format=duration", "-of", "csv=p=0", RAW]).toString(),
+);
+const durFinal = fin(durRaw);
+const ttsAt = fin(v(marks.audioStart));
+const tapsAt = marks.taps.map((ms) => fin(v(ms))).filter((t) => t > 0);
+console.log(`calibrated: final=${durFinal.toFixed(1)}s tts@${ttsAt.toFixed(2)}s taps=${tapsAt.length}`);
+
+/* --------------------- fetch the passage's real TTS ----------------------- */
+const snippetId = marks.snippetUrl ?? null;
+// The short demos play the FIRST seeded passage; its id is in marks if the
+// recorder stored one, else resolve the newest passage for the test user.
+let sid = typeof snippetId === "string" && /snippets\//.test(snippetId)
+  ? snippetId.match(/snippets\/([^/?]+)/)[1]
+  : null;
+if (!sid) {
+  const res = await fetch(`${BASE_URL}/app/api/snippets`);
+  const list = (await res.json()).snippets;
+  sid = list[0].id;
+}
+const ttsWav = `${OUT_DIR}/tts-${NAME}.wav`;
+{
+  const segs = [];
+  const seg0 = marks.startSeg ?? 0;
+  for (let seg = seg0; seg <= seg0 + 3; seg++) {
+    const r = await fetch(`${BASE_URL}/app/api/snippets/${sid}/tts?seg=${seg}&buffered=1`);
+    if (!r.ok) break;
+    const f = `${OUT_DIR}/tts-${NAME}-seg${seg}.m4a`;
+    writeFileSync(f, Buffer.from(await r.arrayBuffer()));
+    segs.push(f);
+  }
+  if (!segs.length) throw new Error("no TTS segments fetched");
+  const inputs = segs.flatMap((f) => ["-i", f]);
+  const offset = marks.audioOffset > 0.05 ? `,atrim=start=${marks.audioOffset.toFixed(3)},asetpts=PTS-STARTPTS` : "";
+  const graph = segs.map((_, i) => `[${i}:a]`).join("") + `concat=n=${segs.length}:v=0:a=1${offset}[a]`;
+  execFileSync(FFMPEG, ["-y", ...inputs, "-filter_complex", graph, "-map", "[a]", ttsWav], { stdio: "ignore" });
+}
+
+/* ------------------------------- the tap ---------------------------------- */
+const sampledTap = new URL("./assets/tap.wav", import.meta.url).pathname;
+if (!existsSync(sampledTap)) throw new Error("assets/tap.wav missing");
+
+/* ------------------------------ filtergraph -------------------------------- */
+const inputs = ["-i", RAW, "-i", ttsWav];
+for (let i = 0; i < tapsAt.length; i++) inputs.push("-i", sampledTap);
+
+const F = [];
+F.push(`[0:v]trim=start=${contentStartV},setpts=PTS-STARTPTS,fps=${marks.fps ?? 30},format=yuv420p[v]`);
+const ttsFadeOut = Math.max(0, durFinal - ttsAt - 2.0);
+F.push(
+  `[1:a]afade=t=in:d=0.3,afade=t=out:st=${ttsFadeOut.toFixed(2)}:d=1.8,` +
+  `adelay=${Math.round(ttsAt * 1000)}|${Math.round(ttsAt * 1000)},apad[tts]`,
+);
+const tapPads = tapsAt.map((t, i) => {
+  const d = Math.round(t * 1000);
+  F.push(`[${2 + i}:a]adelay=${d}|${d},apad[tp${i}]`);
+  return `[tp${i}]`;
+});
+F.push(`[tts]${tapPads.join("")}amix=inputs=${1 + tapPads.length}:normalize=0,atrim=end=${durFinal.toFixed(2)}[a]`);
+
+const OUT = `${OUT_DIR}/${NAME}-demo.mp4`;
+execFileSync(
+  FFMPEG,
+  [
+    "-y", ...inputs,
+    "-filter_complex", F.join(";"),
+    "-map", "[v]", "-map", "[a]",
+    "-c:v", "libx264",
+    ...(marks.final ? ["-crf", "18", "-preset", "veryfast"] : ["-crf", "23", "-preset", "ultrafast"]),
+    "-c:a", "aac", "-b:a", "192k",
+    "-movflags", "+faststart",
+    OUT,
+  ],
+  { stdio: ["ignore", "ignore", "inherit"] },
+);
+console.log(`\nFinal: ${OUT} (${durFinal.toFixed(1)}s)`);
