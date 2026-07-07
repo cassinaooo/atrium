@@ -1,5 +1,6 @@
 "use client";
 
+import { withBase } from "@/lib/base-path";
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import ReaderOverlay from "@/components/ReaderOverlay";
@@ -31,8 +32,16 @@ interface ReaderContextValue {
 
 const ReaderContext = createContext<ReaderContextValue | null>(null);
 
+// TWO path spellings, one id: the HISTORY URL must carry the /app base path
+// (native pushState is not basePath-aware, unlike router.push), while
+// usePathname() returns the base-path-STRIPPED pathname — so comparisons
+// against `pathname` must use the bare spelling or the effect below closes
+// the overlay the moment it opens.
 function readerPath(id: string): string {
   return `/snippets/${id}`;
+}
+function readerUrl(id: string): string {
+  return withBase(readerPath(id));
 }
 
 interface ActiveReader {
@@ -60,7 +69,7 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
 
   const openReader = useCallback(
     (snippet: ReaderSnippet) => {
-      const url = readerPath(snippet.id);
+      const url = readerUrl(snippet.id);
       if (activeRef.current) {
         // Swap passages without stacking history (reader→reader stays one entry).
         window.history.replaceState({ reader: snippet.id }, "", url);

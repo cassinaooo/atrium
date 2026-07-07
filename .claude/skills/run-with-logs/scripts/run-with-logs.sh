@@ -43,13 +43,13 @@ echo "$PID" > "$PID_FILE"
 
 # Wait for HTTP readiness (max ~20s).
 for i in $(seq 1 40); do
-  CODE=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:$PORT" 2>/dev/null || echo 0)
+  CODE=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:$PORT/app" 2>/dev/null || echo 0)
   [[ "$CODE" =~ ^(200|307|308)$ ]] && break
   sleep 0.5
 done
 
-if ! curl -sf -o /dev/null "http://localhost:$PORT" 2>/dev/null; then
-  CODE=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:$PORT" 2>/dev/null || echo 0)
+if ! curl -sf -o /dev/null "http://localhost:$PORT/app" 2>/dev/null; then
+  CODE=$(curl -s -o /dev/null -w "%{http_code}" "http://localhost:$PORT/app" 2>/dev/null || echo 0)
   if ! [[ "$CODE" =~ ^(200|307|308)$ ]]; then
     echo "Server did not become ready on port $PORT. Last lines of $LOG:" >&2
     tail -20 "$LOG" >&2

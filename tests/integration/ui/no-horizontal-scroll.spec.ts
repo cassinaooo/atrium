@@ -9,7 +9,7 @@ test.use({ viewport: { width: 884, height: 1104 }, isMobile: true, hasTouch: tru
 
 test.describe("No horizontal scroll on home screen", () => {
   test("body and main container have no horizontal overflow", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
 
     // Wait for the page to be interactive (nav renders)
     await expect(page.getByTestId("tab-active")).toBeVisible({ timeout: 20_000 });
@@ -39,7 +39,7 @@ test.describe("No horizontal scroll on home screen", () => {
   });
 
   test("no element causes horizontal overflow", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     await expect(page.getByTestId("tab-active")).toBeVisible({ timeout: 20_000 });
 
     // Find any element that overflows the viewport width

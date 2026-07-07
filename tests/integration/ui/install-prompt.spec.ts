@@ -85,7 +85,7 @@ const notifExplainer = (page: import("@playwright/test").Page) => page.getByTest
 test.describe("Install prompt — Home / boot", () => {
   test("shows when installable, with Install + Not now", async ({ page, context }) => {
     await context.addInitScript(stubBeforeInstallPrompt());
-    await page.goto("/");
+    await page.goto("/app");
 
     await expect(installPrompt(page)).toBeVisible();
     await expect(installPrompt(page)).toHaveAttribute("data-method", "native");
@@ -98,7 +98,7 @@ test.describe("Install prompt — Home / boot", () => {
   test("does NOT show when already running standalone (installed)", async ({ page, context }) => {
     await context.addInitScript(STUB_STANDALONE);
     await context.addInitScript(stubBeforeInstallPrompt());
-    await page.goto("/");
+    await page.goto("/app");
 
     await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
     await expect(installPrompt(page)).toBeHidden();
@@ -106,7 +106,7 @@ test.describe("Install prompt — Home / boot", () => {
 
   test("Install accepted → records installed, never auto-prompts again", async ({ page, context }) => {
     await context.addInitScript(stubBeforeInstallPrompt("accepted"));
-    await page.goto("/");
+    await page.goto("/app");
 
     await page.getByTestId("install-accept").click();
     // Our button replayed the captured event → exactly one native prompt.
@@ -121,7 +121,7 @@ test.describe("Install prompt — Home / boot", () => {
 
   test("cancelling the native chooser is a permanent deny", async ({ page, context }) => {
     await context.addInitScript(stubBeforeInstallPrompt("dismissed"));
-    await page.goto("/");
+    await page.goto("/app");
 
     await page.getByTestId("install-accept").click();
     await expect(installPrompt(page)).toBeHidden();
@@ -134,7 +134,7 @@ test.describe("Install prompt — Home / boot", () => {
 
   test("'Not now' dismiss re-shows only after the 48h cooldown", async ({ page, context }) => {
     await context.addInitScript(stubBeforeInstallPrompt());
-    await page.goto("/");
+    await page.goto("/app");
 
     await page.getByTestId("install-dismiss").click();
     await expect(installPrompt(page)).toBeHidden();
@@ -154,7 +154,7 @@ test.describe("Install prompt — Home / boot", () => {
   test("a prior explicit denial is never re-prompted", async ({ page, context }) => {
     await context.addInitScript(seedInstallState({ outcome: "denied", dismissedAt: null }));
     await context.addInitScript(stubBeforeInstallPrompt());
-    await page.goto("/");
+    await page.goto("/app");
 
     await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
     await expect(installPrompt(page)).toBeHidden();
@@ -164,7 +164,7 @@ test.describe("Install prompt — Home / boot", () => {
     // BOTH eligible: notification permission "default" + an installable client.
     await context.addInitScript(STUB_NOTIF_DEFAULT);
     await context.addInitScript(stubBeforeInstallPrompt());
-    await page.goto("/");
+    await page.goto("/app");
 
     // Exactly one prompt: install. The notification explainer must NOT be stacked.
     await expect(installPrompt(page)).toBeVisible();
@@ -183,7 +183,7 @@ test.describe("Install prompt — iOS Safari guide", () => {
 
   test("shows the Add-to-Home-Screen steps; 'Don't show again' is a permanent deny", async ({ page, context }) => {
     // No beforeinstallprompt on iOS — the guide is the method.
-    await page.goto("/");
+    await page.goto("/app");
 
     await expect(installPrompt(page)).toBeVisible();
     await expect(installPrompt(page)).toHaveAttribute("data-method", "ios-guide");
@@ -203,7 +203,7 @@ test.describe("Install prompt — iOS Safari guide", () => {
 test.describe("Install prompt — Settings entry", () => {
   test("App section re-triggers the install flow on demand", async ({ page, context }) => {
     await context.addInitScript(stubBeforeInstallPrompt());
-    await page.goto("/settings");
+    await page.goto("/app/settings");
 
     const section = page.getByTestId("settings-section-install");
     await expect(section).toBeVisible();
@@ -217,7 +217,7 @@ test.describe("Install prompt — Settings entry", () => {
   test("works even after a permanent denial (bypasses the gate)", async ({ page, context }) => {
     await context.addInitScript(seedInstallState({ outcome: "denied", dismissedAt: null }));
     await context.addInitScript(stubBeforeInstallPrompt());
-    await page.goto("/settings");
+    await page.goto("/app/settings");
 
     // Denied suppresses the AUTO prompt, but the manual Settings button still works.
     await expect(page.getByTestId("install-open")).toBeVisible();
@@ -227,7 +227,7 @@ test.describe("Install prompt — Settings entry", () => {
 
   test("shows an 'Installed' status when running standalone", async ({ page, context }) => {
     await context.addInitScript(STUB_STANDALONE);
-    await page.goto("/settings");
+    await page.goto("/app/settings");
 
     await expect(page.getByTestId("settings-section-install")).toBeVisible();
     await expect(page.getByTestId("install-status")).toContainText("Installed");

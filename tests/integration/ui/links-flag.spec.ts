@@ -18,7 +18,7 @@ test.describe("Settings — FEATURES section", () => {
   test("renders a FEATURES section with a Links toggle mirroring the Notifications pattern", async ({
     page,
   }) => {
-    await page.goto("/settings");
+    await page.goto("/app/settings");
 
     const section = page.getByTestId("settings-section-features");
     await expect(section).toBeVisible();
@@ -36,7 +36,7 @@ test.describe("Settings — FEATURES section", () => {
   });
 
   test("toggling persists on-device across a reload", async ({ page }) => {
-    await page.goto("/settings");
+    await page.goto("/app/settings");
     const toggle = page.getByTestId("feature-toggle-links");
 
     await expect(toggle).toHaveAttribute("aria-checked", "false");
@@ -58,7 +58,7 @@ test.describe("Home — link box gated by the flag", () => {
     context,
   }) => {
     await context.addInitScript(HIDE_EXPLAINER);
-    await page.goto("/");
+    await page.goto("/app");
 
     // Prove the home screen actually rendered before asserting the box's absence.
     await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
@@ -69,14 +69,14 @@ test.describe("Home — link box gated by the flag", () => {
     await context.addInitScript(HIDE_EXPLAINER);
 
     // Enable via the real Settings toggle, then go home.
-    await page.goto("/settings");
+    await page.goto("/app/settings");
     await page.getByTestId("feature-toggle-links").click();
     await expect(page.getByTestId("feature-toggle-links")).toHaveAttribute(
       "aria-checked",
       "true"
     );
 
-    await page.goto("/");
+    await page.goto("/app");
     await expect(homeBox(page)).toBeVisible();
     // Rest of home still there.
     await expect(page.getByTestId("new-snippet-fab")).toBeVisible();

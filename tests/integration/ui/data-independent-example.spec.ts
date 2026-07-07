@@ -19,7 +19,7 @@ test.describe("per-worker isolation (example + self-test)", () => {
     const mine = await supaGet("items", `user_id=eq.${uid}&select=id`);
     expect(mine).toHaveLength(1);
 
-    await page.goto("/");
+    await page.goto("/app");
     await expect(page.getByText(title)).toBeVisible({ timeout: 20_000 });
   });
 });

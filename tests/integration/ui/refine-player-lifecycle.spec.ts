@@ -31,13 +31,13 @@ test("leaving the passage hard-stops its audio (no orphaned playback)", async ({
     await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
   });
 
-  await page.goto(`/snippets/${id}`);
+  await page.goto(`/app/snippets/${id}`);
   await page.getByTestId("snippet-play").click();
   await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
   await expect.poll(() => audioPaused(page)).toBe(false); // actually playing
 
   // Go back to home — the passage unmounts.
-  await page.goto("/");
+  await page.goto("/app");
   await expect(page.getByTestId("mini-player")).toHaveCount(0);
   // The global <audio> is paused + cleared (engine stopped), not left playing.
   await expect.poll(() => audioPaused(page)).toBe(true);
@@ -54,7 +54,7 @@ test("starting a refine resets the player (stale content stops playing)", async 
     await route.fulfill({ status: 200, contentType: "application/octet-stream", headers: { "x-refine-prompt-version": "v2" }, body: BODY });
   });
 
-  await page.goto(`/snippets/${id}`);
+  await page.goto(`/app/snippets/${id}`);
   await page.getByTestId("snippet-play").click();
   await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
   await expect.poll(() => audioPaused(page)).toBe(false);

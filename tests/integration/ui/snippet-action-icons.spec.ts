@@ -22,7 +22,7 @@ test.describe("Snippet quick-actions block (Edit / Refine / Archive / Share / De
   });
 
   test("Listen + Refine are the primary actions; edit/share/archive/delete are an icon toolbar below the title", async ({ page }) => {
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     const title = page.locator("h1", { hasText: "Action Icons Snippet" });
     await expect(title).toBeVisible({ timeout: 20_000 });
 
@@ -64,14 +64,14 @@ test.describe("Snippet quick-actions block (Edit / Refine / Archive / Share / De
   });
 
   test("Share opens the share sheet for this snippet", async ({ page }) => {
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("snippet-share")).toBeVisible({ timeout: 20_000 });
     await page.getByTestId("snippet-share").click();
     await expect(page.getByTestId("share-sheet")).toBeVisible();
   });
 
   test("Delete asks for confirmation; Cancel keeps the snippet, Confirm deletes it", async ({ page }) => {
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("snippet-delete")).toBeVisible({ timeout: 20_000 });
 
     // Tapping Delete opens the confirmation dialog instead of deleting.
@@ -91,7 +91,7 @@ test.describe("Snippet quick-actions block (Edit / Refine / Archive / Share / De
     // Confirm: deletes (soft-delete → archival_status "deleted") and returns to the list.
     await page.getByTestId("snippet-delete").click();
     await page.getByTestId("confirm-dialog-confirm").click();
-    await page.waitForURL((u) => new URL(u).pathname === "/");
+    await page.waitForURL((u) => new URL(u).pathname === "/app");
     rows = await supaGet<{ archival_status: string }>(
       "snippets",
       `id=eq.${id}&select=archival_status`
@@ -100,10 +100,10 @@ test.describe("Snippet quick-actions block (Edit / Refine / Archive / Share / De
   });
 
   test("Archive archives the snippet and returns to the list", async ({ page }) => {
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("snippet-archive")).toBeVisible({ timeout: 20_000 });
     await page.getByTestId("snippet-archive").click();
-    await page.waitForURL((u) => new URL(u).pathname === "/");
+    await page.waitForURL((u) => new URL(u).pathname === "/app");
 
     const rows = await supaGet<{ archival_status: string }>(
       "snippets",

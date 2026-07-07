@@ -113,7 +113,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     const sentences = page.locator('[data-testid="seg-0"] [data-sentence]');
     await expect.poll(() => sentences.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
@@ -174,7 +174,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     const sentences = page.locator('[data-testid="seg-0"] [data-sentence]');
     await expect.poll(() => sentences.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
@@ -232,7 +232,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-1")).toBeVisible({ timeout: 20_000 });
     const p2 = page.locator('[data-testid="seg-1"] [data-sentence]');
     await expect.poll(() => p2.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(3);
@@ -277,7 +277,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     const sentences = page.locator('[data-testid="seg-0"] [data-sentence]');
     await expect.poll(() => sentences.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
@@ -364,7 +364,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
     await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => page.locator('[data-testid="seg-0"] [data-sentence]').count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
     await page.getByTestId("snippet-play").click();
@@ -424,7 +424,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-1")).toBeVisible({ timeout: 20_000 });
     const p2 = page.locator('[data-testid="seg-1"] [data-sentence]');
     await expect.poll(() => p2.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(3);
@@ -480,7 +480,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
     await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await page.getByTestId("snippet-play").click();
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
 
@@ -511,7 +511,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
       if (/[?&]seg=1(&|$)/.test(r.request().url())) await seg1Gate;
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-1")).toBeVisible({ timeout: 20_000 });
     await page.getByTestId("snippet-play").click();
     await expect(page.getByTestId("seg-0")).toHaveAttribute("data-active", "true", { timeout: 20_000 });

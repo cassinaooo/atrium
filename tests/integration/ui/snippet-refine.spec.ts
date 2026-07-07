@@ -73,7 +73,7 @@ test("refine streams into the STANDARD reader (sentence spans + tap-to-play), pr
     await route.fallback();
   });
 
-  await page.goto(`/snippets/${id}`);
+  await page.goto(`/app/snippets/${id}`);
 
   await page.getByTestId("snippet-refine").click();
   await page.getByTestId("refine-instructions").fill("Skip footnotes.");
@@ -130,7 +130,7 @@ test("refine streams into the STANDARD reader (sentence spans + tap-to-play), pr
 
   // Revert -> original text everywhere, banner gone.
   const revertDone = page.waitForResponse(
-    (r) => r.url().includes(`/api/snippets/${id}`) && r.request().method() === "PATCH"
+    (r) => r.url().includes(`/app/api/snippets/${id}`) && r.request().method() === "PATCH"
   );
   await page.getByTestId("refine-revert").click();
   await revertDone;
@@ -165,7 +165,7 @@ test("auto-apply retries a transient PATCH failure and still persists", async ({
     await route.fallback();
   });
 
-  await page.goto(`/snippets/${id}`);
+  await page.goto(`/app/snippets/${id}`);
   await page.getByTestId("snippet-refine").click();
   await page.getByTestId("refine-run").click();
 
@@ -195,7 +195,7 @@ test("Refine further iterates on the current refined text", async ({ page, uid }
     });
   });
 
-  await page.goto(`/snippets/${id}`);
+  await page.goto(`/app/snippets/${id}`);
   await expect(page.getByTestId("refine-iterate-open")).toBeVisible();
   await page.getByTestId("refine-iterate-open").click();
   await page.getByTestId("refine-instructions").fill("Use 'Heading' instead.");
@@ -220,7 +220,7 @@ test("cancel during the waiting gap persists nothing", async ({ page, uid }) => 
     });
   });
 
-  await page.goto(`/snippets/${id}`);
+  await page.goto(`/app/snippets/${id}`);
   await page.getByTestId("snippet-refine").click();
   await page.getByTestId("refine-run").click();
   await expect(page.getByTestId("refine-waiting")).toBeVisible();
@@ -246,7 +246,7 @@ test("a refine failure shows an error and persists nothing", async ({ page, uid 
     });
   });
 
-  await page.goto(`/snippets/${id}`);
+  await page.goto(`/app/snippets/${id}`);
   await page.getByTestId("snippet-refine").click();
   await page.getByTestId("refine-run").click();
 
@@ -265,7 +265,7 @@ test("the reading view renders the refined version when one is active", async ({
     refine_prompt_version: "v2",
   });
 
-  await page.goto(`/snippets/${id}`);
+  await page.goto(`/app/snippets/${id}`);
   await expect(page.getByTestId("snippet-rendered")).toContainText("Title: Hello");
   await expect(page.getByTestId("refine-revert")).toBeVisible();
 });

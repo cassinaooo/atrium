@@ -16,7 +16,7 @@ test.describe("User menu + Settings", () => {
   });
 
   test("avatar opens a menu with Settings and Sign off", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     await page.click('[data-testid="user-avatar"]');
     const menu = page.locator('[data-testid="user-menu"]');
     await expect(menu).toBeVisible();
@@ -25,7 +25,7 @@ test.describe("User menu + Settings", () => {
   });
 
   test("menu → Settings navigates to the Profile section", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     await page.click('[data-testid="user-avatar"]');
     await page.click('[data-testid="menu-settings"]');
     await expect(page).toHaveURL(/\/settings$/);
@@ -33,13 +33,13 @@ test.describe("User menu + Settings", () => {
   });
 
   test("changing the display name persists", async ({ page }) => {
-    await page.goto("/settings");
+    await page.goto("/app/settings");
     const input = page.locator('[data-testid="profile-name-input"]');
     await expect(input).toHaveValue("Test User");
 
     await input.fill("Roberta Jones");
     const saved = page.waitForResponse(
-      (r) => r.url().endsWith("/api/profile") && r.request().method() === "PATCH" && r.ok(),
+      (r) => r.url().endsWith("/app/api/profile") && r.request().method() === "PATCH" && r.ok(),
       { timeout: 10_000 }
     );
     await page.click('[data-testid="profile-save"]');

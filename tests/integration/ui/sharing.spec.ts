@@ -41,7 +41,7 @@ test.describe("Sharing — send flow (3-dots menu)", () => {
   });
 
   test("menu → Share → confirm shows the recipient name → share creates a row", async ({ page, uid }) => {
-    await page.goto("/snippets");
+    await page.goto("/app/snippets");
     const card = page.locator('[data-testid="snippet-card"]').first();
     await expect(card).toBeVisible({ timeout: 10_000 });
 
@@ -56,7 +56,7 @@ test.describe("Sharing — send flow (3-dots menu)", () => {
     });
 
     const created = page.waitForResponse(
-      (r) => r.url().endsWith("/api/shares") && r.request().method() === "POST" && r.ok(),
+      (r) => r.url().endsWith("/app/api/shares") && r.request().method() === "POST" && r.ok(),
       { timeout: 10_000 }
     );
     await page.click('[data-testid="share-submit"]');
@@ -73,7 +73,7 @@ test.describe("Sharing — send flow (3-dots menu)", () => {
   });
 
   test("menu → Share → unknown email shows the pending message (no error)", async ({ page }) => {
-    await page.goto("/snippets");
+    await page.goto("/app/snippets");
     const card = page.locator('[data-testid="snippet-card"]').first();
     await expect(card).toBeVisible({ timeout: 10_000 });
 
@@ -116,7 +116,7 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
   });
 
   test("received cards show the 'from {first name}' attribution", async ({ page }) => {
-    await page.goto("/shared");
+    await page.goto("/app/shared");
     const cards = page.locator('[data-testid="shared-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
     await expect(cards).toHaveCount(2);
@@ -125,7 +125,7 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
   });
 
   test("shared cards have no in-tab play button (accept first, then listen)", async ({ page }) => {
-    await page.goto("/shared");
+    await page.goto("/app/shared");
     const snippetCard = page.locator('[data-testid="shared-card"]', { hasText: "Gift Snippet" });
     await expect(snippetCard).toBeVisible({ timeout: 10_000 });
 
@@ -134,7 +134,7 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
   });
 
   test("received cards use the Atrium Inbox chrome (no type badge, inline accept + dismiss)", async ({ page }) => {
-    await page.goto("/shared");
+    await page.goto("/app/shared");
     const card = page.locator('[data-testid="shared-card"]').first();
     await expect(card).toBeVisible({ timeout: 10_000 });
 
@@ -149,7 +149,7 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
   });
 
   test("the ⋯ menu → Remove asks for confirmation; Cancel keeps the share", async ({ page }) => {
-    await page.goto("/shared");
+    await page.goto("/app/shared");
     const cards = page.locator('[data-testid="shared-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
     const before = await cards.count();
@@ -165,13 +165,13 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
   });
 
   test("the ⋯ menu → Remove → Confirm rejects (removes from my account)", async ({ page }) => {
-    await page.goto("/shared");
+    await page.goto("/app/shared");
     const cards = page.locator('[data-testid="shared-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
     const before = await cards.count();
 
     const done = page.waitForResponse(
-      (r) => r.url().includes("/api/shares/") && r.request().method() === "PATCH" && r.ok(),
+      (r) => r.url().includes("/app/api/shares/") && r.request().method() === "PATCH" && r.ok(),
       { timeout: 10_000 }
     );
     await cardMenu(cards.first(), "card-menu-reject");
@@ -183,21 +183,21 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
   test("the ⋯ menu → Move to Snippets accepts and moves it into the native tab", async ({ page }) => {
     // The fixture already starts this worker with an empty snippets list, so the
     // materialized copy is unambiguous.
-    await page.goto("/shared");
+    await page.goto("/app/shared");
     const cards = page.locator('[data-testid="shared-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
 
     // Accept the snippet share (find the card containing the snippet title).
     const snippetCard = page.locator('[data-testid="shared-card"]', { hasText: "Gift Snippet" });
     const done = page.waitForResponse(
-      (r) => r.url().includes("/api/shares/") && r.request().method() === "PATCH" && r.ok(),
+      (r) => r.url().includes("/app/api/shares/") && r.request().method() === "PATCH" && r.ok(),
       { timeout: 10_000 }
     );
     await cardMenu(snippetCard, "card-menu-accept");
     await done;
 
     // It now appears in the user's Snippets tab.
-    await page.goto("/snippets");
+    await page.goto("/app/snippets");
     await expect(
       page.locator('[data-testid="snippet-card"]', { hasText: "Gift Snippet" })
     ).toBeVisible({ timeout: 10_000 });
@@ -225,7 +225,7 @@ test.describe("Sharing — recent recipients + skip-confirm (PR5)", () => {
   });
 
   test("the share sheet shows recent recipients; tapping one shares directly (skips confirm)", async ({ page, uid }) => {
-    await page.goto("/snippets");
+    await page.goto("/app/snippets");
     const card = page.locator('[data-testid="snippet-card"]').first();
     await expect(card).toBeVisible({ timeout: 20_000 });
     await openShareMenu(card);
@@ -237,7 +237,7 @@ test.describe("Sharing — recent recipients + skip-confirm (PR5)", () => {
 
     // Tapping it sends immediately — straight to "done", no confirm step.
     const created = page.waitForResponse(
-      (r) => r.url().endsWith("/api/shares") && r.request().method() === "POST" && r.ok(),
+      (r) => r.url().endsWith("/app/api/shares") && r.request().method() === "POST" && r.ok(),
       { timeout: 10_000 }
     );
     await recent.click();
@@ -254,7 +254,7 @@ test.describe("Sharing — recent recipients + skip-confirm (PR5)", () => {
   });
 
   test("the confirm step shows the recipient's avatar", async ({ page }) => {
-    await page.goto("/snippets");
+    await page.goto("/app/snippets");
     const card = page.locator('[data-testid="snippet-card"]').first();
     await expect(card).toBeVisible({ timeout: 20_000 });
     await openShareMenu(card);
@@ -287,14 +287,14 @@ test.describe("Sharing — self-share + accept dedupe + refined propagation", ()
     ]);
 
     // Send it to YOURSELF through the real share sheet — no guard blocks it.
-    await page.goto("/snippets");
+    await page.goto("/app/snippets");
     const card = page.locator('[data-testid="snippet-card"]').first();
     await expect(card).toBeVisible({ timeout: 10_000 });
     await openShareMenu(card);
     await page.fill('[data-testid="share-email-input"]', me.email);
     await page.click('[data-testid="share-continue"]');
     const created = page.waitForResponse(
-      (r) => r.url().endsWith("/api/shares") && r.request().method() === "POST" && r.ok(),
+      (r) => r.url().endsWith("/app/api/shares") && r.request().method() === "POST" && r.ok(),
       { timeout: 20_000 }
     );
     await page.click('[data-testid="share-submit"]');
@@ -308,13 +308,13 @@ test.describe("Sharing — self-share + accept dedupe + refined propagation", ()
     expect(share.payload.refined_markdown).toBe("Title: Self Share\n\nself share body");
 
     // It lands in your OWN "Shared with me" tab.
-    await page.goto("/shared");
+    await page.goto("/app/shared");
     const sharedCard = page.locator('[data-testid="shared-card"]', { hasText: "Self Share" });
     await expect(sharedCard).toBeVisible({ timeout: 10_000 });
 
     // Accept while the original is still in the list -> NO duplicate.
     const accepted = page.waitForResponse(
-      (r) => r.url().includes("/api/shares/") && r.request().method() === "PATCH" && r.ok(),
+      (r) => r.url().includes("/app/api/shares/") && r.request().method() === "PATCH" && r.ok(),
       { timeout: 10_000 }
     );
     await cardMenu(sharedCard, "card-menu-accept");
@@ -348,13 +348,13 @@ test.describe("Sharing — self-share + accept dedupe + refined propagation", ()
       },
     ]);
     const [orig] = afterDedupe;
-    await page.request.delete(`/api/snippets/${orig.id}`);
+    await page.request.delete(`/app/api/snippets/${orig.id}`);
 
-    await page.goto("/shared");
+    await page.goto("/app/shared");
     const second = page.locator('[data-testid="shared-card"]', { hasText: "Self Share" });
     await expect(second).toBeVisible({ timeout: 10_000 });
     const accepted2 = page.waitForResponse(
-      (r) => r.url().includes("/api/shares/") && r.request().method() === "PATCH" && r.ok(),
+      (r) => r.url().includes("/app/api/shares/") && r.request().method() === "PATCH" && r.ok(),
       { timeout: 10_000 }
     );
     await cardMenu(second, "card-menu-accept");

@@ -22,7 +22,7 @@ import * as path from "path";
 //   test("…", async ({ page, uid }) => {              // `uid` = THIS worker's user id
 //     await supaInsert("items", [{ user_id: uid, type: "link", title: "Alpha",
 //                                  url: "https://x", position: 1 }]);
-//     await page.goto("/");
+//     await page.goto("/app/");
 //     await expect(page.getByText("Alpha")).toBeVisible();
 //   });
 // The `uid` fixture wipes the worker's user before AND after each test (tests within

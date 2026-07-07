@@ -7,6 +7,7 @@ import React, {
   useState,
   useCallback,
 } from "react";
+import { apiFetch } from "@/lib/api-fetch";
 import type { Share } from "@/lib/shares-db";
 import { trackEvent } from "@/lib/telemetry";
 import { useConfirm } from "@/context/ConfirmProvider";
@@ -32,7 +33,7 @@ export function SharedProvider({ children }: { children: React.ReactNode }) {
     async function load() {
       setLoading(true);
       try {
-        const res = await fetch("/api/shares");
+        const res = await apiFetch("/api/shares");
         if (res.ok) {
           const { shares: fetched } = await res.json();
           if (!cancelled) setShares(fetched);
@@ -50,7 +51,7 @@ export function SharedProvider({ children }: { children: React.ReactNode }) {
   const act = useCallback(async (id: string, action: "accept" | "reject") => {
     setShares((prev) => prev.filter((s) => s.id !== id));
     trackEvent(action === "accept" ? "share.accepted" : "share.rejected");
-    await fetch(`/api/shares/${id}`, {
+    await apiFetch(`/api/shares/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action }),

@@ -57,7 +57,7 @@ test.describe("Offline banner does not cover the masthead", () => {
   }) => {
     // Cover-screen-narrow so the banner text wraps to more than one line.
     await page.setViewportSize({ width: 344, height: 760 });
-    await page.goto("/");
+    await page.goto("/app");
     await page.waitForLoadState("networkidle");
     await goOffline(page);
 
@@ -81,7 +81,7 @@ test.describe("Offline banner does not cover the masthead", () => {
     uid,
   }) => {
     await seedPassage(uid);
-    await page.goto("/");
+    await page.goto("/app");
     await page.getByTestId("snippet-card-link").first().click();
 
     const overlay = page.getByTestId("reader-overlay");

@@ -8,13 +8,18 @@ import { provisionUser } from "@/lib/provision-user";
 // without pulling the next-auth framework wrapper (its bare `next/server` import
 // breaks under vitest's node resolver).
 //
-// `pages.error: "/login"` is the OAuth-resilience fix: on a callback failure
+// `pages.error: "/app/login"` is the OAuth-resilience fix: on a callback failure
 // (e.g. a cleared PKCE/state cookie → InvalidCheck) Auth.js redirects to the
 // configured error page with `?error=<code>`. Without it the default
 // `/api/auth/error` page is used, which renders a 500 in prod. Routing the error
 // back to our own `/login` (a 200 page that reads `?error=` and shows a retry
 // banner) makes auth errors self-heal instead of white-screening.
 export const authConfig: NextAuthConfig = {
+  // The app is served under basePath /app (see next.config.ts), so the Auth.js
+  // endpoints live at /app/api/auth/*. The Google-console redirect URI stays the
+  // root AUTH_REDIRECT_PROXY_URL (/api/auth) — a 308 in next.config bridges the
+  // callback onto the moved handler, so no console change is needed.
+  basePath: "/app/api/auth",
   providers: [Google],
   callbacks: {
     async signIn({ user, account }) {
@@ -51,6 +56,6 @@ export const authConfig: NextAuthConfig = {
     signIn: "/login",
     // Land auth errors on our own page (200 + retry banner), never the default
     // /api/auth/error (500 in prod). See the module doc-comment above.
-    error: "/login",
+    error: "/app/login",
   },
 };

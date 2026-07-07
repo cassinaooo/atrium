@@ -25,7 +25,27 @@ const CSP = [
   "form-action 'self'",
 ].join("; ");
 
+// The app lives under /app; the apex ("/") of atriumreader.com is the static
+// landing page, deployed as its OWN Vercel project (separate bundle — the
+// landing never ships app JS and the app never ships the landing). This
+// project keeps the domain and routes the apex:
+//   • "/" + session cookie      → redirect to /app (logged-in users skip the pitch)
+//   • "/" + landing asset paths → rewrite (proxy) to the landing deployment
+//   • legacy pre-/app paths     → redirect into /app (installed PWAs, old links,
+//     and the Google OAuth callback registered via AUTH_REDIRECT_PROXY_URL —
+//     the /api/:path* 308 keeps the console-registered redirect URI working)
+// See docs/landing-page-deploy.md.
+const BASE_PATH = "/app";
+// The landing project's stable production URL. Defaults ON only on Vercel;
+// local dev / CI have no landing to proxy to, so the apex rewrite is disabled
+// there (hermetic — nothing local ever requests "/"). Override with
+// LANDING_ORIGIN ("" disables anywhere).
+const LANDING_ORIGIN =
+  process.env.LANDING_ORIGIN ??
+  (process.env.VERCEL ? "https://atrium-landing.vercel.app" : "");
+
 const nextConfig: NextConfig = {
+  basePath: BASE_PATH,
   // Off by default; the /perf-profile `bundle` skill sets ANALYZE_SM=1 to emit client
   // source maps so it can attribute bundle bytes to packages. Never on in real builds.
   productionBrowserSourceMaps: process.env.ANALYZE_SM === "1",
@@ -36,6 +56,58 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_BUILD_ID:
       process.env.VERCEL_DEPLOYMENT_ID || process.env.VERCEL_GIT_COMMIT_SHA || "dev",
+    // Single source for src/lib/base-path.ts (withBase) — inlined client+server.
+    NEXT_PUBLIC_BASE_PATH: BASE_PATH,
+  },
+  async redirects() {
+    return [
+      // Logged-in users hitting the apex go straight into the app. (Cookie name
+      // is Auth.js v5's; __Secure- prefix on HTTPS.) Logged-out falls through
+      // to the landing rewrite below.
+      ...["authjs.session-token", "__Secure-authjs.session-token"].map((key) => ({
+        source: "/",
+        has: [{ type: "cookie" as const, key }],
+        destination: BASE_PATH,
+        basePath: false as const,
+        permanent: false,
+      })),
+      // Legacy paths from before the /app move: old share links, bookmarks,
+      // installed-PWA start_urls, and any stale client still calling root APIs.
+      // 308 (permanent:true & method-preserving) for APIs — this is also what
+      // keeps the Google-registered OAuth callback (AUTH_REDIRECT_PROXY_URL →
+      // /api/auth/*) landing on the moved handler without a console change.
+      {
+        source: "/api/:path*",
+        destination: `${BASE_PATH}/api/:path*`,
+        basePath: false as const,
+        permanent: true,
+      },
+      ...["/login", "/snippets/:path*", "/shared", "/archive", "/settings"].map(
+        (source) => ({
+          source,
+          destination: `${BASE_PATH}${source}`,
+          basePath: false as const,
+          permanent: false,
+        }),
+      ),
+    ];
+  },
+  async rewrites() {
+    if (!LANDING_ORIGIN) return [];
+    return [
+      // The apex and the landing page's assets proxy to the landing project.
+      { source: "/", destination: `${LANDING_ORIGIN}/`, basePath: false },
+      {
+        source: "/media/:path*",
+        destination: `${LANDING_ORIGIN}/media/:path*`,
+        basePath: false,
+      },
+      {
+        source: "/robots.txt",
+        destination: `${LANDING_ORIGIN}/robots.txt`,
+        basePath: false,
+      },
+    ];
   },
   images: {
     // Restrict to HTTPS only; no wildcard — images are proxied through Next.js optimizer
@@ -43,6 +115,13 @@ const nextConfig: NextConfig = {
   },
   async headers() {
     return [
+      {
+        // The SW must control "/app" itself (the start_url), not just "/app/…" —
+        // a script at /app/sw.js defaults to scope "/app/", and widening above
+        // the script directory requires this header. (source is basePath-prefixed.)
+        source: "/sw.js",
+        headers: [{ key: "Service-Worker-Allowed", value: "/app" }],
+      },
       {
         source: "/(.*)",
         headers: [

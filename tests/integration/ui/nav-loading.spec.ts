@@ -17,7 +17,7 @@ test.describe("Top bar + loading states (PR3)", () => {
   });
 
   test("the top bar no longer shows the 'Reader' word-mark", async ({ page }) => {
-    await page.goto("/");
+    await page.goto("/app");
     await expect(page.getByTestId("tab-active")).toBeVisible({ timeout: 20_000 });
     // The app header is the first <nav>; it must not contain the old title.
     const header = page.locator("nav").first();
@@ -26,7 +26,7 @@ test.describe("Top bar + loading states (PR3)", () => {
   });
 
   test("the snippet screen shows a back button that returns to the list", async ({ page }) => {
-    await page.goto("/snippets");
+    await page.goto("/app/snippets");
     const card = page.getByTestId("snippet-card-link").first();
     await expect(card).toBeVisible({ timeout: 20_000 });
     await card.click();
@@ -36,7 +36,7 @@ test.describe("Top bar + loading states (PR3)", () => {
     await expect(back).toBeVisible();
 
     await back.click();
-    await expect(page).toHaveURL(/\/$/, { timeout: 10_000 });
+    await expect(page).toHaveURL(/\/app$/, { timeout: 10_000 });
   });
 
   test("the list shows a skeleton while data is loading", async ({ page, context }) => {
@@ -51,7 +51,7 @@ test.describe("Top bar + loading states (PR3)", () => {
       await route.continue();
     });
 
-    await page.goto("/");
+    await page.goto("/app");
     // Skeleton appears before the data resolves…
     const skeleton = page.getByTestId("list-skeleton");
     await expect(skeleton).toBeVisible({ timeout: 20_000 });

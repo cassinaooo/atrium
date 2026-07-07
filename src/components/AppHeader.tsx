@@ -25,7 +25,7 @@ export default async function AppHeader({
 
   async function doSignOut() {
     "use server";
-    await signOut({ redirectTo: "/login" });
+    await signOut({ redirectTo: "/" });
   }
 
   return (

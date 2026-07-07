@@ -15,10 +15,10 @@ vi.mock("@/lib/logger", () => ({
 // only bits NextAuth() injects for us at the framework layer, so we add them here.
 const cfg = {
   ...authConfig,
-  // The three bits NextAuth() injects at the framework layer (it mounts at
-  // /api/auth and trusts the deployment host); add them so the engine parses the
-  // callback route the same way the shipped app does.
-  basePath: "/api/auth",
+  // The two bits NextAuth() injects at the framework layer (trusting the
+  // deployment host + a secret); basePath now ships IN authConfig itself
+  // (/app/api/auth — the app lives under the /app base path), so the engine
+  // parses the callback route exactly the way the shipped app does.
   secret: "test-secret-must-be-at-least-32-characters-pad",
   trustHost: true,
 };
@@ -38,7 +38,7 @@ describe("OAuth callback with a missing/invalid state cookie", () => {
     // No PKCE/state/nonce cookies → @auth/core throws InvalidCheck. Before the
     // fix this routed to the built-in /api/auth/error page, which 500s in prod.
     const req = new Request(
-      "http://localhost:3000/api/auth/callback/google?code=abc&state=stale-state",
+      "http://localhost:3000/app/api/auth/callback/google?code=abc&state=stale-state",
       { method: "GET" }
     );
     const res = await Auth(req, cfg);
@@ -46,13 +46,13 @@ describe("OAuth callback with a missing/invalid state cookie", () => {
     expect(res.status).toBeGreaterThanOrEqual(300);
     expect(res.status).toBeLessThan(400);
     const location = res.headers.get("Location") ?? "";
-    expect(location).toContain("/login");
+    expect(location).toContain("/app/login");
     expect(location).toContain("error=");
   });
 
   it("routes the error to OUR page (pages.error), not the default /api/auth/error", () => {
     // The config-level guarantee that the redirect above can never land on the
     // 500-ing built-in error page.
-    expect(authConfig.pages?.error).toBe("/login");
+    expect(authConfig.pages?.error).toBe("/app/login");
   });
 });

@@ -35,7 +35,7 @@ test.describe("Audio queue player", () => {
 
     // Open via the list (client-side) so history has /snippets for the back
     // button + persistence check later.
-    await page.goto("/snippets");
+    await page.goto("/app/snippets");
     await page.getByTestId("snippet-card-link").first().click();
     await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 20_000 });
     const play = page.getByTestId("snippet-play");
@@ -68,7 +68,7 @@ test.describe("Audio queue player", () => {
     // the other tabs (so it can't cover the FAB), but the queue state persists in
     // the root PlayerProvider. Back to the Collection → the bar is gone…
     await page.getByTestId("back-button").click();
-    await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/app$/, { timeout: 20_000 });
     await expect(page.getByTestId("mini-player")).toBeHidden();
     await page.getByTestId("tab-archive").click();
     await expect(page).toHaveURL(/\/archive$/, { timeout: 20_000 });

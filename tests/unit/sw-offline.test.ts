@@ -53,8 +53,8 @@ describe("public/sw.js app-shell offline", () => {
   it("keeps a separate, versioned shell cache", () => {
     // The app shell must NOT share the download cache (removing a download can't
     // evict the shell, and vice-versa).
-    expect(sw).toContain('"reader-shell-v1"');
-    expect(sw).not.toContain('"reader-shell-v1" === OFFLINE_CACHE');
+    expect(sw).toContain('"reader-shell-v2"');
+    expect(sw).not.toContain('"reader-shell-v2" === OFFLINE_CACHE');
   });
 
   it("serves navigations network-first with a cached-shell fallback", () => {
@@ -71,9 +71,9 @@ describe("public/sw.js app-shell offline", () => {
   });
 
   it("serves the home-shell data endpoints offline (so the list + avatar show)", () => {
-    expect(sw).toContain('"/api/items"');
-    expect(sw).toContain('"/api/snippets"');
-    expect(sw).toContain('"/api/profile"');
+    expect(sw).toContain('"/app/api/items"');
+    expect(sw).toContain('"/app/api/snippets"');
+    expect(sw).toContain('"/app/api/profile"');
   });
 
   it("only goes to the network in the online (success) path", () => {

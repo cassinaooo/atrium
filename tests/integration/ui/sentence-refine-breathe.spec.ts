@@ -102,7 +102,7 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => sentenceCount(page, 0), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
     segCount = await sentenceCount(page, 0);
@@ -137,7 +137,7 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-1")).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => sentenceCount(page, 1), { timeout: 15_000 }).toBeGreaterThanOrEqual(3);
 
@@ -185,7 +185,7 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => sentenceCount(page, 0), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
     segCount = await sentenceCount(page, 0);
@@ -260,7 +260,7 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
     const markerCount = () => page.locator('[data-testid="scrub"] .scrub-marker').count();
     const durText = () => page.locator('[data-testid="mini-player"] .time span').last().textContent();
 
-    await page.goto(`/snippets/${id}`);
+    await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => sentenceCount(page, 0), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
     segCount = await sentenceCount(page, 0);

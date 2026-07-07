@@ -33,7 +33,7 @@ or invoke `/run-with-logs` and tell it to enable the inspector.
    SCRIPT_URL='webpack-internal:///(rsc)/./src/app/api/items/route.ts' \
    MARKER='server.random.start' \
    EXPRESSION='serverRandomStart' \
-   TRIGGER_URL='http://localhost:3000/api/items' \
+   TRIGGER_URL='http://localhost:3000/app/api/items' \
    VERIFY_LOG=/tmp/server.log \
      node .claude/skills/attach-debugger/scripts/attach.mjs
    ```

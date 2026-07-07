@@ -68,7 +68,7 @@ for (const vp of [
         { user_id: uid, title: "Horizontal Scroll Repro", body_markdown: OVERFLOW_MD, position: 1 },
       ]);
 
-      await page.goto(`/snippets/${id}`);
+      await page.goto(`/app/snippets/${id}`);
       await expect(page.getByTestId("seg-1")).toBeVisible({ timeout: 20_000 });
 
       const m = await measureOverflow(page);

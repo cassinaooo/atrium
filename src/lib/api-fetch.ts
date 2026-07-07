@@ -9,6 +9,7 @@
 // x-request-id header it sets), then RE-THROWS / returns the response unchanged so
 // existing caller behaviour is untouched.
 import { captureRequestFailure } from "./telemetry";
+import { withBase } from "./base-path";
 
 function newRequestId(): string {
   try {
@@ -40,6 +41,9 @@ function stringBody(body: BodyInit | null | undefined): string | null {
  * own `if (!res.ok) throw` / try-catch handling.
  */
 export async function apiFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+  // Root-relative API paths get the /app base path here — call sites keep
+  // writing "/api/…" (same centralize-once rule as the failure capture below).
+  if (typeof input === "string") input = withBase(input);
   const requestId = newRequestId();
   const method = (init?.method ?? "GET").toUpperCase();
   const url = urlOf(input);
