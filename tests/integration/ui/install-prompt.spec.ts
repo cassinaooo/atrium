@@ -100,7 +100,7 @@ test.describe("Install prompt — Home / boot", () => {
     await context.addInitScript(stubBeforeInstallPrompt());
     await page.goto("/");
 
-    await expect(page.getByPlaceholder(/Paste a link/)).toBeVisible();
+    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
     await expect(installPrompt(page)).toBeHidden();
   });
 
@@ -115,7 +115,7 @@ test.describe("Install prompt — Home / boot", () => {
 
     // Next boot: state is "installed" → no prompt.
     await page.reload();
-    await expect(page.getByPlaceholder(/Paste a link/)).toBeVisible();
+    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
     await expect(installPrompt(page)).toBeHidden();
   });
 
@@ -128,7 +128,7 @@ test.describe("Install prompt — Home / boot", () => {
 
     // Permanent: even a fresh boot doesn't re-prompt.
     await page.reload();
-    await expect(page.getByPlaceholder(/Paste a link/)).toBeVisible();
+    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
     await expect(installPrompt(page)).toBeHidden();
   });
 
@@ -142,7 +142,7 @@ test.describe("Install prompt — Home / boot", () => {
     // A reboot 1h later: still inside the 48h cooldown → no prompt.
     await context.addInitScript(seedInstallState({ outcome: "dismissed", dismissedAt: Date.now() - HOUR }));
     await page.reload();
-    await expect(page.getByPlaceholder(/Paste a link/)).toBeVisible();
+    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
     await expect(installPrompt(page)).toBeHidden();
 
     // A reboot 49h after the dismiss: cooldown elapsed → shows again.
@@ -156,7 +156,7 @@ test.describe("Install prompt — Home / boot", () => {
     await context.addInitScript(stubBeforeInstallPrompt());
     await page.goto("/");
 
-    await expect(page.getByPlaceholder(/Paste a link/)).toBeVisible();
+    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
     await expect(installPrompt(page)).toBeHidden();
   });
 
@@ -195,7 +195,7 @@ test.describe("Install prompt — iOS Safari guide", () => {
     await expect(installPrompt(page)).toBeHidden();
 
     await page.reload();
-    await expect(page.getByPlaceholder(/Paste a link/)).toBeVisible();
+    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
     await expect(installPrompt(page)).toBeHidden();
   });
 });
