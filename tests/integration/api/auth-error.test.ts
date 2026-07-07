@@ -38,7 +38,8 @@ describe("OAuth callback with a missing/invalid state cookie", () => {
     // No PKCE/state/nonce cookies → @auth/core throws InvalidCheck. Before the
     // fix this routed to the built-in /api/auth/error page, which 500s in prod.
     const req = new Request(
-      "http://localhost:3000/app/api/auth/callback/google?code=abc&state=stale-state",
+      // NB: Next strips the /app basePath before the handler — the engine sees /api/auth/*.
+      "http://localhost:3000/api/auth/callback/google?code=abc&state=stale-state",
       { method: "GET" }
     );
     const res = await Auth(req, cfg);

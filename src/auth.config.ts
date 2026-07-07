@@ -15,11 +15,15 @@ import { provisionUser } from "@/lib/provision-user";
 // back to our own `/login` (a 200 page that reads `?error=` and shows a retry
 // banner) makes auth errors self-heal instead of white-screening.
 export const authConfig: NextAuthConfig = {
-  // The app is served under basePath /app (see next.config.ts), so the Auth.js
-  // endpoints live at /app/api/auth/*. The Google-console redirect URI stays the
-  // root AUTH_REDIRECT_PROXY_URL (/api/auth) — a 308 in next.config bridges the
-  // callback onto the moved handler, so no console change is needed.
-  basePath: "/app/api/auth",
+  // The app is served under Next's basePath /app, so the Auth.js endpoints are
+  // EXTERNALLY at /app/api/auth/* — but Next STRIPS the basePath before the
+  // route handler runs, so Auth.js itself sees /api/auth/* and its basePath
+  // must stay the default "/api/auth" (setting "/app/api/auth" made action
+  // parsing throw → every auth endpoint answered 400 "Bad request.", incl. the
+  // Google callback — the launch-day sign-in outage). The Google-console
+  // redirect URI stays AUTH_REDIRECT_PROXY_URL (…/api/auth); the /api/:path*
+  // 308 in next.config bridges the callback onto the moved handler.
+  basePath: "/api/auth",
   providers: [Google],
   callbacks: {
     async signIn({ user, account }) {
