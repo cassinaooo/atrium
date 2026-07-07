@@ -55,48 +55,33 @@ await pause(350);
 await tap(first);
 await captureAudioStart();
 
-// Captions are POST-BURNED from word-level timestamps (align-captions.mjs)
-// — the in-page estimator drifted from the spoken words (owner's catch).
-await page.evaluate(() => {
-  const box = document.createElement("div");
-  box.id = "__tiktok";
-  box.style.cssText =
-    "position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:99997;" +
-    "max-width:88%;text-align:center;pointer-events:none;" +
-    "font:800 25px/1.25 Montserrat,-apple-system,sans-serif;color:#ffd83d;" +
-    "-webkit-text-stroke:2.5px #000;paint-order:stroke fill;" +
-    "letter-spacing:.01em;";
-  document.body.appendChild(box);
-  const audio = document.querySelector("audio");
-  let sentence = "";
-  let tStart = 0;
-  let tEnd = 0;
-  const CHUNK = 3; // words shown at once
-  (function tick() {
-    const el = document.querySelector('[data-active-sentence="true"]');
-    const txt = el?.textContent?.trim() ?? "";
-    const now = audio?.currentTime ?? 0;
-    if (txt && txt !== sentence) {
-      sentence = txt;
-      tStart = now;
-      // rough sentence duration estimate: chars → seconds (≈15 chars/s speech)
-      tEnd = now + Math.max(1.2, txt.length / 15);
-    }
-    if (sentence) {
-      const words = sentence.split(/\s+/);
-      const chunks = [];
-      for (let i = 0; i < words.length; i += CHUNK) chunks.push(words.slice(i, i + CHUNK).join(" "));
-      const p = Math.min(0.999, Math.max(0, (now - tStart) / (tEnd - tStart)));
-      box.textContent = chunks[Math.floor(p * chunks.length)] ?? "";
-    }
-    requestAnimationFrame(tick);
-  })();
-});
+// Captions are POST-BURNED from word-level timestamps (align-captions.mjs);
+// no in-page overlay — a stale one here once DOUBLED the captions.
 
 /* --------------------------- let it read (~20s) --------------------------- */
 // One caption stream at a time (the same conflict the owner flagged on the
 // landing video): the word captions run alone for the whole listen.
 await pause(26000); // the whole exchange plays out — never cut a punchline
+
+/* ------------------------- closing tagline card --------------------------- */
+// The title drop, matching the hero demo: the card fades in over the still-
+// playing narration; the producer fades the audio out underneath it and
+// swells the music back.
+cap.mark("endCard");
+await page.evaluate(() => {
+  const card = document.createElement("div");
+  card.style.cssText =
+    "position:fixed;inset:0;background:#fdfaf7;z-index:100001;display:flex;" +
+    "flex-direction:column;align-items:center;justify-content:center;gap:14px;" +
+    "opacity:0;transition:opacity .9s ease;";
+  card.innerHTML =
+    "<div style=\"font:600 38px Georgia,'Source Serif 4',serif;color:#262219\">Atrium</div>" +
+    "<div style=\"font:400 17px Georgia,'Source Serif 4',serif;color:#6b6255\">" +
+    "<span style='color:#a75e0c'>Listen</span> to the things you meant to read.</div>";
+  document.body.appendChild(card);
+  requestAnimationFrame(() => (card.style.opacity = "1"));
+});
+await pause(3600);
 
 await cap.finish();
 console.log("Next:     node scripts/landing-demo/produce-demo.mjs focus");

@@ -4,6 +4,10 @@
 // mp4. Unlike produce-patio11.mjs there is no 2× pre-app cut and no music bed
 // — these rows are product close-ups, the hero demo carries the score.
 //
+// Music (owner: all demos match the hero): ambience bed (soundstage volumes)
+// → ZERO under the narration → swells back for the tagline card. MUSIC env
+// (default /tmp/landing-demo/music.mp3, ffprobe-validated), MUSIC_FROM=120.
+//
 // Run: node scripts/landing-demo/produce-demo.mjs <name>   (e.g. focus)
 
 import { execFileSync, execSync } from "node:child_process";
@@ -12,6 +16,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 const NAME = process.argv[2];
 if (!NAME) throw new Error("usage: produce-demo.mjs <name>");
 const OUT_DIR = process.env.OUT_DIR ?? "/tmp/landing-demo";
+const MUSIC = process.env.MUSIC ?? `${OUT_DIR}/music.mp3`;
+const MUSIC_FROM = Number(process.env.MUSIC_FROM ?? 120);
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:3000";
 const FFMPEG =
   process.env.FFMPEG ??
@@ -44,8 +50,9 @@ const durRaw = Number(
 );
 const durFinal = fin(durRaw);
 const ttsAt = fin(v(marks.audioStart));
+const endCardAt = marks.endCard ? fin(v(marks.endCard)) : durFinal - 2.5;
 const tapsAt = marks.taps.map((ms) => fin(v(ms))).filter((t) => t > 0);
-console.log(`calibrated: final=${durFinal.toFixed(1)}s tts@${ttsAt.toFixed(2)}s taps=${tapsAt.length}`);
+console.log(`calibrated: final=${durFinal.toFixed(1)}s tts@${ttsAt.toFixed(2)}s card@${endCardAt.toFixed(2)}s taps=${tapsAt.length}`);
 
 /* --------------------- fetch the passage's real TTS ----------------------- */
 // The recorder pins the demo passage's id. NO list fallback: the list sorts
@@ -79,22 +86,52 @@ const sampledTap = new URL("./assets/tap.wav", import.meta.url).pathname;
 if (!existsSync(sampledTap)) throw new Error("assets/tap.wav missing");
 
 /* ------------------------------ filtergraph -------------------------------- */
-const inputs = ["-i", RAW, "-i", ttsWav];
+// Music: validated audio only (a botched download once left HTML as .mp3).
+const hasMusic =
+  existsSync(MUSIC) &&
+  (() => {
+    try {
+      const FFPROBE = FFMPEG.replace(/ffmpeg$/, "ffprobe");
+      return Number(execSync(`${FFPROBE} -v quiet -show_entries format=duration -of csv=p=0 ${MUSIC}`).toString()) > 0;
+    } catch { return false; }
+  })();
+if (!hasMusic) console.log(`NOTE: no usable music at ${MUSIC} — mixing without the bed`);
+
+const inputs = ["-i", RAW, "-i", ttsWav,
+  ...(hasMusic ? ["-ss", String(MUSIC_FROM), "-t", String(durFinal + 1), "-i", MUSIC] : [])];
+const tickBase = hasMusic ? 3 : 2;
 for (let i = 0; i < tapsAt.length; i++) inputs.push("-i", sampledTap);
 
 const F = [];
 F.push(`[0:v]trim=start=${contentStartV},setpts=PTS-STARTPTS,fps=${marks.fps ?? 30},format=yuv420p[v]`);
-const ttsFadeOut = Math.max(0, durFinal - ttsAt - 2.0);
+// TTS fades out UNDER the tagline card (which fades in while it still plays).
+const ttsFadeOut = Math.max(0, endCardAt - ttsAt + 1.2);
 F.push(
-  `[1:a]afade=t=in:d=0.3,afade=t=out:st=${ttsFadeOut.toFixed(2)}:d=1.8,` +
+  `[1:a]afade=t=in:d=0.3,afade=t=out:st=${ttsFadeOut.toFixed(2)}:d=2.0,` +
   `adelay=${Math.round(ttsAt * 1000)}|${Math.round(ttsAt * 1000)},apad[tts]`,
 );
+// Music: the hero demo's cut — bed in, ZERO under the narration, swell back
+// carrying the title drop (soundstage: radio in another room, lowpassed).
+if (hasMusic) {
+  const T1 = Math.max(0, ttsAt - 0.15);
+  const T2 = endCardAt - 0.4;
+  const env =
+    `if(lt(t,${T1.toFixed(2)}),1,` +
+    `if(lt(t,${(T1 + 0.8).toFixed(2)}),1-(t-${T1.toFixed(2)})/0.8,` +
+    `if(lt(t,${T2.toFixed(2)}),0,` +
+    `if(lt(t,${(T2 + 1.5).toFixed(2)}),(t-${T2.toFixed(2)})/1.5,1))))`;
+  F.push(
+    `[2:a]lowpass=f=3200,volume='0.045*${env}':eval=frame,` +
+    `afade=t=in:d=2,afade=t=out:st=${(durFinal - 1.8).toFixed(2)}:d=1.8,apad[mus]`,
+  );
+}
 const tapPads = tapsAt.map((t, i) => {
   const d = Math.round(t * 1000);
-  F.push(`[${2 + i}:a]adelay=${d}|${d},apad[tp${i}]`);
+  F.push(`[${tickBase + i}:a]adelay=${d}|${d},apad[tp${i}]`);
   return `[tp${i}]`;
 });
-F.push(`[tts]${tapPads.join("")}amix=inputs=${1 + tapPads.length}:normalize=0,atrim=end=${durFinal.toFixed(2)}[a]`);
+const mixIns = ["[tts]", ...(hasMusic ? ["[mus]"] : []), ...tapPads];
+F.push(`${mixIns.join("")}amix=inputs=${mixIns.length}:normalize=0,atrim=end=${durFinal.toFixed(2)}[a]`);
 
 const OUT = `${OUT_DIR}/${NAME}-demo.mp4`;
 execFileSync(

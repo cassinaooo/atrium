@@ -17,7 +17,13 @@ const PASSAGE = `## II. What is Artificial Intelligence?
 
 9. Due to these rapid advancements, many tasks once managed exclusively by humans are now entrusted to AI. These systems can augment or even supersede what humans are able to do in many fields, particularly in specialized areas such as data analysis, image recognition, and medical diagnosis. While each “narrow AI” application is designed for a specific task, many researchers aspire to develop what is known as “Artificial General Intelligence” (AGI)—a single system capable of operating across all cognitive domains and performing any task within the scope of human intelligence. Some even argue that AGI could one day achieve the state of “superintelligence,” surpassing human intellectual capacities, or contribute to “super-longevity” through advances in biotechnology. Others, however, fear that these possibilities, even if hypothetical, could one day eclipse the human person, while still others welcome this potential transformation. [9]
 
-10. Underlying this and many other perspectives on the subject is the implicit assumption that the term “intelligence” can be used in the same way to refer to both human intelligence and AI. Yet, this does not capture the full scope of the concept. In the case of humans, intelligence is a faculty that pertains to the person in his or her entirety, whereas in the context of AI, “intelligence” is understood functionally, often with the presumption that the activities characteristic of the human mind can be broken down into digitized steps that machines can replicate. [10]`;
+10. Underlying this and many other perspectives on the subject is the implicit assumption that the term “intelligence” can be used in the same way to refer to both human intelligence and AI. Yet, this does not capture the full scope of the concept. In the case of humans, intelligence is a faculty that pertains to the person in his or her entirety, whereas in the context of AI, “intelligence” is understood functionally, often with the presumption that the activities characteristic of the human mind can be broken down into digitized steps that machines can replicate. [10]
+
+11. This functional perspective is exemplified by the “Turing Test,” which considers a machine “intelligent” if a person cannot distinguish its behavior from that of a human. [11] However, in this context, the term “behavior” refers only to the performance of specific intellectual tasks; it does not account for the full breadth of human experience, which includes abstraction, emotions, creativity, and the aesthetic, moral, and religious sensibilities. Nor does it encompass the full range of expressions characteristic of the human mind. Instead, in the case of AI, the “intelligence” of a system is evaluated methodologically, but also reductively, based on its ability to produce appropriate responses—in this case, those associated with the human intellect—regardless of how those responses are generated .
+
+12. AI’s advanced features give it sophisticated abilities to perform tasks , but not the ability to think . [12] This distinction is crucially important, as the way “intelligence” is defined inevitably shapes how we understand the relationship between human thought and this technology. [13] To appreciate this, one must recall the richness of the philosophical tradition and Christian theology, which offer a deeper and more comprehensive understanding of intelligence—an understanding that is central to the Church’s teaching on the nature, dignity, and vocation of the human person. [14] III. Intelligence in the Philosophical and Theological Tradition Rationality
+
+13. From the dawn of human self-reflection, the mind has played a central role in understanding what it means to be “human.” Aristotle observed that “all people by nature desire to know.” [15] This knowledge, with its capacity for abstraction that grasps the nature and meaning of things, sets humans apart from the animal world. [16] As philosophers, theologians, and psychologists have examined the exact nature of this intellectual faculty, they have also explored how humans understand the world and their unique place within it. Through this exploration, the Christian tradition has come to understand the human person as a being consisting of both body and soul—deeply connected to this world and yet transcending it. [17]`;
 
 const [demoId] = await slate([
   { title: "Antiqua et Nova — on AI", body_markdown: PASSAGE },
@@ -87,7 +93,27 @@ await pause(3500);
 await caption("still reads to you :)");
 await pause(3500);
 await caption(null);
-await pause(7000);
+await pause(9000); // the reading fills the screen and keeps going…
+
+/* ------------------------- closing tagline card --------------------------- */
+// The title drop, matching the hero demo: the card fades in over the still-
+// playing narration; the producer fades the audio out underneath it and
+// swells the music back.
+cap.mark("endCard");
+await page.evaluate(() => {
+  const card = document.createElement("div");
+  card.style.cssText =
+    "position:fixed;inset:0;background:#fdfaf7;z-index:100001;display:flex;" +
+    "flex-direction:column;align-items:center;justify-content:center;gap:14px;" +
+    "opacity:0;transition:opacity .9s ease;";
+  card.innerHTML =
+    "<div style=\"font:600 38px Georgia,'Source Serif 4',serif;color:#262219\">Atrium</div>" +
+    "<div style=\"font:400 17px Georgia,'Source Serif 4',serif;color:#6b6255\">" +
+    "<span style='color:#a75e0c'>Listen</span> to the things you meant to read.</div>";
+  document.body.appendChild(card);
+  requestAnimationFrame(() => (card.style.opacity = "1"));
+});
+await pause(3600);
 
 await cap.finish();
 console.log("Next:     node scripts/landing-demo/produce-demo.mjs offline");

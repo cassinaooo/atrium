@@ -57,20 +57,58 @@ await p.waitForTimeout(3500);
 const card = p.getByTestId("snippet-card-link").filter({ hasText: "Moby-Dick" }).first();
 await card.focus();
 await p.waitForTimeout(2500);
-await card.press("Enter"); // overlay opens → "Reading: The cliffs of insanity"
-await p.waitForTimeout(4000);
+await card.press("Enter"); // overlay opens → "Reading: …"
+// DETERMINISTIC handoff (fixed waits raced the queue twice): wait until
+// Orca's dispatch log goes quiet — no new SPEECH OUTPUT for `quietMs` — then
+// allow grace for the LAST dispatched utterance to finish speaking.
+const ORCA_LOG = "/tmp/landing-demo/orca-debug.log";
+// Orca logs EVERY AT-SPI event; only 'SPEECH OUTPUT' lines mean it spoke.
+const speechCount = () => (readFileSync(ORCA_LOG, "utf8").match(/SPEECH OUTPUT/g) ?? []).length;
+async function orcaQuiet(quietMs = 3000, graceMs = 4000) {
+  let last = speechCount();
+  let quietSince = Date.now();
+  for (;;) {
+    await p.waitForTimeout(400);
+    const n = speechCount();
+    if (n !== last) { last = n; quietSince = Date.now(); }
+    else if (Date.now() - quietSince >= quietMs) break;
+  }
+  await p.waitForTimeout(graceMs);
+}
+await orcaQuiet(); // the overlay's whole announcement queue, actually finished
 
 // Listen — announced, then activated. Narration must run CLEAN from here.
 const play = p.getByTestId("snippet-play");
 await play.waitFor();
 await play.focus();
-await p.waitForTimeout(2200);
+await orcaQuiet(2500, 6000); // the LONG overlay announcement must FINISH SPEAKING
+// (dispatch-quiet lags actual audio at espeak pace — 6s grace covers it)
 await play.click();
-// The whole demo beat: the narration runs CLEAN — no focus moves, no app
-// announcements (the a11y fixes), nothing for the screen reader to say.
-// (The owner's brief refocused this session on the home → select → listen
-// journey; the pause/Next choreography caused churn in every earlier take.)
-await p.waitForTimeout(16000);
+// The universal screen-reader "shush": Ctrl flushes the speech queue. Real
+// SR users hit it the moment audio starts — without it, the queue's tail
+// (button/status announcements dispatched around the click) keeps SPEAKING
+// over the narration seconds later.
+await p.waitForTimeout(350);
+await p.keyboard.press("Control");
+// NB: do NOT blur here — moving focus to the body made Orca wander into
+// structural announcements ("leaving menu", "main content") OVER the
+// narration. The focused button re-announcing its Play→Pause label once is
+// correct screen-reader behavior and reads as intentional.
+
+// CLEANLINESS GATE (ground truth, not transcription): give the label
+// re-announcement 3s, snapshot Orca's dispatch log, then require ZERO new
+// speech for the whole narration window. Orca's mid-playback churn ("user
+// menu…") appears in SOME takes only — dirty takes self-reject and the
+// runner retries.
+await p.waitForTimeout(3000);
+const clickMark = speechCount();
+await p.waitForTimeout(13000);
+const dirty = speechCount() !== clickMark;
+if (dirty) {
+  console.log("TAKE_DIRTY");
+  await b.close();
+  process.exit(1);
+}
 
 console.log("SESSION_AUDIO_DONE");
 await new Promise((r) => setTimeout(r, 800));
