@@ -51,8 +51,8 @@ body {
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
 }
-/* flat paper — no background gradients anywhere (the below-masthead fade was
-   removed by owner request: it read as a top-left shadow). */
+/* flat paper — no background gradient (the only fade in the app is the top bar's
+   opacity gradient below the masthead). */
 ::selection {
   background: var(--lamp);
 }
@@ -82,11 +82,14 @@ body {
   color: var(--ink);
   border: 1px solid var(--rule);
   border-radius: var(--radius);
-  box-shadow: var(--shadow-md);
+  /* NO box-shadow while hidden: translateY(-150%) moves the element off-screen
+     but its soft shadow bled back into the top-left corner of the viewport
+     (the "localized shadow" seen in prod). Shadow rides on :focus only. */
   transform: translateY(-150%);
 }
 .skip-link:focus {
   transform: translateY(0);
+  box-shadow: var(--shadow-md);
 }
 /* Visible keyboard-focus indicator. `:focus-visible` shows ONLY for keyboard
    (Tab) navigation — never on tap/click — so touch/mouse users see no change. */
@@ -135,9 +138,9 @@ select:focus-visible,
   position: relative;
 }
 /* One top-bar treatment for EVERY screen (tabs AND detail back-nav): a fully
-   opaque bar (header text centred on solid paper), hard edge — no divider, no
-   fade. Hugs the top (safe-area), kept tight so collapsing browser chrome
-   doesn't bloat it. */
+   opaque bar (header text centred on solid paper) with the opacity gradient
+   living just BELOW the bar — no divider. Hugs the top (safe-area), kept tight
+   so collapsing browser chrome doesn't bloat it. */
 /* Offline banner: an in-flow sticky strip at the top of the document. Because it
    takes real space it pushes the page (incl. the sticky masthead) down rather than
    covering it; while scrolling it stays pinned and the masthead sticks just below
@@ -187,6 +190,16 @@ html.is-offline .masthead {
   padding: 11px 20px;
   padding-top: calc(11px + env(safe-area-inset-top));
   background: var(--paper);
+}
+.masthead::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 100%;
+  height: 9px;
+  background: linear-gradient(var(--paper), rgba(253, 250, 247, 0));
+  pointer-events: none;
 }
 /* The page title is merged INTO the masthead: "Atrium · {Section}". */
 .masthead-left {
