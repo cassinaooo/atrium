@@ -3,22 +3,25 @@ WEBVTT
 NOTE
 Captions for the offline demo (opt-in).
 
-00:02.000 --> 00:06.500
+00:02.000 --> 00:07.000
 download a passage
 
-00:09.500 --> 00:11.500
+00:07.000 --> 00:22.000
+[downloading — text, audio and alignment cached on device]
+
+00:24.000 --> 00:27.000
 [chip] available offline
 
-00:10.500 --> 00:13.000
+00:27.000 --> 00:30.000
 no signal :(
 [banner] you're offline — downloaded passages are available
 
-00:13.000 --> 00:18.000
-[narrator] The sea had jeeringly kept his finite body up,
-but drowned the infinite of his soul.
+00:30.000 --> 00:36.000
+[narrator] II. What is Artificial Intelligence?
+The concept of "intelligence" in AI has evolved over time…
 
-00:14.000 --> 00:17.000
+00:33.000 --> 00:36.500
 still reads to you :)
 
-00:18.000 --> 00:23.000
-[narration continues offline]
+00:36.500 --> 00:43.500
+[narration continues, fully offline]

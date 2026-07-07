@@ -105,6 +105,15 @@
     background: #141210;
   }
 
+  /* braille row + the audio-only demo (the joke: no screen recording here) */
+  .imagine { margin-top: 34px; }
+  .imagine .headline {
+    font: 800 clamp(24px, 5vw, 34px) var(--sans); letter-spacing: .06em;
+    color: var(--ink); margin-bottom: 14px;
+  }
+  .imagine audio { width: min(420px, 100%); display: block; }
+  .imagine .note { font: 13px var(--sans); color: var(--ink-soft); margin-top: 8px; }
+
   /* braille row */
   .braille-line {
     font: 400 clamp(18px, 3.4vw, 24px)/1.9 var(--serif);
@@ -188,6 +197,15 @@
     <p class="sr-only">Original text in braille: Read by ear? Atrium is built to
     work with VoiceOver and TalkBack. Bring your text in, press Listen, and
     control playback without ever needing the screen.</p>
+    <div class="imagine">
+      <p class="headline" aria-hidden="true">USE YOUR IMAGINATION</p>
+      <audio controls preload="none"
+             aria-label="Audio demo: a real screen-reader session — the screen reader walks into a passage, presses Listen, and Atrium's voice takes over">
+        <source src="/media/screenreader-demo.m4a" type="audio/mp4">
+      </audio>
+      <p class="note">A real screen-reader session, recorded as heard (Orca).
+      The only demo on this page made for ears first.</p>
+    </div>
   </section>
 
   <section class="features" aria-label="What Atrium does">

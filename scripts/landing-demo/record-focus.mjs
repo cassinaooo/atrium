@@ -5,20 +5,33 @@
 // word captions ride the narration (owner's call for this row — the medium
 // performs the message).
 //
-// Content: the opening of Moby-Dick (public domain) — short punchy sentences
-// mean the highlight moves constantly, which is the whole demo.
+// Content (owner's brief): short sentences, NO em-dashes (they read badly in
+// TTS), and a two-speaker scene setting up a knock-knock joke with [sigh] and
+// [chuckle] audio tags — the app's Gemini TTS PERFORMS bracket tags natively
+// (verified by audio transcription), so the visible tags + the acted delivery
+// ARE the expressive-TTS showcase.
 //
 // Run: node scripts/landing-demo/record-focus.mjs   (FINAL=1 for the 3× cut)
 // Then: node scripts/landing-demo/produce-demo.mjs focus
 
 import { slate, startCapture, BASE_URL } from "./lib.mjs";
 
-const MOBY = `Call me Ishmael. Some years ago — never mind how long precisely — having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world. It is a way I have of driving off the spleen and regulating the circulation.
+const PASSAGE = `Two friends sat on the porch as the evening cooled down. Ana had a new joke. Sam had heard every joke she knew.
 
-Whenever I find myself growing grim about the mouth; whenever it is a damp, drizzly November in my soul; whenever I find myself involuntarily pausing before coffin warehouses, and bringing up the rear of every funeral I meet; then, I account it high time to get to sea as soon as I can.`;
+"Knock, knock," said Ana.
 
-await slate([
-  { title: "Moby-Dick — the opening", body_markdown: MOBY },
+[sigh] "Who's there?" said Sam.
+
+"From."
+
+"From who?"
+
+[chuckle] "Actually, it should be from whom."
+
+Sam stared at her for a long moment. Then he laughed anyway. It was a good porch.`;
+
+const [demoId] = await slate([
+  { title: "The porch test", body_markdown: PASSAGE },
   {
     title: "In praise of idleness",
     body_markdown: "A great deal of harm is being done in the modern world by belief in the virtuousness of work.",
@@ -26,21 +39,22 @@ await slate([
 ]);
 
 const cap = await startCapture("focus");
+cap.marks.snippetId = demoId; // the producer must mix THIS passage's narration
 const { page, pause, tap, caption, armAudioHook, captureAudioStart } = cap;
 
 /* --------------------------- open the passage ----------------------------- */
 await page.goto(`${BASE_URL}/app`, { waitUntil: "networkidle" });
-await page.getByText("Moby-Dick — the opening").waitFor({ timeout: 10000 });
+await page.getByText("The porch test").waitFor({ timeout: 10000 });
 await pause(1200);
 
 // Newest seed sorts first — select the demo passage by title, not position.
-await tap(page.getByTestId("snippet-card-link").filter({ hasText: "Moby-Dick" }).first());
+await tap(page.getByTestId("snippet-card-link").filter({ hasText: "porch test" }).first());
 await page.getByTestId("reader-overlay").waitFor();
 await pause(1400);
 
 /* -------------------- tap the first sentence — play ----------------------- */
 await armAudioHook();
-const first = page.locator('[data-sentence]', { hasText: "Call me Ishmael." }).first();
+const first = page.locator('[data-sentence]', { hasText: "Two friends sat on the porch" }).first();
 await first.waitFor({ timeout: 10000 });
 await caption("read and listen at the same time");
 await pause(1800);
@@ -58,8 +72,8 @@ await page.evaluate(() => {
   box.style.cssText =
     "position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:99997;" +
     "max-width:88%;text-align:center;pointer-events:none;" +
-    "font:800 30px/1.25 -apple-system,'Segoe UI',sans-serif;color:#fff;" +
-    "text-shadow:0 2px 4px rgba(0,0,0,.85),0 0 14px rgba(0,0,0,.55);" +
+    "font:800 22px/1.25 -apple-system,'Segoe UI',sans-serif;color:#ffd83d;" +
+    "text-shadow:0 1px 0 rgba(0,0,0,.9),0 2px 3px rgba(0,0,0,.7);" +
     "letter-spacing:.01em;";
   document.body.appendChild(box);
   const audio = document.querySelector("audio");
@@ -91,7 +105,7 @@ await page.evaluate(() => {
 /* --------------------------- let it read (~20s) --------------------------- */
 // One caption stream at a time (the same conflict the owner flagged on the
 // landing video): the word captions run alone for the whole listen.
-await pause(19000);
+await pause(31000); // the whole joke plays out — never cut a punchline
 
 await cap.finish();
 console.log("Next:     node scripts/landing-demo/produce-demo.mjs focus");

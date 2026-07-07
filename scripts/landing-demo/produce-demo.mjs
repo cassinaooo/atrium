@@ -48,22 +48,19 @@ const tapsAt = marks.taps.map((ms) => fin(v(ms))).filter((t) => t > 0);
 console.log(`calibrated: final=${durFinal.toFixed(1)}s tts@${ttsAt.toFixed(2)}s taps=${tapsAt.length}`);
 
 /* --------------------- fetch the passage's real TTS ----------------------- */
-const snippetId = marks.snippetUrl ?? null;
-// The short demos play the FIRST seeded passage; its id is in marks if the
-// recorder stored one, else resolve the newest passage for the test user.
-let sid = typeof snippetId === "string" && /snippets\//.test(snippetId)
-  ? snippetId.match(/snippets\/([^/?]+)/)[1]
-  : null;
-if (!sid) {
-  const res = await fetch(`${BASE_URL}/app/api/snippets`);
-  const list = (await res.json()).snippets;
-  sid = list[0].id;
-}
+// The recorder pins the demo passage's id. NO list fallback: the list sorts
+// newest-first, so "latest snippet" is the FILLER seed — mixing its narration
+// over the demo passage's visuals (the launch-review bug the owner heard).
+const sid = marks.snippetId;
+if (!sid) throw new Error("marks.snippetId missing — re-record with the current recorder");
 const ttsWav = `${OUT_DIR}/tts-${NAME}.wav`;
 {
   const segs = [];
   const seg0 = marks.startSeg ?? 0;
-  for (let seg = seg0; seg <= seg0 + 3; seg++) {
+  // Fetch until the route 404s (each dialogue line is its own paragraph =
+  // its own clip — a low cap once cut a knock-knock joke off before the
+  // punchline). Capped generously for safety.
+  for (let seg = seg0; seg <= seg0 + 24; seg++) {
     const r = await fetch(`${BASE_URL}/app/api/snippets/${sid}/tts?seg=${seg}&buffered=1`);
     if (!r.ok) break;
     const f = `${OUT_DIR}/tts-${NAME}-seg${seg}.m4a`;

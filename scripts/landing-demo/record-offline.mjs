@@ -9,12 +9,18 @@
 
 import { slate, startCapture, BASE_URL } from "./lib.mjs";
 
-const PASSAGE = `The sea had jeeringly kept his finite body up, but drowned the infinite of his soul. Not drowned entirely, though. Rather carried down alive to wondrous depths, where strange shapes of the unwarped primal world glided to and fro before his passive eyes.
+const PASSAGE = `## II. What is Artificial Intelligence?
 
-So, in the end, the ocean gives back what it takes — changed, and quieter, and strange.`;
+7. The concept of “intelligence” in AI has evolved over time, drawing on a range of ideas from various disciplines. While its origins extend back centuries, a significant milestone occurred in 1956 when the American computer scientist John McCarthy organized a summer workshop at Dartmouth University to explore the problem of “Artificial Intelligence,” which he defined as “that of making a machine behave in ways that would be called intelligent if a human were so behaving.” [5] This workshop launched a research program focused on designing machines capable of performing tasks typically associated with the human intellect and intelligent behavior.
 
-await slate([
-  { title: "Deep reading, no signal", body_markdown: PASSAGE },
+8. Since then, AI research has advanced rapidly, leading to the development of complex systems capable of performing highly sophisticated tasks. [6] These so-called “narrow AI” systems are typically designed to handle specific and limited functions, such as translating languages, predicting the trajectory of a storm, classifying images, answering questions, or generating visual content at the user’s request. While the definition of “intelligence” in AI research varies, most contemporary AI systems—particularly those using machine learning—rely on statistical inference rather than logical deduction. By analyzing large datasets to identify patterns, AI can “predict” [7] outcomes and propose new approaches, mimicking some cognitive processes typical of human problem-solving. Such achievements have been made possible through advances in computing technology (including neural networks, unsupervised machine learning, and evolutionary algorithms) as well as hardware innovations (such as specialized processors). Together, these technologies enable AI systems to respond to various forms of human input, adapt to new situations, and even suggest novel solutions not anticipated by their original programmers. [8]
+
+9. Due to these rapid advancements, many tasks once managed exclusively by humans are now entrusted to AI. These systems can augment or even supersede what humans are able to do in many fields, particularly in specialized areas such as data analysis, image recognition, and medical diagnosis. While each “narrow AI” application is designed for a specific task, many researchers aspire to develop what is known as “Artificial General Intelligence” (AGI)—a single system capable of operating across all cognitive domains and performing any task within the scope of human intelligence. Some even argue that AGI could one day achieve the state of “superintelligence,” surpassing human intellectual capacities, or contribute to “super-longevity” through advances in biotechnology. Others, however, fear that these possibilities, even if hypothetical, could one day eclipse the human person, while still others welcome this potential transformation. [9]
+
+10. Underlying this and many other perspectives on the subject is the implicit assumption that the term “intelligence” can be used in the same way to refer to both human intelligence and AI. Yet, this does not capture the full scope of the concept. In the case of humans, intelligence is a faculty that pertains to the person in his or her entirety, whereas in the context of AI, “intelligence” is understood functionally, often with the presumption that the activities characteristic of the human mind can be broken down into digitized steps that machines can replicate. [10]`;
+
+const [demoId] = await slate([
+  { title: "Antiqua et Nova — on AI", body_markdown: PASSAGE },
   {
     title: "Maker's schedule, manager's schedule",
     body_markdown: "One reason programmers dislike meetings so much is that they're on a different type of schedule from other people.",
@@ -22,18 +28,19 @@ await slate([
 ]);
 
 const cap = await startCapture("offline");
+cap.marks.snippetId = demoId;
 const { page, context, pause, tap, caption, armAudioHook, captureAudioStart } = cap;
 
 /* ------------------ open the passage, take SW control --------------------- */
 await page.goto(`${BASE_URL}/app`, { waitUntil: "networkidle" });
-await page.getByText("Deep reading, no signal").waitFor({ timeout: 10000 });
+await page.getByText("Antiqua et Nova").waitFor({ timeout: 10000 });
 // The SW must control the page before Download can warm the cache.
 await page.evaluate(() => navigator.serviceWorker.ready);
 await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
 await page.reload({ waitUntil: "networkidle" });
 await pause(1200);
 
-await tap(page.getByTestId("snippet-card-link").filter({ hasText: "Deep reading" }).first());
+await tap(page.getByTestId("snippet-card-link").filter({ hasText: "Antiqua" }).first());
 await page.getByTestId("reader-overlay").waitFor();
 await pause(1400);
 
@@ -42,9 +49,23 @@ await caption("download a passage");
 const dl = page.getByTestId("snippet-download");
 await dl.waitFor({ timeout: 20000 });
 await pause(900);
+// Throttle to ~1.5 Mbps while the cache warms: the download is real data on a
+// slower (mobile-like) pipe, so the progress % is on screen long enough to
+// read (owner: the beat flashed by). Warm retakes would otherwise finish in
+// a blink because the server-side TTS cache is content-addressed.
+const cdp = await context.newCDPSession(page);
+await cdp.send("Network.enable");
+await cdp.send("Network.emulateNetworkConditions", {
+  offline: false, latency: 60, downloadThroughput: 187500, uploadThroughput: 93750,
+});
 await tap(dl);
-await page.getByTestId("offline-available").waitFor({ timeout: 90000 });
-await pause(1200);
+await page.getByTestId("offline-downloading").waitFor({ timeout: 20000 });
+await pause(5000); // the downloading state, readable
+await page.getByTestId("offline-available").waitFor({ timeout: 180000 });
+await cdp.send("Network.emulateNetworkConditions", {
+  offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
+});
+await pause(1400);
 await caption(null);
 
 /* ------------------------------ go offline -------------------------------- */
@@ -66,7 +87,7 @@ await pause(3500);
 await caption("still reads to you :)");
 await pause(3500);
 await caption(null);
-await pause(6000);
+await pause(7000);
 
 await cap.finish();
 console.log("Next:     node scripts/landing-demo/produce-demo.mjs offline");
