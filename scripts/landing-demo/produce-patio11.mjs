@@ -118,7 +118,7 @@ if (!hasMusic) console.log(`NOTE: no usable music at ${MUSIC} — mixing without
 
 const inputs = ["-i", RAW, "-i", ttsWav, ...(hasMusic ? ["-ss", String(MUSIC_FROM), "-t", String(durFinal + 1), "-i", MUSIC] : [])];
 const tickBase = hasMusic ? 3 : 2;
-for (const _ of tapsAt) inputs.push("-i", tick);
+for (let i = 0; i < tapsAt.length; i++) inputs.push("-i", tick);
 
 const F = [];
 // video: [content→switch]×2 + [switch→end], normalized to 25fps
@@ -131,11 +131,15 @@ F.push(
   `[1:a]afade=t=in:d=0.3,afade=t=out:st=${ttsFadeOut.toFixed(2)}:d=1.8,` +
   `adelay=${Math.round(ttsAt * 1000)}|${Math.round(ttsAt * 1000)},apad[tts]`,
 );
-// music: ambience level, fade in/out across the whole cut
-if (hasMusic)
+// music: true ambience — low bed, faded in/out, and DUCKED a further 6 dB
+// under the narration (smooth 0.8 s ramp starting just before the TTS).
+if (hasMusic) {
+  const duckT = Math.max(0, ttsAt - 0.15).toFixed(2);
   F.push(
-    `[2:a]volume=0.14,afade=t=in:d=2,afade=t=out:st=${(durFinal - 2.5).toFixed(2)}:d=2.5,apad[mus]`,
+    `[2:a]volume='0.08*if(lt(t,${duckT}),1,if(lt(t,${duckT}+0.8),1-0.5*(t-${duckT})/0.8,0.5))':eval=frame,` +
+    `afade=t=in:d=2,afade=t=out:st=${(durFinal - 2.5).toFixed(2)}:d=2.5,apad[mus]`,
   );
+}
 // taps
 const tapPads = tapsAt.map((t, i) => {
   const d = Math.round(t * 1000);
