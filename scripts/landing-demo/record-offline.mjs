@@ -56,11 +56,11 @@ await pause(900);
 const cdp = await context.newCDPSession(page);
 await cdp.send("Network.enable");
 await cdp.send("Network.emulateNetworkConditions", {
-  offline: false, latency: 60, downloadThroughput: 187500, uploadThroughput: 93750,
+  offline: false, latency: 40, downloadThroughput: 1000000, uploadThroughput: 250000,
 });
 await tap(dl);
 await page.getByTestId("offline-downloading").waitFor({ timeout: 20000 });
-await pause(5000); // the downloading state, readable
+await pause(3500); // the downloading state, readable (whole beat ≈ 4-5s)
 await page.getByTestId("offline-available").waitFor({ timeout: 180000 });
 await cdp.send("Network.emulateNetworkConditions", {
   offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,

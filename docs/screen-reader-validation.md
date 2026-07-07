@@ -35,6 +35,23 @@ Orca's own debug log (`--debug-file`, `SPEECH OUTPUT` lines).
 3. Deferred as known: colour contrast (audit finding 6) — unchanged, still
    the reason the marketing claim stays scoped to screen readers.
 
+## Round 2 — fixes shipped and re-validated (takes 7–9)
+
+The two findings above became app changes, and two MORE surfaced by listening:
+
+3. **The karaoke highlight echoed into the screen reader** — every sentence the
+   app lit up was re-announced over the narration. Fixed: `aria-live="off"` on
+   the rendered passage container (text stays fully readable by SR navigation;
+   only auto-announced churn is suppressed).
+4. **`mini-status`'s `aria-label` ticked with the position readout** — screen
+   readers announced the churn ("five seconds ago…"). Fixed: the label is the
+   static track title; the position lives in the scrubber's `aria-valuetext`.
+
+Re-validated (take 9, Moby-Dick, transcription-checked): **no screen-reader
+speech over the narration** — announcements land before playback or in pauses.
+External rating of the take as a demo of "screen reader announces, then the
+app reads": 9/10.
+
 ## Status of the marketing claim
 
 "Built to work with VoiceOver and TalkBack" — this session validates the

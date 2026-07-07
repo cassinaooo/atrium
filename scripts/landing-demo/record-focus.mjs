@@ -5,33 +5,25 @@
 // word captions ride the narration (owner's call for this row — the medium
 // performs the message).
 //
-// Content (owner's brief): short sentences, NO em-dashes (they read badly in
-// TTS), and a two-speaker scene setting up a knock-knock joke with [sigh] and
-// [chuckle] audio tags — the app's Gemini TTS PERFORMS bracket tags natively
-// (verified by audio transcription), so the visible tags + the acted delivery
-// ARE the expressive-TTS showcase.
+// Content (owner's brief, round 2): an ICONIC film exchange — The Princess
+// Bride's "Inconceivable!" / "you keep using that word" (a joke about word
+// meaning, on a reading app). Short sentences, no em-dashes; the [sigh] tag is
+// PERFORMED natively by the app's Gemini TTS (verified by transcription) —
+// the visible tag + the acted delivery ARE the expressive-TTS showcase.
 //
 // Run: node scripts/landing-demo/record-focus.mjs   (FINAL=1 for the 3× cut)
 // Then: node scripts/landing-demo/produce-demo.mjs focus
 
 import { slate, startCapture, BASE_URL } from "./lib.mjs";
 
-const PASSAGE = `Two friends sat on the porch as the evening cooled down. Ana had a new joke. Sam had heard every joke she knew.
+const PASSAGE = `The rope dropped away from the cliff face. Far below, the man in black was still climbing. Vizzini stared at him.
 
-"Knock, knock," said Ana.
+[gasp] "He didn't fall?" he shrieked. "Inconceivable!"
 
-[sigh] "Who's there?" said Sam.
-
-"From."
-
-"From who?"
-
-[chuckle] "Actually, it should be from whom."
-
-Sam stared at her for a long moment. Then he laughed anyway. It was a good porch.`;
+[sigh] "You keep using that word," said Inigo. "I do not think it means what you think it means."`;
 
 const [demoId] = await slate([
-  { title: "The porch test", body_markdown: PASSAGE },
+  { title: "The cliffs of insanity", body_markdown: PASSAGE },
   {
     title: "In praise of idleness",
     body_markdown: "A great deal of harm is being done in the modern world by belief in the virtuousness of work.",
@@ -44,17 +36,17 @@ const { page, pause, tap, caption, armAudioHook, captureAudioStart } = cap;
 
 /* --------------------------- open the passage ----------------------------- */
 await page.goto(`${BASE_URL}/app`, { waitUntil: "networkidle" });
-await page.getByText("The porch test").waitFor({ timeout: 10000 });
+await page.getByText("The cliffs of insanity").waitFor({ timeout: 10000 });
 await pause(1200);
 
 // Newest seed sorts first — select the demo passage by title, not position.
-await tap(page.getByTestId("snippet-card-link").filter({ hasText: "porch test" }).first());
+await tap(page.getByTestId("snippet-card-link").filter({ hasText: "cliffs of insanity" }).first());
 await page.getByTestId("reader-overlay").waitFor();
 await pause(1400);
 
 /* -------------------- tap the first sentence — play ----------------------- */
 await armAudioHook();
-const first = page.locator('[data-sentence]', { hasText: "Two friends sat on the porch" }).first();
+const first = page.locator('[data-sentence]', { hasText: "The rope dropped away" }).first();
 await first.waitFor({ timeout: 10000 });
 await caption("read and listen at the same time");
 await pause(1800);
@@ -66,14 +58,20 @@ await captureAudioStart();
 /* ---------------- tiktok-style word captions, app-state driven ------------ */
 // Driven by the REAL active sentence + audio clock, so the burned captions
 // stay in sync with the narration the producer mixes in from the same clips.
+await page.evaluate(async () => {
+  // Montserrat 800 from the app origin (CSP font-src 'self').
+  const face = new FontFace("Montserrat", "url(/app/__test__/landing-demo/fonts/montserrat-800.woff2)", { weight: "800" });
+  await face.load();
+  document.fonts.add(face);
+});
 await page.evaluate(() => {
   const box = document.createElement("div");
   box.id = "__tiktok";
   box.style.cssText =
     "position:fixed;left:50%;bottom:150px;transform:translateX(-50%);z-index:99997;" +
     "max-width:88%;text-align:center;pointer-events:none;" +
-    "font:800 22px/1.25 -apple-system,'Segoe UI',sans-serif;color:#ffd83d;" +
-    "text-shadow:0 1px 0 rgba(0,0,0,.9),0 2px 3px rgba(0,0,0,.7);" +
+    "font:800 25px/1.25 Montserrat,-apple-system,sans-serif;color:#ffd83d;" +
+    "-webkit-text-stroke:2.5px #000;paint-order:stroke fill;" +
     "letter-spacing:.01em;";
   document.body.appendChild(box);
   const audio = document.querySelector("audio");
@@ -105,7 +103,7 @@ await page.evaluate(() => {
 /* --------------------------- let it read (~20s) --------------------------- */
 // One caption stream at a time (the same conflict the owner flagged on the
 // landing video): the word captions run alone for the whole listen.
-await pause(31000); // the whole joke plays out — never cut a punchline
+await pause(26000); // the whole exchange plays out — never cut a punchline
 
 await cap.finish();
 console.log("Next:     node scripts/landing-demo/produce-demo.mjs focus");

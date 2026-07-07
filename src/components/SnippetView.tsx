@@ -1359,7 +1359,12 @@ export default function SnippetView({
   //    flicker as the list grows.
   const readingList = useMemo(
     () => (
-      <div data-testid="snippet-rendered" className={proseClass}>
+      // aria-live=off (also on the cold-route branch below): the karaoke
+      // highlight mutates sentence spans every few seconds; without this,
+      // screen readers ECHO each highlighted sentence OVER the narration
+      // (screen-reader-validation.md, finding 3). The text stays fully
+      // readable by SR navigation — only auto-announced churn is suppressed.
+      <div data-testid="snippet-rendered" className={proseClass} aria-live="off">
         {segments.map((seg, i) => (
           <ReadingParagraph
             key={i}
@@ -1696,6 +1701,7 @@ export default function SnippetView({
           <div
             data-testid="snippet-rendered"
             className={proseClass}
+            aria-live="off"
             dangerouslySetInnerHTML={{ __html: renderedHtml }}
           />
         )}

@@ -105,20 +105,15 @@
     background: #141210;
   }
 
-  /* braille row + the audio-only demo (the joke: no screen recording here) */
-  .imagine { margin-top: 34px; }
-  .imagine .headline {
-    font: 800 clamp(24px, 5vw, 34px) var(--sans); letter-spacing: .06em;
-    color: var(--ink); margin-bottom: 14px;
-  }
-  .imagine audio { width: min(420px, 100%); display: block; }
-  .imagine .note { font: 13px var(--sans); color: var(--ink-soft); margin-top: 8px; }
+  .demo .note { font: 13px var(--sans); color: var(--ink-soft); margin-top: 8px;
+    text-align: center; max-width: 340px; margin-inline: auto; }
 
   /* braille row */
   .braille-line {
-    font: 400 clamp(18px, 3.4vw, 24px)/1.9 var(--serif);
+    font: italic 400 clamp(18px, 3.4vw, 24px)/1.9 var(--serif);
     color: var(--ink); letter-spacing: .06em; max-width: 24em;
   }
+  .braille-line strong { font-style: normal; color: var(--accent); font-weight: 600; }
 
   /* close */
   .close {
@@ -192,19 +187,20 @@
     </div>
   </section>
 
-  <section class="show" aria-label="Made to be heard">
-    <p class="braille-line" aria-hidden="true">⠠⠗⠑⠁⠙ ⠃⠽ ⠑⠁⠗⠦ ⠠⠁⠞⠗⠊⠥⠍ ⠊⠎ ⠃⠥⠊⠇⠞ ⠞⠕ ⠺⠕⠗⠅ ⠺⠊⠞⠓ ⠠⠧⠕⠊⠉⠑⠠⠕⠧⠑⠗ ⠁⠝⠙ ⠠⠞⠁⠇⠅⠠⠃⠁⠉⠅⠲ ⠠⠃⠗⠊⠝⠛ ⠽⠕⠥⠗ ⠞⠑⠭⠞ ⠊⠝⠂ ⠏⠗⠑⠎⠎ ⠠⠇⠊⠎⠞⠑⠝⠂ ⠁⠝⠙ ⠉⠕⠝⠞⠗⠕⠇ ⠏⠇⠁⠽⠃⠁⠉⠅ ⠺⠊⠞⠓⠕⠥⠞ ⠑⠧⠑⠗ ⠝⠑⠑⠙⠊⠝⠛ ⠞⠓⠑ ⠎⠉⠗⠑⠑⠝⠲</p>
+  <section class="show with-demo" aria-label="Made to be heard">
+    <p class="braille-line" aria-hidden="true">⠠⠗⠑⠁⠙ ⠃⠽ ⠑⠁⠗⠦ ⠠⠁⠞⠗⠊⠥⠍ ⠊⠎ ⠃⠥⠊⠇⠞ ⠞⠕ ⠺⠕⠗⠅ ⠺⠊⠞⠓ <strong>⠠⠧⠕⠊⠉⠑⠠⠕⠧⠑⠗</strong> ⠁⠝⠙ <strong>⠠⠞⠁⠇⠅⠠⠃⠁⠉⠅</strong>⠲ ⠠⠃⠗⠊⠝⠛ ⠽⠕⠥⠗ ⠞⠑⠭⠞ ⠊⠝⠂ ⠏⠗⠑⠎⠎ ⠠⠇⠊⠎⠞⠑⠝⠂ ⠁⠝⠙ ⠉⠕⠝⠞⠗⠕⠇ ⠏⠇⠁⠽⠃⠁⠉⠅ ⠺⠊⠞⠓⠕⠥⠞ ⠑⠧⠑⠗ ⠝⠑⠑⠙⠊⠝⠛ ⠞⠓⠑ ⠎⠉⠗⠑⠑⠝⠲</p>
     <p class="sr-only">Original text in braille: Read by ear? Atrium is built to
     work with VoiceOver and TalkBack. Bring your text in, press Listen, and
     control playback without ever needing the screen.</p>
-    <div class="imagine">
-      <p class="headline" aria-hidden="true">USE YOUR IMAGINATION</p>
-      <audio controls preload="none"
-             aria-label="Audio demo: a real screen-reader session — the screen reader walks into a passage, presses Listen, and Atrium's voice takes over">
-        <source src="/media/screenreader-demo.m4a" type="audio/mp4">
-      </audio>
-      <p class="note">A real screen-reader session, recorded as heard (Orca).
-      The only demo on this page made for ears first.</p>
+    <div class="demo">
+      <video controls playsinline preload="metadata"
+             poster="/media/imagine-poster.jpg"
+             aria-label="Audio demo: a real screen-reader session — the screen reader announces its way into a passage, presses Listen, and Atrium's voice takes over. The picture shows only the words USE YOUR IMAGINATION."
+             width="786" height="1700">
+        <source src="/media/imagine-demo.mp4" type="video/mp4">
+      </video>
+      <p class="note">a real screen-reader session, recorded as heard (Orca) —
+      the only demo on this page made for ears first</p>
     </div>
   </section>
 
