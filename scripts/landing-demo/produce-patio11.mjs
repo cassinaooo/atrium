@@ -93,16 +93,19 @@ const ttsWav = `${OUT_DIR}/tts.wav`;
   execFileSync(FFMPEG, ["-y", ...inputs, "-filter_complex", graph, "-map", "[a]", ttsWav], { stdio: "ignore" });
 }
 
-/* ------------------------ 3 · synthesize the tap tick --------------------- */
-// An atonal, mechanical click (owner: no pure sine — it reads as musical):
-// a 50 ms pink-noise burst, band-limited, with a very fast decay. Kept LOW.
-const tick = `${OUT_DIR}/tick.wav`;
-execFileSync(FFMPEG, [
-  "-y", "-f", "lavfi",
-  "-i", "anoisesrc=r=44100:d=0.05:color=pink:seed=7:amplitude=0.8",
-  "-af", "highpass=f=1500,lowpass=f=7000,afade=t=out:st=0.004:d=0.045,volume=0.8",
-  tick,
-], { stdio: "ignore" });
+/* --------------------------- 3 · the tap tick ----------------------------- */
+// Preferred: the SAMPLED tap committed at assets/tap.wav (owner-sourced, cut
+// from a no-copyright SFX video @0:08 and pre-normalized to −19.2 dB peak —
+// 30% under the v5 level). Fallback: a synthesized band-limited noise click.
+const sampledTap = new URL("./assets/tap.wav", import.meta.url).pathname;
+const tick = existsSync(sampledTap) ? sampledTap : `${OUT_DIR}/tick.wav`;
+if (tick !== sampledTap)
+  execFileSync(FFMPEG, [
+    "-y", "-f", "lavfi",
+    "-i", "anoisesrc=r=44100:d=0.05:color=pink:seed=7:amplitude=0.8",
+    "-af", "highpass=f=1500,lowpass=f=7000,afade=t=out:st=0.004:d=0.045,volume=0.56",
+    tick,
+  ], { stdio: "ignore" });
 
 /* ----------------------------- 4 · the filtergraph ------------------------ */
 // Present AND actually decodable audio (a botched download once left an HTML
