@@ -169,7 +169,7 @@ Run `supabase-schema.sql` against your Supabase project (SQL editor or CLI).
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3000/app](http://localhost:3000/app) — the app lives under the `/app` base path (the apex is the separately-deployed landing page; see `docs/landing-page-deploy.md`).
 
 ---
 

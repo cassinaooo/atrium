@@ -1,6 +1,6 @@
 import { chromium } from 'playwright';
 
-const url = process.env.BASE_URL ?? 'http://localhost:3000';
+const url = process.env.BASE_URL ?? 'http://localhost:3000/app'; // app lives under /app
 const outputPath = process.env.OUTPUT ?? '/tmp/screenshot.png';
 
 // Galaxy Z Fold 6, unfolded inner display, portrait — CSS viewport ~884x1104.
