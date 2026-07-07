@@ -52,7 +52,7 @@ test.describe("Instant passage overlay", () => {
 
     await page.getByTestId("back-button").click();
     await expect(page.getByTestId("reader-overlay")).toHaveCount(0);
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/app$/);
     await expect(page.getByTestId("collection-list")).toBeVisible();
     // Same document (no full navigation) — the marker survived.
     expect(await page.evaluate(() => (window as unknown as { __kept?: boolean }).__kept)).toBe(true);
@@ -66,7 +66,7 @@ test.describe("Instant passage overlay", () => {
     await expect(page.getByTestId("reader-overlay")).toBeVisible();
 
     await page.goBack();
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/app$/);
     await expect(page.getByTestId("reader-overlay")).toHaveCount(0);
   });
 
@@ -82,7 +82,7 @@ test.describe("Instant passage overlay", () => {
     // Overlay closes back to home, and the archived passage is gone from the live list
     // (the home list never unmounted, so the reader signalled its removal).
     await expect(page.getByTestId("reader-overlay")).toHaveCount(0);
-    await expect(page).toHaveURL(/\/$/);
+    await expect(page).toHaveURL(/\/app$/);
     await expect(page.getByTestId("snippet-card")).toHaveCount(0);
   });
 

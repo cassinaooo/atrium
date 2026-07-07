@@ -49,7 +49,7 @@ test.describe("PWA installability", () => {
     const registered = await page.evaluate(async () => {
       if (!("serviceWorker" in navigator)) return false;
       await navigator.serviceWorker.ready;
-      const reg = await navigator.serviceWorker.getRegistration("/");
+      const reg = await navigator.serviceWorker.getRegistration("/app");
       return !!reg;
     });
 

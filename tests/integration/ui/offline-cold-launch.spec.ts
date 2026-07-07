@@ -51,9 +51,9 @@ test.describe("Offline cold launch (installed PWA)", () => {
 
     // The document shell and the home list really landed in the shell cache.
     const warmed = await page.evaluate(async () => {
-      const c = await caches.open("reader-shell-v1");
+      const c = await caches.open("reader-shell-v2");
       const paths = (await c.keys()).map((r) => new URL(r.url).pathname);
-      return { hasShell: paths.includes("/"), hasList: paths.includes("/app/api/snippets") };
+      return { hasShell: paths.includes("/app"), hasList: paths.includes("/app/api/snippets") };
     });
     expect(warmed.hasShell).toBe(true);
     expect(warmed.hasList).toBe(true);

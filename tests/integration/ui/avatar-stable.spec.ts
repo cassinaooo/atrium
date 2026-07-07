@@ -52,7 +52,7 @@ test.describe("Avatar is stable across tab navigation (no shell remount)", () =>
       ["tab-shared", /\/shared$/],
       ["tab-archive", /\/archive$/],
       ["tab-settings", /\/settings$/],
-      ["tab-active", /\/$/],
+      ["tab-active", /\/app$/],
       ["tab-shared", /\/shared$/],
     ] as const) {
       await page.getByTestId(testid).click();

@@ -68,7 +68,7 @@ test.describe("Audio queue player", () => {
     // the other tabs (so it can't cover the FAB), but the queue state persists in
     // the root PlayerProvider. Back to the Collection → the bar is gone…
     await page.getByTestId("back-button").click();
-    await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/app$/, { timeout: 20_000 });
     await expect(page.getByTestId("mini-player")).toBeHidden();
     await page.getByTestId("tab-archive").click();
     await expect(page).toHaveURL(/\/archive$/, { timeout: 20_000 });

@@ -91,7 +91,7 @@ test.describe("Snippet quick-actions block (Edit / Refine / Archive / Share / De
     // Confirm: deletes (soft-delete → archival_status "deleted") and returns to the list.
     await page.getByTestId("snippet-delete").click();
     await page.getByTestId("confirm-dialog-confirm").click();
-    await page.waitForURL((u) => new URL(u).pathname === "/");
+    await page.waitForURL((u) => new URL(u).pathname === "/app");
     rows = await supaGet<{ archival_status: string }>(
       "snippets",
       `id=eq.${id}&select=archival_status`
@@ -103,7 +103,7 @@ test.describe("Snippet quick-actions block (Edit / Refine / Archive / Share / De
     await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("snippet-archive")).toBeVisible({ timeout: 20_000 });
     await page.getByTestId("snippet-archive").click();
-    await page.waitForURL((u) => new URL(u).pathname === "/");
+    await page.waitForURL((u) => new URL(u).pathname === "/app");
 
     const rows = await supaGet<{ archival_status: string }>(
       "snippets",

@@ -55,7 +55,7 @@ test.describe("Back navigation from detail screens", () => {
 
     // From the view, back again returns to the main list — the user's goal.
     await page.getByTestId("back-button").click();
-    await expect(page).toHaveURL(/\/$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/app$/, { timeout: 20_000 });
   });
 
   test("new-snippet screen has a back affordance", async ({ page }) => {

@@ -36,7 +36,7 @@ test.describe("Top bar + loading states (PR3)", () => {
     await expect(back).toBeVisible();
 
     await back.click();
-    await expect(page).toHaveURL(/\/$/, { timeout: 10_000 });
+    await expect(page).toHaveURL(/\/app$/, { timeout: 10_000 });
   });
 
   test("the list shows a skeleton while data is loading", async ({ page, context }) => {
