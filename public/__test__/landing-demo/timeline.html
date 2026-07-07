@@ -1,0 +1,134 @@
+<!doctype html>
+<!-- Generic social-timeline mock for the landing-page patio11 demo.
+     Deliberately unbranded (no real network's chrome) and cool-toned, so the
+     cut to Atrium's warm paper reads as entering the quiet room. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Timeline</title>
+<style>
+  :root {
+    --ink: #0f1419; --muted: #566370; --line: #e3e8ec; --accent: #4a7dbb;
+    --bg: #ffffff;
+  }
+  * { box-sizing: border-box; margin: 0; }
+  body {
+    background: var(--bg); color: var(--ink);
+    font: 15px/1.45 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  }
+  header {
+    position: sticky; top: 0; z-index: 5;
+    background: rgba(255,255,255,.92); backdrop-filter: blur(8px);
+    border-bottom: 1px solid var(--line);
+    padding: 14px 16px; font-weight: 700; font-size: 17px;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  header .dots { color: var(--muted); letter-spacing: 2px; font-weight: 400; }
+  article {
+    display: grid; grid-template-columns: 44px 1fr; gap: 10px;
+    padding: 14px 16px 10px; border-bottom: 1px solid var(--line);
+  }
+  .avatar {
+    width: 44px; height: 44px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    color: #fff; font-weight: 700; font-size: 16px;
+  }
+  .meta { color: var(--muted); font-size: 14px; }
+  .meta b { color: var(--ink); font-size: 15px; }
+  .body { margin-top: 2px; }
+  .actions {
+    display: flex; gap: 56px; margin-top: 10px;
+    color: var(--muted); font-size: 13px;
+  }
+  .actions span { display: inline-flex; align-items: center; gap: 5px; }
+  .actions svg { width: 17px; height: 17px; stroke: currentColor; fill: none; stroke-width: 1.7; }
+  .linkcard {
+    margin-top: 10px; border: 1px solid var(--line); border-radius: 14px;
+    overflow: hidden; display: block; color: inherit; text-decoration: none;
+    -webkit-tap-highlight-color: rgba(74,125,187,.15);
+  }
+  .linkcard .site {
+    display: flex; align-items: center; gap: 7px;
+    padding: 10px 13px 0; color: var(--muted); font-size: 13px;
+  }
+  .linkcard .site .fav { width: 14px; height: 14px; border-radius: 4px; background: #1c3d2e; }
+  .linkcard .t { padding: 5px 13px 3px; font-weight: 700; font-size: 15px; }
+  .linkcard .d { padding: 0 13px 12px; color: var(--muted); font-size: 13.5px; }
+</style>
+</head>
+<body>
+<header>Home <span class="dots">•••</span></header>
+<main id="feed">
+
+  <article>
+    <div class="avatar" style="background:#6b7f96">MK</div>
+    <div>
+      <div class="meta"><b>Maya K.</b> @mayak · 2h</div>
+      <div class="body">Conference wifi is a distributed systems problem nobody chose to have.</div>
+      <div class="actions"><span><svg viewBox="0 0 24 24"><path d="M21 11a8 8 0 1 0-3.6 6.7L21 19l-.9-3.4A8 8 0 0 0 21 11z"/></svg>14</span><span><svg viewBox="0 0 24 24"><path d="M4 9l4-4v3h9v2H8v3zM20 15l-4 4v-3H7v-2h9v-3z"/></svg>3</span><span><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-9.5-8.5C.6 9 2.4 5.5 6 5.5c2 0 3.4 1.1 4 2.2.6-1.1 2-2.2 4-2.2 3.6 0 5.4 3.5 3.5 7C19 16.4 12 21 12 21z"/></svg>89</span></div>
+    </div>
+  </article>
+
+  <article>
+    <div class="avatar" style="background:#8a7a5c">DR</div>
+    <div>
+      <div class="meta"><b>Dan R.</b> @danreads · 3h</div>
+      <div class="body">Third espresso of the morning. The code review will be thorough and slightly unhinged.</div>
+      <div class="actions"><span><svg viewBox="0 0 24 24"><path d="M21 11a8 8 0 1 0-3.6 6.7L21 19l-.9-3.4A8 8 0 0 0 21 11z"/></svg>6</span><span><svg viewBox="0 0 24 24"><path d="M4 9l4-4v3h9v2H8v3zM20 15l-4 4v-3H7v-2h9v-3z"/></svg>1</span><span><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-9.5-8.5C.6 9 2.4 5.5 6 5.5c2 0 3.4 1.1 4 2.2.6-1.1 2-2.2 4-2.2 3.6 0 5.4 3.5 3.5 7C19 16.4 12 21 12 21z"/></svg>42</span></div>
+    </div>
+  </article>
+
+  <article>
+    <div class="avatar" style="background:#5c8a72">AL</div>
+    <div>
+      <div class="meta"><b>Ana L.</b> @analog · 4h</div>
+      <div class="body">Migrating the last service today. Pour one out for the monolith — it never once paged me at 3am that it didn't mean.</div>
+      <div class="actions"><span><svg viewBox="0 0 24 24"><path d="M21 11a8 8 0 1 0-3.6 6.7L21 19l-.9-3.4A8 8 0 0 0 21 11z"/></svg>21</span><span><svg viewBox="0 0 24 24"><path d="M4 9l4-4v3h9v2H8v3zM20 15l-4 4v-3H7v-2h9v-3z"/></svg>7</span><span><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-9.5-8.5C.6 9 2.4 5.5 6 5.5c2 0 3.4 1.1 4 2.2.6-1.1 2-2.2 4-2.2 3.6 0 5.4 3.5 3.5 7C19 16.4 12 21 12 21z"/></svg>133</span></div>
+    </div>
+  </article>
+
+  <article>
+    <div class="avatar" style="background:#7a6b8f">JT</div>
+    <div>
+      <div class="meta"><b>Jo T.</b> @jothinks · 5h</div>
+      <div class="body">Hot take: most "process problems" are just unwritten docs wearing a trench coat.</div>
+      <div class="actions"><span><svg viewBox="0 0 24 24"><path d="M21 11a8 8 0 1 0-3.6 6.7L21 19l-.9-3.4A8 8 0 0 0 21 11z"/></svg>33</span><span><svg viewBox="0 0 24 24"><path d="M4 9l4-4v3h9v2H8v3zM20 15l-4 4v-3H7v-2h9v-3z"/></svg>12</span><span><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-9.5-8.5C.6 9 2.4 5.5 6 5.5c2 0 3.4 1.1 4 2.2.6-1.1 2-2.2 4-2.2 3.6 0 5.4 3.5 3.5 7C19 16.4 12 21 12 21z"/></svg>247</span></div>
+    </div>
+  </article>
+
+  <article id="target-post">
+    <div class="avatar" style="background:#33566b">SN</div>
+    <div>
+      <div class="meta"><b>Sam N.</b> @samwrites · 6h</div>
+      <div class="body">This essay lives rent-free in my head. Required reading for anyone who touches payments.</div>
+      <a class="linkcard" id="article-link" href="./article.html">
+        <div class="site"><span class="fav"></span> bitsaboutmoney.com</div>
+        <div class="t">The optimal amount of fraud is non-zero</div>
+        <div class="d">Patrick McKenzie (patio11) · Bits about Money</div>
+      </a>
+      <div class="actions"><span><svg viewBox="0 0 24 24"><path d="M21 11a8 8 0 1 0-3.6 6.7L21 19l-.9-3.4A8 8 0 0 0 21 11z"/></svg>58</span><span><svg viewBox="0 0 24 24"><path d="M4 9l4-4v3h9v2H8v3zM20 15l-4 4v-3H7v-2h9v-3z"/></svg>164</span><span><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-9.5-8.5C.6 9 2.4 5.5 6 5.5c2 0 3.4 1.1 4 2.2.6-1.1 2-2.2 4-2.2 3.6 0 5.4 3.5 3.5 7C19 16.4 12 21 12 21z"/></svg>892</span></div>
+    </div>
+  </article>
+
+  <article>
+    <div class="avatar" style="background:#96706b">PB</div>
+    <div>
+      <div class="meta"><b>Priya B.</b> @pbuilds · 7h</div>
+      <div class="body">Weekend plan: absolutely nothing, executed flawlessly.</div>
+      <div class="actions"><span><svg viewBox="0 0 24 24"><path d="M21 11a8 8 0 1 0-3.6 6.7L21 19l-.9-3.4A8 8 0 0 0 21 11z"/></svg>9</span><span><svg viewBox="0 0 24 24"><path d="M4 9l4-4v3h9v2H8v3zM20 15l-4 4v-3H7v-2h9v-3z"/></svg>2</span><span><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-9.5-8.5C.6 9 2.4 5.5 6 5.5c2 0 3.4 1.1 4 2.2.6-1.1 2-2.2 4-2.2 3.6 0 5.4 3.5 3.5 7C19 16.4 12 21 12 21z"/></svg>310</span></div>
+    </div>
+  </article>
+
+  <article>
+    <div class="avatar" style="background:#5f7d8a">LW</div>
+    <div>
+      <div class="meta"><b>Lee W.</b> @leewrites · 8h</div>
+      <div class="body">Reminder that "quick call" is a contradiction in terms.</div>
+      <div class="actions"><span><svg viewBox="0 0 24 24"><path d="M21 11a8 8 0 1 0-3.6 6.7L21 19l-.9-3.4A8 8 0 0 0 21 11z"/></svg>18</span><span><svg viewBox="0 0 24 24"><path d="M4 9l4-4v3h9v2H8v3zM20 15l-4 4v-3H7v-2h9v-3z"/></svg>5</span><span><svg viewBox="0 0 24 24"><path d="M12 21s-7-4.6-9.5-8.5C.6 9 2.4 5.5 6 5.5c2 0 3.4 1.1 4 2.2.6-1.1 2-2.2 4-2.2 3.6 0 5.4 3.5 3.5 7C19 16.4 12 21 12 21z"/></svg>96</span></div>
+    </div>
+  </article>
+
+</main>
+</body>
+</html>
