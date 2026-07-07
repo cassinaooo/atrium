@@ -275,7 +275,7 @@ await page.goto(`${BASE_URL}/__test__/landing-demo/timeline.html`, {
 mark("content");
 await pause(1200);
 
-await caption("Found something great :)");
+await caption("found something great :)");
 await glide(430, 1100);
 await pause(900);
 await glide(330, 900);
@@ -287,7 +287,7 @@ await pause(1800); // title + opening on screen
 
 /* --------------------- 2 · the article — clearly long --------------------- */
 
-await caption("But it's 12 minutes long :(");
+await caption("but it's 12 minutes long :(");
 await glide(900, 1400);
 await pause(600);
 await glide(1100, 1400);
@@ -297,7 +297,7 @@ await caption(null);
 await pause(700);
 
 // Long-press a paragraph → selection menu.
-await caption("Copy it.");
+await caption("copy it");
 const firstPara = page.locator("#article p").first();
 const box = await firstPara.boundingBox();
 await page.mouse.move(box.x + 120, box.y + 12);
@@ -321,7 +321,7 @@ mark("appSwitch"); // ← 2× section ends here
 await page.goto(`${BASE_URL}/`, { waitUntil: "networkidle" });
 // Don't linger on loading skeletons — wait for the seeded cards to render.
 await page.getByText("In praise of idleness").waitFor({ timeout: 10000 });
-await caption("Open Atrium.");
+await caption("open Atrium");
 await pause(1600);
 
 await tap(page.getByTestId("new-snippet-fab"));
@@ -330,7 +330,7 @@ await pause(1000);
 
 // Tap into the body field (engages the editor and its dock), then Paste —
 // the real clipboard.read() path (HTML → markdown).
-await caption("Paste.");
+await caption("paste");
 await tap(page.getByTestId("snippet-body-input"));
 await page.getByTestId("editor-dock").waitFor();
 await pause(800);
@@ -379,7 +379,7 @@ await target.waitFor({ timeout: 10000 });
 // Ease the heading to mid-screen like a human thumb would (no robotic jump).
 const dy = await target.evaluate((el) => el.getBoundingClientRect().top - innerHeight * 0.4);
 await glide(dy, 1000);
-await caption("Start anywhere. Just tap.");
+await caption("start anywhere, just tap");
 await pause(1300);
 await tap(target);
 // NOTE: waitForFunction's 2nd param is ARG; options ride 3rd.
@@ -414,7 +414,7 @@ await page
   .waitFor({ timeout: 60000 });
 await caption(null);
 await pause(2500);
-await caption("Follow along.");
+await caption("follow along");
 await pause(3500);
 await caption(null);
 await pause(7000); // narration walks the sentences; the view follows
