@@ -1,7 +1,8 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useItems } from "@/context/ItemsContext";
+import { getLinksEnabled, LINKS_FLAG_CHANGED_EVENT } from "@/lib/links-flag";
 import { Plus } from "./atrium-icons";
 
 // Add-link bar, pinned under the Collection header (a saved link becomes an
@@ -13,7 +14,24 @@ export default function AddItemBar() {
   const [error, setError] = useState<string | null>(null);
   const { addLink, view } = useItems();
 
-  if (view === "archived") return null;
+  // Link-saving is behind the on-device "Links" feature flag (Settings →
+  // FEATURES), default OFF while the feature isn't ready. Start hidden so SSR and
+  // the first client render agree; read the stored flag on mount and stay in sync
+  // if it changes live. See src/lib/links-flag.ts.
+  const [linksEnabled, setLinksEnabled] = useState(false);
+  useEffect(() => {
+    const sync = () => setLinksEnabled(getLinksEnabled());
+    sync();
+    window.addEventListener(LINKS_FLAG_CHANGED_EVENT, sync);
+    // A change from another tab/profile lands via the native storage event.
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(LINKS_FLAG_CHANGED_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+
+  if (view === "archived" || !linksEnabled) return null;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();

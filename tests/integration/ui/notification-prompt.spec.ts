@@ -78,7 +78,10 @@ test.describe("Pre-permission explainer — Home surface", () => {
 
     // Once-per-client: it does not nag again on the Home screen.
     await page.reload();
-    await expect(page.getByPlaceholder(/Paste a link/)).toBeVisible();
+    // Prove home re-rendered before asserting the dialog stays hidden. (The
+    // link-saving box is now behind the default-OFF "Links" flag, so use the
+    // always-present compose FAB as the "home loaded" signal.)
+    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
     await expect(dialog(page)).toBeHidden();
   });
 
