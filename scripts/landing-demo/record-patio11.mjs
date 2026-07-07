@@ -93,7 +93,8 @@ async function glide(dy, ms = 1200) {
         (function step(now) {
           const t = Math.min(1, (now - t0) / ms);
           scrollTo(0, y0 + dy * ease(t));
-          t < 1 ? requestAnimationFrame(step) : done();
+          if (t < 1) requestAnimationFrame(step);
+          else done();
         })(t0);
       }),
     [dy, ms],
