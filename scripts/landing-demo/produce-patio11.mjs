@@ -100,7 +100,7 @@ const tick = `${OUT_DIR}/tick.wav`;
 execFileSync(FFMPEG, [
   "-y", "-f", "lavfi",
   "-i", "anoisesrc=r=44100:d=0.05:color=pink:seed=7:amplitude=0.8",
-  "-af", "highpass=f=1500,lowpass=f=7000,afade=t=out:st=0.004:d=0.045,volume=0.12",
+  "-af", "highpass=f=1500,lowpass=f=7000,afade=t=out:st=0.004:d=0.045,volume=0.8",
   tick,
 ], { stdio: "ignore" });
 
@@ -148,7 +148,7 @@ if (hasMusic) {
     `if(lt(t,${T2.toFixed(2)}),0,` +
     `if(lt(t,${(T2 + 1.5).toFixed(2)}),(t-${T2.toFixed(2)})/1.5,1))))`;
   F.push(
-    `[2:a]volume='0.08*${env}':eval=frame,` +
+    `[2:a]lowpass=f=3200,volume='0.045*${env}':eval=frame,` +
     `afade=t=in:d=2,afade=t=out:st=${(durFinal - 2).toFixed(2)}:d=2,apad[mus]`,
   );
 }
