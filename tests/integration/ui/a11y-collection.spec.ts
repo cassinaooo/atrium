@@ -71,7 +71,7 @@ test.describe("Collection accessibility", () => {
     await expect(card.getByRole("button", { name: "More actions" })).toHaveCount(0);
   });
 
-  test("an article card is also a single screen-reader stop", async ({ page }) => {
+  test("an article card keeps its actions menu reachable to screen readers", async ({ page }) => {
     await page.goto("/app");
     const card = page.getByTestId("item-card");
     await expect(card).toBeVisible({ timeout: 20_000 });
@@ -79,15 +79,11 @@ test.describe("Collection accessibility", () => {
     // Clean readout: type, title, host.
     await expect(card.getByRole("link", { name: "Article: An Article. example.com." })).toBeVisible();
 
-    // Atomic like a passage: no separate "More actions" stop (the 3-dot menu is
-    // pointer-only), exactly one link node, no button in the a11y tree.
-    await expect(card.getByRole("button", { name: "More actions" })).toHaveCount(0);
-    await expect(card.getByRole("link")).toHaveCount(1);
-    await expect(card.getByRole("button")).toHaveCount(0);
-    // The menu is still there for pointer users, just keyboard-skipped + AT-hidden.
-    const menuBtn = card.getByTestId("card-menu-button");
-    await expect(menuBtn).toBeVisible();
-    await expect(menuBtn).toHaveAttribute("tabindex", "-1");
+    // Unlike a passage, an external link has no in-app screen that hosts its
+    // Share/Archive/Delete — so the overflow menu MUST stay in the a11y tree, or
+    // screen-reader users could never manage a saved link. (A passage's on-card
+    // menu is pointer-only because those actions live in the reading view instead.)
+    await expect(card.getByRole("button", { name: "More actions" })).toBeVisible();
   });
 
   test("the masthead chrome does not double-announce the page heading", async ({ page }) => {
