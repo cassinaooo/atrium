@@ -30,6 +30,7 @@ export default function CardActionsMenu({
   onDelete,
   archiveLabel = "Archive",
   actions,
+  presentational = false,
 }: {
   onShare?: () => void;
   onArchive?: () => void;
@@ -39,6 +40,11 @@ export default function CardActionsMenu({
   // Custom action set; when provided it replaces the default Share/Archive/
   // Delete trio (used by the Inbox for Accept/Reject).
   actions?: CardAction[];
+  // Pointer-only mode: hide the whole control from assistive tech + the tab order
+  // (aria-hidden + tabIndex=-1) when the card is meant to be a single screen-reader
+  // stop and these actions are reachable elsewhere (the passage's reading view).
+  // Sighted pointer users are unaffected. See CollectionRow.
+  presentational?: boolean;
 }) {
   const items: CardAction[] =
     actions ?? [
@@ -101,7 +107,14 @@ export default function CardActionsMenu({
   }
 
   return (
-    <div ref={ref} className="relative" style={{ flex: "0 0 auto" }} onPointerDown={swallow} onClick={swallow}>
+    <div
+      ref={ref}
+      className="relative"
+      style={{ flex: "0 0 auto" }}
+      onPointerDown={swallow}
+      onClick={swallow}
+      aria-hidden={presentational || undefined}
+    >
       <button
         ref={triggerRef}
         type="button"
@@ -109,6 +122,7 @@ export default function CardActionsMenu({
         aria-label="More actions"
         aria-haspopup="menu"
         aria-expanded={open}
+        tabIndex={presentational ? -1 : undefined}
         onClick={(e) => {
           e.stopPropagation();
           setOpen((v) => !v);

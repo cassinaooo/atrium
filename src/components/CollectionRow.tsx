@@ -7,17 +7,9 @@ import { useShare } from "@/context/ShareProvider";
 import { useReader } from "@/context/ReaderProvider";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import type { CollectionEntry } from "@/lib/collection";
+import { cardAccessibleName, hostOf } from "@/lib/card-a11y";
 import CardActionsMenu, { type CardAction } from "./CardActionsMenu";
 import { Play, Restore, Trash } from "./atrium-icons";
-
-function hostOf(url: string | null): string | null {
-  if (!url) return null;
-  try {
-    return new URL(url).hostname.replace(/^www\./, "");
-  } catch {
-    return null;
-  }
-}
 
 function safeHref(url: string | null): string | null {
   if (!url) return null;
@@ -126,13 +118,20 @@ export default function CollectionRow({
       ) : (
         // No site logo (or it failed): a minimal gallery glyph tile, on-brand —
         // ▢ for an article, ¶ for a passage. (Avoids the off-brand app-glyph.)
-        <div className="thumb-glyph">{isArticle ? "▢" : "¶"}</div>
+        // Decorative — aria-hidden so a screen reader doesn't read it as its own
+        // stop ("paragraph mark" / "21 pixels color brown"); the card's
+        // accessible name carries the type. See src/lib/card-a11y.ts.
+        <div className="thumb-glyph" aria-hidden="true">{isArticle ? "▢" : "¶"}</div>
       )}
 
       <div
         role="link"
         tabIndex={0}
-        aria-label={`Open ${isArticle ? "article" : "passage"}: ${title}`}
+        // ONE atomic screen-reader stop for the whole card: a single clean readout
+        // ("Passage: {title}. {N} minute listen.") instead of TalkBack descending
+        // into the styled title/meta children and reading their formatting. The
+        // visible title/meta below are aria-hidden — the name conveys them.
+        aria-label={cardAccessibleName(entry)}
         data-testid={isArticle ? undefined : "snippet-card-link"}
         className="card-body"
         onClick={handleClick}
@@ -154,8 +153,8 @@ export default function CollectionRow({
         }}
         style={{ cursor: "pointer" }}
       >
-        <div className="card-title">{title}</div>
-        <div className="card-meta" style={{ flexWrap: "nowrap", overflow: "hidden" }}>
+        <div className="card-title" aria-hidden="true">{title}</div>
+        <div className="card-meta" aria-hidden="true" style={{ flexWrap: "nowrap", overflow: "hidden" }}>
           <span className="type-tag">{isArticle ? "Article" : "Passage"}</span>
           {meta && (
             <>
@@ -176,6 +175,11 @@ export default function CollectionRow({
             href={`/snippets/${entry.id}`}
             className="play-chip"
             aria-label="Listen"
+            // Pointer-only affordance: hidden from the a11y tree AND tab order so
+            // the card stays a single screen-reader stop. Redundant to AT because
+            // opening the passage (the card's primary action) is how you listen.
+            aria-hidden="true"
+            tabIndex={-1}
             onClick={(e) => {
               // Let the browser handle modifier / non-primary clicks (open in new tab).
               if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -195,6 +199,11 @@ export default function CollectionRow({
             onArchive={onArchive}
             onDelete={onDelete}
             archiveLabel="Archive"
+            // An active PASSAGE is a single screen-reader stop: its actions live
+            // in the reading view the card opens (Share/Archive/Delete there), so
+            // the on-card menu is pointer-only. An ARTICLE opens an external URL
+            // with no in-app action surface, so it keeps the menu reachable to AT.
+            presentational={!isArticle}
           />
         )}
       </div>
