@@ -33,17 +33,25 @@ const [demoId] = await slate([
   },
 ]);
 
-const cap = await startCapture("offline");
+// The SW must control the page before Download can warm the cache — do the
+// install + reload dance OFF CAMERA (a mid-take reload once read as a
+// home-screen reset at ~0:01, owner's catch).
+const cap = await startCapture("offline", {
+  prepare: async (p) => {
+    await p.goto(`${BASE_URL}/app`, { waitUntil: "networkidle" });
+    await p.evaluate(() => navigator.serviceWorker.ready);
+    if (!(await p.evaluate(() => !!navigator.serviceWorker.controller))) {
+      await p.reload({ waitUntil: "networkidle" });
+      await p.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
+    }
+  },
+});
 cap.marks.snippetId = demoId;
 const { page, context, pause, tap, caption, armAudioHook, captureAudioStart } = cap;
 
-/* ------------------ open the passage, take SW control --------------------- */
+/* --------------------------- open the passage ----------------------------- */
 await page.goto(`${BASE_URL}/app`, { waitUntil: "networkidle" });
 await page.getByText("Antiqua et Nova").waitFor({ timeout: 10000 });
-// The SW must control the page before Download can warm the cache.
-await page.evaluate(() => navigator.serviceWorker.ready);
-await page.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 });
-await page.reload({ waitUntil: "networkidle" });
 await pause(1200);
 
 await tap(page.getByTestId("snippet-card-link").filter({ hasText: "Antiqua" }).first());
@@ -55,18 +63,20 @@ await caption("download a passage");
 const dl = page.getByTestId("snippet-download");
 await dl.waitFor({ timeout: 20000 });
 await pause(900);
-// Throttle to ~1.5 Mbps while the cache warms: the download is real data on a
-// slower (mobile-like) pipe, so the progress % is on screen long enough to
-// read (owner: the beat flashed by). Warm retakes would otherwise finish in
-// a blink because the server-side TTS cache is content-addressed.
+// Throttle while the cache warms so the progress % is on screen long enough
+// to read — but only ~5s of it. downloadThroughput is BYTES/s (the payload is
+// ~2.8MB of audio, so ~600KB/s ≈ 5s). The v4 bar freezing at 56% for 13s was
+// NOT the throttle: a server-side TTS cache MISS synthesizes at ~1× realtime
+// and stalls the bar regardless — PRE-WARM the cache before a take (fetch
+// every ?seg=N once, or replay yesterday's passage verbatim).
 const cdp = await context.newCDPSession(page);
 await cdp.send("Network.enable");
 await cdp.send("Network.emulateNetworkConditions", {
-  offline: false, latency: 40, downloadThroughput: 1000000, uploadThroughput: 250000,
+  offline: false, latency: 40, downloadThroughput: 600000, uploadThroughput: 250000,
 });
 await tap(dl);
 await page.getByTestId("offline-downloading").waitFor({ timeout: 20000 });
-await pause(3500); // the downloading state, readable (whole beat ≈ 4-5s)
+await pause(2500); // the downloading state, readable (whole beat ≈ 5s)
 await page.getByTestId("offline-available").waitFor({ timeout: 180000 });
 await cdp.send("Network.emulateNetworkConditions", {
   offline: false, latency: 0, downloadThroughput: -1, uploadThroughput: -1,
@@ -89,11 +99,11 @@ const firstSentence = page.locator("[data-sentence]").first();
 await tap(firstSentence);
 await captureAudioStart();
 await caption(null);
-await pause(3500);
+await pause(3000);
 await caption("still reads to you :)");
-await pause(3500);
+await pause(3200);
 await caption(null);
-await pause(9000); // the reading fills the screen and keeps going…
+await pause(800); // a beat of clean reading, then the card (owner: title drop sooner)
 
 /* ------------------------- closing tagline card --------------------------- */
 // The title drop, matching the hero demo: the card fades in over the still-

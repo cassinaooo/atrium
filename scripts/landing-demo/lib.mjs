@@ -44,7 +44,10 @@ export async function slate(seeds) {
 // Returns { browser, context, page, marks, mark, tap, glide, caption, fadeOut,
 // pause, finish }. `finish(name)` stops the grab, closes the browser and
 // writes marks-<name>.json; the raw take lands at raw-grab-<name>.mkv.
-export async function startCapture(name) {
+// `opts.prepare(page)` runs BEFORE the screen grab starts — use it for
+// warm-up navigation that must never appear on camera (e.g. the offline
+// demo's service-worker install + reload once showed as a home-screen reset).
+export async function startCapture(name, opts = {}) {
   mkdirSync(OUT_DIR, { recursive: true });
   const DISP = process.env.GRAB_DISPLAY ?? `:${90 + SCALE}`;
   const VIEWPORT = { width: 393, height: 852 }; // typical iPhone, CSS px
@@ -100,6 +103,8 @@ export async function startCapture(name) {
 
   const page = await context.newPage();
   const pause = (ms) => page.waitForTimeout(ms);
+
+  if (opts.prepare) await opts.prepare(page);
 
   // Geometry calibration: magenta page → single grab frame → find the rect.
   await page.goto("data:text/html,<body style='background:%23f0f'></body>");

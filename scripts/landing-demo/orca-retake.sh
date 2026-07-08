@@ -17,7 +17,20 @@
 set -u
 FF=$(ls -d ~/tools/ffmpeg-*-static/ffmpeg)
 DBUS=$(grep DBUS_SESSION_BUS_ADDRESS /tmp/landing-demo/orca-env.txt | cut -d= -f2-)
-export DISPLAY=:95 DBUS_SESSION_BUS_ADDRESS="$DBUS" BASE_URL=http://localhost:3210
+export DISPLAY=:95 DBUS_SESSION_BUS_ADDRESS="$DBUS" BASE_URL="${BASE_URL:-http://localhost:3210}"
+
+# Orca defaults to SayAll-on-load: when a web document finishes loading it
+# starts READING THE WHOLE PAGE, and keeps walking it in the background —
+# straight over the app's narration ("banner… AtriumCollection… User menu…").
+# This was the residual overlap voice; it never appears as SPEECH OUTPUT, so
+# the old dispatch gate was blind to it. Kill the preference before every run.
+python3 - <<'EOF'
+import json
+p = "/home/claude/.local/share/orca/user-settings.conf"
+d = json.load(open(p))
+d.setdefault("general", {})["sayAllOnLoad"] = False
+json.dump(d, open(p, "w"), indent=4)
+EOF
 
 for attempt in 1 2 3 4 5; do
   echo "--- attempt $attempt: restarting speech stack"

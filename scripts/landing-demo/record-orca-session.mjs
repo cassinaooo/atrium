@@ -23,6 +23,7 @@
 
 import { chromium } from "playwright";
 import { readFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { slate, BASE_URL } from "./lib.mjs";
 
 const PASSAGE = `Call me Ishmael. Some years ago, never mind how long precisely, having little or no money in my purse, and nothing particular to interest me on shore, I thought I would sail about a little and see the watery part of the world. It is a way I have of driving off the spleen and regulating the circulation.
@@ -57,14 +58,21 @@ await p.waitForTimeout(3500);
 const card = p.getByTestId("snippet-card-link").filter({ hasText: "Moby-Dick" }).first();
 await card.focus();
 await p.waitForTimeout(2500);
-await card.press("Enter"); // overlay opens → "Reading: …"
+await card.press("Enter"); // overlay opens → "Reading {title} dialog. Listen, button."
+// (Since the gap-1 fix, the overlay lands focus straight on the Listen button —
+// the whole handoff is that single short utterance, no run-on, no repeat.)
 // DETERMINISTIC handoff (fixed waits raced the queue twice): wait until
 // Orca's dispatch log goes quiet — no new SPEECH OUTPUT for `quietMs` — then
 // allow grace for the LAST dispatched utterance to finish speaking.
 const ORCA_LOG = "/tmp/landing-demo/orca-debug.log";
-// Orca logs EVERY AT-SPI event; only 'SPEECH OUTPUT' lines mean it spoke.
-const speechCount = () => (readFileSync(ORCA_LOG, "utf8").match(/SPEECH OUTPUT/g) ?? []).length;
-async function orcaQuiet(quietMs = 3000, graceMs = 4000) {
+// Count what actually gets SPOKEN, not just decided: 'SPEECH OUTPUT' is Orca's
+// dispatch decision; 'SPEECH DISPATCHER: Speaking' is the utterance actually
+// sent to espeak. Counting only SPEECH OUTPUT once passed a take whose
+// narration was covered in chatter (Orca's SayAll-on-load walk) that never
+// appears as SPEECH OUTPUT.
+const speechCount = () =>
+  (readFileSync(ORCA_LOG, "utf8").match(/SPEECH OUTPUT|SPEECH DISPATCHER: Speaking/g) ?? []).length;
+async function orcaQuiet(quietMs = 2500) {
   let last = speechCount();
   let quietSince = Date.now();
   for (;;) {
@@ -73,17 +81,45 @@ async function orcaQuiet(quietMs = 3000, graceMs = 4000) {
     if (n !== last) { last = n; quietSince = Date.now(); }
     else if (Date.now() - quietSince >= quietMs) break;
   }
-  await p.waitForTimeout(graceMs);
 }
-await orcaQuiet(); // the overlay's whole announcement queue, actually finished
+// Dispatch-quiet is NOT speech-quiet: espeak drains the page-load batch at
+// real-time speaking pace, up to ~12s AFTER the dispatches (and its progress
+// marks don't reliably log) — a fixed grace raced this twice. The ground
+// truth is the AUDIO: "capture" is a null sink, so digital silence is exact
+// zeros on its monitor. Wait until the monitor is silent for `requiredMs`.
+function monitorSilence(requiredMs = 2500, timeoutMs = 45000) {
+  return new Promise((resolve) => {
+    const rec = spawn("parec", [
+      "-d", "capture.monitor", "--raw", "--format=s16le", "--rate=16000", "--channels=1",
+    ]);
+    const t0 = Date.now();
+    let silentSince = Date.now();
+    let done = false;
+    const finish = (ok) => { if (!done) { done = true; rec.kill(); resolve(ok); } };
+    rec.stdout.on("data", (buf) => {
+      let loud = false;
+      for (let i = 0; i < buf.length - 1; i += 2) {
+        const v = buf.readInt16LE(i);
+        if (v > 600 || v < -600) { loud = true; break; } // ≈ −35 dBFS
+      }
+      if (loud) silentSince = Date.now();
+      else if (Date.now() - silentSince >= requiredMs) finish(true);
+      if (Date.now() - t0 > timeoutMs) finish(false);
+    });
+    rec.on("error", () => finish(false));
+  });
+}
+await orcaQuiet();          // the announcement queue stopped growing…
+await monitorSilence();     // …and espeak actually finished SPEAKING it
 
-// Listen — announced, then activated. Narration must run CLEAN from here.
+// Listen — ALREADY focused by the overlay (gap-1 fix), so there is nothing to
+// move: wait for the (now short) announcement to finish speaking, then Enter,
+// exactly like a real SR user.
 const play = p.getByTestId("snippet-play");
 await play.waitFor();
-await play.focus();
-await orcaQuiet(2500, 6000); // the LONG overlay announcement must FINISH SPEAKING
-// (dispatch-quiet lags actual audio at espeak pace — 6s grace covers it)
-await play.click();
+await orcaQuiet();
+await monitorSilence(); // the handoff announcement finished, in ACTUAL audio
+await play.press("Enter");
 // The universal screen-reader "shush": Ctrl flushes the speech queue. Real
 // SR users hit it the moment audio starts — without it, the queue's tail
 // (button/status announcements dispatched around the click) keeps SPEAKING
@@ -94,6 +130,19 @@ await p.keyboard.press("Control");
 // structural announcements ("leaving menu", "main content") OVER the
 // narration. The focused button re-announcing its Play→Pause label once is
 // correct screen-reader behavior and reads as intentional.
+
+// NARRATION GATE: the app's audio must actually be PLAYING (a take once went
+// rendering→paused with no narration and still passed the speech gates).
+try {
+  await p.waitForFunction(() => {
+    const a = document.querySelector("audio");
+    return a && !a.paused && a.currentTime > 0.2;
+  }, null, { timeout: 15000 });
+} catch {
+  console.log("TAKE_DIRTY");
+  await b.close();
+  process.exit(1);
+}
 
 // CLEANLINESS GATE (ground truth, not transcription): give the label
 // re-announcement 3s, snapshot Orca's dispatch log, then require ZERO new

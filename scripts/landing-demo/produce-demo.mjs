@@ -4,9 +4,12 @@
 // mp4. Unlike produce-patio11.mjs there is no 2× pre-app cut and no music bed
 // — these rows are product close-ups, the hero demo carries the score.
 //
-// Music (owner: all demos match the hero): ambience bed (soundstage volumes)
-// → ZERO under the narration → swells back for the tagline card. MUSIC env
-// (default /tmp/landing-demo/music.mp3, ffprobe-validated), MUSIC_FROM=120.
+// Music: MUSIC env (default /tmp/landing-demo/music.mp3, ffprobe-validated),
+// MUSIC_FROM=120. Two envelopes via MUSIC_MODE:
+//   full (default) — the hero's cut: ambience bed in → ZERO under the
+//     narration → swells back for the tagline card;
+//   end — no bed at all until the card (owner's focus-demo note: no music at
+//     the start), music fades in WITH the title drop.
 //
 // Run: node scripts/landing-demo/produce-demo.mjs <name>   (e.g. focus)
 
@@ -18,6 +21,7 @@ if (!NAME) throw new Error("usage: produce-demo.mjs <name>");
 const OUT_DIR = process.env.OUT_DIR ?? "/tmp/landing-demo";
 const MUSIC = process.env.MUSIC ?? `${OUT_DIR}/music.mp3`;
 const MUSIC_FROM = Number(process.env.MUSIC_FROM ?? 120);
+const MUSIC_MODE = process.env.MUSIC_MODE ?? "full";
 const BASE_URL = process.env.BASE_URL ?? "http://localhost:3000";
 const FFMPEG =
   process.env.FFMPEG ??
@@ -79,6 +83,16 @@ const ttsWav = `${OUT_DIR}/tts-${NAME}.wav`;
   const offset = marks.audioOffset > 0.05 ? `,atrim=start=${marks.audioOffset.toFixed(3)},asetpts=PTS-STARTPTS` : "";
   const graph = segs.map((_, i) => `[${i}:a]`).join("") + `concat=n=${segs.length}:v=0:a=1${offset}[a]`;
   execFileSync(FFMPEG, ["-y", ...inputs, "-filter_complex", graph, "-map", "[a]", ttsWav], { stdio: "ignore" });
+  // Manifest for align-captions.mjs: each clip's exact placement in the wav,
+  // so caption alignment can run PER SEGMENT (whole-wav alignment drifted —
+  // performed [sigh]/[gasp] pauses aren't transcript words, and Gemini
+  // compressed the timeline around them).
+  const segDur = (f) =>
+    Number(execFileSync(FFPROBE, ["-v", "quiet", "-show_entries", "format=duration", "-of", "csv=p=0", f]).toString());
+  writeFileSync(
+    `${OUT_DIR}/tts-${NAME}-manifest.json`,
+    JSON.stringify({ audioOffset: marks.audioOffset, segs: segs.map((f) => ({ file: f, dur: segDur(f) })) }, null, 2),
+  );
 }
 
 /* ------------------------------- the tap ---------------------------------- */
@@ -104,25 +118,32 @@ for (let i = 0; i < tapsAt.length; i++) inputs.push("-i", sampledTap);
 
 const F = [];
 F.push(`[0:v]trim=start=${contentStartV},setpts=PTS-STARTPTS,fps=${marks.fps ?? 30},format=yuv420p[v]`);
-// TTS fades out UNDER the tagline card (which fades in while it still plays).
-const ttsFadeOut = Math.max(0, endCardAt - ttsAt + 1.2);
+// TTS fades out UNDER the tagline card (which fades in while it still plays):
+// the fade starts almost with the card, so the narration audibly continues a
+// beat past the cue and trails off.
+const ttsFadeOut = Math.max(0, endCardAt - ttsAt + 0.4);
 F.push(
-  `[1:a]afade=t=in:d=0.3,afade=t=out:st=${ttsFadeOut.toFixed(2)}:d=2.0,` +
+  `[1:a]afade=t=in:d=0.3,afade=t=out:st=${ttsFadeOut.toFixed(2)}:d=2.2,` +
   `adelay=${Math.round(ttsAt * 1000)}|${Math.round(ttsAt * 1000)},apad[tts]`,
 );
-// Music: the hero demo's cut — bed in, ZERO under the narration, swell back
-// carrying the title drop (soundstage: radio in another room, lowpassed).
+// Music (soundstage: radio in another room, lowpassed). `full` = the hero cut:
+// bed in, ZERO under the narration, swell back carrying the title drop.
+// `end` = silent until the card, in with the title drop.
 if (hasMusic) {
   const T1 = Math.max(0, ttsAt - 0.15);
   const T2 = endCardAt - 0.4;
   const env =
-    `if(lt(t,${T1.toFixed(2)}),1,` +
-    `if(lt(t,${(T1 + 0.8).toFixed(2)}),1-(t-${T1.toFixed(2)})/0.8,` +
-    `if(lt(t,${T2.toFixed(2)}),0,` +
-    `if(lt(t,${(T2 + 1.5).toFixed(2)}),(t-${T2.toFixed(2)})/1.5,1))))`;
+    MUSIC_MODE === "end"
+      ? `if(lt(t,${T2.toFixed(2)}),0,` +
+        `if(lt(t,${(T2 + 1.5).toFixed(2)}),(t-${T2.toFixed(2)})/1.5,1))`
+      : `if(lt(t,${T1.toFixed(2)}),1,` +
+        `if(lt(t,${(T1 + 0.8).toFixed(2)}),1-(t-${T1.toFixed(2)})/0.8,` +
+        `if(lt(t,${T2.toFixed(2)}),0,` +
+        `if(lt(t,${(T2 + 1.5).toFixed(2)}),(t-${T2.toFixed(2)})/1.5,1))))`;
   F.push(
     `[2:a]lowpass=f=3200,volume='0.045*${env}':eval=frame,` +
-    `afade=t=in:d=2,afade=t=out:st=${(durFinal - 1.8).toFixed(2)}:d=1.8,apad[mus]`,
+    (MUSIC_MODE === "end" ? "" : "afade=t=in:d=2,") +
+    `afade=t=out:st=${(durFinal - 1.8).toFixed(2)}:d=1.8,apad[mus]`,
   );
 }
 const tapPads = tapsAt.map((t, i) => {
