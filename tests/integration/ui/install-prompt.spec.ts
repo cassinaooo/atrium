@@ -61,16 +61,16 @@ async function openPlayPause(page: import("@playwright/test").Page) {
   await expect(miniPlay).toHaveAttribute("aria-label", "Pause", { timeout: 20_000 });
   await miniPlay.click();
 }
-//
+
 // Stub: fire a fake beforeinstallprompt SYNCHRONOUSLY the moment the app attaches
 // its listener (registerInstall, pre-hydration), so the deferred event is captured
 // before React evaluates BootPrompts — deterministic, no race. `prompt()` counts
 // real native prompts; `userChoice` resolves to the chosen `outcome`.
 //
 // Headless Chromium reports Notification.permission==="denied", so the notification
-// explainer is naturally suppressed in these install-focused tests (it only shows
-// while "default"). The collision test stubs permission="default" to make BOTH
-// eligible and prove install wins with no stacking.
+// explainer is naturally suppressed here anyway — but the explainer no longer shows
+// on Home regardless (it moved to the Inbox). The last test stubs permission
+// "default" to prove Home stays explainer-free even when it once WOULD have shown.
 
 const IOS_SAFARI =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1";
@@ -186,7 +186,7 @@ test.describe("Install prompt — first-pause trigger", () => {
 
     // State is "installed" now → even a fresh pause never re-prompts.
     await context.addInitScript(seedInstallState({ outcome: "installed", dismissedAt: null }));
-    await page.reload();
+    await page.goto("/app");
     await openPlayPause(page);
     await expect(installPrompt(page)).toBeHidden();
   });
@@ -203,7 +203,7 @@ test.describe("Install prompt — first-pause trigger", () => {
 
     // Permanent: even a fresh launch + pause doesn't re-prompt.
     await context.addInitScript(seedInstallState({ outcome: "denied", dismissedAt: null }));
-    await page.reload();
+    await page.goto("/app");
     await openPlayPause(page);
     await expect(installPrompt(page)).toBeHidden();
   });
@@ -224,7 +224,7 @@ test.describe("Install prompt — first-pause trigger", () => {
 
     // A reboot 1h later: still inside the 48h cooldown → a pause doesn't re-show it.
     await context.addInitScript(seedInstallState({ outcome: "dismissed", dismissedAt: Date.now() - HOUR }));
-    await page.reload();
+    await page.goto("/app");
     await openPlayPause(page);
     await expect(installPrompt(page)).toBeHidden();
   });
@@ -305,7 +305,7 @@ test.describe("Install prompt — iOS Safari guide", () => {
     await expect(installPrompt(page)).toBeHidden();
 
     // A fresh launch + pause: state is "denied" → no re-prompt.
-    await page.reload();
+    await page.goto("/app");
     await openPlayPause(page);
     await expect(installPrompt(page)).toBeHidden();
   });

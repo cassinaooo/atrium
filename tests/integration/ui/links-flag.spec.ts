@@ -8,9 +8,8 @@ import { test, expect } from "./_fixtures";
 // pattern, toggling persists across a reload, and the home box appears iff the flag
 // is on — while the rest of the home screen is untouched either way.
 
-// Suppress the notification pre-permission explainer so it never overlays the home
-// assertions (it surfaces once on Home while permission === "default").
-const HIDE_EXPLAINER = `localStorage.setItem("notif.explainer.home.seen", "1");`;
+// (The notification pre-permission explainer no longer surfaces on Home — it moved
+// to the Inbox — so these home assertions never need to suppress it.)
 const homeBox = (page: import("@playwright/test").Page) =>
   page.getByPlaceholder(/Paste a link/);
 
@@ -55,9 +54,7 @@ test.describe("Settings — FEATURES section", () => {
 test.describe("Home — link box gated by the flag", () => {
   test("is ABSENT by default (flag OFF) while the rest of home renders", async ({
     page,
-    context,
   }) => {
-    await context.addInitScript(HIDE_EXPLAINER);
     await page.goto("/app");
 
     // Prove the home screen actually rendered before asserting the box's absence.
@@ -65,9 +62,7 @@ test.describe("Home — link box gated by the flag", () => {
     await expect(homeBox(page)).toBeHidden();
   });
 
-  test("is PRESENT once the flag is enabled in Settings", async ({ page, context }) => {
-    await context.addInitScript(HIDE_EXPLAINER);
-
+  test("is PRESENT once the flag is enabled in Settings", async ({ page }) => {
     // Enable via the real Settings toggle, then go home.
     await page.goto("/app/settings");
     await page.getByTestId("feature-toggle-links").click();
