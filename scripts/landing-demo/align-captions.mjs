@@ -1,106 +1,73 @@
 // Burns word-timed tiktok-style captions onto the focus demo.
 //
-// The in-page caption overlay paced word chunks by a chars-per-second
-// ESTIMATE and drifted from the spoken words (owner's catch). Aligning the
-// FINISHED MIX drifted too (model offset guessing), and so did aligning the
-// whole clean TTS wav in one call: the performed [sigh]/[gasp] tags and the
-// long dialogue pauses aren't transcript words, and Gemini compressed the
-// timeline around them (~11s early by the last paragraph). So alignment now
-// runs PER SEGMENT: the producer's manifest (tts-<name>-manifest.json) pins
-// each paragraph clip's exact start inside the narration, each short clip is
-// aligned alone against its own paragraph (constrained: our words, their
-// times), and clip-local times are shifted by KNOWN offsets — cross-paragraph
-// drift is structurally impossible.
+// Word times come from REAL acoustic alignment (whisper-align.py /
+// faster-whisper) run on the producer's CLEAN TTS wav, then shifted onto the
+// video clock by the known narration start. History of drift lessons, so
+// nobody walks back into them:
+//   • the in-page overlay paced words by a chars-per-second estimate — drifted;
+//   • Gemini "alignment" of the finished mix — drifted (offset guessing);
+//   • Gemini per-clip with manifest anchors — STILL drifted ~2s by mid-video
+//     (it compresses time around the performed [sigh]/[gasp] pauses, and the
+//     m4a container durations under-report the decoded concat positions).
+// Whisper hears the actual audio, so pauses/sighs land where they land; only
+// its TIMES are used — the burned TEXT is our transcript verbatim.
 //
 // Words are grouped into 3-word chunks, styled as ASS (Montserrat ExtraBold,
 // yellow, black outline — the owner's caption style), burned with libass, and
-// the same chunks are written as a VTT next to the output. Verify by sending
-// the FINISHED video back to Gemini (watch+listen).
+// the same chunks are written as a VTT next to the output.
 //
 // Run: node scripts/landing-demo/align-captions.mjs <in.mp4> <out.mp4> \
-//        "<transcript…>" <narration-start-s> <tts-manifest.json> [end-cutoff-s]
-// The transcript's blank-line paragraphs must match the manifest's segments
-// 1:1. end-cutoff = the title card: chunks past it are dropped (never burn
-// captions over the card; the narration is fading out there anyway).
+//        "<transcript…>" <narration-start-s> <clean-tts.wav> [cutoff]
+// cutoff: "w45" = caption only the first 45 words (stop at word 46's start —
+// e.g. right after the punchline while the narration continues), or a plain
+// number of seconds on the video clock.
 
 import { execFileSync, execSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 
-const [IN, OUT, TRANSCRIPT, START, MANIFEST, END] = process.argv.slice(2);
-if (!IN || !OUT || !TRANSCRIPT || !START || !MANIFEST)
-  throw new Error("usage: align-captions.mjs <in.mp4> <out.mp4> <transcript> <narration-start-seconds> <tts-manifest.json> [end-cutoff-seconds]");
+const [IN, OUT, TRANSCRIPT, START, TTS_WAV, CUTOFF] = process.argv.slice(2);
+if (!IN || !OUT || !TRANSCRIPT || !START || !TTS_WAV)
+  throw new Error("usage: align-captions.mjs <in.mp4> <out.mp4> <transcript> <narration-start-seconds> <clean-tts.wav> [cutoff|wN]");
 const startS = Number(START);
-const endS = END ? Number(END) : null;
 const OUT_DIR = process.env.OUT_DIR ?? "/tmp/landing-demo";
 const FFMPEG =
   process.env.FFMPEG ??
   execSync("ls -d ~/tools/ffmpeg-*-static/ffmpeg", { shell: "/bin/bash" }).toString().trim();
-const PROJECT = "reader-app-496702";
 
-/* --------------------- per-segment word-level alignment ------------------- */
-const manifest = JSON.parse(readFileSync(MANIFEST, "utf8"));
-const paras = TRANSCRIPT.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
-if (paras.length !== manifest.segs.length)
-  throw new Error(`transcript has ${paras.length} paragraphs but the manifest has ${manifest.segs.length} segments`);
-
-const token = execSync("gcloud auth print-access-token").toString().trim();
-async function alignClip(file, text, i) {
-  const wav = `${OUT_DIR}/align-clip.wav`;
-  execFileSync(FFMPEG, ["-y", "-i", file, "-vn", "-ac", "1", "-ar", "16000", wav], { stdio: "ignore" });
-  const prompt = `The attached audio is one clean text-to-speech clip speaking exactly this text
-(any sighs/gasps/pauses you hear are performed, not words):
-"""${text}"""
-Align it: return STRICT JSON — an array of {"w": word, "t": start_time_seconds}
-for EVERY word of the text in order, t relative to the START OF THIS CLIP, as
-precise as you can (decimals). No prose, no markdown fences, JSON only.`;
-  const req = {
-    contents: [{ role: "user", parts: [
-      { inlineData: { mimeType: "audio/wav", data: readFileSync(wav).toString("base64") } },
-      { text: prompt },
-    ]}],
-    generationConfig: { temperature: 0, responseMimeType: "application/json" },
-  };
-  writeFileSync(`${OUT_DIR}/align-req.json`, JSON.stringify(req));
-  const resp = execSync(
-    `curl -s -X POST "https://us-central1-aiplatform.googleapis.com/v1/projects/${PROJECT}/locations/us-central1/publishers/google/models/gemini-2.5-flash:generateContent" ` +
-    `-H "Authorization: Bearer ${token}" -H "Content-Type: application/json" -d @${OUT_DIR}/align-req.json`,
-    { maxBuffer: 64 * 1024 * 1024 },
-  ).toString();
-  const aligned = JSON.parse(JSON.parse(resp).candidates[0].content.parts[0].text);
-  if (!Array.isArray(aligned) || !aligned.length) throw new Error(`segment ${i}: alignment came back malformed`);
-  // The TEXT comes from OUR transcript verbatim — the model once returned an
-  // altered word which got burned into the captions. Only the TIMES are taken,
-  // matched by index (scale-map fallback if the counts drift).
-  const myWords = text.split(/\s+/).filter(Boolean);
-  return myWords.map((w, k) => {
-    const j = aligned.length === myWords.length ? k : Math.round((k * (aligned.length - 1)) / Math.max(1, myWords.length - 1));
-    return { w, t: Math.max(0, Number(aligned[j].t)) };
-  });
-}
-
-const words = [];
-let cum = 0;
-for (let i = 0; i < manifest.segs.length; i++) {
-  const seg = manifest.segs[i];
-  const clipWords = await alignClip(seg.file, paras[i], i);
-  // Clip-local → video clock: cum(clip start in the concat) − the producer's
-  // start trim + the known narration start. Clamp within the clip so a noisy
-  // time can never spill into a neighbouring paragraph.
-  for (const w of clipWords) {
-    const t = startS + cum - (manifest.audioOffset ?? 0) + Math.min(w.t, seg.dur - 0.05);
-    words.push({ w: w.w, t });
-  }
-  console.log(`seg ${i}: ${clipWords.length} words @${(startS + cum - (manifest.audioOffset ?? 0)).toFixed(2)}s+`);
-  cum += seg.dur;
-}
+/* ---------------------- acoustic word-level alignment --------------------- */
+const txtPath = `${OUT_DIR}/align-transcript.txt`;
+writeFileSync(txtPath, TRANSCRIPT.replace(/\s+/g, " ").trim());
+const alignScript = new URL("./whisper-align.py", import.meta.url).pathname;
+const words = JSON.parse(
+  execFileSync("python3", [alignScript, TTS_WAV, txtPath], {
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: ["ignore", "pipe", "inherit"],
+  }).toString(),
+);
+for (const w of words) w.t += startS; // clean-wav clock → video clock
 console.log(`aligned ${words.length} words, first @${words[0].t.toFixed(2)}s, last @${words[words.length - 1].t.toFixed(2)}s`);
 
 /* ----------------------------- chunk & style ------------------------------ */
+let capWords = words;
+let endS = null;
+if (CUTOFF?.startsWith("w")) {
+  const n = Number(CUTOFF.slice(1));
+  capWords = words.slice(0, n);
+  endS = words[n]?.t ?? null;
+  console.log(`caption cutoff after word ${n} (${words[n - 1]?.w}) @${(endS ?? 0).toFixed(2)}s`);
+} else if (CUTOFF) {
+  endS = Number(CUTOFF);
+}
 const CHUNK = 3;
+// A chunk ends at the next chunk's start, but never lingers more than HOLD
+// past its own last word — otherwise a chunk sits on screen through the
+// performed [sigh]/pause gaps and reads as desync (the 4s "Inconceivable!").
+const HOLD = 1.6;
 let chunks = [];
-for (let i = 0; i < words.length; i += CHUNK) {
-  const grp = words.slice(i, i + CHUNK);
-  const end = words[i + CHUNK]?.t ?? grp[grp.length - 1].t + 1.4;
+for (let i = 0; i < capWords.length; i += CHUNK) {
+  const grp = capWords.slice(i, i + CHUNK);
+  const last = grp[grp.length - 1].t;
+  const end = Math.min(words[i + CHUNK]?.t ?? last + 1.4, last + HOLD);
   chunks.push({ text: grp.map((w) => w.w).join(" "), start: grp[0].t, end });
 }
 if (endS != null) {
@@ -108,7 +75,7 @@ if (endS != null) {
   chunks = chunks
     .filter((c) => c.start < endS)
     .map((c) => ({ ...c, end: Math.min(c.end, endS) }));
-  console.log(`end cutoff ${endS.toFixed(2)}s: ${before - chunks.length} chunks dropped`);
+  if (before !== chunks.length) console.log(`cutoff dropped ${before - chunks.length} chunks`);
 }
 const ts = (s) => {
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
