@@ -10,24 +10,16 @@ async function setName(uid: string, name: string) {
   if (rows.length === 0) throw new Error(`setName updated 0 rows — ${uid} missing?`);
 }
 
-test.describe("User menu + Settings", () => {
+test.describe("Settings", () => {
   test.beforeEach(async ({ uid }) => {
     await setName(uid, "Test User");
   });
 
-  test("avatar opens a menu with Settings and Sign off", async ({ page }) => {
+  test("Settings is reachable from the bottom nav (no avatar menu needed)", async ({ page }) => {
     await page.goto("/app");
-    await page.click('[data-testid="user-avatar"]');
-    const menu = page.locator('[data-testid="user-menu"]');
-    await expect(menu).toBeVisible();
-    await expect(page.locator('[data-testid="menu-settings"]')).toBeVisible();
-    await expect(page.locator('[data-testid="menu-signout"]')).toBeVisible();
-  });
-
-  test("menu → Settings navigates to the Profile section", async ({ page }) => {
-    await page.goto("/app");
-    await page.click('[data-testid="user-avatar"]');
-    await page.click('[data-testid="menu-settings"]');
+    await expect(page.getByTestId("collection-list")).toBeVisible({ timeout: 20_000 });
+    // The account avatar / user menu has been removed — Settings is a primary tab.
+    await page.getByTestId("tab-settings").click();
     await expect(page).toHaveURL(/\/settings$/);
     await expect(page.locator('[data-testid="settings-section-profile"]')).toBeVisible();
   });
@@ -49,5 +41,16 @@ test.describe("User menu + Settings", () => {
     // Survives a reload.
     await page.reload();
     await expect(page.locator('[data-testid="profile-name-input"]')).toHaveValue("Roberta Jones");
+  });
+
+  test("Sign off lives in Settings, as the last item", async ({ page }) => {
+    await page.goto("/app/settings");
+    const signOut = page.getByTestId("settings-signout");
+    await expect(signOut).toBeVisible();
+    await expect(signOut).toHaveAccessibleName(/sign off/i);
+
+    // It's the last actionable control on the page (bottom of the settings list).
+    const controls = page.locator("main button, main [role=button]");
+    await expect(controls.last()).toHaveAttribute("data-testid", "settings-signout");
   });
 });

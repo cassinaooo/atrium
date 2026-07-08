@@ -5,6 +5,7 @@ import ProfileSettings from "@/components/ProfileSettings";
 import NotificationSettings from "@/components/NotificationSettings";
 import FeatureSettings from "@/components/FeatureSettings";
 import InstallSettings from "@/components/InstallSettings";
+import { signOutAction } from "@/app/actions/auth-actions";
 
 // Settings is now a primary bottom-nav tab (the shell — masthead + bottom nav —
 // comes from `(tabs)/layout`). Page title sits left (`.rule-flourish`); the
@@ -58,6 +59,24 @@ export default async function SettingsPage() {
           <span style={{ flex: 1, fontSize: 14, color: "var(--ink-soft)" }}>Atrium</span>
           <span style={{ fontSize: 13, color: "var(--muted)" }}>v1</span>
         </div>
+      </section>
+
+      {/* Sign off — the LAST item. Moved here from the (now removed) top-bar avatar
+          menu: Settings is already a bottom-nav tab, so the avatar was a redundant
+          extra interaction. `signOutAction` clears the session and redirects to "/". */}
+      <div className="label" style={{ margin: "22px 4px 8px" }}>
+        Account
+      </div>
+      <section data-testid="settings-section-account" className="setting-card">
+        <form action={signOutAction}>
+          <button
+            type="submit"
+            data-testid="settings-signout"
+            className="setting-signout"
+          >
+            Sign off
+          </button>
+        </form>
       </section>
     </>
   );

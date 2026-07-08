@@ -199,11 +199,14 @@ export default function CollectionRow({
             onArchive={onArchive}
             onDelete={onDelete}
             archiveLabel="Archive"
-            // An active PASSAGE is a single screen-reader stop: its actions live
-            // in the reading view the card opens (Share/Archive/Delete there), so
-            // the on-card menu is pointer-only. An ARTICLE opens an external URL
-            // with no in-app action surface, so it keeps the menu reachable to AT.
-            presentational={!isArticle}
+            // Every ACTIVE card is a single screen-reader stop: the on-card menu is
+            // pointer-only (aria-hidden + tabIndex=-1). A passage's actions live in
+            // the reading view its card opens; a link opens externally, so its
+            // Share/Archive/Delete are pointer-only for now (the Links feature is a
+            // flag-off WIP with no in-app action surface yet). Archived rows are the
+            // exception — the menu stays reachable there (see archivedActions), as
+            // it's the only way to Restore/Delete an archived item.
+            presentational
           />
         )}
       </div>

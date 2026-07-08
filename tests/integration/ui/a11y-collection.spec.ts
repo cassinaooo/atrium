@@ -71,7 +71,7 @@ test.describe("Collection accessibility", () => {
     await expect(card.getByRole("button", { name: "More actions" })).toHaveCount(0);
   });
 
-  test("an article card keeps its actions menu (no in-app screen hosts them)", async ({ page }) => {
+  test("an article card is also a single screen-reader stop", async ({ page }) => {
     await page.goto("/app");
     const card = page.getByTestId("item-card");
     await expect(card).toBeVisible({ timeout: 20_000 });
@@ -79,9 +79,15 @@ test.describe("Collection accessibility", () => {
     // Clean readout: type, title, host.
     await expect(card.getByRole("link", { name: "Article: An Article. example.com." })).toBeVisible();
 
-    // An external link has no in-app destination that carries share/archive/delete,
-    // so its overflow menu remains reachable to screen readers.
-    await expect(card.getByRole("button", { name: "More actions" })).toBeVisible();
+    // Atomic like a passage: no separate "More actions" stop (the 3-dot menu is
+    // pointer-only), exactly one link node, no button in the a11y tree.
+    await expect(card.getByRole("button", { name: "More actions" })).toHaveCount(0);
+    await expect(card.getByRole("link")).toHaveCount(1);
+    await expect(card.getByRole("button")).toHaveCount(0);
+    // The menu is still there for pointer users, just keyboard-skipped + AT-hidden.
+    const menuBtn = card.getByTestId("card-menu-button");
+    await expect(menuBtn).toBeVisible();
+    await expect(menuBtn).toHaveAttribute("tabindex", "-1");
   });
 
   test("the masthead chrome does not double-announce the page heading", async ({ page }) => {
@@ -98,13 +104,14 @@ test.describe("Collection accessibility", () => {
     await expect(mastheadTitle).toHaveAttribute("aria-hidden", "true");
   });
 
-  test("the account avatar has a meaningful name (not a bare 'User menu')", async ({ page }) => {
+  test("the top bar no longer carries an account avatar / user menu", async ({ page }) => {
     await page.goto("/app");
     await expect(page.getByTestId("collection-list")).toBeVisible({ timeout: 20_000 });
 
-    const avatar = page.getByTestId("user-avatar");
-    await expect(avatar).toHaveAttribute("aria-label", /account menu/i);
-    // The old generic label is gone.
-    await expect(avatar).not.toHaveAttribute("aria-label", "User menu");
+    // The avatar menu was removed (it duplicated the Settings tab); Sign off moved
+    // into Settings. The masthead is now just the title — no account control.
+    await expect(page.getByTestId("user-avatar")).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /account menu|user menu/i })).toHaveCount(0);
+    await expect(page.locator("header.masthead").getByRole("button")).toHaveCount(0);
   });
 });
