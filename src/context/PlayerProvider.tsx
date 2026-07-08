@@ -23,6 +23,11 @@ interface PlayerContextValue {
   state: PlayerState;
   canNext: boolean;
   canPrev: boolean;
+  // True once the user has pressed pause at least once THIS launch (via the
+  // player controls or the lock screen). Gates the PWA install prompt — we ask to
+  // install only after the first pause, not on Home render, keeping the first
+  // Home render calm. Programmatic pauses (seek/stage) do NOT arm this.
+  hasPausedOnce: boolean;
   playQueue: (tracks: QueueTrack[], startIndex?: number) => void;
   // Stage a queue PAUSED at `startIndex` without starting audio — the docked
   // player appears for that passage at its saved spot (resume-from-last-sentence),
@@ -121,6 +126,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const engineRef = useRef<AudioEngine | null>(null);
   const playingRef = useRef(false);
+  // Armed the first time the user deliberately presses pause this launch (visible
+  // control or lock screen) — the install-prompt trigger. `useState` (not a ref)
+  // so consumers re-render when it flips; idempotent so re-pauses are cheap.
+  const [hasPausedOnce, setHasPausedOnce] = useState(false);
+  // React bails out of a re-render when the value is unchanged, so setting true
+  // again after the first pause is a no-op.
+  const armFirstPause = useCallback(() => setHasPausedOnce(true), []);
   // Mirror the latest committed isPlaying into a ref (in a commit-phase effect,
   // not during render) so the load effects below can decide whether to auto-play
   // on a track/queue change without depending on isPlaying — which would re-fire
@@ -333,7 +345,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     if (typeof navigator === "undefined") return;
     return wireMediaSession(navigator, {
       play: () => dispatch({ type: "PLAY" }),
-      pause: () => dispatch({ type: "PAUSE" }),
+      pause: () => {
+        armFirstPause(); // lock-screen pause counts as a deliberate user pause
+        dispatch({ type: "PAUSE" });
+      },
       previousTrack: () => dispatch({ type: "PREV" }),
       nextTrack: () => dispatch({ type: "NEXT" }),
       seekTo: (seconds) => {
@@ -431,6 +446,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     state,
     canNext: canNext(state),
     canPrev: canPrev(state),
+    hasPausedOnce,
     playQueue: (tracks, startIndex = 0) => {
       trackEvent("snippet.played", { tracks: tracks.length, startIndex });
       dispatch({ type: "SET_QUEUE", tracks, startIndex });
@@ -447,6 +463,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // Log the play/pause BUTTON intent so a restart attempt the engine ignores
       // (audio.intent play, then no audio.play) is visible (freeze diagnostic).
       trackEvent("audio.intent", { ...audioCtx(), ...elState(), action: state.isPlaying ? "pause" : "play", via: "toggle" });
+      // A toggle from playing → paused is a deliberate user pause (the install
+      // prompt's trigger). Play→pause only; a play never arms it.
+      if (state.isPlaying) armFirstPause();
       dispatch(state.isPlaying ? { type: "PAUSE" } : { type: "PLAY" });
     },
     play: () => dispatch({ type: "PLAY" }),

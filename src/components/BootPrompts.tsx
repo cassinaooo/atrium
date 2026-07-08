@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from "react";
 import InstallPrompt from "./InstallPrompt";
-import NotificationExplainerGate from "./NotificationExplainerGate";
 import { pickBootPrompt, type BootPrompt } from "@/lib/boot-prompt";
 import { installEligible } from "@/lib/install-gating";
 import { getInstallState } from "@/lib/install-storage";
@@ -11,23 +10,30 @@ import {
   isStandalone,
   subscribeInstall,
 } from "@/lib/install-client";
-import { shouldShowExplainer } from "@/lib/notification-gating";
-import { getHomeSeen, getSharedSeen } from "@/lib/notification-storage";
-import { permissionState } from "@/lib/push-client";
+import { usePlayer } from "@/context/PlayerProvider";
 
-// The single boot-time prompt orchestrator on Home. Replaces a bare
-// NotificationExplainerGate so the install prompt and the notification explainer
-// can never stack: pickBootPrompt() chooses AT MOST ONE per launch (install-first).
-// Whichever is picked is rendered; the other waits for the next eligible boot.
+// The boot-time prompt orchestrator on Home. It NO LONGER fires on Home render —
+// the first Home visit stays calm. The install prompt is now triggered by the
+// FIRST PAUSE (usePlayer().hasPausedOnce): the user played something and stopped,
+// a natural, engaged moment to ask. The notification explainer moved off Home
+// entirely (it lives on the Inbox now — see InboxNotificationGate).
 //
-// `beforeinstallprompt` can land a beat after mount (engagement heuristic), so we
-// re-evaluate on the install-store change — but only until a choice is locked in
-// for this launch, keeping the "one prompt per boot" guarantee.
+// The install eligibility MACHINE is unchanged (installEligible: none→show,
+// dismissed→48h cooldown, denied/installed→never); only the trigger moved from
+// mount to first-pause. pickBootPrompt still gates it (notif is not a Home
+// candidate anymore, so it's install-or-nothing) so a future Home boot prompt can
+// be sequenced here rather than mounting itself and colliding.
+//
+// `beforeinstallprompt` can land a beat after the pause (engagement heuristic), so
+// we re-evaluate on the install-store change — but only until a choice is locked
+// in for this launch.
 export default function BootPrompts() {
+  const { hasPausedOnce } = usePlayer();
   const [pick, setPick] = useState<BootPrompt | "done">(null);
   const [method, setMethod] = useState<"native" | "ios-guide">("native");
 
   useEffect(() => {
+    if (!hasPausedOnce) return; // wait for the first pause before asking to install
     if (pick !== null) return; // already decided / shown this launch
 
     const evaluate = () => {
@@ -38,34 +44,23 @@ export default function BootPrompts() {
         canInstall: m !== "none",
         now: Date.now(),
       });
-      const nEligible = shouldShowExplainer({
-        surface: "home",
-        permission: permissionState(),
-        homeSeen: getHomeSeen(),
-        sharedSeen: getSharedSeen(),
-        hasReceivedShares: false,
-      });
-      const choice = pickBootPrompt({ installEligible: iEligible, notifEligible: nEligible });
+      // Notifications are not a Home boot prompt anymore, so they're never eligible
+      // here — the sequencer just yields install-or-nothing.
+      const choice = pickBootPrompt({ installEligible: iEligible, notifEligible: false });
       if (choice === "install") {
         // m is "native" or "ios-guide" here (canInstall was true).
         setMethod(m === "ios-guide" ? "ios-guide" : "native");
         setPick("install");
-      } else if (choice === "notif") {
-        setPick("notif");
       }
     };
 
     evaluate();
     const unsub = subscribeInstall(evaluate);
     return unsub;
-  }, [pick]);
+  }, [pick, hasPausedOnce]);
 
   if (pick === "install") {
     return <InstallPrompt method={method} surface="boot" onClose={() => setPick("done")} />;
-  }
-  if (pick === "notif") {
-    // The gate self-manages its once-per-client marking + modal.
-    return <NotificationExplainerGate surface="home" />;
   }
   return null;
 }
