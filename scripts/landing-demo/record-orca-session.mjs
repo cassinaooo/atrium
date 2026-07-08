@@ -8,14 +8,16 @@
 //   • the SESSION only moves focus while audio is paused, so Orca's focus
 //     announcements land in silence.
 //
-// Flow: home → passage card (announced) → open (overlay announces
-// "Reading: …") → Listen (announced) → narration plays CLEAN → pause
-// ("paused" announced — the new live region) → focus Next (announced in
-// silence) → activate → Play → narration resumes on the next paragraph.
+// Flow: home → passage card (announced) → Enter (overlay lands focus on
+// Listen: "Reading {title} dialog. Listen push button. Reading {title}") →
+// wait for TRUE audio silence → Enter → "rendering" in the load silence →
+// narration plays CLEAN for the whole gated window.
 //
 // Prereqs (once per boot): pulseaudio null sink "capture"; Xvfb :95;
 // `dbus-launch` env in /tmp/landing-demo/orca-env.txt; orca running on that
-// bus. Recording: start `parec -d capture.monitor` OUTSIDE this script and
+// bus with sayAllOnLoad DISABLED (orca-retake.sh does this — the default
+// preference reads the whole page in the background, over the narration).
+// Recording: start `parec -d capture.monitor` OUTSIDE this script and
 // stop it after SESSION_AUDIO_DONE prints (never record the browser close —
 // teardown focus churn narrates itself).
 //
