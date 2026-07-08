@@ -41,6 +41,23 @@ test.describe("Instant passage overlay", () => {
     await expect(page.getByTestId("collection-list")).toBeAttached();
   });
 
+  test("opening lands focus on the Listen button inside a dialog named 'Reading {title}'", async ({ page, uid }) => {
+    await seedPassage(uid);
+    await page.goto("/app");
+    await page.getByTestId("snippet-card-link").first().click();
+
+    // The screen-reader handoff is two SHORT utterances: focus starts on Listen
+    // (one Enter from narration) and one concise live region confirms which
+    // passage — nothing else is auto-read (the gap-1 run-on came from focusing
+    // the container, which made Orca read the dialog's entire contents).
+    const overlay = page.getByTestId("reader-overlay");
+    await expect(overlay).toBeVisible();
+    await expect(overlay).toHaveAttribute("aria-label", "Reading Overlay Passage");
+    await expect(page.getByTestId("snippet-play")).toBeFocused();
+    await expect(page.getByTestId("snippet-play")).toHaveAccessibleName("Listen");
+    await expect(overlay.locator("[role=status]")).toHaveText("Reading Overlay Passage");
+  });
+
   test("the in-app back button closes the overlay and returns to home (no reload)", async ({ page, uid }) => {
     await seedPassage(uid);
     await page.goto("/app");

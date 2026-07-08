@@ -67,6 +67,28 @@ test.describe("Pre-permission explainer — moved off Home to the Inbox", () => 
     await expect(dialog(page)).toBeHidden();
   });
 
+  test("traps focus strictly on the Inbox: focus escaping under the scrim is pulled back in", async ({
+    page,
+    context,
+  }) => {
+    await context.addInitScript(stubNotifications("default"));
+    await page.goto("/app/shared");
+    await expect(dialog(page)).toBeVisible();
+
+    // The scrim blocks pointers; strict useFocusTrap must also block FOCUS
+    // reaching controls underneath (an Orca session once played audio through
+    // the scrim via keyboard focus — screen-reader gap 3). Force focus onto a
+    // control under the scrim (a bottom-nav tab), exactly what programmatic/AT
+    // focus does.
+    await page.getByTestId("tab-archive").focus();
+    // Focus must land back inside the dialog, not on the tab.
+    await expect(page.getByTestId("tab-archive")).not.toBeFocused();
+    const inDialog = await page.evaluate(() =>
+      document.querySelector('[data-testid="notification-explainer"]')!.contains(document.activeElement),
+    );
+    expect(inDialog).toBe(true);
+  });
+
   test("shows once on the Inbox with the verbatim copy + Allow/Deny, then never again", async ({
     page,
     context,
