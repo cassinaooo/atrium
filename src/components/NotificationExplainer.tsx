@@ -21,7 +21,7 @@ import { trackEvent } from "@/lib/telemetry";
 // ever called, so the user understands what they're granting. "Allow" proceeds
 // to the real OS request (and subscribes); "Deny" dismisses without asking the
 // OS. Per-type toggles mirror Settings. Centered modal (z-[70]), matching
-// ConfirmDialog. Gating/when-to-show lives in NotificationExplainerGate.
+// ConfirmDialog. Gating/when-to-show lives in InboxNotificationGate.
 export default function NotificationExplainer({
   surface,
   onClose,

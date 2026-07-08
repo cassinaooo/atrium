@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach } from "vitest";
 import {
-  getHomeSeen,
-  markHomeSeen,
+  getInboxSeen,
+  markInboxSeen,
   getSharedSeen,
   markSharedSeen,
   getPrefs,
@@ -31,10 +31,10 @@ beforeEach(() => {
 });
 
 describe("once-per-client explainer flags", () => {
-  it("home-seen starts false and persists once marked", () => {
-    expect(getHomeSeen()).toBe(false);
-    markHomeSeen();
-    expect(getHomeSeen()).toBe(true);
+  it("inbox-seen starts false and persists once marked", () => {
+    expect(getInboxSeen()).toBe(false);
+    markInboxSeen();
+    expect(getInboxSeen()).toBe(true);
   });
 
   it("shared-seen starts false and persists once marked", () => {
@@ -44,7 +44,7 @@ describe("once-per-client explainer flags", () => {
   });
 
   it("the two flags are independent", () => {
-    markHomeSeen();
+    markInboxSeen();
     expect(getSharedSeen()).toBe(false);
   });
 });
@@ -68,8 +68,8 @@ describe("prefs persistence", () => {
 describe("no-localStorage safety", () => {
   it("returns sane defaults and never throws when localStorage is unavailable", () => {
     delete (globalThis as unknown as { localStorage?: Storage }).localStorage;
-    expect(() => markHomeSeen()).not.toThrow();
-    expect(getHomeSeen()).toBe(false);
+    expect(() => markInboxSeen()).not.toThrow();
+    expect(getInboxSeen()).toBe(false);
     expect(getPrefs()).toEqual({ shared: true });
   });
 });

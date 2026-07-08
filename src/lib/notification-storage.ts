@@ -7,7 +7,9 @@
 
 import { defaultPrefs, type NotificationPrefs } from "./notification-types";
 
-const HOME_SEEN_KEY = "notif.explainer.home.seen";
+// The first Inbox opportunity's flag. (Historically "home" — the ask lived on
+// Home; it now fires on the Inbox, hence the key rename.)
+const INBOX_SEEN_KEY = "notif.explainer.inbox.seen";
 const SHARED_SEEN_KEY = "notif.explainer.shared.seen";
 const PREFS_KEY = "notif.prefs";
 
@@ -32,12 +34,12 @@ function setFlag(key: string): void {
   }
 }
 
-export function getHomeSeen(): boolean {
-  return getFlag(HOME_SEEN_KEY);
+export function getInboxSeen(): boolean {
+  return getFlag(INBOX_SEEN_KEY);
 }
 
-export function markHomeSeen(): void {
-  setFlag(HOME_SEEN_KEY);
+export function markInboxSeen(): void {
+  setFlag(INBOX_SEEN_KEY);
 }
 
 export function getSharedSeen(): boolean {

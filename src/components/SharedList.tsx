@@ -3,7 +3,7 @@
 import { useSharedItems } from "@/context/SharedContext";
 import SharedCard from "./SharedCard";
 import { ListSkeleton } from "./skeletons";
-import NotificationExplainerGate from "./NotificationExplainerGate";
+import InboxNotificationGate from "./InboxNotificationGate";
 
 // The Inbox: items other users sent to this account (the /shared route, kept).
 // A flat list of received cards, most-recent first (server order). Accept = "To
@@ -13,6 +13,11 @@ export default function SharedList() {
 
   return (
     <>
+      {/* The notification pre-permission ask lives here now (moved off Home so the
+          first Home render stays calm). Mounted once the Inbox has loaded — even on
+          an empty inbox — so the unconditional first-visit opportunity can fire; it
+          also carries the share-gated second opportunity. */}
+      {!loading && <InboxNotificationGate hasReceivedShares={shares.length > 0} />}
       {loading ? (
         <ListSkeleton />
       ) : shares.length === 0 ? (
@@ -24,9 +29,6 @@ export default function SharedList() {
         </div>
       ) : (
         <div className="list">
-          {/* Conditional pre-permission surface: only fires when the client saw
-              the Home explainer, isn't granted, and has ≥1 received share. */}
-          <NotificationExplainerGate surface="shared" hasReceivedShares={shares.length > 0} />
           {shares.map((s) => (
             <SharedCard key={s.id} share={s} />
           ))}

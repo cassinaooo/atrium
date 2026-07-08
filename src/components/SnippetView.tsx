@@ -196,7 +196,7 @@ export default function SnippetView({
   useEffect(() => {
     // localStorage can only be read after mount (SSR has none), so the resume
     // mark loads here rather than in render — wrapped in a nested function to
-    // keep the read off the effect body, matching NotificationExplainerGate.
+    // keep the read off the effect body, matching InboxNotificationGate.
     const load = () => setLastMark(loadLastSentence(snippet.id));
     load();
   }, [snippet.id]);

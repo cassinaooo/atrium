@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   shouldShowExplainer,
+  pickInboxSurface,
   decideSaveAction,
   notificationStatus,
   type ExplainerGateInput,
@@ -8,32 +9,32 @@ import {
 
 // Base "fresh client" input; each test overrides what it cares about.
 const base: ExplainerGateInput = {
-  surface: "home",
+  surface: "inbox",
   permission: "default",
-  homeSeen: false,
+  inboxSeen: false,
   sharedSeen: false,
   hasReceivedShares: false,
 };
 
-describe("shouldShowExplainer — home surface", () => {
-  it("shows once on a fresh, undecided client", () => {
-    expect(shouldShowExplainer({ ...base, surface: "home" })).toBe(true);
+describe("shouldShowExplainer — inbox surface (first, unconditional opportunity)", () => {
+  it("shows once on a fresh, undecided client's first Inbox visit", () => {
+    expect(shouldShowExplainer({ ...base, surface: "inbox" })).toBe(true);
   });
 
-  it("does not show again once the home opportunity was used", () => {
-    expect(shouldShowExplainer({ ...base, surface: "home", homeSeen: true })).toBe(false);
+  it("does not show again once the inbox opportunity was used", () => {
+    expect(shouldShowExplainer({ ...base, surface: "inbox", inboxSeen: true })).toBe(false);
   });
 
   it("never shows when permission is already granted", () => {
-    expect(shouldShowExplainer({ ...base, surface: "home", permission: "granted" })).toBe(false);
+    expect(shouldShowExplainer({ ...base, surface: "inbox", permission: "granted" })).toBe(false);
   });
 
   it("never shows when notifications are unsupported", () => {
-    expect(shouldShowExplainer({ ...base, surface: "home", permission: "unsupported" })).toBe(false);
+    expect(shouldShowExplainer({ ...base, surface: "inbox", permission: "unsupported" })).toBe(false);
   });
 
-  it("does not show on home once the OS already decided (denied) — that is the shared-tab recovery surface", () => {
-    expect(shouldShowExplainer({ ...base, surface: "home", permission: "denied" })).toBe(false);
+  it("does not show once the OS already decided (denied) — that is the share-gated recovery surface", () => {
+    expect(shouldShowExplainer({ ...base, surface: "inbox", permission: "denied" })).toBe(false);
   });
 });
 
@@ -41,17 +42,17 @@ describe("shouldShowExplainer — shared surface (second, conditional opportunit
   const shared: ExplainerGateInput = {
     surface: "shared",
     permission: "denied",
-    homeSeen: true,
+    inboxSeen: true,
     sharedSeen: false,
     hasReceivedShares: true,
   };
 
-  it("shows once when home was seen, permission is not granted, and there is ≥1 received share", () => {
+  it("shows once when the inbox opportunity was seen, permission is not granted, and there is ≥1 received share", () => {
     expect(shouldShowExplainer(shared)).toBe(true);
   });
 
-  it("does not show before the home opportunity was used", () => {
-    expect(shouldShowExplainer({ ...shared, homeSeen: false })).toBe(false);
+  it("does not show before the inbox opportunity was used", () => {
+    expect(shouldShowExplainer({ ...shared, inboxSeen: false })).toBe(false);
   });
 
   it("does not show without at least one received share", () => {
@@ -68,6 +69,46 @@ describe("shouldShowExplainer — shared surface (second, conditional opportunit
 
   it("also surfaces for an undecided client that has shares", () => {
     expect(shouldShowExplainer({ ...shared, permission: "default" })).toBe(true);
+  });
+});
+
+describe("pickInboxSurface — at most one opportunity per Inbox visit", () => {
+  const pick = (o: Partial<Omit<ExplainerGateInput, "surface">>) =>
+    pickInboxSurface({
+      permission: "default",
+      inboxSeen: false,
+      sharedSeen: false,
+      hasReceivedShares: false,
+      ...o,
+    });
+
+  it("first Inbox visit (undecided) → the unconditional 'inbox' opportunity", () => {
+    expect(pick({})).toBe("inbox");
+  });
+
+  it("the unconditional opportunity WINS on the first visit even when a share exists", () => {
+    // Both could qualify; inbox is shown first, shared waits for a later visit.
+    expect(pick({ hasReceivedShares: true })).toBe("inbox");
+  });
+
+  it("after the inbox opportunity was used, a received share → the 'shared' opportunity", () => {
+    expect(pick({ inboxSeen: true, hasReceivedShares: true })).toBe("shared");
+  });
+
+  it("after the inbox opportunity was used with no share → nothing", () => {
+    expect(pick({ inboxSeen: true, hasReceivedShares: false })).toBeNull();
+  });
+
+  it("both opportunities used → nothing", () => {
+    expect(pick({ inboxSeen: true, sharedSeen: true, hasReceivedShares: true })).toBeNull();
+  });
+
+  it("already granted → nothing on either opportunity", () => {
+    expect(pick({ permission: "granted", hasReceivedShares: true })).toBeNull();
+  });
+
+  it("denied client whose inbox opportunity was used still gets the share-gated recovery", () => {
+    expect(pick({ permission: "denied", inboxSeen: true, hasReceivedShares: true })).toBe("shared");
   });
 });
 

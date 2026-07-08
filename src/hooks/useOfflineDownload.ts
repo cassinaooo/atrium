@@ -44,7 +44,7 @@ export function useOfflineDownload(snippet: ReaderSnippet): OfflineDownload {
 
   // Reflect the persisted record on mount and whenever the content version moves.
   // (Nested fn to dodge react-hooks/set-state-in-effect — same pattern as the
-  // NotificationExplainerGate / continue-playback localStorage reads.)
+  // InboxNotificationGate / continue-playback localStorage reads.)
   useEffect(() => {
     const sync = () => {
       const done = isDownloaded(id, audioVersion);
