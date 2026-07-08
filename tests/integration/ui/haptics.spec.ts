@@ -50,7 +50,7 @@ test("a hard buzz fires on a card tap, a button, a menu item and a nav tab — n
   await clearVibes(page);
 
   // 1. Tap the card (role="link"). An article opens in a NEW tab, so this page stays.
-  await page.getByRole("link", { name: /Open article/ }).click();
+  await page.getByRole("link", { name: /Article: Haptic Article/ }).click();
   expect(await vibes(page)).toContain(HARD_MS);
   await clearVibes(page);
 

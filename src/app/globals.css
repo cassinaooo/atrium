@@ -228,19 +228,6 @@ html.is-offline .masthead {
   flex: 1;
   padding: 12px 20px 150px;
 }
-.avatar {
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  display: grid;
-  place-items: center;
-  background: var(--ink);
-  color: var(--accent-soft);
-  font-family: var(--font-display);
-  font-weight: 600;
-  font-size: 14px;
-  flex: 0 0 34px;
-}
 
 /* --- bottom navigation ---------------------------------------------------- */
 .tabbar {
@@ -1122,6 +1109,19 @@ textarea.field {
 }
 .setting-row + .setting-row {
   border-top: 1px solid var(--rule-soft);
+}
+/* Full-width "Sign off" action at the bottom of Settings (replaces the removed
+   top-bar avatar menu). Fills its setting-card; danger-toned, left-aligned. */
+.setting-signout {
+  width: 100%;
+  padding: 15px;
+  background: none;
+  border: none;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--danger);
+  cursor: pointer;
 }
 .status-pill {
   font-size: 10px;

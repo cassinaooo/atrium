@@ -4,7 +4,6 @@ import "./globals.css";
 import { PlayerProvider } from "@/context/PlayerProvider";
 import { ShareProvider } from "@/context/ShareProvider";
 import { ConfirmProvider } from "@/context/ConfirmProvider";
-import { ProfileProvider } from "@/context/ProfileProvider";
 import { ReaderProvider } from "@/context/ReaderProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
 import PushRegistrar from "@/components/PushRegistrar";
@@ -91,12 +90,9 @@ export default function RootLayout({
         <ConfirmProvider>
           <PlayerProvider>
             <ShareProvider>
-              {/* ProfileProvider feeds the reading-view masthead avatar (client);
-                  ReaderProvider owns the instant passage overlay — both wrap the app
-                  so a card on any tab can open a passage with no server round-trip. */}
-              <ProfileProvider>
-                <ReaderProvider>{children}</ReaderProvider>
-              </ProfileProvider>
+              {/* ReaderProvider owns the instant passage overlay — it wraps the app so
+                  a card on any tab can open a passage with no server round-trip. */}
+              <ReaderProvider>{children}</ReaderProvider>
             </ShareProvider>
           </PlayerProvider>
         </ConfirmProvider>
