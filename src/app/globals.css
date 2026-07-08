@@ -1351,10 +1351,12 @@ html.is-offline .reader-overlay .masthead {
   }
 }
 
-/* --- desktop (owner ruling, PR #185): the phone column opens up ------------ */
-/* 1200px so the Fold 6 (884 portrait / 1104 landscape CSS px — the primary
-   device) NEVER trips these rules; phones/tablets keep the 520px column. */
-@media (min-width: 1200px) {
+/* --- desktop layout: the phone column opens up ----------------------------- */
+/* 768px so the Fold 6 unfolded (884 portrait / 1104 landscape CSS px — the
+   primary device) gets the desktop layout too (owner ruling, supersedes the
+   1200px gate from PR #185), while candybar phones and the Fold's folded
+   cover screen (~344–480px) keep the 520px column. */
+@media (min-width: 768px) {
   /* Masthead spans the full viewport: title hard left, avatar hard right
      (its own 20px inset is the only gap). Applies to every .screen surface —
      tabs, detail routes, and the reader overlay. */
