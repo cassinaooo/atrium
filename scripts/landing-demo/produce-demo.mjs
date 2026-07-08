@@ -119,11 +119,11 @@ for (let i = 0; i < tapsAt.length; i++) inputs.push("-i", sampledTap);
 const F = [];
 F.push(`[0:v]trim=start=${contentStartV},setpts=PTS-STARTPTS,fps=${marks.fps ?? 30},format=yuv420p[v]`);
 // TTS fades out UNDER the tagline card (which fades in while it still plays):
-// the fade starts almost with the card, so the narration audibly continues a
-// beat past the cue and trails off.
+// the fade starts almost with the card and is QUICK (owner: faster out) — the
+// narration audibly continues a beat past the cue, then drops away.
 const ttsFadeOut = Math.max(0, endCardAt - ttsAt + 0.4);
 F.push(
-  `[1:a]afade=t=in:d=0.3,afade=t=out:st=${ttsFadeOut.toFixed(2)}:d=2.2,` +
+  `[1:a]afade=t=in:d=0.3,afade=t=out:st=${ttsFadeOut.toFixed(2)}:d=1.1,` +
   `adelay=${Math.round(ttsAt * 1000)}|${Math.round(ttsAt * 1000)},apad[tts]`,
 );
 // Music (soundstage: radio in another room, lowpassed). `full` = the hero cut:
@@ -132,18 +132,21 @@ F.push(
 if (hasMusic) {
   const T1 = Math.max(0, ttsAt - 0.15);
   const T2 = endCardAt - 0.4;
+  // Music ramps in SLOWLY under the card (owner note), so the swell reads as
+  // an arrival, not a cut.
+  const RAMP = 3.0;
   const env =
     MUSIC_MODE === "end"
       ? `if(lt(t,${T2.toFixed(2)}),0,` +
-        `if(lt(t,${(T2 + 1.5).toFixed(2)}),(t-${T2.toFixed(2)})/1.5,1))`
+        `if(lt(t,${(T2 + RAMP).toFixed(2)}),(t-${T2.toFixed(2)})/${RAMP},1))`
       : `if(lt(t,${T1.toFixed(2)}),1,` +
         `if(lt(t,${(T1 + 0.8).toFixed(2)}),1-(t-${T1.toFixed(2)})/0.8,` +
         `if(lt(t,${T2.toFixed(2)}),0,` +
-        `if(lt(t,${(T2 + 1.5).toFixed(2)}),(t-${T2.toFixed(2)})/1.5,1))))`;
+        `if(lt(t,${(T2 + RAMP).toFixed(2)}),(t-${T2.toFixed(2)})/${RAMP},1))))`;
   F.push(
     `[2:a]lowpass=f=3200,volume='0.045*${env}':eval=frame,` +
     (MUSIC_MODE === "end" ? "" : "afade=t=in:d=2,") +
-    `afade=t=out:st=${(durFinal - 1.8).toFixed(2)}:d=1.8,apad[mus]`,
+    `afade=t=out:st=${(durFinal - 1.5).toFixed(2)}:d=1.5,apad[mus]`,
   );
 }
 const tapPads = tapsAt.map((t, i) => {

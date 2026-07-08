@@ -117,6 +117,8 @@ const ts = (s) => {
 };
 // Video is 1178 wide (3× of 393 CSS px); 25 CSS px ≈ 75 script px. Yellow
 // #ffd83d = ASS &H003DD8FF (BGR), black outline ~7 (≈2.5 CSS px at 3×).
+// Dialogue Text is the LAST field — parsers split only the first 9 commas, so
+// raw commas need NO escaping (escaping once burned a literal 'word\,').
 const ass = `[Script Info]
 ScriptType: v4.00+
 PlayResX: 1178
@@ -128,7 +130,7 @@ Style: Tik,Montserrat,75,&H003DD8FF,&H003DD8FF,&H00000000,&H00000000,-1,0,0,0,10
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
-${chunks.map((c) => `Dialogue: 0,${ts(c.start)},${ts(c.end)},Tik,,0,0,0,,${c.text.replace(/,/g, "\\,")}`).join("\n")}
+${chunks.map((c) => `Dialogue: 0,${ts(c.start)},${ts(c.end)},Tik,,0,0,0,,${c.text}`).join("\n")}
 `;
 const assPath = `${OUT_DIR}/captions.ass`;
 writeFileSync(assPath, ass);
