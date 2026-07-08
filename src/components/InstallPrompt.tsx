@@ -34,7 +34,9 @@ export default function InstallPrompt({
 }) {
   const [busy, setBusy] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(dialogRef);
+  // `strict`: first-launch prompt over a scrim — pull back any focus that lands
+  // under it (same fix as NotificationExplainer, screen-reader gap 3).
+  useFocusTrap(dialogRef, { strict: true });
 
   useEffect(() => {
     trackEvent("install.prompt.shown", { method, surface });

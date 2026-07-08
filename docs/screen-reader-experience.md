@@ -3,8 +3,8 @@
 The owner's question after the Orca demo rounds: *what would the ideal
 experience for these customers be, and how far are we from it?* Both
 transcripts below are real artifacts — "current" is Orca's own dispatch log
-from the final validated session (2026-07-07, prod build with the four a11y
-fixes); "ideal" is the design target.
+from the latest validated session (2026-07-08, prod build with gaps 1–3
+fixed); "ideal" is the design target.
 
 ## The ideal transcript (design target)
 
@@ -35,56 +35,74 @@ announcement, finished BEFORE audio starts; position/state are queryable
 
 ```
 SR:  Google Chrome for Testing frame.
-SR:  Address and search bar autocomplete localhost:3210/app.
+SR:  Address and search bar autocomplete localhost:3211/app.
 SR:  Atrium document web.
 SR:  Finished loading Atrium.
 SR:  Page has 3 landmarks, 1 heading, 8 unvisited links.
+SR:  Skip to content link.
 SR:  Loading.  Please wait.
 SR:  Open passage: Moby-Dick link.
      [Enter]
-SR:  Reading: Moby-DickPassageMoby-Dick 1 min listen◦     ← run-on, duplicated
-SR:  Reading: Moby-Dick
-SR:  Play snippet audio push button.
+SR:  Reading Moby-Dick dialog. Listen push button. Reading Moby-Dick.
      [Enter]
-SR:  rendering
+SR:  rendering                                   ← spoken in the load silence
 App: "Call me Ishmael. Some years ago …"        ← clean through the fade-out
 ```
 
-External rating of the recorded end-to-end session: **9/10** ("excellent and
-very clear … seamless transition"), docked only for the (deliberate,
-experienced-user) speech rate.
+External rating of the recorded end-to-end session: **10/10** ("the
+transition from synthetic speech to the human narrator is seamless").
 
 ## How far are we?
 
 **Working, validated end-to-end:** the journey is fully navigable by ear —
-labelled cards, the "Reading: {title}" announcement, a named Play control,
-and (after the four fixes in this PR series) **zero app-initiated speech over
-the narration**: no "reading aloud" announcement, no karaoke-highlight echo,
-no ticking label churn. State still announces in silence ("paused", errors).
+labelled cards, one concise handoff, a named Listen control focused and one
+Enter from narration, and **zero speech over the narration** (verified by
+transcription of the recorded session, and by the retake runner's
+speechd-traffic gate). State still announces in silence ("rendering",
+"paused", errors).
 
-**Gaps to ideal (ranked):**
+**Formerly-ranked gaps — all three closed (2026-07-08):**
 
-1. **Announcement redundancy at the handoff.** Opening a passage yields a
-   run-on ("Reading: Moby-DickPassageMoby-Dick 1 min listen◦") plus a repeat —
-   the live region, the dialog name and the heading all carry the title.
-   Fix direction: make the overlay's accessible name/live-region text a
-   single concise utterance ("Reading Moby-Dick"), keep the metadata for
-   on-demand reading. Small, app-side, high value.
-2. **The speech queue vs. the Play press.** If the user activates Play before
-   the screen reader finishes its queue, the queue tail plays over the
-   narration. Real SR users handle this reflexively (Ctrl = shush — our demo
-   does the same), and the web platform offers no reliable "SR is speaking"
-   signal. Mitigation = shorter announcements (gap 1); a bigger idea (auto-
-   duck narration onset for its first ~2s) is possible but speculative.
-3. **First-launch prompts don't trap keyboard focus.** The notification
-   explainer's scrim blocks pointers only — focus/Enter reaches controls
-   underneath (found live in session 1). Needs `useFocusTrap`, like the
-   reader overlay. Real bug, queued follow-up.
-4. **Beyond screen readers:** contrast (audit finding 6) still sub-AA — the
-   marketing claim stays scoped to VoiceOver/TalkBack semantics; and a true
-   on-device TalkBack pass remains the last confirmatory step (operator:
-   nested virtualization → Android emulator).
+1. **Announcement redundancy at the handoff — FIXED.** The run-on came from
+   focus landing on the dialog *container*, which made Orca read its entire
+   contents ("PassageMoby-Dick 1 min listen◦"). The overlay now lands focus
+   directly on the **Listen** button (named by its visible text, one Enter
+   from narration) inside a dialog named "Reading {title}", with one concise
+   live region confirming the passage. The handoff is now
+   "Reading Moby-Dick dialog. Listen, button. Reading Moby-Dick." — short
+   utterances, no run-on, no metadata dump.
+2. **Speech over the narration — TWO real causes found and FIXED.** Neither
+   was the hypothesized "queue tail vs. Play press":
+   - **The app churned the passage DOM at playback start.** React re-committed
+     the active paragraph's `dangerouslySetInnerHTML` when its `data-active`
+     flag flipped — a byte-identical subtree replace, invisible on screen, but
+     the children-changed events made Orca drop its locus of focus and narrate
+     page structure ("banner… User menu…") over the narration. Fixed by
+     isolating the paragraph body in its own memoized component
+     (`ParagraphBody`), so highlight state can never touch the passage DOM.
+     Verified: zero passage mutations at playback start (MutationObserver).
+   - **Orca's SayAll-on-load preference** starts reading the whole page when a
+     document loads and keeps walking it in the background — straight over the
+     narration. That is Orca's default configuration, not an app bug; the
+     session environment disables it (`sayAllOnLoad`), and real SR users have
+     it configured to taste. The residual espeak queue pacing is handled the
+     way real users do (Ctrl = shush), and the recorder now gates on actual
+     speechd traffic, not just Orca's dispatch log.
+3. **First-launch prompts and keyboard focus — FIXED.** `useFocusTrap` grew a
+   `strict` mode (used by the notification explainer + install prompt): focus
+   landing outside the dialog is pulled back in via a `focusin` guard, so
+   programmatic/AT focus can no longer activate controls under the scrim.
+   Nested traps coordinate through a stack (topmost enforces). Regression
+   tests: `passage-overlay.spec.ts` (handoff) + `notification-prompt.spec.ts`
+   (strict trap).
 
-**Net:** the core promise — bring text in, press Listen, control it entirely
-by ear — is real today and demonstrably clean. What separates us from ideal
-is announcement *brevity*, not capability.
+**Remaining, beyond screen readers:** a transient "paused" announcement can
+slip in during track load (the state blips paused→playing; benign but worth a
+debounce someday); contrast (audit finding 6) still sub-AA — the marketing
+claim stays scoped to VoiceOver/TalkBack semantics; and a true on-device
+TalkBack pass remains the last confirmatory step (operator: nested
+virtualization → Android emulator).
+
+**Net:** the ideal transcript — structure and state announced in silence, one
+short handoff, then the app is the only voice — is what the recorded session
+now actually sounds like.

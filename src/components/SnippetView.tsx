@@ -110,6 +110,17 @@ function nearestSentenceSpan(segEl: Element | null, x: number, y: number): Eleme
   return best;
 }
 
+// The paragraph BODY, isolated so its dangerouslySetInnerHTML can only ever be
+// re-committed when the html STRING changes. When it shared an element with the
+// changing `data-active` attribute, React re-set innerHTML on the active flip —
+// replacing the paragraph subtree with identical content, which is invisible to
+// the eye but fires children-changed events that made Orca drop its locus of
+// focus and narrate page structure OVER the narration (screen-reader gap 2's
+// real cause; verified via a MutationObserver + Orca's debug log).
+const ParagraphBody = memo(function ParagraphBody({ html }: { html: string }) {
+  return <div dangerouslySetInnerHTML={{ __html: html }} />;
+});
+
 // One reading paragraph. React.memo so an unchanged paragraph (same html + active
 // flag) never re-renders — its dangerouslySetInnerHTML isn't re-committed, so the
 // imperative sentence highlight inside survives sibling/parent re-renders (a
@@ -148,8 +159,9 @@ const ReadingParagraph = memo(function ReadingParagraph({
       }}
       title="Tap a sentence to play from there (Enter plays from the top)"
       style={{ cursor: "pointer", margin: "0 -8px", padding: "0 8px", borderRadius: 2 }}
-      dangerouslySetInnerHTML={{ __html: html }}
-    />
+    >
+      <ParagraphBody html={html} />
+    </div>
   );
 });
 
@@ -1437,7 +1449,9 @@ export default function SnippetView({
           type="button"
           onClick={isThisPlaying ? toggle : canResume ? continuePlayback : play}
           data-testid="snippet-play"
-          aria-label={canResume && !isThisPlaying ? "Continue snippet audio" : "Play snippet audio"}
+          // No aria-label: the visible text (Listen / Continue / Pause) IS the
+          // accessible name — one word at the screen-reader handoff (gap 1),
+          // and label-in-name for voice control.
           className="btn btn-brass btn-lg"
         >
           {isThisPlaying ? <Pause /> : <Play />}

@@ -52,6 +52,34 @@ speech over the narration** — announcements land before playback or in pauses.
 External rating of the take as a demo of "screen reader announces, then the
 app reads": 9/10.
 
+## Round 3 — gaps 1–3 closed (2026-07-08)
+
+5. **The handoff run-on** (finding: `docs/screen-reader-experience.md` gap 1)
+   came from focusing the overlay container — Orca read its entire contents.
+   Fixed: focus lands on the **Listen** button (visible-text name, one Enter
+   from narration) inside a dialog named "Reading {title}", plus one concise
+   live region. Session now announces: "Reading Moby-Dick dialog. Listen push
+   button. Reading Moby-Dick."
+6. **Structure chatter over the narration** had two real causes, both fixed:
+   the app re-committed the active paragraph's innerHTML on the highlight
+   flip (byte-identical, but the children-changed events made Orca drop its
+   locus and narrate "banner… User menu…" — fixed by isolating the paragraph
+   body in a memoized `ParagraphBody`, verified zero passage mutations at
+   playback start), and Orca's **SayAll-on-load** default was reading the
+   whole page in the background (disabled in the session env; an Orca
+   preference, not an app bug). The retake runner's cleanliness gate now
+   counts actual speechd traffic (`SPEECH DISPATCHER: Speaking`), which the
+   original `SPEECH OUTPUT`-only gate was blind to, waits for true silence on
+   the pulse monitor before pressing Listen, and asserts the narration
+   actually plays.
+7. **The explainer focus hole** (finding 2 above): `useFocusTrap` grew a
+   `strict` mode — a `focusin` guard pulls escaped focus back into the dialog
+   (notification explainer + install prompt), with a trap stack so nested
+   modals don't fight. Regression-tested in `notification-prompt.spec.ts`.
+
+Re-validated (2026-07-08 session, transcription-verified): zero speech over
+the narration, clean one-utterance handoff, external rating **10/10**.
+
 ## Status of the marketing claim
 
 "Built to work with VoiceOver and TalkBack" — this session validates the
