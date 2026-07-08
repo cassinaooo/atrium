@@ -17,9 +17,12 @@ test.describe("Settings", () => {
 
   test("Settings is reachable from the bottom nav (no avatar menu needed)", async ({ page }) => {
     await page.goto("/app");
-    await expect(page.getByTestId("collection-list")).toBeVisible({ timeout: 20_000 });
     // The account avatar / user menu has been removed — Settings is a primary tab.
-    await page.getByTestId("tab-settings").click();
+    // Wait for the always-present bottom nav, NOT the collection list (this worker's
+    // collection is empty, so the list renders its empty state with no testid).
+    const settingsTab = page.getByTestId("tab-settings");
+    await expect(settingsTab).toBeVisible({ timeout: 20_000 });
+    await settingsTab.click();
     await expect(page).toHaveURL(/\/settings$/);
     await expect(page.locator('[data-testid="settings-section-profile"]')).toBeVisible();
   });
