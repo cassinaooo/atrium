@@ -1352,11 +1352,13 @@ html.is-offline .reader-overlay .masthead {
 }
 
 /* --- desktop layout: the phone column opens up ----------------------------- */
-/* 768px so the Fold 6 unfolded (884 portrait / 1104 landscape CSS px — the
-   primary device) gets the desktop layout too (owner ruling, supersedes the
-   1200px gate from PR #185), while candybar phones and the Fold's folded
-   cover screen (~344–480px) keep the 520px column. */
-@media (min-width: 768px) {
+/* The Fold 6 unfolded gets the desktop layout (owner ruling, supersedes the
+   1200px gate from PR #185). 640px, NOT 768: the real device at 100% browser
+   zoom reports ~707 CSS px in portrait (1856 physical / 2.625 DPR — the 884
+   we design/test against assumes a lower effective zoom), and a 768 gate only
+   tripped once the owner zoomed Brave to 90%. Candybar phones and the Fold's
+   folded cover screen (~344–480px) keep the 520px column. */
+@media (min-width: 640px) {
   /* Masthead spans the full viewport: title hard left, avatar hard right
      (its own 20px inset is the only gap). Applies to every .screen surface —
      tabs, detail routes, and the reader overlay. */
