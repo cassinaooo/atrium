@@ -57,7 +57,9 @@ export default function UserMenu({
         ref={triggerRef}
         type="button"
         data-testid="user-avatar"
-        aria-label="User menu"
+        // Name the account it belongs to, not a bare "User menu" — the tester
+        // couldn't tell whose menu it was (a11y UX walkthrough, ~01:54).
+        aria-label={`Account menu for ${name}`}
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}

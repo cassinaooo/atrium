@@ -37,7 +37,13 @@ export default function MastheadTitle({
   }
 
   return (
-    <span className="masthead-brand">
+    // Wayfinding CHROME, not the page heading. On tab screens the section it shows
+    // ("Atrium · Collection") duplicates the page's own sr-only <h1> and the bottom
+    // nav's aria-current, so a screen reader would announce "Collection" twice. Mark
+    // it aria-hidden so the heading is heard once — the tester's "don't read the
+    // collection text on the masthead itself" (a11y UX walkthrough, ~03:32). Detail
+    // screens (brand=false) keep it announced: there it IS the screen's title.
+    <span className="masthead-brand" data-testid="masthead-title" aria-hidden="true">
       <span className="wordmark" style={{ fontSize: 18 }}>
         {BRAND}
       </span>
