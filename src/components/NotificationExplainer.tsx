@@ -34,9 +34,13 @@ export default function NotificationExplainer({
   const [denied, setDenied] = useState(false);
   const [needsInstall, setNeedsInstall] = useState(false);
 
-  // Move focus into the modal, trap Tab, restore focus on close.
+  // Move focus into the modal, trap Tab, restore focus on close. `strict`: the
+  // scrim blocks pointers, so focus reaching UNDER it (programmatic, or an
+  // assistive tech that ignores aria-modal) must be pulled back too — an Orca
+  // session once played audio straight through the scrim
+  // (docs/screen-reader-experience.md gap 3).
   const dialogRef = useRef<HTMLDivElement>(null);
-  useFocusTrap(dialogRef);
+  useFocusTrap(dialogRef, { strict: true });
 
   // Escape dismisses (same "nothing happens" affordance as ConfirmDialog).
   useEffect(() => {

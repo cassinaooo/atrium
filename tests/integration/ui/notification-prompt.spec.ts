@@ -57,6 +57,27 @@ const dialog = (page: import("@playwright/test").Page) =>
   page.getByTestId("notification-explainer");
 
 test.describe("Pre-permission explainer — Home surface", () => {
+  test("traps focus strictly: focus escaping under the scrim is pulled back in", async ({
+    page,
+    context,
+  }) => {
+    await context.addInitScript(stubNotifications("default"));
+    await page.goto("/app");
+    await expect(dialog(page)).toBeVisible();
+
+    // The scrim blocks pointers; strict useFocusTrap must also block FOCUS
+    // reaching controls underneath (an Orca session once played audio through
+    // the scrim via keyboard focus — screen-reader gap 3). Force focus onto a
+    // control under the scrim, exactly what programmatic/AT focus does.
+    await page.getByTestId("snippet-card-link").first().focus();
+    // Focus must land back inside the dialog, not on the card.
+    await expect(page.getByTestId("snippet-card-link").first()).not.toBeFocused();
+    const inDialog = await page.evaluate(() =>
+      document.querySelector('[data-testid="notification-explainer"]')!.contains(document.activeElement),
+    );
+    expect(inDialog).toBe(true);
+  });
+
   test("shows once with the verbatim copy + Allow/Deny, then never again", async ({
     page,
     context,

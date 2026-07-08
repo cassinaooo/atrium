@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { usePlayer } from "@/context/PlayerProvider";
-import { currentPosition, formatPlayerStatus } from "@/lib/player-status";
+import { currentPosition } from "@/lib/player-status";
 import { snapIndexBiased, nearestSnapBiased, classifyScrubGesture } from "@/lib/sentence-seek";
 import { passageOwnsTrack } from "@/lib/snippet-audio";
 import { trackEvent } from "@/lib/telemetry";
@@ -353,9 +353,13 @@ export default function MiniPlayer() {
         <div className="min-w-0" style={{ flex: 1, minWidth: 0 }}>
           {/* Status: "{title} - {current}/{total}" (the counter is a non-shrinking
               suffix so the title's ellipsis lands before the dash). */}
+          {/* aria-label stays the TRACK TITLE, not the ticking position readout:
+              a per-tick label change is announced as chatter by screen readers
+              (screen-reader-validation.md, finding 4). The position is in the
+              scrubber's aria-valuetext where SR users expect to query it. */}
           <div
             data-testid="mini-status"
-            aria-label={pos ? formatPlayerStatus(pos) : track.title}
+            aria-label={track.title}
             className="mini-title"
             style={{ display: "flex" }}
           >
@@ -369,12 +373,17 @@ export default function MiniPlayer() {
               </span>
             )}
           </div>
-          {/* Announce playback STATE changes to screen readers (play/pause/loading).
-              Polite + only this low-churn text (not the ~4Hz time readout), so it
-              doesn't flood the SR queue. */}
-          <div className="mini-sub" role="status" aria-live="polite">
+          {/* Visible status word. The SR live region is SPLIT out below: announcing
+              "reading aloud" made the screen reader talk OVER the narration's first
+              words (docs/screen-reader-validation.md, finding 1) — while audio is
+              audible, the narration itself is the status. Only SILENT states
+              (loading words, paused) are announced. */}
+          <div className="mini-sub">
             {loading ? loadingWord : state.isPlaying ? "reading aloud" : "paused"}
           </div>
+          <p className="sr-only" role="status" aria-live="polite">
+            {loading ? loadingWord : state.isPlaying ? "" : "paused"}
+          </p>
         </div>
 
         <button type="button" className="mini-step" onClick={prev} disabled={!canPrev} aria-label="Previous">
