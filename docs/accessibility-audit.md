@@ -79,10 +79,11 @@ Severity key: **Blocker** (stops a non-visual user completing the core flow) · 
 - **WCAG:** 3.3.2 Labels or Instructions (A), 1.3.1 Info & Relationships (A), 4.1.2 (A).
 - **Recommendation:** Add real `<label>`s (or `aria-label`) to every input; give the editor textarea an accessible name and either expose an unglyphed value to AT or move markers out of the editable value; mark the mode toggle with `aria-pressed`/tabs. (Note: link-save and share-target are the more common "text in" paths and are lighter to fix than the editor.)
 
-### 4. Focusable cards nest focusable controls (nested-interactive) — **Serious**
+### 4. Focusable cards nest focusable controls (nested-interactive) — **Serious → RESOLVED (PR #191)**
 - **Evidence:** axe `nested-interactive` on `div[role]` with focusable descendants. `CollectionRow.tsx:132` — card body is `role="link" tabIndex={0}` and the same `<article>` also contains a focusable play `<a>` (`:175`) and the `CardActionsMenu` `<button>`. The whole card is one tab-stop that *contains* more tab-stops.
 - **WCAG:** 4.1.2 (A). Also 2.4.3.
 - **Recommendation:** Make the card title a real `<a>`/`<button>` rather than a `role="link"` wrapper around other interactives, or remove `tabIndex` from the wrapper and expose the inner controls directly.
+- **RESOLVED — PR #191 (from a TalkBack UX walkthrough).** Each card is now a **single** screen-reader stop. The card body keeps `role="link"` but carries one computed accessible name (`src/lib/card-a11y.ts` → "Passage: {title}. {N} minute listen." / "Article: {title}. {host}."); the decorative ¶/▢ glyph, dots, title and meta spans are `aria-hidden`; the "Listen" chip and — for a passage — the "More actions" menu are pointer-only (`aria-hidden` + `tabIndex=-1`), since a passage's actions live in the reading view its card opens. An **Article** (external URL) and **archived** rows keep the menu reachable to AT (no in-app action surface). Verified by `tests/integration/ui/a11y-collection.spec.ts` (live `ariaSnapshot`: one `link` node per card, no nested interactive).
 
 ### 5. Tap-a-sentence-to-seek is pointer-only — **Serious (mitigated)**
 - **Evidence:** `SnippetView.tsx:118-139` — `ReadingParagraph` renders a plain `<div onClick>` with `cursor:pointer`, **no `role`, no `tabIndex`, no `onKeyDown`** (live probe: `{role:null, tabindex:null}`). So the "tap any sentence to jump there" feature cannot be reached by keyboard or activated by a screen reader. The paragraph *text* is still readable (real DOM text).

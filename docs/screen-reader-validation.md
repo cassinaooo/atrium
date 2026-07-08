@@ -13,7 +13,7 @@ Orca's own debug log (`--debug-file`, `SPEECH OUTPUT` lines).
 |---|---|---|
 | Skip link exists and is exposed | "Skip to content link." | ✅ |
 | Semantic structure (landmarks/headings) | "Finished loading Atrium. Page has 3 landmarks, 1 heading, 6 unvisited links." | ✅ |
-| Cards are labelled links | "Open passage: The porch test link." | ✅ |
+| Cards are labelled links | "Open passage: The porch test link." | ✅ (PR #191 later renamed this to the single-stop readout "Passage: {title}. {N} minute listen." and hid the on-card play/menu from AT — see accessibility-audit.md finding #4) |
 | Opening a passage announces it (`role=status` live region) | "Reading: The porch test" | ✅ |
 | Controls have names | "Play snippet audio push button." | ✅ |
 | Playback state is spoken (MiniPlayer `aria-live`) | "rendering" → "reading aloud" → "paused" | ✅ |
