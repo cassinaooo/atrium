@@ -41,9 +41,11 @@ test.describe("Merged Collection", () => {
     const article = page.getByTestId("item-card");
     await expect(passage).toBeVisible({ timeout: 20_000 });
 
-    // The play-ring lives on the passage row, never the article row.
-    await expect(passage.getByRole("link", { name: "Listen" })).toBeVisible();
-    await expect(article.getByRole("link", { name: "Listen" })).toHaveCount(0);
+    // The play-ring lives on the passage row, never the article row. It's a
+    // pointer-only affordance (aria-hidden — the card is one screen-reader stop,
+    // see a11y-collection.spec.ts), so assert on the visible element, not its role.
+    await expect(passage.locator(".play-chip")).toBeVisible();
+    await expect(article.locator(".play-chip")).toHaveCount(0);
   });
 
   test("cross-type drag reorders the merged list and persists", async ({ page }) => {

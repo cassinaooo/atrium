@@ -33,6 +33,11 @@ announcement, finished BEFORE audio starts; position/state are queryable
 
 ## The current transcript (verbatim, final session)
 
+> Note: the card label below ("Open passage: Moby-Dick") is the state at the time of
+> this session. PR #191 (a later TalkBack UX walkthrough) made each card a single
+> screen-reader stop named "Passage: {title}. {N} minute listen." — see
+> accessibility-audit.md finding #4.
+
 ```
 SR:  Google Chrome for Testing frame.
 SR:  Address and search bar autocomplete localhost:3211/app.

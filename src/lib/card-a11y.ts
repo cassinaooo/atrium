@@ -1,0 +1,34 @@
+import { countWords, listenMinutes } from "./snippet-stats";
+import type { CollectionEntry } from "./collection";
+
+// A display host for a URL (leading www. stripped), or null if it can't be
+// parsed. Shared by the card's visible meta line and its accessible name so the
+// two never drift.
+export function hostOf(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+// The single string a screen reader speaks for a WHOLE card. The Collection card
+// is one atomic focus stop, so this accessible name replaces TalkBack descending
+// into the styled children and reading the decorative ¶ glyph ("paragraph mark"),
+// the inline formatting ("21 pixels color brown"), and the separate Listen / More
+// actions controls as their own stops (the a11y UX walkthrough, 01:18–06:36).
+//
+// TalkBack appends "link, double tap to activate" from the element's role, so the
+// name must NOT bake in the gesture. Mirrors the readout the tester asked for:
+// "Passage: {title}. {N} minute listen." / "Article: {title}. {host}."
+export function cardAccessibleName(entry: CollectionEntry): string {
+  if (entry.kind === "article") {
+    const title = entry.item.title || "Untitled link";
+    const host = hostOf(entry.item.url);
+    return host ? `Article: ${title}. ${host}.` : `Article: ${title}.`;
+  }
+  const title = entry.snippet.title || "Untitled passage";
+  const minutes = listenMinutes(countWords(entry.snippet.body_markdown));
+  return `Passage: ${title}. ${minutes} minute listen.`;
+}

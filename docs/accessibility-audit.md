@@ -79,10 +79,12 @@ Severity key: **Blocker** (stops a non-visual user completing the core flow) · 
 - **WCAG:** 3.3.2 Labels or Instructions (A), 1.3.1 Info & Relationships (A), 4.1.2 (A).
 - **Recommendation:** Add real `<label>`s (or `aria-label`) to every input; give the editor textarea an accessible name and either expose an unglyphed value to AT or move markers out of the editable value; mark the mode toggle with `aria-pressed`/tabs. (Note: link-save and share-target are the more common "text in" paths and are lighter to fix than the editor.)
 
-### 4. Focusable cards nest focusable controls (nested-interactive) — **Serious**
+### 4. Focusable cards nest focusable controls (nested-interactive) — **Serious → RESOLVED (PR #191)**
 - **Evidence:** axe `nested-interactive` on `div[role]` with focusable descendants. `CollectionRow.tsx:132` — card body is `role="link" tabIndex={0}` and the same `<article>` also contains a focusable play `<a>` (`:175`) and the `CardActionsMenu` `<button>`. The whole card is one tab-stop that *contains* more tab-stops.
 - **WCAG:** 4.1.2 (A). Also 2.4.3.
 - **Recommendation:** Make the card title a real `<a>`/`<button>` rather than a `role="link"` wrapper around other interactives, or remove `tabIndex` from the wrapper and expose the inner controls directly.
+- **RESOLVED — PR #191 (from a TalkBack UX walkthrough).** A **passage** card is now a **single** screen-reader stop. The card body keeps `role="link"` but carries one computed accessible name (`src/lib/card-a11y.ts` → "Passage: {title}. {N} minute listen." / "Article: {title}. {host}."); the decorative ¶/▢ glyph, dots, title and meta spans are `aria-hidden`; the "Listen" chip and — for a passage — the "More actions" menu are pointer-only (`aria-hidden` + `tabIndex=-1`), since a passage's actions live in the reading view its card opens. An **Article** (external URL) and **archived** rows keep the menu reachable to AT — they have no other action surface, so hiding it would strip Share/Archive/Delete from screen-reader users entirely. (Making links atomic too was tried and reverted for exactly that reason — a link needs an accessible actions surface first.) Verified by `tests/integration/ui/a11y-collection.spec.ts` (live `ariaSnapshot`: one `link` node for a passage; link + reachable "More actions" for an article).
+- **Also PR #191 — the top-bar account avatar / user menu was removed** app-wide (from both `AppHeader` and the reading-view `ReaderHeader`). The tester's verbatim ask: *"let's just drop this avatar… since the settings menu is accessible directly here [the bottom-nav Settings tab], I don't think it makes sense to have this interaction at all."* It was a redundant, semantically-empty extra focus stop. **Sign off** moved to the bottom of the Settings screen (last item). `ProfileProvider` (which only fed the avatar) was deleted with it.
 
 ### 5. Tap-a-sentence-to-seek is pointer-only — **Serious (mitigated)**
 - **Evidence:** `SnippetView.tsx:118-139` — `ReadingParagraph` renders a plain `<div onClick>` with `cursor:pointer`, **no `role`, no `tabIndex`, no `onKeyDown`** (live probe: `{role:null, tabindex:null}`). So the "tap any sentence to jump there" feature cannot be reached by keyboard or activated by a screen reader. The paragraph *text* is still readable (real DOM text).
@@ -111,7 +113,7 @@ Severity key: **Blocker** (stops a non-visual user completing the core flow) · 
 - **Recommendation:** Add `aria-valuetext={`${fmt(pos)} of ${fmt(duration)}`}`.
 
 ### 10. Modal focus traps / restore missing across dialogs & menus — **Moderate**
-- **Evidence:** `ConfirmDialog.tsx:31` focuses Cancel and handles Escape (good) but does **not trap** Tab or restore focus on close. `ShareSheet.tsx`, `NotificationExplainer.tsx`, `CardActionsMenu.tsx` (`role="menu"`, `:90`) and `UserMenu.tsx` open without moving focus in, trapping it, or restoring it; scrim backdrops are `<div onClick>` (dismiss not keyboard-reachable).
+- **Evidence:** `ConfirmDialog.tsx:31` focuses Cancel and handles Escape (good) but does **not trap** Tab or restore focus on close. `ShareSheet.tsx`, `NotificationExplainer.tsx`, `CardActionsMenu.tsx` (`role="menu"`, `:90`) and (at the time) `UserMenu.tsx` open without moving focus in, trapping it, or restoring it; scrim backdrops are `<div onClick>` (dismiss not keyboard-reachable). _(UserMenu was later removed entirely — PR #191.)_
 - **WCAG:** 2.4.3 (A), 2.1.2 No Keyboard Trap-adjacent.
 - **Recommendation:** Standardize a focus-trap/restore hook across overlays and menus.
 
