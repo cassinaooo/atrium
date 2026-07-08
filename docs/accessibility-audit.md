@@ -113,7 +113,7 @@ Severity key: **Blocker** (stops a non-visual user completing the core flow) · 
 - **Recommendation:** Add `aria-valuetext={`${fmt(pos)} of ${fmt(duration)}`}`.
 
 ### 10. Modal focus traps / restore missing across dialogs & menus — **Moderate**
-- **Evidence:** `ConfirmDialog.tsx:31` focuses Cancel and handles Escape (good) but does **not trap** Tab or restore focus on close. `ShareSheet.tsx`, `NotificationExplainer.tsx`, `CardActionsMenu.tsx` (`role="menu"`, `:90`) and `UserMenu.tsx` open without moving focus in, trapping it, or restoring it; scrim backdrops are `<div onClick>` (dismiss not keyboard-reachable).
+- **Evidence:** `ConfirmDialog.tsx:31` focuses Cancel and handles Escape (good) but does **not trap** Tab or restore focus on close. `ShareSheet.tsx`, `NotificationExplainer.tsx`, `CardActionsMenu.tsx` (`role="menu"`, `:90`) and (at the time) `UserMenu.tsx` open without moving focus in, trapping it, or restoring it; scrim backdrops are `<div onClick>` (dismiss not keyboard-reachable). _(UserMenu was later removed entirely — PR #191.)_
 - **WCAG:** 2.4.3 (A), 2.1.2 No Keyboard Trap-adjacent.
 - **Recommendation:** Standardize a focus-trap/restore hook across overlays and menus.
 
