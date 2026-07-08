@@ -5,12 +5,16 @@
 import type { PushPlatform } from "./push-platform";
 
 export type PermissionState = "default" | "granted" | "denied" | "unsupported";
-export type ExplainerSurface = "home" | "shared";
+// Both surfaces live on the Inbox (/shared) now — the notification ask was moved
+// off Home to keep the first Home render calm. `inbox` is the first, unconditional
+// opportunity (first Inbox visit); `shared` is the second, share-gated one.
+export type ExplainerSurface = "inbox" | "shared";
 
 export interface ExplainerGateInput {
   surface: ExplainerSurface;
   permission: PermissionState;
-  homeSeen: boolean;
+  // Whether the first (unconditional) Inbox opportunity has already been used.
+  inboxSeen: boolean;
   sharedSeen: boolean;
   hasReceivedShares: boolean;
 }
@@ -18,18 +22,36 @@ export interface ExplainerGateInput {
 /**
  * Should the pre-permission explainer be shown on this surface right now?
  *
- *  • Home: the first, unconditional opportunity — shown once while the client is
- *    still undecided ("default"). Once the OS has a verdict (granted → nothing to
- *    ask; denied → can't re-prompt from here) the home surface stays quiet; the
- *    shared tab becomes the recovery surface.
- *  • Shared: the second, conditional opportunity — only after the home one was
+ *  • Inbox: the first, unconditional opportunity — shown once on the Inbox while
+ *    the client is still undecided ("default"). Once the OS has a verdict
+ *    (granted → nothing to ask; denied → can't re-prompt from here) it stays
+ *    quiet; the share-gated surface becomes the recovery surface.
+ *  • Shared: the second, conditional opportunity — only after the first one was
  *    used, only while not granted, only once, and only with ≥1 received share.
+ *
+ * Both surfaces render on the Inbox; `pickInboxSurface` picks AT MOST ONE per
+ * visit (inbox-first), so the two can never stack.
  */
 export function shouldShowExplainer(i: ExplainerGateInput): boolean {
   if (i.permission === "granted" || i.permission === "unsupported") return false;
-  if (i.surface === "home") return i.permission === "default" && !i.homeSeen;
+  if (i.surface === "inbox") return i.permission === "default" && !i.inboxSeen;
   // surface === "shared"; permission is "default" or "denied" here.
-  return i.homeSeen && !i.sharedSeen && i.hasReceivedShares;
+  return i.inboxSeen && !i.sharedSeen && i.hasReceivedShares;
+}
+
+/**
+ * On the Inbox, choose which explainer opportunity (if any) to show this visit.
+ * The two opportunities are mutually exclusive per visit — the unconditional
+ * first-visit one wins, and the share-gated one only gets its turn on a later
+ * visit (once the first was used and a share has been received). Returning at
+ * most one preserves the "no stacked prompts" guarantee.
+ */
+export function pickInboxSurface(
+  i: Omit<ExplainerGateInput, "surface">
+): ExplainerSurface | null {
+  if (shouldShowExplainer({ ...i, surface: "inbox" })) return "inbox";
+  if (shouldShowExplainer({ ...i, surface: "shared" })) return "shared";
+  return null;
 }
 
 // The effective, user-facing state of notifications, derived from the OS

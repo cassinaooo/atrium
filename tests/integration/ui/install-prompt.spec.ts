@@ -1,4 +1,6 @@
-import { test, expect } from "./_fixtures";
+import { test, expect, supaInsert } from "./_fixtures";
+import * as fs from "fs";
+import * as path from "path";
 
 declare global {
   interface Window {
@@ -6,9 +8,14 @@ declare global {
   }
 }
 
-// PWA install prompt — boot cadence, permanent denial, already-installed
-// suppression, the Settings re-trigger, and the no-collision invariant with the
-// notification explainer.
+// PWA install prompt — the FIRST-PAUSE trigger, boot cadence, permanent denial,
+// already-installed suppression, the Settings re-trigger, and the invariant that
+// the notification explainer never shows on Home.
+//
+// The trigger moved: we ask to install after the user presses PAUSE for the first
+// time (an engaged moment), NOT on Home render — so the first Home render stays
+// calm. Every auto-prompt test therefore plays a passage and pauses first via
+// `openPlayPause` before asserting the prompt.
 //
 // Real install is platform-/engagement-gated and device-only (the native chooser
 // never opens headless), so — exactly like notifications.spec — we assert the UI +
@@ -16,15 +23,54 @@ declare global {
 // are unit-tested in tests/unit/install-gating; here we drive the wired flow by
 // STUBBING `beforeinstallprompt`.
 //
+// A tiny silent clip stands in for TTS audio so playback reaches a real "playing"
+// state headlessly (same fixture continue-playback.spec uses).
+const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
+
+async function stubTts(page: import("@playwright/test").Page) {
+  await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+    await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
+  });
+}
+
+// A passage on Home so the reader overlay (where BootPrompts stays mounted under
+// it) can be opened and played.
+async function seedPassage(uid: string) {
+  await supaInsert("snippets", [
+    {
+      user_id: uid,
+      title: "Install Passage",
+      body_markdown: "A first paragraph to read aloud.\n\nA second, slightly longer paragraph.",
+      position: 1,
+      collection_position: 1,
+      archival_status: "active",
+    },
+  ]);
+}
+
+// Open a passage from Home, start playback, then press PAUSE — arming the
+// first-pause install trigger. Home (and BootPrompts) stay mounted under the
+// reader overlay throughout, so the install prompt can surface.
+async function openPlayPause(page: import("@playwright/test").Page) {
+  await page.getByTestId("snippet-card-link").first().click();
+  await expect(page.getByTestId("reader-overlay")).toBeVisible();
+  await page.getByTestId("snippet-play").click();
+  await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+  const miniPlay = page.getByTestId("mini-play");
+  // Wait until it is actually PLAYING (button offers "Pause") so the toggle pauses.
+  await expect(miniPlay).toHaveAttribute("aria-label", "Pause", { timeout: 20_000 });
+  await miniPlay.click();
+}
+
 // Stub: fire a fake beforeinstallprompt SYNCHRONOUSLY the moment the app attaches
 // its listener (registerInstall, pre-hydration), so the deferred event is captured
 // before React evaluates BootPrompts — deterministic, no race. `prompt()` counts
 // real native prompts; `userChoice` resolves to the chosen `outcome`.
 //
 // Headless Chromium reports Notification.permission==="denied", so the notification
-// explainer is naturally suppressed in these install-focused tests (it only shows
-// while "default"). The collision test stubs permission="default" to make BOTH
-// eligible and prove install wins with no stacking.
+// explainer is naturally suppressed here anyway — but the explainer no longer shows
+// on Home regardless (it moved to the Inbox). The last test stubs permission
+// "default" to prove Home stays explainer-free even when it once WOULD have shown.
 
 const IOS_SAFARI =
   "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1";
@@ -82,11 +128,23 @@ const HOUR = 60 * 60 * 1000;
 const installPrompt = (page: import("@playwright/test").Page) => page.getByTestId("install-prompt");
 const notifExplainer = (page: import("@playwright/test").Page) => page.getByTestId("notification-explainer");
 
-test.describe("Install prompt — Home / boot", () => {
-  test("shows when installable, with Install + Not now", async ({ page, context }) => {
+test.describe("Install prompt — first-pause trigger", () => {
+  test("does NOT show on the first Home render; appears only after the first pause", async ({
+    page,
+    context,
+    uid,
+  }) => {
     await context.addInitScript(stubBeforeInstallPrompt());
+    await stubTts(page);
+    await seedPassage(uid);
     await page.goto("/app");
 
+    // Calm first Home render: installable, but no prompt until the user pauses.
+    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
+    await expect(installPrompt(page)).toBeHidden();
+
+    // Play a passage and press pause → the install invite appears.
+    await openPlayPause(page);
     await expect(installPrompt(page)).toBeVisible();
     await expect(installPrompt(page)).toHaveAttribute("data-method", "native");
     await expect(page.getByTestId("install-accept")).toBeVisible();
@@ -95,83 +153,129 @@ test.describe("Install prompt — Home / boot", () => {
     expect(await page.evaluate(() => window.__nativePrompts)).toBe(0);
   });
 
-  test("does NOT show when already running standalone (installed)", async ({ page, context }) => {
+  test("does NOT show when already running standalone (installed), even after a pause", async ({
+    page,
+    context,
+    uid,
+  }) => {
     await context.addInitScript(STUB_STANDALONE);
     await context.addInitScript(stubBeforeInstallPrompt());
+    await stubTts(page);
+    await seedPassage(uid);
     await page.goto("/app");
 
-    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
+    await openPlayPause(page);
     await expect(installPrompt(page)).toBeHidden();
   });
 
-  test("Install accepted → records installed, never auto-prompts again", async ({ page, context }) => {
+  test("Install accepted → records installed, never auto-prompts again", async ({
+    page,
+    context,
+    uid,
+  }) => {
     await context.addInitScript(stubBeforeInstallPrompt("accepted"));
+    await stubTts(page);
+    await seedPassage(uid);
     await page.goto("/app");
 
+    await openPlayPause(page);
     await page.getByTestId("install-accept").click();
     // Our button replayed the captured event → exactly one native prompt.
     await expect.poll(() => page.evaluate(() => window.__nativePrompts)).toBe(1);
     await expect(installPrompt(page)).toBeHidden();
 
-    // Next boot: state is "installed" → no prompt.
-    await page.reload();
-    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
+    // State is "installed" now → even a fresh pause never re-prompts.
+    await context.addInitScript(seedInstallState({ outcome: "installed", dismissedAt: null }));
+    await page.goto("/app");
+    await openPlayPause(page);
     await expect(installPrompt(page)).toBeHidden();
   });
 
-  test("cancelling the native chooser is a permanent deny", async ({ page, context }) => {
+  test("cancelling the native chooser is a permanent deny", async ({ page, context, uid }) => {
     await context.addInitScript(stubBeforeInstallPrompt("dismissed"));
+    await stubTts(page);
+    await seedPassage(uid);
     await page.goto("/app");
 
+    await openPlayPause(page);
     await page.getByTestId("install-accept").click();
     await expect(installPrompt(page)).toBeHidden();
 
-    // Permanent: even a fresh boot doesn't re-prompt.
-    await page.reload();
-    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
+    // Permanent: even a fresh launch + pause doesn't re-prompt.
+    await context.addInitScript(seedInstallState({ outcome: "denied", dismissedAt: null }));
+    await page.goto("/app");
+    await openPlayPause(page);
     await expect(installPrompt(page)).toBeHidden();
   });
 
-  test("'Not now' dismiss re-shows only after the 48h cooldown", async ({ page, context }) => {
+  test("'Not now' dismiss hides it; still hidden after a pause within the 48h cooldown", async ({
+    page,
+    context,
+    uid,
+  }) => {
     await context.addInitScript(stubBeforeInstallPrompt());
+    await stubTts(page);
+    await seedPassage(uid);
     await page.goto("/app");
 
+    await openPlayPause(page);
     await page.getByTestId("install-dismiss").click();
     await expect(installPrompt(page)).toBeHidden();
 
-    // A reboot 1h later: still inside the 48h cooldown → no prompt.
+    // A reboot 1h later: still inside the 48h cooldown → a pause doesn't re-show it.
     await context.addInitScript(seedInstallState({ outcome: "dismissed", dismissedAt: Date.now() - HOUR }));
-    await page.reload();
-    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
+    await page.goto("/app");
+    await openPlayPause(page);
     await expect(installPrompt(page)).toBeHidden();
+  });
 
-    // A reboot 49h after the dismiss: cooldown elapsed → shows again.
+  test("a dismiss older than 48h re-shows on the next pause", async ({ page, context, uid }) => {
     await context.addInitScript(seedInstallState({ outcome: "dismissed", dismissedAt: Date.now() - 49 * HOUR }));
-    await page.reload();
+    await context.addInitScript(stubBeforeInstallPrompt());
+    await stubTts(page);
+    await seedPassage(uid);
+    await page.goto("/app");
+
+    // Cooldown elapsed → the prompt shows again, but still only after a pause.
+    await expect(installPrompt(page)).toBeHidden();
+    await openPlayPause(page);
     await expect(installPrompt(page)).toBeVisible();
   });
 
-  test("a prior explicit denial is never re-prompted", async ({ page, context }) => {
+  test("a prior explicit denial is never re-prompted, even after a pause", async ({
+    page,
+    context,
+    uid,
+  }) => {
     await context.addInitScript(seedInstallState({ outcome: "denied", dismissedAt: null }));
     await context.addInitScript(stubBeforeInstallPrompt());
+    await stubTts(page);
+    await seedPassage(uid);
     await page.goto("/app");
 
-    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
+    await openPlayPause(page);
     await expect(installPrompt(page)).toBeHidden();
   });
 
-  test("install + notification prompts never collide — install wins, no back-to-back", async ({ page, context }) => {
-    // BOTH eligible: notification permission "default" + an installable client.
+  test("Home never shows the notification explainer — even installable, undecided, and paused", async ({
+    page,
+    context,
+    uid,
+  }) => {
+    // Both WOULD have been eligible under the old on-boot design; now install is
+    // the only Home prompt (notifications moved to the Inbox), and it waits for the
+    // pause. The explainer must never appear on Home.
     await context.addInitScript(STUB_NOTIF_DEFAULT);
     await context.addInitScript(stubBeforeInstallPrompt());
+    await stubTts(page);
+    await seedPassage(uid);
     await page.goto("/app");
 
-    // Exactly one prompt: install. The notification explainer must NOT be stacked.
+    await expect(notifExplainer(page)).toBeHidden();
+    await openPlayPause(page);
     await expect(installPrompt(page)).toBeVisible();
     await expect(notifExplainer(page)).toBeHidden();
 
-    // Closing install must NOT immediately surface the notification explainer
-    // (no back-to-back popups in the same launch).
     await page.getByTestId("install-dismiss").click();
     await expect(installPrompt(page)).toBeHidden();
     await expect(notifExplainer(page)).toBeHidden();
@@ -181,10 +285,16 @@ test.describe("Install prompt — Home / boot", () => {
 test.describe("Install prompt — iOS Safari guide", () => {
   test.use({ userAgent: IOS_SAFARI });
 
-  test("shows the Add-to-Home-Screen steps; 'Don't show again' is a permanent deny", async ({ page, context }) => {
-    // No beforeinstallprompt on iOS — the guide is the method.
+  test("shows the Add-to-Home-Screen steps after a pause; 'Don't show again' is a permanent deny", async ({
+    page,
+    uid,
+  }) => {
+    // No beforeinstallprompt on iOS — the guide is the method. Still first-pause-gated.
+    await stubTts(page);
+    await seedPassage(uid);
     await page.goto("/app");
 
+    await openPlayPause(page);
     await expect(installPrompt(page)).toBeVisible();
     await expect(installPrompt(page)).toHaveAttribute("data-method", "ios-guide");
     await expect(page.getByTestId("install-ios-steps")).toBeVisible();
@@ -194,8 +304,9 @@ test.describe("Install prompt — iOS Safari guide", () => {
     await page.getByTestId("install-deny").click();
     await expect(installPrompt(page)).toBeHidden();
 
-    await page.reload();
-    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
+    // A fresh launch + pause: state is "denied" → no re-prompt.
+    await page.goto("/app");
+    await openPlayPause(page);
     await expect(installPrompt(page)).toBeHidden();
   });
 });

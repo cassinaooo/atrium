@@ -56,34 +56,45 @@ function stubNotifications(state: "default" | "granted" | "denied", afterRequest
 const dialog = (page: import("@playwright/test").Page) =>
   page.getByTestId("notification-explainer");
 
-test.describe("Pre-permission explainer — Home surface", () => {
-  test("traps focus strictly: focus escaping under the scrim is pulled back in", async ({
+test.describe("Pre-permission explainer — moved off Home to the Inbox", () => {
+  test("does NOT appear on the first Home render (kept calm)", async ({ page, context }) => {
+    await context.addInitScript(stubNotifications("default"));
+    await page.goto("/app");
+
+    // Home loaded (the compose FAB is always present) but no notification ask —
+    // it lives on the Inbox now.
+    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
+    await expect(dialog(page)).toBeHidden();
+  });
+
+  test("traps focus strictly on the Inbox: focus escaping under the scrim is pulled back in", async ({
     page,
     context,
   }) => {
     await context.addInitScript(stubNotifications("default"));
-    await page.goto("/app");
+    await page.goto("/app/shared");
     await expect(dialog(page)).toBeVisible();
 
     // The scrim blocks pointers; strict useFocusTrap must also block FOCUS
     // reaching controls underneath (an Orca session once played audio through
     // the scrim via keyboard focus — screen-reader gap 3). Force focus onto a
-    // control under the scrim, exactly what programmatic/AT focus does.
-    await page.getByTestId("snippet-card-link").first().focus();
-    // Focus must land back inside the dialog, not on the card.
-    await expect(page.getByTestId("snippet-card-link").first()).not.toBeFocused();
+    // control under the scrim (a bottom-nav tab), exactly what programmatic/AT
+    // focus does.
+    await page.getByTestId("tab-archive").focus();
+    // Focus must land back inside the dialog, not on the tab.
+    await expect(page.getByTestId("tab-archive")).not.toBeFocused();
     const inDialog = await page.evaluate(() =>
       document.querySelector('[data-testid="notification-explainer"]')!.contains(document.activeElement),
     );
     expect(inDialog).toBe(true);
   });
 
-  test("shows once with the verbatim copy + Allow/Deny, then never again", async ({
+  test("shows once on the Inbox with the verbatim copy + Allow/Deny, then never again", async ({
     page,
     context,
   }) => {
     await context.addInitScript(stubNotifications("default"));
-    await page.goto("/app");
+    await page.goto("/app/shared");
 
     await expect(dialog(page)).toBeVisible();
     await expect(page.getByText("Enable notifications?")).toBeVisible();
@@ -97,18 +108,19 @@ test.describe("Pre-permission explainer — Home surface", () => {
     await expect(dialog(page)).toBeHidden();
     expect(await page.evaluate(() => window.__permRequests)).toBe(0);
 
-    // Once-per-client: it does not nag again on the Home screen.
+    // Once-per-client: it does not nag again on the Inbox (empty inbox → no
+    // second, share-gated opportunity either).
     await page.reload();
-    // Prove home re-rendered before asserting the dialog stays hidden. (The
-    // link-saving box is now behind the default-OFF "Links" flag, so use the
-    // always-present compose FAB as the "home loaded" signal.)
-    await expect(page.getByTestId("new-snippet-fab")).toBeVisible();
+    await expect(page.getByTestId("shared-empty")).toBeVisible();
     await expect(dialog(page)).toBeHidden();
   });
 
-  test("Allow proceeds to the real OS permission request", async ({ page, context }) => {
+  test("Allow (on the Inbox) proceeds to the real OS permission request", async ({
+    page,
+    context,
+  }) => {
     await context.addInitScript(stubNotifications("default", "granted"));
-    await page.goto("/app");
+    await page.goto("/app/shared");
 
     await expect(dialog(page)).toBeVisible();
     expect(await page.evaluate(() => window.__permRequests)).toBe(0);
@@ -200,14 +212,14 @@ test.describe("Settings — Notifications section", () => {
   });
 });
 
-test.describe("Shared-with-me — second, conditional surface", () => {
-  test("shows the explainer once when home was seen, not granted, and ≥1 share received", async ({
+test.describe("Inbox — second, share-gated surface", () => {
+  test("shows the explainer once when the first opportunity was used, not granted, and ≥1 share received", async ({
     page,
     context,
     uid,
   }) => {
-    // Precondition: the Home opportunity has already been used on this client.
-    await context.addInitScript(`localStorage.setItem("notif.explainer.home.seen", "1");`);
+    // Precondition: the first (unconditional) Inbox opportunity was already used.
+    await context.addInitScript(`localStorage.setItem("notif.explainer.inbox.seen", "1");`);
     await context.addInitScript(stubNotifications("denied"));
 
     await supaInsert("shares", [
@@ -227,11 +239,11 @@ test.describe("Shared-with-me — second, conditional surface", () => {
     await expect(page.getByText("Enable notifications?")).toBeVisible();
   });
 
-  test("does NOT show in the shared tab when no share has been received", async ({
+  test("does NOT show the second surface in the Inbox when no share has been received", async ({
     page,
     context,
   }) => {
-    await context.addInitScript(`localStorage.setItem("notif.explainer.home.seen", "1");`);
+    await context.addInitScript(`localStorage.setItem("notif.explainer.inbox.seen", "1");`);
     await context.addInitScript(stubNotifications("denied"));
 
     await page.goto("/app/shared");

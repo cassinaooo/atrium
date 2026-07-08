@@ -367,11 +367,15 @@ section (`src/lib/notification-types.ts` `NOTIFICATION_TYPES`, today one entry:
 "Shared with me" / "Content sent by friends") — a toggle per type; the OS prompt
 fires **only on Save**, never on toggle. A pre-permission **"Enable notifications?"**
 modal (`NotificationExplainer`) shows BEFORE the OS API is ever called: **Allow**
-→ real OS request + subscribe, **Deny** → dismiss without asking. It surfaces once
-on **Home** (while `Notification.permission==='default'`) and once more in the
-**Shared** tab if not-granted **and** ≥1 share received — gated by `localStorage`
-flags (`NotificationExplainerGate` + pure `shouldShowExplainer`/`decideSaveAction`
-in `src/lib/notification-gating.ts`). **OS-denied is a dead end by design** — once
+→ real OS request + subscribe, **Deny** → dismiss without asking. It surfaces on
+the **Inbox** (`/shared`), NOT on Home — the first Home render is kept calm. Two
+opportunities live on the Inbox, at most one per visit (`pickInboxSurface`,
+inbox-first): once unconditionally on the first Inbox visit (while
+`Notification.permission==='default'`) and once more if not-granted **and** ≥1
+share received — gated by `localStorage` flags (`InboxNotificationGate` + pure
+`shouldShowExplainer`/`pickInboxSurface`/`decideSaveAction` in
+`src/lib/notification-gating.ts`; flag key `notif.explainer.inbox.seen`).
+**OS-denied is a dead end by design** — once
 denied, `requestPermission()` no-ops and there's no web API to deep-link into
 browser/OS settings (Android Chrome tab AND installed PWA), so we show generic
 recovery guidance (`NotificationDeniedGuidance`) instead of a broken toggle. Prefs
