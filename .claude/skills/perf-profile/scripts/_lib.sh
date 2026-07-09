@@ -6,6 +6,13 @@ set -u
 PROJECT_DIR="${PROJECT_DIR:-/home/claude/projects/instrumentation}"
 cd "$PROJECT_DIR"
 
+# Per-working-tree app port (see scripts/worker-ports.mjs) so this harness never
+# collides with another agent's clone on :3000. `npm run start` binds the same
+# port because run-with-port.mjs honours the exported PORT.
+APP_PORT="${PORT:-$(node scripts/worker-ports.mjs 2>/dev/null || echo 3000)}"
+export PORT="$APP_PORT"
+export BASE_URL="${BASE_URL:-http://localhost:$APP_PORT}"
+
 # Kill only THIS project's Next processes (spare any sibling app on the VM).
 kill_app() {
   for pid in $(pgrep -f "next" 2>/dev/null); do
@@ -28,7 +35,7 @@ build_app() {
 start_app() {
   kill_app; sleep 1
   DISABLE_AUTH=true NEXT_PUBLIC_SENTRY_DISABLED=1 npm run start >"${SERVER_LOG:-/tmp/perf-server.log}" 2>&1 &
-  for _ in $(seq 1 60); do curl -sf http://localhost:3000/login -o /dev/null 2>/dev/null && return 0; sleep 1; done
+  for _ in $(seq 1 60); do curl -sf "$BASE_URL/login" -o /dev/null 2>/dev/null && return 0; sleep 1; done
   echo "[perf] server failed to start (see ${SERVER_LOG:-/tmp/perf-server.log})" >&2
   return 1
 }

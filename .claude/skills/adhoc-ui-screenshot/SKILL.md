@@ -21,9 +21,11 @@ For multi-step UI scenarios that need a custom Playwright script. Output is a di
 
 1. **Make sure the dev server is running with auth disabled** (the scripted flows assume an authenticated home screen):
    ```bash
-   curl -s -o /dev/null -w "%{http_code}" http://localhost:3000 \
+   PORT=$(node scripts/worker-ports.mjs)   # per-working-tree app port, not a fixed :3000
+   curl -s -o /dev/null -w "%{http_code}" "http://localhost:$PORT" \
      || nohup env DISABLE_AUTH=true npm run dev > /tmp/server.log 2>&1 &
    ```
+   The template defaults to this port too; export `BASE_URL` to point elsewhere.
 
 2. **Copy the template into a scratch file** and fill in the flow for the user's scenario:
    ```bash

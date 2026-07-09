@@ -27,7 +27,7 @@ Convenience wrapper for the dev-server-with-logging dance. Without this, every t
 2. **Report back what the script printed**: log path, base URL, inspector URL (if applicable). The user often wants the log path so they can `tail -f` it.
 
 3. **From here**, the typical follow-up is one of:
-   - `BASE_URL=http://localhost:3000 npm run test:ui -- <spec>` — run integration tests against this server.
+   - `BASE_URL=$(sed -n 's/^base_url: *//p' <<<"$(…)") npm run test:ui -- <spec>` — run integration tests against this server (the script prints `base_url:` on start; the port is per-working-tree, not :3000).
    - `/attach-debugger` — set a breakpoint in a running module.
    - `/adhoc-ui-screenshot` — drive the authenticated UI for screenshots.
 
@@ -37,7 +37,7 @@ Convenience wrapper for the dev-server-with-logging dance. Without this, every t
 |---|---|---|
 | `INSPECT` | unset | `1` enables `NODE_OPTIONS=--inspect=127.0.0.1:9229` (worker lands on 9230). |
 | `LOG` | `/tmp/server.log` | stdout/stderr go here. |
-| `PORT` | `3000` | Next dev port. |
+| `PORT` | random free port (per-working-tree) | Next dev port. Pin it to override. |
 
 ## Prerequisites
 

@@ -1,5 +1,16 @@
 import { defineConfig, devices } from "@playwright/test";
 import os from "node:os";
+import { execSync } from "node:child_process";
+
+// Per-working-tree app port (hash of the repo root; PORT pins it) so parallel
+// agents on this VM never share :3000. baseURL + the auto-started webServer all
+// derive from this one value; a manual `export BASE_URL=…` overrides everything.
+// Shells out to the canonical helper (scripts/worker-ports.mjs) — Playwright's
+// config loader can't import an ESM .mjs, so we read it as a subprocess.
+const APP_PORT = process.env.PORT
+  ? Number(process.env.PORT)
+  : Number(execSync("node scripts/worker-ports.mjs", { encoding: "utf8" }).trim());
+const APP_ORIGIN = `http://localhost:${APP_PORT}`;
 
 // Per-worker DB isolation (tests/.../_fixtures.ts) lets the suite run in parallel.
 // Two run modes, keyed on the BUILD the app is served from — not on local-vs-CI:
@@ -34,7 +45,7 @@ export default defineConfig({
   workers,
   reporter: process.env.CI ? "dot" : "html",
   use: {
-    baseURL: process.env.BASE_URL ?? "http://localhost:3000",
+    baseURL: process.env.BASE_URL ?? APP_ORIGIN,
     trace: "on-first-retry",
   },
   projects: [
@@ -68,7 +79,7 @@ export default defineConfig({
     ? undefined
     : {
         command: prodMode ? "npm run start" : "npm run dev",
-        url: "http://localhost:3000/app", // the app home (the bare apex is the landing rewrite, disabled locally)
+        url: `${APP_ORIGIN}/app`, // the app home (the bare apex is the landing rewrite, disabled locally)
         reuseExistingServer: !prodMode,
         timeout: 120_000,
         // In CI, fully silence the Next dev server's "[WebServer] …" output — a
@@ -89,6 +100,8 @@ export default defineConfig({
         // build-time inlining needed. NOT real secrets; prod keys come from
         // Secret Manager via terraform.
         env: {
+          // Pin the started server to the same per-tree port baseURL/url use.
+          PORT: String(APP_PORT),
           DISABLE_AUTH: "true",
           NEXT_PUBLIC_SENTRY_DISABLED: "1",
           VAPID_PUBLIC_KEY:
