@@ -3,17 +3,30 @@ import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { authErrorMessage } from "@/lib/auth-error";
 
+// Only same-origin RELATIVE paths are allowed as a post-login destination, so a
+// crafted `?callbackUrl=` can't turn login into an open redirect. Rejects
+// absolute URLs and protocol-relative "//evil.com".
+function safeInternalPath(raw: string | undefined): string | null {
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return null;
+  return raw;
+}
+
 export default async function LoginPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; callbackUrl?: string }>;
 }) {
+  // The MCP connector's OAuth flow (src/mcpauth.ts signInUrl) sends an
+  // unauthenticated /authorize hit here with ?callbackUrl=<authorize URL> so the
+  // grant can resume after sign-in. Ordinary logins have no callbackUrl.
+  const { error, callbackUrl } = await searchParams;
+  const target = safeInternalPath(callbackUrl);
+
   const session = await auth();
-  if (session?.user) redirect("/");
+  if (session?.user) redirect(target ?? "/");
 
   // Auth.js redirects callback failures here as ?error=<code> (pages.error in
   // src/auth.config.ts). Surface a friendly retry banner instead of a 500.
-  const { error } = await searchParams;
   const errorMessage = authErrorMessage(error);
 
   return (
@@ -43,7 +56,7 @@ export default async function LoginPage({
           style={{ width: "100%", maxWidth: 320 }}
           action={async () => {
             "use server";
-            await signIn("google", { redirectTo: "/app" });
+            await signIn("google", { redirectTo: target ?? "/app" });
           }}
         >
           <button

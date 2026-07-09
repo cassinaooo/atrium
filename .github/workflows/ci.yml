@@ -168,6 +168,9 @@ jobs:
           AUTH_SECRET: test-secret-must-be-at-least-32-characters-pad
           AUTH_GOOGLE_ID: dummy-google-client-id
           AUTH_GOOGLE_SECRET: dummy-google-client-secret
+          # MCP connector: @mcpauth/auth requires MCPAUTH_SECRET at runtime in
+          # production (npm run start) or its OAuth routes throw. Test-only value.
+          MCPAUTH_SECRET: test-mcpauth-secret-at-least-32-characters-pad
 
       - name: Upload traces on failure
         if: failure()

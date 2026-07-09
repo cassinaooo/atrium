@@ -4,6 +4,7 @@ import { getUserProfile } from "@/lib/db";
 import ProfileSettings from "@/components/ProfileSettings";
 import NotificationSettings from "@/components/NotificationSettings";
 import FeatureSettings from "@/components/FeatureSettings";
+import MCPSettings from "@/components/MCPSettings";
 import InstallSettings from "@/components/InstallSettings";
 import { signOutAction } from "@/app/actions/auth-actions";
 
@@ -42,6 +43,13 @@ export default async function SettingsPage() {
       </div>
       <section data-testid="settings-section-features" className="setting-card">
         <FeatureSettings />
+      </section>
+
+      <div className="label" style={{ margin: "22px 4px 8px" }}>
+        Connector
+      </div>
+      <section data-testid="settings-section-mcp" className="setting-card">
+        <MCPSettings />
       </section>
 
       <div className="label" style={{ margin: "22px 4px 8px" }}>

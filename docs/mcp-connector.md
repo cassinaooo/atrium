@@ -1,8 +1,17 @@
 # MCP Connector — save to Atrium from an AI assistant
 
-**Status:** design / findings. No feature code yet. This doc is Step 1 of the
-`feature/mcp-connector` task: research the ecosystem, map our stack, recommend an
-architecture, and list the decisions the owner needs to make before we build.
+**Status:** approved — implementing. This doc began as Step-1 findings; §7 records the
+**final architecture** the owner approved (it supersedes the earlier PAT-vs-OAuth
+exploration kept below for context).
+
+> **FINAL DECISION (2026-07-09).** Full **OAuth 2.1**, with the authorization server
+> **delegated to the OSS library [`@mcpauth/auth`](https://github.com/mcpauth/mcpauth)**
+> self-hosted in this app — so we do **not** hand-roll OAuth. Our MCP route is a thin
+> **resource server**. `@mcpauth/auth`'s `authenticateUser()` reads our **existing
+> NextAuth/Google session**, so there's no second login and the MCP tools receive our
+> own `google_id` as `session.user.id` — a direct map to `createSnippet(googleId, …)`.
+> Tools: `save_passage` (ready) + `save_link` (beta). Clients: Claude, ChatGPT, Gemini.
+> See §7.
 
 ## Goal
 
@@ -272,6 +281,50 @@ Client static-bearer support (all ✅): Claude.ai (Request headers), Claude Code
 (`--header`).
 
 ---
+
+## 7. Final architecture (approved, implementing)
+
+**Delegated OAuth — we run a resource server, `@mcpauth/auth` runs the authorization
+server, both inside this Next app.** No hand-rolled OAuth; no vendor; one login.
+
+```
+Claude / ChatGPT / Gemini
+        │  (adds connector by URL → Streamable HTTP)
+        ▼
+/app/api/mcp/mcp   ── resource server (mcp-handler + withMcpAuth)
+        │  401 + WWW-Authenticate → resource_metadata
+        ▼
+/app/api/oauth/*   ── authorization server (@mcpauth/auth)
+        │  DCR (RFC 7591) · /authorize · /token · PKCE · discovery
+        ▼
+authenticateUser() → reads our NextAuth (Google) session → user.id = google_id
+        ▼
+save_passage / save_link tools → createSnippet / saveLink (google_id)
+```
+
+**Pieces:**
+- **Deps:** `@mcpauth/auth` (AS + `PostgresAdapter` store, uses `kysely`+`pg`),
+  `mcp-handler` + `@modelcontextprotocol/sdk@1.26.0` + `zod@^3` (resource server/tools),
+  `uuid`. Note `@mcpauth/auth` peers `next ^15` (we're on 16) → installed with
+  `--legacy-peer-deps`; it's young (v0.1.4) — the maturity caveat the owner accepted.
+- **`src/mcpauth.ts`** — `McpAuth({ adapter: PostgresAdapter({connectionString: DATABASE_URL}),
+  issuerUrl, issuerPath, authenticateUser: () => auth().then(s => s?.user ?? null), signInUrl })`.
+- **`src/app/api/oauth/[...route]/route.ts`** — re-exports `handlers` (the AS endpoints +
+  `.well-known` discovery + DCR).
+- **`src/app/api/mcp/[transport]/route.ts`** — `withMcpAuth(createMcpHandler(...))`;
+  tools call the shared save helpers with `session.user.id` (= google_id).
+- **Migration** — `oauth_client`, `oauth_authorization_code`, `oauth_token` (replicated
+  from the library's Postgres schema generator; accessed by the adapter's own pool).
+- **Settings "Connector"** — since OAuth is one-click Connect, the panel is mostly
+  **instructions** (server URL + per-client connect steps for Claude/ChatGPT/Gemini) +
+  a **connected/disconnect** status (revoke the active grant → deletes `oauth_token`
+  rows for this user; "one active connection" per the locked decision).
+
+**Security (unchanged posture, plus AS specifics):** PKCE enforced by the library;
+`authenticateUser` binds every grant to a real logged-in Atrium user (no confused
+deputy); tools are write-only to the caller's own account; `save_link` reuses
+`validatePublicUrl` (SSRF); shared rate limiter still required (the in-process one
+won't hold on serverless); never log the bearer/authorization header.
 
 ## Sources
 

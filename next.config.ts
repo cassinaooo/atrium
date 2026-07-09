@@ -52,6 +52,11 @@ const LANDING_ORIGIN =
 
 const nextConfig: NextConfig = {
   basePath: BASE_PATH,
+  // @mcpauth/auth (the MCP connector's OAuth authorization server, see
+  // docs/mcp-connector.md) ships a `development` export condition pointing at raw
+  // .ts source; Next picks it in dev and webpack can't parse the TS. Transpiling
+  // the package makes both dev and prod builds handle it.
+  transpilePackages: ["@mcpauth/auth"],
   // Off by default; the /perf-profile `bundle` skill sets ANALYZE_SM=1 to emit client
   // source maps so it can attribute bundle bytes to packages. Never on in real builds.
   productionBrowserSourceMaps: process.env.ANALYZE_SM === "1",
