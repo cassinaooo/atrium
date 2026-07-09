@@ -214,3 +214,26 @@ resource "vercel_project_environment_variable" "vapid_subject" {
   target     = local.prod_preview
   sensitive  = true
 }
+
+# ── MCP connector (feature/mcp-connector) ─────────────────────────────────────
+# MCP_AUTH_SECRET signs the MCP OAuth consent state — required at runtime for the
+# connector to work (sourced from Secret Manager, source of truth; data source in
+# main.tf). MCP_ISSUER_URL is the public origin MCP clients connect to; it's NOT
+# secret, so it's a plain pinned value. Pinned prod-only to the custom domain —
+# preview deployments correctly default to their own per-deploy Vercel URL.
+resource "vercel_project_environment_variable" "mcp_auth_secret" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "MCP_AUTH_SECRET"
+  value      = data.google_secret_manager_secret_version.mcp_auth_secret.secret_data
+  target     = local.prod_preview
+  sensitive  = true
+}
+
+resource "vercel_project_environment_variable" "mcp_issuer_url" {
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "MCP_ISSUER_URL"
+  value      = "https://atriumreader.com"
+  target     = toset(["production"])
+}
