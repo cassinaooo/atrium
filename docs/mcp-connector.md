@@ -185,11 +185,14 @@ matching the existing `.label` + `.setting-card` pattern), backed by a new
 `DELETE …/token/:id` (revoke) route:
 
 - **Generate token** button → shows the token **once** in a copy field, with a "copy"
-  affordance and a "you won't see this again" note.
-- The **server URL** shown ready to copy, plus **per-client connect instructions**
-  (claude.ai: paste URL + header; Claude Code: the `claude mcp add` command; one more
-  client, e.g. Cursor or ChatGPT, for the bonus).
-- List of **active tokens** (name, created, last used) with **Revoke**.
+  affordance and a "you won't see this again" note. **One active token per user** —
+  regenerating revokes the prior one; a **Revoke** button disconnects.
+- The **server URL** shown ready to copy, plus **per-client connect instructions** for
+  the three locked clients: **Claude.ai** (paste URL + `Authorization` request header),
+  **Claude Code** (`claude mcp add --transport http atrium <url> --header …`),
+  **ChatGPT** (dev-mode connector, paste token as static auth), **Gemini CLI**
+  (`gemini mcp add … --header …`).
+- Status line: connected (token active, last used) vs not connected.
 - Copy follows the owner's style: plain, concrete, imperative, no ornament.
 
 ---
@@ -236,23 +239,37 @@ matching the existing `.label` + `.setting-card` pattern), backed by a new
 
 ---
 
-## 6. Decisions I need from you
+## 6. Decisions — LOCKED (owner, 2026-07-09)
 
-1. **Auth model.** Ship **PAT bearer (Option A)** for v1 with OAuth as a fast-follow
-   (my recommendation), or go straight to **full OAuth 2.1 (Option B)** for the
-   one-click Connect UX now? (A = faster, lower risk, universal reach, manual paste.
-   B = best UX, much more code + a security-critical AS.)
-2. **Link vs passage scope.** Links are gated OFF as "not ready." For MCP v1, expose
-   **`save_passage` only**, or **both** tools (and if both — is `save_link` fine to ship
-   here even though it's hidden in the app, or should it be labeled beta / gated)?
-   My lean: passage-first, with `save_link` as a second tool we can flag.
-3. **How far to chase "other bots."** Verify + document **Claude + Claude Code only**
-   for v1, or also verify one more (Cursor or ChatGPT) end-to-end for the PR? (The
-   server reaches all of them; this is only about how much we test + document.)
-4. **Hosting confirmation.** OK to host **in this Next app** (route handler), vs a
-   separate service? (Recommend in-app.)
-5. **Token model.** One active token per user, or **multiple named tokens** (per
-   client/device) with individual revoke? (Recommend multiple named.)
+1. **Auth model → PAT bearer (Option A).** Ship personal-access-token bearer auth for
+   v1; design the resource server so OAuth 2.1 can layer in front later with no tool
+   changes. Rationale confirmed with the owner: for the *user* there is no ongoing-use
+   difference (both send `Authorization: Bearer …` on every call) and all three target
+   clients accept a static bearer, so the only real cost is a bit more setup friction +
+   a longer-lived secret — mitigated by hash-at-rest, save-only scope, show-once, one
+   active token, instant revoke.
+2. **Tool scope → both, `save_link` flagged beta.** Expose `save_passage` (production)
+   and `save_link` (labeled beta, since in-app links are gated OFF per PR #182). Both
+   write-only.
+3. **Cross-client reach → Claude, ChatGPT, Gemini.** Verify + document connect flows
+   for all three (Claude.ai + Claude Code, ChatGPT dev mode, Gemini CLI). All accept a
+   static bearer header (confirmed).
+4. **Hosting → in this Next app** (route handler via `mcp-handler`).
+5. **Token model → one active token per user.** Regenerating revokes the prior token.
+
+### Ongoing-use parity note (why PAT ≈ OAuth for the user)
+
+| | OAuth 2.1 | PAT (chosen) |
+|---|---|---|
+| Every tool call | `Authorization: Bearer <short-lived>` | `Authorization: Bearer <PAT>` |
+| Setup | click Connect → Google → Allow | copy token → paste URL + header |
+| Ongoing UX | identical | identical |
+| Token lifetime | short, auto-refresh | long-lived, revocable |
+| Build cost / risk | high (own AS: DCR, PKCE, consent) | low (hash + verify a bearer) |
+
+Client static-bearer support (all ✅): Claude.ai (Request headers), Claude Code
+(`--header`), ChatGPT dev mode ("paste an API token" static auth), Gemini CLI
+(`--header`).
 
 ---
 
