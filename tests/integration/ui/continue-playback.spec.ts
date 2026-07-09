@@ -141,7 +141,7 @@ test.describe("Continue from last sentence played", () => {
     await page.waitForTimeout(400);
 
     // Tap a later sentence while playing → recorded as the resume point.
-    await sentences.nth(2).click();
+    await sentences.nth(2).click({ delay: 40 });
     await expect
       .poll(async () => (await markOf(page, id))?.sentence ?? -1, { timeout: 15_000 })
       .toBeGreaterThanOrEqual(1);

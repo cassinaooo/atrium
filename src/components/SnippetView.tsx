@@ -37,7 +37,7 @@ import { resolveSeekOverride, holdIsCurrent } from "@/lib/seek-override";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
-import { paragraphLabel, isPointerDriven } from "@/lib/sr-reading";
+import { paragraphLabel, isRealPointer, gestureConsumedPause, type PointerDownRec, type GesturePauseRec } from "@/lib/sr-reading";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore, Download } from "./atrium-icons";
 import {
   loadLastSentence,
@@ -1077,9 +1077,12 @@ export default function SnippetView({
   // AT — because "is a screen reader active?" isn't detectable on the web while
   // focus provenance is: a real finger tap fires pointerdown just before
   // focus/click; AT interactions (TalkBack swipe/double-tap, keyboard) don't.
-  const lastPointerAtRef = useRef<number | null>(null);
-  const markPointer = useCallback(() => {
-    lastPointerAtRef.current = performance.now();
+  // Records {at, pointerType}: the on-device sr.probe round showed TalkBack
+  // dispatching `pointerType:"mouse"` with a 0–1ms press, while real fingers
+  // are "touch" — isRealPointer() keys on both (type + press duration).
+  const lastPointerRef = useRef<PointerDownRec | null>(null);
+  const markPointer = useCallback((e: React.PointerEvent) => {
+    lastPointerRef.current = { at: performance.now(), pointerType: e.pointerType ?? "" };
   }, []);
   // Our own focus moves (focus-on-play, re-anchor-on-pause) must not re-pause —
   // the single carve-out to "focus always pauses".
@@ -1104,6 +1107,13 @@ export default function SnippetView({
   // play it from its start (the old keyboard-activation path).
   const toggleParagraphRef = useRef<(seg: number) => void>(() => {});
   toggleParagraphRef.current = (seg) => {
+    // A TalkBack double-tap is focusin (→ our pause) + click ~1ms later. If
+    // that focus already paused THIS paragraph, the pause was the toggle —
+    // consume the activation instead of instantly resuming (a net no-op).
+    if (gestureConsumedPause(gesturePauseRef.current, seg, performance.now())) {
+      gesturePauseRef.current = null;
+      return;
+    }
     if (passageOwnsTrack(currentTrack?.groupId, snippet.id) && activeSegment === seg) toggle();
     else seekToSentence(seg, 0, { via: "tap", hit: false });
   };
@@ -1113,7 +1123,7 @@ export default function SnippetView({
   // TalkBack double-tap's synthesized click) → the same toggle as Enter/Space.
   const pressRef = useRef<(seg: number, e: MouseEvent) => void>(() => {});
   pressRef.current = (seg, e) => {
-    if (isPointerDriven(lastPointerAtRef.current, performance.now())) tapRef.current(seg, e);
+    if (isRealPointer(lastPointerRef.current, performance.now())) tapRef.current(seg, e);
     else toggleParagraphRef.current(seg);
   };
   const onPress = useCallback((seg: number, e: MouseEvent) => pressRef.current(seg, e), []);
@@ -1174,6 +1184,7 @@ export default function SnippetView({
 
   // Focus always pauses (announce in silence, by construction) — except our own
   // programmatic moves and the incidental focus of a sighted pointer tap.
+  const gesturePauseRef = useRef<GesturePauseRec | null>(null);
   const srFocusRef = useRef<(seg: number) => void>(() => {});
   srFocusRef.current = (seg) => {
     if (!announcedOnce) {
@@ -1181,8 +1192,13 @@ export default function SnippetView({
       setLabelFreeze(seg);
     }
     if (programmaticFocusRef.current) return;
-    if (isPointerDriven(lastPointerAtRef.current, performance.now())) return;
-    if (passageOwnsTrack(currentTrack?.groupId, snippet.id) && state.isPlaying) pause();
+    if (isRealPointer(lastPointerRef.current, performance.now())) return;
+    if (passageOwnsTrack(currentTrack?.groupId, snippet.id) && state.isPlaying) {
+      pause();
+      // Remember which paragraph this gesture paused — a click ~1ms later on
+      // the SAME paragraph (TalkBack double-tap) must not un-pause it.
+      gesturePauseRef.current = { seg, at: performance.now() };
+    }
   };
   const onSrFocus = useCallback((seg: number) => srFocusRef.current(seg), []);
   const onSrBlur = useCallback((seg: number) => {

@@ -59,9 +59,9 @@ test.describe("Audio queue player", () => {
       .toBe("Queue Test");
 
     // Tap a paragraph to jump within the queue (no prev/next buttons now).
-    await page.getByTestId("seg-1").click();
+    await page.getByTestId("seg-1").click({ delay: 40 });
     await expect(page.getByTestId("mini-status")).toContainText("2/2");
-    await page.getByTestId("seg-0").click();
+    await page.getByTestId("seg-0").click({ delay: 40 });
     await expect(page.getByTestId("mini-status")).toContainText("1/2");
 
     // The docked player is reading-screen only: it HIDES on the Collection and

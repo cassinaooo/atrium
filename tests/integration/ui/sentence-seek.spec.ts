@@ -137,7 +137,9 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
 
     // Tap the THIRD sentence (index 2). It must land in [start_2, start_3), NOT
     // near the paragraph start.
-    await sentences.nth(2).click();
+    // delay:40 = human mouse press — instant clicks are classified as AT (toggle,
+    // not seek) since the on-device round; see src/lib/sr-reading.ts isRealPointer.
+    await sentences.nth(2).click({ delay: 40 });
     await expect
       .poll(async () => {
         const w = await sentenceWindow(page, 0, 2);
@@ -150,7 +152,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
     expect(w2.cur).toBeGreaterThan(w2.dur * 0.2);
 
     // Tapping the FIRST sentence returns to the paragraph start.
-    await sentences.nth(0).click();
+    await sentences.nth(0).click({ delay: 40 });
     await expect
       .poll(async () => (await sentenceWindow(page, 0, 0)).cur, { timeout: 10_000 })
       .toBeLessThan(0.05);
@@ -204,7 +206,8 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
     });
     expect(pt.lines).toBeGreaterThanOrEqual(2); // sentence wraps, so a middle line exists
 
-    await page.mouse.click(pt.x, pt.y);
+    // delay = human press duration (the AT-vs-pointer discriminator; see sr-reading.ts)
+    await page.mouse.click(pt.x, pt.y, { delay: 40 });
 
     // It lands inside sentence 1's window, and is NOT collapsed toward the top.
     await expect
@@ -248,7 +251,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
     // assertion reads it.
     const count = await p2.count();
     const lastIdx = count - 1;
-    await p2.nth(lastIdx).click();
+    await p2.nth(lastIdx).click({ delay: 40 });
 
     // The queue switches to paragraph 1 …
     await expect(page.getByTestId("seg-1")).toHaveAttribute("data-active", "true", {
@@ -434,7 +437,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
     await expect(page.getByTestId("seg-0")).toHaveAttribute("data-active", "true");
 
     // Tap the FIRST sentence of the not-yet-ready paragraph 1.
-    await p2.nth(0).click();
+    await p2.nth(0).click({ delay: 40 });
 
     // HONEST WAIT: the "rendering" indicator shows AND the highlight is pinned to
     // the tapped sentence IMMEDIATELY (before its audio is ready).
@@ -449,7 +452,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
     // NEWEST TAP WINS: tapping the LAST sentence while still rendering moves the
     // pin there (a single pending slot — the older tap is discarded).
     const lastIdx = (await p2.count()) - 1;
-    await p2.nth(lastIdx).click();
+    await p2.nth(lastIdx).click({ delay: 40 });
     await expect
       .poll(async () => Number((await activeP2.first().getAttribute("data-sentence")) ?? "-1"), {
         timeout: 5_000,
@@ -518,7 +521,7 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
 
     // Tap a sentence in the DELAYED paragraph → the player enters loading: the play
     // button is disabled + busy, the scrub bar is in its loading state.
-    await page.locator('[data-testid="seg-1"] [data-sentence]').first().click();
+    await page.locator('[data-testid="seg-1"] [data-sentence]').first().click({ delay: 40 });
     await expect(page.getByTestId("scrub")).toHaveAttribute("data-loading", "true", { timeout: 5_000 });
     await expect(page.getByTestId("mini-play")).toBeDisabled();
     await expect(page.getByTestId("mini-play")).toHaveAttribute("aria-busy", "true");

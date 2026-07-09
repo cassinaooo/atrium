@@ -6,7 +6,7 @@
 // happens in silence BY CONSTRUCTION; activation toggles playback. Everything
 // is framed in terms of focus because focus is the one primitive the platform
 // bridges to every AT — and because "is a screen reader active?" is not
-// detectable on the web, while focus provenance (pointer vs. not) is.
+// detectable on the web, while the SHAPE of the event stream is.
 
 // The ONLY thing a SR speaks for a reading paragraph. Verbose on the first
 // paragraph-focus of a passage session ("Paragraph 1 of 27" — teaches the
@@ -16,17 +16,48 @@ export function paragraphLabel(index: number, total: number, verbose: boolean): 
   return verbose ? `Paragraph ${pos}` : pos;
 }
 
-// Was this event plausibly caused by a real pointer? A sighted finger tap
-// fires pointerdown just before focus/click; AT interactions (TalkBack swipe
-// focus, double-tap activation, keyboard Tab) don't. Gates BOTH pause-on-focus
-// (don't pause when a sighted tap incidentally focuses the paragraph) and
-// click routing (pointer → sentence-seek, AT → paragraph toggle).
-export function isPointerDriven(
-  lastPointerAt: number | null,
+export interface PointerDownRec {
+  at: number;
+  pointerType: string;
+}
+
+// Was this click/focus caused by a REAL pointer (finger, pen, human mouse
+// press) rather than an AT activation? Measured on-device (sr.probe, TalkBack
+// on Android Chromium): TalkBack double-tap dispatches a synthesized sequence
+// typed `pointerType:"mouse"` with a 0–1ms press duration at the node's exact
+// center; a real finger is always `pointerType:"touch"`, and a real mouse
+// press lasts tens of milliseconds. So: touch/pen ⇒ real; mouse ⇒ real only
+// with a human press duration. Gates BOTH click routing (real → sentence-seek,
+// AT → paragraph toggle) and pause-on-focus (a sighted tap's incidental focus
+// must not pause).
+export function isRealPointer(
+  down: PointerDownRec | null,
   now: number,
-  windowMs = 800
+  windowMs = 800,
+  minMousePressMs = 25
 ): boolean {
-  return lastPointerAt != null && now - lastPointerAt < windowMs;
+  if (!down || now - down.at >= windowMs) return false;
+  if (down.pointerType === "touch" || down.pointerType === "pen") return true;
+  return now - down.at >= minMousePressMs;
+}
+
+export interface GesturePauseRec {
+  seg: number;
+  at: number;
+}
+
+// One TalkBack double-tap arrives as focusin (→ our pause) THEN a click ~1ms
+// later (→ toggle). Without this, "double-tap the playing paragraph" would
+// pause on focus and immediately resume on the toggle — a net no-op. The pause
+// recorded by the focus IS the toggle's effect for the same paragraph within
+// the same gesture, so the activation is consumed instead of toggling again.
+export function gestureConsumedPause(
+  rec: GesturePauseRec | null,
+  seg: number,
+  now: number,
+  windowMs = 600
+): boolean {
+  return rec != null && rec.seg === seg && now - rec.at < windowMs;
 }
 
 // Leading-edge throttle for the player-state announcer ("rendering" /

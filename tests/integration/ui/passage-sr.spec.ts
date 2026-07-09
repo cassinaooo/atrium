@@ -139,16 +139,53 @@ test.describe("Passage screen — screen-reader experience", () => {
     await playViaButton(page);
     await focusSeg(page, 1); // pauses (previous test's invariant)
     await expect.poll(async () => (await audioState(page))?.paused).toBe(true);
+    // Past the gesture-consume window (a real user hears the label before
+    // activating; only a same-gesture click ~1ms after the focus is consumed).
+    await page.waitForTimeout(700);
 
     // Enter on the focused paragraph plays THAT paragraph (from its start).
     await page.keyboard.press("Enter");
     await expect.poll(async () => (await audioState(page))?.paused, { timeout: 20_000 }).toBe(false);
     await expect(page.getByTestId("seg-1")).toHaveAttribute("data-active", "true");
 
-    // A synthesized click with no real pointerdown (what TalkBack double-tap looks
-    // like) toggles pause — it must NOT run the pointer sentence-seek path.
+    // A synthesized click with no real pointerdown (Orca-style activation)
+    // toggles pause — it must NOT run the pointer sentence-seek path.
     await page.evaluate(() => (document.querySelector('[data-testid="seg-1"]') as HTMLElement).click());
     await expect.poll(() => pausedMidClip(page)).toBe(true);
+  });
+
+  test("a TalkBack-shaped double-tap (mouse-typed, ~0ms press) toggles — one action, no seek, no resume", async ({ page }) => {
+    await openPassage(page);
+    await playViaButton(page);
+
+    // Replay the EXACT sequence measured on device (sr.probe, round 4):
+    // focusin(para) then pointerdown/pointerup/click, all pointerType:"mouse",
+    // 0-1ms apart, at the paragraph's center. The focus pauses; the click must
+    // CONSUME that pause (same gesture), not resume or seek.
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="seg-0"]') as HTMLElement;
+      const r = el.getBoundingClientRect();
+      const xy = { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) };
+      el.focus();
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "mouse", ...xy }));
+      el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "mouse", ...xy }));
+      el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, ...xy }));
+    });
+    // Net effect of ONE double-tap on the playing paragraph: paused, stays paused.
+    await expect.poll(() => pausedMidClip(page)).toBe(true);
+    await page.waitForTimeout(400); // long enough for a wrong toggle-resume to show
+    expect(await pausedMidClip(page)).toBe(true);
+  });
+
+  test("a real mouse press (human duration) still sentence-seeks", async ({ page }) => {
+    await openPassage(page);
+    await playViaButton(page);
+    // delay:40 = a human press duration — the device-measured discriminator
+    // (TalkBack's synthesized press is 0-1ms; see sr-reading.ts isRealPointer).
+    const target = page.locator('[data-testid="seg-1"] [data-sentence]').first();
+    await target.click({ delay: 40 });
+    // The pointer path runs seekToSentence -> paragraph 1 becomes the active track.
+    await expect(page.getByTestId("seg-1")).toHaveAttribute("data-active", "true", { timeout: 20_000 });
   });
 
   test("on play focus lands on the playing paragraph; on pause it re-anchors there", async ({ page }) => {

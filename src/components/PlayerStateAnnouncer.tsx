@@ -29,26 +29,37 @@ export default function PlayerStateAnnouncer() {
   const lastAnnounceAtRef = useRef<number | null>(null);
   const inStateRef = useRef<string | null>(null);
 
+  const clearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     const el = elRef.current;
     if (!el) return;
     if (!loading) {
       inStateRef.current = null;
-      el.textContent = "";
+      // MIN-DISPLAY clear: on device (round-4 probe + video) the word was SET
+      // (`announce announced:"true"`) but often not voiced — a polite live
+      // region emptied moments later loses its queued announcement while
+      // TalkBack is mid-utterance. Keep the word ≥3s so the queue drains.
+      if (clearTimerRef.current) clearTimeout(clearTimerRef.current);
+      clearTimerRef.current = setTimeout(() => {
+        el.textContent = "";
+      }, 3000);
       return;
     }
     if (inStateRef.current === word) return; // persisting — only entries trigger
     inStateRef.current = word;
     const announced = shouldAnnounce(lastAnnounceAtRef.current, performance.now());
     if (announced) {
+      if (clearTimerRef.current) clearTimeout(clearTimerRef.current);
       lastAnnounceAtRef.current = performance.now();
       el.textContent = word;
     }
-    // TEMPORARY diagnostics (device round): the owner saw NO rendering/fetching
-    // announcements on device — this tells us whether the announcer even had a
-    // state entry to speak (cache hits can resolve before a loading frame).
+    // TEMPORARY diagnostics (device round): shows whether a state entry was
+    // spoken or throttled, correlated against what TalkBack actually voiced.
     trackEvent("sr.probe", { t: "announce", word, announced: String(announced) });
   }, [loading, word]);
+  useEffect(() => () => {
+    if (clearTimerRef.current) clearTimeout(clearTimerRef.current);
+  }, []);
 
   return (
     <p

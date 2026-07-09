@@ -1,17 +1,16 @@
 import { describe, it, expect } from "vitest";
-import { paragraphLabel, isPointerDriven, shouldAnnounce } from "@/lib/sr-reading";
+import {
+  paragraphLabel,
+  isRealPointer,
+  gestureConsumedPause,
+  shouldAnnounce,
+} from "@/lib/sr-reading";
 
-// Pure helpers behind the passage-screen screen-reader experience (see
-// docs/screen-reader-experience.md + the validated owner spec):
-//  - paragraphLabel: the ONLY thing a SR speaks for a paragraph ("Paragraph
-//    {i} of {n}" on the first focus of a session, "{i} of {n}" after — never
-//    the passage content; our TTS owns the content).
-//  - isPointerDriven: distinguishes a sighted finger tap (recent real
-//    pointerdown → sentence-seek) from an AT activation / AT focus (no recent
-//    pointerdown → paragraph toggle / pause-on-focus).
-//  - shouldAnnounce: 2s leading-edge throttle for the player-state announcer
-//    ("rendering"/"fetching") — announce immediately on a state entry unless
-//    an announcement already fired <2s ago.
+// Pure helpers behind the passage-screen screen-reader experience. The
+// isRealPointer contract is grounded in ON-DEVICE sr.probe data (TalkBack,
+// Android Chromium): TalkBack double-tap = pointerType "mouse" with a 0–1ms
+// press at the node's exact center; a real finger = pointerType "touch"; a
+// real mouse press lasts tens of ms.
 
 describe("paragraphLabel", () => {
   it("is verbose on the first announcement of a session", () => {
@@ -24,18 +23,35 @@ describe("paragraphLabel", () => {
   });
 });
 
-describe("isPointerDriven", () => {
-  it("true within the window after a real pointerdown", () => {
-    expect(isPointerDriven(1000, 1200)).toBe(true);
-    expect(isPointerDriven(1000, 1799)).toBe(true);
+describe("isRealPointer (device-measured contract)", () => {
+  it("touch and pen are always real", () => {
+    expect(isRealPointer({ at: 1000, pointerType: "touch" }, 1001)).toBe(true);
+    expect(isRealPointer({ at: 1000, pointerType: "pen" }, 1050)).toBe(true);
   });
-  it("false with no pointerdown ever, or one too long ago", () => {
-    expect(isPointerDriven(null, 5000)).toBe(false);
-    expect(isPointerDriven(1000, 1801)).toBe(false);
+  it("a TalkBack-shaped click (mouse, ~0–1ms press) is NOT real", () => {
+    expect(isRealPointer({ at: 1000, pointerType: "mouse" }, 1000)).toBe(false);
+    expect(isRealPointer({ at: 1000, pointerType: "mouse" }, 1001)).toBe(false);
+    expect(isRealPointer({ at: 1000, pointerType: "mouse" }, 1024)).toBe(false);
   });
-  it("window is overridable", () => {
-    expect(isPointerDriven(0, 999, 1000)).toBe(true);
-    expect(isPointerDriven(0, 1000, 1000)).toBe(false);
+  it("a human mouse press (≥25ms) IS real", () => {
+    expect(isRealPointer({ at: 1000, pointerType: "mouse" }, 1025)).toBe(true);
+    expect(isRealPointer({ at: 1000, pointerType: "mouse" }, 1120)).toBe(true);
+  });
+  it("no pointerdown, or one outside the window, is not real (keyboard/AT)", () => {
+    expect(isRealPointer(null, 5000)).toBe(false);
+    expect(isRealPointer({ at: 1000, pointerType: "touch" }, 1800)).toBe(false);
+  });
+});
+
+describe("gestureConsumedPause", () => {
+  it("consumes the activation when the same gesture's focus already paused this paragraph", () => {
+    expect(gestureConsumedPause({ seg: 4, at: 1000 }, 4, 1001)).toBe(true);
+    expect(gestureConsumedPause({ seg: 4, at: 1000 }, 4, 1599)).toBe(true);
+  });
+  it("does not consume for another paragraph, an old pause, or no pause", () => {
+    expect(gestureConsumedPause({ seg: 4, at: 1000 }, 5, 1001)).toBe(false);
+    expect(gestureConsumedPause({ seg: 4, at: 1000 }, 4, 1600)).toBe(false);
+    expect(gestureConsumedPause(null, 4, 1001)).toBe(false);
   });
 });
 
