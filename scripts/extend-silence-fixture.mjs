@@ -10,17 +10,21 @@
 // fragment's total sample duration. mfra (random-access index) is dropped —
 // MSE and the native element don't need it.
 //
-//   node scripts/extend-silence-fixture.mjs [copies]
+//   node scripts/extend-silence-fixture.mjs [copies] [outPath]
 //
-// Writes tests/integration/ui/fixtures/silence-20s.m4a (default 40 copies
-// ≈ 20.5s @ the fixture's 24kHz timescale).
+// Default: tests/integration/ui/fixtures/silence-20s.m4a, 40 copies ≈ 20.5s @
+// the fixture's 24kHz timescale. Also generates public/sr-hold.m4a (2 copies
+// ≈ 1.02s) — the inter-paragraph HOLD the gapless engine appends between
+// clips so the SR cursor-follow tick is spoken into silence.
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.resolve(here, "../tests/integration/ui/fixtures/silence.m4a");
-const out = path.resolve(here, "../tests/integration/ui/fixtures/silence-20s.m4a");
+const out = process.argv[3]
+  ? path.resolve(process.argv[3])
+  : path.resolve(here, "../tests/integration/ui/fixtures/silence-20s.m4a");
 const copies = Number(process.argv[2] ?? 40);
 
 const data = fs.readFileSync(src);

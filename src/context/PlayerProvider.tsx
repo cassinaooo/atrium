@@ -17,6 +17,7 @@ import {
   setMediaSessionPositionState,
 } from "@/lib/media-session";
 import MiniPlayer from "@/components/MiniPlayer";
+import { withBase } from "@/lib/base-path";
 import PlayerStateAnnouncer from "@/components/PlayerStateAnnouncer";
 import { captureError, breadcrumb, trackEvent } from "@/lib/telemetry";
 
@@ -198,7 +199,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // Attach the engine to the shared element once (client-only).
   useEffect(() => {
     if (!audioRef.current) return;
-    const engine = createAudioEngine();
+    // holdUrl: the inter-paragraph HOLD asset (~1s encoded silence, same
+    // vendored encoder as every clip) the gapless engine appends between
+    // paragraphs — the SR cursor-follow tick lands in that beat. Optional:
+    // a failed fetch simply means no pads.
+    const engine = createAudioEngine({ holdUrl: withBase("/sr-hold.m4a") });
     engineRef.current = engine;
     // The playback strategy (gapless MSE vs native) is the single most useful bit
     // of context for the device-only audio bugs CI can't reproduce — record it.

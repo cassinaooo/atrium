@@ -67,3 +67,20 @@ describe("shouldAnnounce (2s leading-edge throttle)", () => {
     expect(shouldAnnounce(10_000, 15_000)).toBe(true);
   });
 });
+
+describe("roledescription A/B variants", () => {
+  it("parses only known variants", async () => {
+    const { parseRoleDescVariant } = await import("@/lib/sr-reading");
+    expect(parseRoleDescVariant("word")).toBe("word");
+    expect(parseRoleDescVariant("blank")).toBe("blank");
+    expect(parseRoleDescVariant("off")).toBe("off");
+    expect(parseRoleDescVariant("nope")).toBeNull();
+    expect(parseRoleDescVariant(null)).toBeNull();
+  });
+  it("maps variants to the attribute value", async () => {
+    const { roleDescriptionAttr } = await import("@/lib/sr-reading");
+    expect(roleDescriptionAttr("word")).toBe("paragraph");
+    expect(roleDescriptionAttr("blank")).toBe(" ");
+    expect(roleDescriptionAttr("off")).toBeUndefined();
+  });
+});

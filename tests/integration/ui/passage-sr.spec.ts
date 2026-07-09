@@ -47,7 +47,14 @@ type P = import("@playwright/test").Page;
 
 async function openPassage(page: P) {
   await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
-    await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
+    // X-Audio-Duration mirrors prod (the engine's pad remap + trustworthy-length
+    // logic key on it). silence-20s.m4a = 40 fragments × 0.512s.
+    await r.fulfill({
+      status: 200,
+      contentType: "audio/mp4",
+      headers: { "X-Audio-Duration": "20.48" },
+      body: AUDIO,
+    });
   });
   await page.goto("/app");
   await page.getByRole("link", { name: /Passage: Two Parts/ }).click();
@@ -242,6 +249,52 @@ test.describe("Passage screen — screen-reader experience", () => {
     // Focus was on a paragraph, so it follows the playing paragraph — swipe-right
     // from here is always "next of what I hear".
     await expect.poll(() => activeTestId(page)).toBe("seg-1");
+  });
+
+  test("the inter-paragraph hold: the advance fires at the silence beat; audio never pauses", async ({ page }) => {
+    await openPassage(page);
+    await playViaButton(page);
+
+    // Wait until clip 0 (20.48s samples) + its ~1s pad + some of clip 1 are
+    // buffered, then jump near the end of clip 0's REAL samples.
+    await page.waitForFunction(() => {
+      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+      return !!a && Number.isFinite(a.duration) && a.duration > 22;
+    });
+    await page.evaluate(() => {
+      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement;
+      a.currentTime = 20.3; // 0.18s before the pad begins
+    });
+    // TRACK_CHANGED fires at pad START (the announcement beat), ~1s before
+    // paragraph 1's samples — and the element keeps playing through it.
+    await expect(page.getByTestId("seg-1")).toHaveAttribute("data-active", "true", { timeout: 5_000 });
+    const s = await audioState(page);
+    expect(s?.paused).toBe(false);
+    expect(s?.ended).toBe(false);
+  });
+
+  test("?srrd=word: conformant 'paragraph' role word + always-terse labels", async ({ page }) => {
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: AUDIO });
+    });
+    await page.goto("/app?srrd=word");
+    await page.getByRole("link", { name: /Passage: Two Parts/ }).click();
+    await expect(page.getByTestId("seg-1")).toBeVisible();
+    await expect(page.getByTestId("seg-0")).toHaveAttribute("aria-roledescription", "paragraph");
+    // The role slot teaches, so the label is terse from the very first focus.
+    await expect(page.getByTestId("seg-0")).toHaveAttribute("aria-label", "1 of 2");
+  });
+
+  test("?srrd=blank: the whitespace suppression variant (device-measured hack)", async ({ page }) => {
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: AUDIO });
+    });
+    await page.goto("/app?srrd=blank");
+    await page.getByRole("link", { name: /Passage: Two Parts/ }).click();
+    await expect(page.getByTestId("seg-1")).toBeVisible();
+    await expect(page.getByTestId("seg-0")).toHaveAttribute("aria-roledescription", " ");
+    // Labels keep the verbose-once machinery in this variant.
+    await expect(page.getByTestId("seg-0")).toHaveAttribute("aria-label", "Paragraph 1 of 2");
   });
 
   test("the docked player is invisible to AT and untabbable; 'paused' is never announced", async ({ page }) => {

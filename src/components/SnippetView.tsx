@@ -37,7 +37,7 @@ import { resolveSeekOverride, holdIsCurrent } from "@/lib/seek-override";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
-import { paragraphLabel, isRealPointer, gestureConsumedPause, type PointerDownRec, type GesturePauseRec } from "@/lib/sr-reading";
+import { paragraphLabel, isRealPointer, gestureConsumedPause, parseRoleDescVariant, roleDescriptionAttr, SR_ROLEDESC_KEY, type PointerDownRec, type GesturePauseRec, type RoleDescVariant } from "@/lib/sr-reading";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore, Download } from "./atrium-icons";
 import {
   loadLastSentence,
@@ -145,6 +145,7 @@ const ReadingParagraph = memo(function ReadingParagraph({
   html,
   active,
   verbose,
+  roleDesc,
   onPress,
   onActivate,
   onSrFocus,
@@ -155,6 +156,8 @@ const ReadingParagraph = memo(function ReadingParagraph({
   html: string;
   active: boolean;
   verbose: boolean;
+  // aria-roledescription for the A/B round (see sr-reading.ts RoleDescVariant).
+  roleDesc?: string;
   // Click — routed in SnippetView: pointer → sentence seek; AT → toggle.
   onPress: (seg: number, e: MouseEvent) => void;
   // Enter/Space: toggle this paragraph's playback.
@@ -171,6 +174,7 @@ const ReadingParagraph = memo(function ReadingParagraph({
       role="button"
       tabIndex={0}
       aria-label={paragraphLabel(index, total, verbose)}
+      aria-roledescription={roleDesc}
       onClick={(e) => onPress(index, e)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -1093,6 +1097,22 @@ export default function SnippetView({
   // re-announce it.
   const [announcedOnce, setAnnouncedOnce] = useState(false);
   const [labelFreeze, setLabelFreeze] = useState<number | null>(null);
+  // aria-roledescription A/B (device round): ?srrd=word|blank|off persists to
+  // localStorage; read on mount. "word" also forces terse labels (the role slot
+  // carries "paragraph", so the verbose form would say it twice).
+  const [roleDescVariant, setRoleDescVariant] = useState<RoleDescVariant>("off");
+  useEffect(() => {
+    const sync = () => {
+      try {
+        const q = parseRoleDescVariant(new URLSearchParams(window.location.search).get("srrd"));
+        if (q) localStorage.setItem(SR_ROLEDESC_KEY, q);
+        setRoleDescVariant(parseRoleDescVariant(localStorage.getItem(SR_ROLEDESC_KEY)) ?? "off");
+      } catch {
+        /* default stands */
+      }
+    };
+    sync();
+  }, []);
 
   const focusParagraph = useCallback((seg: number) => {
     const el = bodyRef.current?.querySelector<HTMLElement>(`[data-testid="seg-${seg}"]`);
@@ -1551,7 +1571,8 @@ export default function SnippetView({
             total={segments.length}
             html={wrapped?.[i]?.html ?? seg.html}
             active={activeSegment === i}
-            verbose={!announcedOnce || labelFreeze === i}
+            verbose={roleDescVariant === "word" ? false : !announcedOnce || labelFreeze === i}
+            roleDesc={roleDescriptionAttr(roleDescVariant)}
             onPress={onPress}
             onActivate={onActivate}
             onSrFocus={onSrFocus}
@@ -1560,7 +1581,7 @@ export default function SnippetView({
         ))}
       </div>
     ),
-    [segments, wrapped, activeSegment, onPress, onActivate, onSrFocus, onSrBlur, markPointer, announcedOnce, labelFreeze, proseClass]
+    [segments, wrapped, activeSegment, onPress, onActivate, onSrFocus, onSrBlur, markPointer, announcedOnce, labelFreeze, roleDescVariant, proseClass]
   );
 
   const isThisPlaying =

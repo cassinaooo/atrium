@@ -167,6 +167,11 @@ interface GaplessState {
   // while a far sentence-seek waits for its (beyond-90s) target, so back-pressure
   // doesn't cap the buffer below the seek target and strand it. 0 = normal.
   bufferGoal: number;
+  // Queue indices AFTER which an inter-paragraph HOLD (encoded silence) was
+  // appended into the stream. The pad lives inside clip k's timeline interval
+  // (clipStarts stay SAMPLE starts, so goTo/seek skip pads by construction);
+  // onTime remaps the pad region to the NEXT clip at 0:00 for reporting.
+  padded: Set<number>;
 }
 
 // How many clips ahead of the in-order append to pre-synthesize/cache. The
@@ -203,6 +208,15 @@ const MAX_BUFFER_AHEAD = 90;
 class Engine implements AudioEngine {
   private el: HTMLAudioElement | null = null;
   private cb: EngineCallbacks | null = null;
+  // Inter-paragraph HOLD (the SR beat): ~1s of encoded silence appended between
+  // clips so the queue keeps PLAYING through paragraph boundaries (a genuinely
+  // silent gap is what kills background audio) while the cursor-follow tick
+  // ("23 of 57") is spoken into the silence. The asset is produced by the SAME
+  // vendored encoder as every clip, so its fragments are append-compatible.
+  // Absent/failed asset ⇒ no pads — strictly a graceful enhancement.
+  private holdUrl: string | null;
+  private holdBytes: Uint8Array | null = null;
+  private holdFetching = false;
   // `gapless` (any MediaSource family) vs native: the one axis that picks the
   // strategy. resolveUrl/prefetch/load only matter on the native branch.
   readonly gapless: boolean;
@@ -219,13 +233,30 @@ class Engine implements AudioEngine {
   // the UI live regardless. Runs only while playing.
   private timePollId: ReturnType<typeof setInterval> | null = null;
 
-  constructor(gapless: boolean) {
+  constructor(gapless: boolean, holdUrl: string | null = null) {
     this.gapless = gapless;
+    this.holdUrl = holdUrl;
+  }
+
+  // Fetch the hold asset once, lazily, off the critical path. Any failure just
+  // means no pads this session.
+  private ensureHold(): void {
+    if (!this.holdUrl || this.holdBytes || this.holdFetching) return;
+    this.holdFetching = true;
+    fetch(this.holdUrl)
+      .then((r) => (r.ok ? r.arrayBuffer() : null))
+      .then((b) => {
+        if (b) this.holdBytes = new Uint8Array(b);
+      })
+      .catch(() => {});
   }
 
   attach(el: HTMLAudioElement, cb: EngineCallbacks): void {
     this.el = el;
     this.cb = cb;
+    // Kick the hold-asset fetch at mount so it's resolved long before the first
+    // paragraph boundary (setQueue re-kicks as a belt-and-braces).
+    this.ensureHold();
     // Fallback time poll (see field comment): keep reporting while playing even if
     // `timeupdate` stalls after a seek. 250ms ≈ the native ~4Hz timeupdate cadence.
     if (typeof setInterval === "function") this.timePollId = setInterval(this.pollTime, 250);
@@ -297,7 +328,28 @@ class Engine implements AudioEngine {
       // Map the timeline playhead back into the current clip and notify on a
       // boundary crossing (auto-advance or scrub).
       const t = this.el.currentTime;
-      const k = this.localClip(t);
+      let k = this.localClip(t);
+      // Inter-paragraph HOLD remap (reporting only): once the playhead passes
+      // clip k's REAL samples into its trailing pad, report the NEXT clip at
+      // 0:00 — TRACK_CHANGED fires at pad start, so the SR cursor-follow tick
+      // is spoken into the silence, and the UI pre-paints the next paragraph.
+      // Gated on the next clip's start + a finite duration being known (a
+      // sub-second race while it starts streaming); until then we keep
+      // reporting clip k, whose time the UI already clamps to its duration.
+      {
+        const g = this.gap;
+        const dur = g.clipDur[k];
+        if (
+          g.padded.has(g.baseIndex + k) &&
+          dur != null &&
+          dur > 0 &&
+          t - g.clipStarts[k] >= dur - 0.05 &&
+          g.clipStarts[k + 1] != null
+        ) {
+          const nextDur = this.clipDuration(k + 1);
+          if (Number.isFinite(nextDur) && nextDur > 0) k = k + 1;
+        }
+      }
       const queueIndex = this.gap.baseIndex + k;
       if (queueIndex !== this.gap.lastNotified) {
         this.gap.lastNotified = queueIndex;
@@ -435,6 +487,7 @@ class Engine implements AudioEngine {
 
     const abort = new AbortController();
     this.fetchAbort = abort;
+    this.ensureHold();
     this.gap = {
       tracks,
       baseIndex: startIndex,
@@ -449,6 +502,7 @@ class Engine implements AudioEngine {
       warmed: new Set(),
       stalled: false,
       bufferGoal: 0,
+      padded: new Set(),
     };
 
     ms.addEventListener(
@@ -610,6 +664,17 @@ class Engine implements AudioEngine {
     // Current clip fully buffered.
     const isLast = g.appendingIndex >= g.tracks.length - 1;
     if (!isLast) {
+      // Inter-paragraph HOLD: queue ~1s of encoded silence after this clip's
+      // samples, BEFORE the next clip's start is recorded — the pad lands inside
+      // this clip's timeline interval, so clipStarts stay sample starts and every
+      // seek/goTo target skips the pad by construction. onTime remaps the pad
+      // region to the next clip at 0:00 (the announcement beat).
+      if (this.holdBytes && !g.padded.has(g.appendingIndex)) {
+        g.padded.add(g.appendingIndex);
+        g.pending.push(this.holdBytes);
+        this.pump(); // pending path appends it (updateend then re-drives us)
+        return;
+      }
       g.clipStarts.push(bufferedEnd(g.sb)); // start time of the next clip
       this.streamClip(g.appendingIndex + 1);
     } else if (this.mediaSource && this.mediaSource.readyState === "open") {
@@ -950,6 +1015,6 @@ function bufferedEnd(sb: SourceBuffer): number {
   }
 }
 
-export function createAudioEngine(): AudioEngine {
-  return new Engine(gaplessSupported());
+export function createAudioEngine(opts?: { holdUrl?: string | null }): AudioEngine {
+  return new Engine(gaplessSupported(), opts?.holdUrl ?? null);
 }

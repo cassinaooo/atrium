@@ -71,3 +71,29 @@ export function shouldAnnounce(
 ): boolean {
   return lastAnnounceAt == null || now - lastAnnounceAt >= windowMs;
 }
+
+// ---------------------------------------------------------------------------
+// aria-roledescription A/B (device round 6). The paragraph's role slot decides
+// what TalkBack appends after the label:
+//   "off"   → nothing set: "23 of 57, button" (+ usage hint) — the control.
+//   "word"  → "paragraph": spec-conformant and self-teaching ("1 of 57,
+//             paragraph"); the label then never needs the verbose form, so the
+//             verbose-once machinery is bypassed for this variant.
+//   "blank" → a single space: the role-word suppression hack. NON-conformant —
+//             the ARIA spec tells UAs to IGNORE whitespace-only values, so this
+//             rides on Chromium passing it through; measured on-device only.
+// Toggled via ?srrd=word|blank|off on any URL (persisted to localStorage) so
+// the owner can flip variants mid-session on the preview.
+export type RoleDescVariant = "off" | "word" | "blank";
+
+export const SR_ROLEDESC_KEY = "sr.roledesc";
+
+export function parseRoleDescVariant(v: unknown): RoleDescVariant | null {
+  return v === "off" || v === "word" || v === "blank" ? v : null;
+}
+
+export function roleDescriptionAttr(v: RoleDescVariant): string | undefined {
+  if (v === "word") return "paragraph";
+  if (v === "blank") return " ";
+  return undefined;
+}

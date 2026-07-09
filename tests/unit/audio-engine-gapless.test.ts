@@ -930,3 +930,126 @@ describe("audio-engine — gapless clip-fetch failures", () => {
     expect(cb.onNetworkError).not.toHaveBeenCalled();
   });
 });
+
+describe("audio-engine — inter-paragraph HOLD (encoded-silence pads)", () => {
+  const realFetch = global.fetch;
+  let lastMS: FakeMediaSource | null = null;
+  const HOLD_URL = "/sr-hold.m4a";
+
+  beforeEach(() => {
+    lastMS = null;
+    const Ctor = function (this: unknown) {
+      const ms = new FakeMediaSource();
+      lastMS = ms;
+      return ms;
+    } as unknown as typeof MediaSource;
+    (Ctor as unknown as { isTypeSupported: typeof FakeMediaSource.isTypeSupported }).isTypeSupported =
+      FakeMediaSource.isTypeSupported;
+    (window as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    (global as unknown as { MediaSource: typeof MediaSource }).MediaSource = Ctor;
+    global.URL.createObjectURL = vi.fn(() => "blob:fake");
+    global.URL.revokeObjectURL = vi.fn();
+    // Clips carry X-Audio-Duration (the remap gate needs the REAL sample
+    // length). The hold asset is fetched via arrayBuffer(), which the streaming
+    // clip mock doesn't implement — serve it explicitly.
+    const clipFetch = fetchReturning(
+      {
+        "/api/snippets/a/tts?v=1": 50, // 0.50s samples
+        "/api/snippets/b/tts?v=1": 50,
+        "/api/snippets/c/tts?v=1": 50,
+      },
+      {
+        "/api/snippets/a/tts?v=1": 0.5,
+        "/api/snippets/b/tts?v=1": 0.5,
+        "/api/snippets/c/tts?v=1": 0.5,
+      }
+    );
+    global.fetch = vi.fn((url: string) =>
+      url === HOLD_URL
+        ? Promise.resolve({
+            ok: true,
+            arrayBuffer: () => Promise.resolve(new Uint8Array(100).buffer), // 1.0s pad
+          } as unknown as Response)
+        : (clipFetch as unknown as (u: string) => Promise<Response>)(url)
+    ) as unknown as typeof fetch;
+  });
+
+  afterEach(() => {
+    global.fetch = realFetch;
+    delete (window as unknown as { MediaSource?: unknown }).MediaSource;
+    delete (global as unknown as { MediaSource?: unknown }).MediaSource;
+    vi.clearAllMocks();
+  });
+
+  async function startPaddedQueue() {
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine({ holdUrl: HOLD_URL });
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    await flush(); // hold asset resolves at mount, before any queue exists
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+    return { el, cb, engine };
+  }
+
+  it("appends a pad BETWEEN clips, none after the last", async () => {
+    await startPaddedQueue();
+    // clip0, pad, clip1, pad, clip2 — timeline: [0,0.5) pad [1.5,2.0) pad [3.0,3.5)
+    expect(lastMS!.sourceBuffers[0].appended).toEqual([50, 100, 50, 100, 50]);
+  });
+
+  it("reports the NEXT clip at 0:00 while the pad plays (the announcement beat)", async () => {
+    const { el, cb } = await startPaddedQueue();
+    el.currentTime = 0.2; // inside clip 0's samples
+    el.emit("timeupdate");
+    el.currentTime = 0.7; // inside clip 0's trailing pad
+    el.emit("timeupdate");
+    // TRACK_CHANGED fired at pad start — not at the next clip's samples.
+    expect(cb.onTrackChange.mock.calls.map((c) => c[0])).toEqual([1]);
+    // …and per-clip time is pinned at 0 with the NEXT clip's duration.
+    const last = cb.onTime.mock.calls.at(-1)!;
+    expect(last[0]).toBe(0);
+    expect(last[1]).toBeCloseTo(0.5, 5);
+  });
+
+  it("keeps reporting the current clip through its real samples", async () => {
+    const { el, cb } = await startPaddedQueue();
+    el.currentTime = 0.4; // still inside clip 0's samples (dur 0.5)
+    el.emit("timeupdate");
+    expect(cb.onTrackChange).not.toHaveBeenCalled();
+    const last = cb.onTime.mock.calls.at(-1)!;
+    expect(last[0]).toBeCloseTo(0.4, 5);
+  });
+
+  it("goTo lands on the next clip's SAMPLES — pads are never seek targets", async () => {
+    const { el, engine } = await startPaddedQueue();
+    engine.goTo(1);
+    expect(el.currentTime).toBeCloseTo(1.5, 5); // 0.5 samples + 1.0 pad
+    engine.goTo(2);
+    expect(el.currentTime).toBeCloseTo(3.0, 5);
+  });
+
+  it("never pauses the element across a padded boundary", async () => {
+    const { el } = await startPaddedQueue();
+    el.play();
+    el.pause.mockClear();
+    el.currentTime = 0.7; // in pad
+    el.emit("timeupdate");
+    el.currentTime = 1.6; // into clip 1 samples
+    el.emit("timeupdate");
+    expect(el.pause).not.toHaveBeenCalled();
+    expect(el.paused).toBe(false);
+  });
+
+  it("without a holdUrl nothing changes (pads strictly opt-in)", async () => {
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine();
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+    expect(lastMS!.sourceBuffers[0].appended).toEqual([50, 50, 50]);
+  });
+});
