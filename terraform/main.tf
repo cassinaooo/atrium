@@ -108,6 +108,17 @@ data "google_secret_manager_secret_version" "database_url" {
   project = var.gcp_project_id
 }
 
+# MCP connector OAuth signing secret (feature/mcp-connector). Signs the OAuth
+# consent state — REQUIRED at runtime in production for the connector to work
+# (the app/Settings still build & render without it; the MCP OAuth routes
+# lazy-import). Secret Manager is the source of truth; wired into the
+# MCP_AUTH_SECRET Vercel env var in env_vars.tf. Ungated: the secret already
+# exists (operator-created), so "latest" reads fine and plan stays green.
+data "google_secret_manager_secret_version" "mcp_auth_secret" {
+  secret  = "MCP_AUTH_SECRET"
+  project = var.gcp_project_id
+}
+
 # Import existing project: terraform import vercel_project.reader_app team_ZUV9snRPvaIUeUq4CEKD90LD/prj_7ktBJl0clYpOFG712ctxuuqor4Ek
 resource "vercel_project" "reader_app" {
   name      = "reader-app"
