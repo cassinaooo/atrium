@@ -1,10 +1,8 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { createItem, getTopPosition } from "@/lib/db";
-import { fetchPageMeta } from "@/lib/fetch-meta";
-import { validatePublicUrl } from "@/lib/validate-url";
 import { rateLimit } from "@/lib/rate-limit";
 import { withLogging } from "@/lib/with-logging";
+import { saveLink, SaveContentError } from "@/lib/save-content";
 
 export const runtime = "nodejs";
 
@@ -19,40 +17,17 @@ export const POST = withLogging(async (req) => {
     return NextResponse.json({ error: "Too many requests" }, { status: 429 });
   }
 
-  const body = await req.json();
-  const { url } = body;
+  const body = await req.json().catch(() => ({}));
 
-  if (!url || typeof url !== "string") {
-    return NextResponse.json({ error: "Missing url" }, { status: 400 });
-  }
-
-  // SSRF guard
+  // saveLink is the shared save path (also used by the MCP connector): it
+  // SSRF-validates, fetches page metadata (5 s cap), and creates the link item.
   try {
-    validatePublicUrl(url);
+    const item = await saveLink(session.user.id, { url: body?.url });
+    return NextResponse.json({ item }, { status: 201 });
   } catch (e) {
-    return NextResponse.json({ error: (e as Error).message }, { status: 400 });
+    if (e instanceof SaveContentError) {
+      return NextResponse.json({ error: e.message }, { status: 400 });
+    }
+    throw e; // unexpected — withLogging logs + 500s
   }
-
-  // Server-side metadata fetch — title, og:image, og:description.
-  // 5 s cap keeps total route time safely under Vercel's 10 s function limit.
-  const hostname = new URL(url).hostname;
-  const metaResult = await fetchPageMeta(url, 5_000).catch(() => null);
-
-  const position = await getTopPosition(session.user.id);
-  const item = await createItem(session.user.id, {
-    type: "link",
-    url,
-    title: metaResult?.title ?? hostname,
-    cover_url: metaResult?.cover_url ?? null,
-    // Site logo for the card thumbnail. Fall back to the conventional
-    // /favicon.ico even when metadata fetch failed entirely.
-    favicon_url: metaResult?.favicon_url ?? `https://${hostname}/favicon.ico`,
-    excerpt: metaResult?.excerpt ?? "",
-    content_html: null,
-    position,
-    is_read: false,
-    archival_status: "active",
-  });
-
-  return NextResponse.json({ item }, { status: 201 });
 });

@@ -1,0 +1,340 @@
+# MCP Connector — save to Atrium from an AI assistant
+
+**Status:** approved — implementing. This doc began as Step-1 findings; §7 records the
+**final architecture** the owner approved (it supersedes the earlier PAT-vs-OAuth
+exploration kept below for context).
+
+> **FINAL DECISION (2026-07-09).** Full **OAuth 2.1**, with the authorization server
+> **delegated to the OSS library [`@mcpauth/auth`](https://github.com/mcpauth/mcpauth)**
+> self-hosted in this app — so we do **not** hand-roll OAuth. Our MCP route is a thin
+> **resource server**. `@mcpauth/auth`'s `authenticateUser()` reads our **existing
+> NextAuth/Google session**, so there's no second login and the MCP tools receive our
+> own `google_id` as `session.user.id` — a direct map to `createSnippet(googleId, …)`.
+> Tools: `save_passage` (ready) + `save_link` (beta). Clients: Claude, ChatGPT, Gemini.
+> See §7.
+
+## Goal
+
+Let a user tell an AI assistant "save this link / passage to Atrium" and have it
+land in the right user's account. Primary clients: **Claude (claude.ai) and Claude
+Code**. Bonus: other MCP clients (ChatGPT, Cursor, VS Code, Windsurf). Plus an
+**"Install MCP / Connector"** panel in Settings so a user can connect their own
+account.
+
+---
+
+## 1. What the ecosystem actually requires today (verified, not from memory)
+
+MCP has standardized on **remote servers over Streamable HTTP** with **OAuth 2.1**
+as the auth story. The relevant facts as of mid-2026:
+
+- **Transport.** Remote MCP is **Streamable HTTP** (single POST/GET endpoint;
+  stateless works on serverless). The older stateful SSE transport still exists but
+  needs session persistence (Redis) and is on the way out. We want Streamable HTTP —
+  it maps cleanly to one Vercel Node route handler with no Redis.
+- **Claude connects from Anthropic's cloud, not the user's device.** Across
+  claude.ai, Claude Desktop, and mobile, Claude reaches your MCP server from
+  Anthropic's infrastructure. **The server must be reachable on the public internet.**
+  Ours already is (Vercel).
+- **Claude custom connectors** are added under Settings → Connectors → "Add custom
+  connector" by pasting the server URL. Available to **Pro, Max, Team, Enterprise**
+  (Team/Enterprise: an org owner adds it, members authenticate individually). Free
+  cannot add custom connectors. **Claude Code** adds the same remote server via
+  `claude mcp add --transport http <name> <url>`.
+- **Auth options Claude supports for a custom connector:**
+  1. **OAuth 2.1 + PKCE** — the "Connect" button flow. The MCP server acts as an
+     OAuth **resource server**: it advertises Protected Resource Metadata
+     (RFC 9728) at `/.well-known/oauth-protected-resource`, returns `401` with a
+     `WWW-Authenticate` header pointing there, and points at an Authorization Server
+     (RFC 8414 metadata, RFC 7591 Dynamic Client Registration). This is the
+     spec-compliant, best-UX path — **but it means we run an OAuth authorization
+     server.**
+  2. **Static request headers** — Claude's connector config has a "Request headers"
+     field where the user pastes e.g. `Authorization: Bearer <token>`. Every request
+     carries it. This is the low-friction path and needs **no OAuth server**.
+- **OAuth spec bar is high.** The Nov 2025 revision makes **PKCE (S256) mandatory**,
+  bans the implicit grant, requires Resource Indicators (RFC 8707) so a token minted
+  for us can't be replayed elsewhere, and requires PRM discovery. Getting an
+  authorization server subtly wrong is the documented "one-click account takeover"
+  footgun (confused-deputy, token pass-through, open redirect). This is real work and
+  real risk.
+
+### Cross-client reach (the "other bots" bonus)
+
+A single remote MCP server reaches, in practice:
+
+| Client | Remote MCP | Auth it accepts | Notes |
+|---|---|---|---|
+| **Claude.ai** (Pro/Max/Team/Ent) | ✅ | OAuth **or** static header | Custom connector by URL |
+| **Claude Code** | ✅ | OAuth **or** `--header` | `claude mcp add --transport http` |
+| **ChatGPT** (Plus/Pro/Business) | ✅ | OAuth (Developer Mode) | Settings → Apps & Connectors → Advanced → Developer Mode |
+| **Cursor** | ✅ | OAuth **or** header in `mcp.json` | |
+| **VS Code / Copilot** | ✅ | OAuth **or** header | `#`-mention the server |
+| **Windsurf, Zed** | ✅ | header (Zed is header-only) | |
+
+**Takeaway:** one properly-built remote MCP server covers all of them. **A static
+bearer header works on every client** (you can always paste a header). **OAuth works
+on all except Zed.** So the auth choice trades UX polish (OAuth's one-click) against
+build cost and risk — the reach is similar either way because a header is universally
+accepted.
+
+---
+
+## 2. How Atrium saves content today (our stack)
+
+Confirmed against the repo:
+
+- **Save a passage (snippet):** `POST /app/api/snippets`, body
+  `{ body_markdown, raw_html?, title?, source_url?, speech_text? }`, session-authed,
+  rate-limited 20/min, auto-titles from the body. → `createSnippet(googleId, …)` in
+  `src/lib/snippets-db.ts`. **This is the production-ready path.**
+- **Save a link (item):** `POST /app/api/items`, body `{ url }`, session-authed,
+  rate-limited 10/min. Server-side `fetchPageMeta(url, 5000)` (regex, SSRF-guarded via
+  `validatePublicUrl`) fills title/og/favicon, then `createItem(googleId, …)` in
+  `src/lib/db.ts`.
+- **Link-saving is gated OFF (PR #182).** `src/lib/links-flag.ts` +
+  `FeatureSettings.tsx` hide the "Paste a link…" box behind an on-device localStorage
+  toggle, default OFF, because the feature "isn't ready for prime time." **The gate is
+  UI-only** — the `POST /app/api/items` route still works server-side. So MCP link-save
+  is technically independent of the flag, which is exactly why it needs an explicit
+  decision (see §6).
+- **Auth:** NextAuth v5 (Auth.js) with **Google as the identity provider**. Routes do
+  `const s = await auth(); if (!s?.user?.id) 401`. `session.user.id` is the Google id;
+  data modules resolve it to `user_id` via a `users` JOIN (`src/lib/pg.ts`).
+  **Crucially: NextAuth here is an OAuth *client* of Google. We are not an OAuth
+  *authorization server* today, and have no API-token / bearer mechanism.** Adding one
+  is net-new.
+- **Route conventions:** `export const runtime = "nodejs"`, wrapped in
+  `withLogging` (logs request/response bodies + `x-request-id`), per-user `rateLimit`,
+  `{ error }` + status on failure. **`rateLimit` is in-process** (`src/lib/rate-limit.ts`
+  says so) — fine for a single instance, **not reliable across Vercel's serverless
+  fan-out**. A public write surface needs a shared limiter.
+- **Hosting:** Next.js 16 on Vercel, **`basePath: "/app"`**, Node runtime, direct
+  Postgres pool. Everything is served under `/app/…`.
+
+---
+
+## 3. Recommended architecture
+
+### Hosting: a Next route handler in this app (not a separate service)
+
+Host the MCP server **in this Next.js app** as one Streamable-HTTP route handler using
+**`mcp-handler`** (Vercel's adapter; `mcp-handler` + `@modelcontextprotocol/sdk` +
+`zod`). Reasons: it reuses our exact save code (`createSnippet`/`createItem`,
+`fetchPageMeta`, `pg.ts`), deploys with the app, and needs no Redis for stateless
+Streamable HTTP. A separate service would duplicate auth + DB access for no gain.
+
+**basePath interaction (important).** `mcp-handler`'s default layout is
+`app/api/[transport]/route.ts`, but a bare `[transport]` segment at
+`src/app/api/` would sit alongside our existing static routes (`items`, `snippets`,
+`profile`, …). Next resolves static segments before dynamic ones so it wouldn't
+break them, but it's fragile. **Plan:** nest it — `src/app/api/mcp/[transport]/route.ts`
+with the adapter `basePath` set to `/api/mcp` (our Next `basePath: "/app"` is applied
+on top by the framework). Public MCP endpoint becomes:
+
+```
+https://atriumreader.com/app/api/mcp/mcp        (Streamable HTTP)
+```
+
+That `/app/api/mcp/mcp` URL is what a user pastes into Claude. (We can add a tidy
+redirect from `/app/api/mcp` if the double segment bothers us. Exact final path is an
+implementation detail, not a design blocker.)
+
+### Tools exposed
+
+Two write-only tools, each a thin wrapper over the existing save path:
+
+- **`save_passage`** — `{ text (markdown), title?, source_url? }` → `createSnippet`.
+  The headline tool; snippets are production-ready.
+- **`save_link`** — `{ url, title? }` → `fetchPageMeta` + `createItem`. Gated by
+  decision in §6 (links are "not ready").
+
+Write-only by design in v1: **no read/list/delete tools**, to keep the new public
+surface from exposing a user's library or enabling destructive calls.
+
+### Auth: recommended **Personal Access Token (bearer), OAuth as a fast-follow**
+
+Two viable models:
+
+**Option A — Personal Access Token (recommended for v1).**
+User signs into Atrium, opens Settings → "Install MCP / Connector", clicks **Generate
+token**, and pastes `Authorization: Bearer atr_…` into the client's header field. The
+MCP route verifies the token → resolves the user → saves to *their* account.
+
+- **Why recommended:** we have **no OAuth authorization server** and NextAuth is a
+  Google *client*, so OAuth means building + securing an AS (DCR, PKCE, consent,
+  refresh, resource indicators) — the single biggest cost and the documented
+  account-takeover footgun. A PAT is a small, well-understood surface that is **secure
+  when done right** and reaches **every client** (all accept a header, incl. Zed).
+- **Security shape:** token is random 256-bit, shown **once**, stored **hashed**
+  (SHA-256) in a new `mcp_tokens` table (`id, user_id, token_hash, name, created_at,
+  last_used_at, revoked_at`), **scoped to the save tools only**, **revocable** from
+  Settings, with a visible prefix (`atr_live_ab12…`) for identification. Per-token,
+  shared-store rate limiting.
+- **Cost of the trade-off:** no one-click "Connect" card; the user copies a token.
+  Acceptable for v1 and reversible.
+
+**Option B — Full OAuth 2.1 resource server + authorization server.**
+Implement PRM discovery, an `/authorize` endpoint that reuses the existing Google
+sign-in for the user step, `/token`, PKCE, and DCR. Best UX (one-click Connect on
+claude.ai and ChatGPT), short-lived + refreshable tokens, cleanest revocation.
+
+- **Cost:** substantially more code and a security-critical surface to get exactly
+  right. Best as a **v2** once the write path and Settings UX are proven, layered in
+  front of the same resource server with **zero change to the tools**.
+
+**Recommendation: ship Option A (PAT) first; design the resource server so Option B
+slots in later without reworking the tools or the DB.**
+
+### Settings "Install / Connect" UX
+
+New "Connector" section in `src/app/(tabs)/settings/page.tsx` (slots after **Features**,
+matching the existing `.label` + `.setting-card` pattern), backed by a new
+`MCPSettings.tsx` client component + a `POST /app/api/mcp/token` (mint) /
+`DELETE …/token/:id` (revoke) route:
+
+- **Generate token** button → shows the token **once** in a copy field, with a "copy"
+  affordance and a "you won't see this again" note. **One active token per user** —
+  regenerating revokes the prior one; a **Revoke** button disconnects.
+- The **server URL** shown ready to copy, plus **per-client connect instructions** for
+  the three locked clients: **Claude.ai** (paste URL + `Authorization` request header),
+  **Claude Code** (`claude mcp add --transport http atrium <url> --header …`),
+  **ChatGPT** (dev-mode connector, paste token as static auth), **Gemini CLI**
+  (`gemini mcp add … --header …`).
+- Status line: connected (token active, last used) vs not connected.
+- Copy follows the owner's style: plain, concrete, imperative, no ornament.
+
+---
+
+## 4. Security considerations (new public, user-scoped write surface)
+
+- **This is the first non-cookie, internet-facing write path.** Treat it as hostile.
+- **Token at rest:** hash only (SHA-256), never store or log the plaintext. Show once.
+  `withLogging` currently logs request bodies — ensure the `Authorization` header and
+  the mint response are **not** logged in the clear.
+- **Scope minimally:** save-only tools, no read/list/delete in v1.
+- **SSRF:** `save_link` must reuse `validatePublicUrl` + `fetchPageMeta`'s existing
+  guards. No new fetch path.
+- **Rate limiting:** the in-process `rateLimit` is **per-instance** and won't hold on
+  serverless. A public surface needs a **shared limiter** (Upstash/Redis or a DB
+  counter) keyed per token and per user. Flag as required, not optional.
+- **Abuse / content:** cap body size, sanitize as the existing snippet path does
+  (`body_markdown` is canonical + sanitized; `raw_html` never rendered). An assistant
+  saving attacker-authored page text is bounded by the same XSS posture already in place.
+- **Prompt injection:** a page could tell the assistant to "save spam." The human asked
+  to save, and tools are write-only to the user's own account, so blast radius is the
+  user's own library. Note it; don't over-engineer.
+- **Revocation + observability:** revoke from Settings; log `mcp.save`, `mcp.auth_fail`,
+  `mcp.token.minted/revoked` via `logger` so the surface is legible in Vercel logs, the
+  same convention as `push.*`.
+- **OAuth-specific pitfalls (if/when Option B):** enforce PKCE S256, exact-match redirect
+  URIs, Resource Indicators (RFC 8707) so our tokens can't be replayed at another server,
+  and never pass a client token through to a downstream service (confused deputy).
+
+---
+
+## 5. What we build (once approved)
+
+1. `mcp_tokens` table + migration (backward-compatible / additive).
+2. `src/lib/mcp-tokens.ts` — mint (hash), verify, list, revoke. Unit-tested (TDD).
+3. `src/lib/mcp-auth.ts` — extract + verify bearer, resolve user, shared-store rate limit.
+4. `src/app/api/mcp/[transport]/route.ts` — `mcp-handler` server, `save_passage`
+   (+ `save_link` per §6), each calling existing save code.
+5. `POST/DELETE /app/api/mcp/token` — mint/revoke, session-authed.
+6. `src/components/MCPSettings.tsx` + Settings section + connect instructions.
+7. Tests: token lib (unit), MCP save route (integration, mocked auth/db), Settings UI
+   (Playwright).
+8. CSP / config: no new `connect-src` (server-to-server, not browser-initiated).
+
+---
+
+## 6. Decisions — LOCKED (owner, 2026-07-09)
+
+1. **Auth model → PAT bearer (Option A).** Ship personal-access-token bearer auth for
+   v1; design the resource server so OAuth 2.1 can layer in front later with no tool
+   changes. Rationale confirmed with the owner: for the *user* there is no ongoing-use
+   difference (both send `Authorization: Bearer …` on every call) and all three target
+   clients accept a static bearer, so the only real cost is a bit more setup friction +
+   a longer-lived secret — mitigated by hash-at-rest, save-only scope, show-once, one
+   active token, instant revoke.
+2. **Tool scope → both, `save_link` flagged beta.** Expose `save_passage` (production)
+   and `save_link` (labeled beta, since in-app links are gated OFF per PR #182). Both
+   write-only.
+3. **Cross-client reach → Claude, ChatGPT, Gemini.** Verify + document connect flows
+   for all three (Claude.ai + Claude Code, ChatGPT dev mode, Gemini CLI). All accept a
+   static bearer header (confirmed).
+4. **Hosting → in this Next app** (route handler via `mcp-handler`).
+5. **Token model → one active token per user.** Regenerating revokes the prior token.
+
+### Ongoing-use parity note (why PAT ≈ OAuth for the user)
+
+| | OAuth 2.1 | PAT (chosen) |
+|---|---|---|
+| Every tool call | `Authorization: Bearer <short-lived>` | `Authorization: Bearer <PAT>` |
+| Setup | click Connect → Google → Allow | copy token → paste URL + header |
+| Ongoing UX | identical | identical |
+| Token lifetime | short, auto-refresh | long-lived, revocable |
+| Build cost / risk | high (own AS: DCR, PKCE, consent) | low (hash + verify a bearer) |
+
+Client static-bearer support (all ✅): Claude.ai (Request headers), Claude Code
+(`--header`), ChatGPT dev mode ("paste an API token" static auth), Gemini CLI
+(`--header`).
+
+---
+
+## 7. Final architecture (approved, implementing)
+
+**Delegated OAuth — we run a resource server, `@mcpauth/auth` runs the authorization
+server, both inside this Next app.** No hand-rolled OAuth; no vendor; one login.
+
+```
+Claude / ChatGPT / Gemini
+        │  (adds connector by URL → Streamable HTTP)
+        ▼
+/app/api/mcp/mcp   ── resource server (mcp-handler + withMcpAuth)
+        │  401 + WWW-Authenticate → resource_metadata
+        ▼
+/app/api/oauth/*   ── authorization server (@mcpauth/auth)
+        │  DCR (RFC 7591) · /authorize · /token · PKCE · discovery
+        ▼
+authenticateUser() → reads our NextAuth (Google) session → user.id = google_id
+        ▼
+save_passage / save_link tools → createSnippet / saveLink (google_id)
+```
+
+**Pieces:**
+- **Deps:** `@mcpauth/auth` (AS + `PostgresAdapter` store, uses `kysely`+`pg`),
+  `mcp-handler` + `@modelcontextprotocol/sdk@1.26.0` + `zod@^3` (resource server/tools),
+  `uuid`. Note `@mcpauth/auth` peers `next ^15` (we're on 16) → installed with
+  `--legacy-peer-deps`; it's young (v0.1.4) — the maturity caveat the owner accepted.
+- **`src/mcpauth.ts`** — `McpAuth({ adapter: PostgresAdapter({connectionString: DATABASE_URL}),
+  issuerUrl, issuerPath, authenticateUser: () => auth().then(s => s?.user ?? null), signInUrl })`.
+- **`src/app/api/oauth/[...route]/route.ts`** — re-exports `handlers` (the AS endpoints +
+  `.well-known` discovery + DCR).
+- **`src/app/api/mcp/[transport]/route.ts`** — `withMcpAuth(createMcpHandler(...))`;
+  tools call the shared save helpers with `session.user.id` (= google_id).
+- **Migration** — `oauth_client`, `oauth_authorization_code`, `oauth_token` (replicated
+  from the library's Postgres schema generator; accessed by the adapter's own pool).
+- **Settings "Connector"** — since OAuth is one-click Connect, the panel is mostly
+  **instructions** (server URL + per-client connect steps for Claude/ChatGPT/Gemini) +
+  a **connected/disconnect** status (revoke the active grant → deletes `oauth_token`
+  rows for this user; "one active connection" per the locked decision).
+
+**Security (unchanged posture, plus AS specifics):** PKCE enforced by the library;
+`authenticateUser` binds every grant to a real logged-in Atrium user (no confused
+deputy); tools are write-only to the caller's own account; `save_link` reuses
+`validatePublicUrl` (SSRF); shared rate limiter still required (the in-process one
+won't hold on serverless); never log the bearer/authorization header.
+
+## Sources
+
+- MCP Authorization spec — https://modelcontextprotocol.io/specification/draft/basic/authorization
+- Connect to remote MCP servers — https://modelcontextprotocol.io/docs/develop/connect-remote-servers
+- Claude — Get started with custom connectors — https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp
+- Claude — Build custom connectors via remote MCP — https://support.claude.com/en/articles/11503834-build-custom-connectors-via-remote-mcp-servers
+- Vercel `mcp-handler` — https://github.com/vercel/mcp-handler
+- Vercel — MCP server support — https://vercel.com/changelog/mcp-server-support-on-vercel
+- OpenAI — MCP and Connectors — https://developers.openai.com/api/docs/guides/tools-connectors-mcp
+- Cursor — MCP docs — https://cursor.com/docs/mcp
+- State of MCP clients (2026) — https://www.mcpbundles.com/blog/state-of-mcp-clients
+- MCP OAuth pitfalls (account takeover) — https://www.obsidiansecurity.com/blog/when-mcp-meets-oauth-common-pitfalls-leading-to-one-click-account-takeover
