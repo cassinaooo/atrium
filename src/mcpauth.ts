@@ -10,6 +10,9 @@
 // to a real Atrium user. The MCP tools therefore receive our own `google_id` as
 // `session.user.id` — a direct key into createSnippet/saveLink.
 
+// FIRST import: bridges MCP_AUTH_SECRET → the MCPAUTH_SECRET the library reads at
+// module load. Must precede the @mcpauth/auth import below. Do not reorder.
+import "@/lib/mcpauth-env";
 import { types as pgTypes } from "pg";
 import { McpAuth } from "@mcpauth/auth/adapters/next";
 import { PostgresAdapter } from "@mcpauth/auth/stores/postgres";

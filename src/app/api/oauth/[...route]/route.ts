@@ -7,10 +7,10 @@
 // be named `[...route]` (the library reads `context.params.route`). Externally
 // these live under /app/api/oauth/* (basePath); routing is basePath-independent.
 //
-// @mcpauth/auth throws at MODULE LOAD if MCPAUTH_SECRET is unset in production
-// (it signs the consent state). Import it LAZILY, inside each handler, so a build
-// without the secret wired yet doesn't fail "collect page data" for the whole app
-// — the connector just errors at request time until MCPAUTH_SECRET is set.
+// @mcpauth/auth throws at MODULE LOAD if the signing secret (MCP_AUTH_SECRET, see
+// src/lib/mcpauth-env.ts) is unset in production. Import it LAZILY, inside each
+// handler, so a build without the secret wired yet doesn't fail "collect page data"
+// for the whole app — the connector just errors at request time until it's set.
 //
 // See docs/mcp-connector.md §7 and src/mcpauth.ts.
 

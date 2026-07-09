@@ -17,9 +17,9 @@ type McpAuthHandler = (
 
 export function withMcpAuth(handler: McpAuthHandler) {
   return async (req: NextRequest): Promise<Response> => {
-    // Lazy import: @mcpauth/auth throws at module load without MCPAUTH_SECRET in
-    // production, so keep it out of the build's page-data collection (deferred to
-    // request time, when the secret is wired).
+    // Lazy import: @mcpauth/auth throws at module load without the signing secret
+    // (MCP_AUTH_SECRET) in production, so keep it out of the build's page-data
+    // collection (deferred to request time, when the secret is wired).
     const { auth: mcpAuth, mcpAuthConfig } = await import("@/mcpauth");
     const session = await mcpAuth(req);
 
