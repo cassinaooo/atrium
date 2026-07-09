@@ -335,7 +335,12 @@ export default function MiniPlayer() {
   };
 
   return (
-    <div data-testid="mini-player" className="mini" role="region" aria-label="Now playing">
+    // aria-hidden + tabIndex=-1 on every control: the docked player is a
+    // POINTER-ONLY surface. For an AT user the paragraph stops ARE the player
+    // (focus pauses, activation toggles), and the one spoken loading state
+    // lives in PlayerStateAnnouncer — announcing/focusing this bar would only
+    // add stops and chatter between the reading paragraphs and their audio.
+    <div data-testid="mini-player" className="mini" aria-hidden="true">
       <div className="mini-row">
         <button
           type="button"
@@ -344,6 +349,7 @@ export default function MiniPlayer() {
           disabled={loading}
           aria-label={loading ? loadingWord : state.isPlaying ? "Pause" : "Play"}
           aria-busy={loading || undefined}
+          tabIndex={-1}
           className="mini-btn"
         >
           {/* No play/pause while nothing's playing yet — spinner until audio starts. */}
@@ -373,23 +379,19 @@ export default function MiniPlayer() {
               </span>
             )}
           </div>
-          {/* Visible status word. The SR live region is SPLIT out below: announcing
-              "reading aloud" made the screen reader talk OVER the narration's first
-              words (docs/screen-reader-validation.md, finding 1) — while audio is
-              audible, the narration itself is the status. Only SILENT states
-              (loading words, paused) are announced. */}
+          {/* Visible status word only. Its old sr-only live-region twin is gone:
+              "paused" is obvious from the silence itself, and the loading words
+              are spoken by PlayerStateAnnouncer (2s throttle) — the one live
+              region for player state. */}
           <div className="mini-sub">
             {loading ? loadingWord : state.isPlaying ? "reading aloud" : "paused"}
           </div>
-          <p className="sr-only" role="status" aria-live="polite">
-            {loading ? loadingWord : state.isPlaying ? "" : "paused"}
-          </p>
         </div>
 
-        <button type="button" className="mini-step" onClick={prev} disabled={!canPrev} aria-label="Previous">
+        <button type="button" className="mini-step" onClick={prev} disabled={!canPrev} aria-label="Previous" tabIndex={-1}>
           <Prev />
         </button>
-        <button type="button" className="mini-step" onClick={next} disabled={!canNext} aria-label="Next">
+        <button type="button" className="mini-step" onClick={next} disabled={!canNext} aria-label="Next" tabIndex={-1}>
           <Next />
         </button>
       </div>
@@ -438,6 +440,7 @@ export default function MiniPlayer() {
           onPointerUp={commit}
           onKeyUp={commit}
           aria-label="Seek"
+          tabIndex={-1}
           // Speak the position as time ("1:04 of 3:20"), not the raw seconds the
           // value/max would otherwise announce.
           aria-valuetext={hasDuration ? `${fmt(sliderPos)} of ${fmt(state.duration)}` : "loading"}

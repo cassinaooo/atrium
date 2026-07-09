@@ -53,14 +53,18 @@ export default function ReaderOverlay({
       className="reader-overlay"
       role="dialog"
       aria-modal="true"
-      aria-label={`Reading ${title}`}
+      aria-label={`Passage: ${title}`}
       tabIndex={-1}
       data-testid="reader-overlay"
     >
       {/* The one concise announcement of the open — dialog contents are never
-          auto-read now that focus lands on Listen, so this can't run on. */}
+          auto-read now that focus lands on the play button, so this can't run
+          on. IDENTICAL text to the dialog's aria-label: TalkBack announces the
+          label at focus-enter, Orca needs the live region (it doesn't reliably
+          announce a dialog's name on a programmatic focus move) — same words
+          either way, never two different utterances. */}
       <p role="status" aria-live="polite" className="sr-only">
-        Reading {title}
+        Passage: {title}
       </p>
       <div className="screen">
         <ReaderHeader onBack={onClose} />

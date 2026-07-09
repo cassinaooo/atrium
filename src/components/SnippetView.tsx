@@ -37,6 +37,7 @@ import { resolveSeekOverride, holdIsCurrent } from "@/lib/seek-override";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
+import { paragraphLabel, isPointerDriven } from "@/lib/sr-reading";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore, Download } from "./atrium-icons";
 import {
   loadLastSentence,
@@ -118,46 +119,67 @@ function nearestSentenceSpan(segEl: Element | null, x: number, y: number): Eleme
 // focus and narrate page structure OVER the narration (screen-reader gap 2's
 // real cause; verified via a MutationObserver + Orca's debug log).
 const ParagraphBody = memo(function ParagraphBody({ html }: { html: string }) {
-  return <div dangerouslySetInnerHTML={{ __html: html }} />;
+  // aria-hidden: a screen reader NEVER reads passage content — the paragraph's
+  // label ("{i} of {n}") is its entire accessible surface; our TTS owns the
+  // content (docs/screen-reader-experience.md). Hiding the sentence spans also
+  // removes sentence granularity from SR navigation by construction — sentence
+  // seek stays pointer-only, keeping the SR interaction to one gesture set.
+  return <div aria-hidden="true" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 // One reading paragraph. React.memo so an unchanged paragraph (same html + active
 // flag) never re-renders — its dangerouslySetInnerHTML isn't re-committed, so the
 // imperative sentence highlight inside survives sibling/parent re-renders (a
-// timeupdate, or a newly-streamed paragraph being appended). `onTap` is referentially
-// stable (a ref-backed useCallback in SnippetView), so it never breaks the memo.
+// timeupdate, or a newly-streamed paragraph being appended). All callbacks are
+// referentially stable (ref-backed useCallbacks in SnippetView), so they never
+// break the memo.
+//
+// To assistive tech the paragraph is ONE labeled stop ("Paragraph {i} of {n}"
+// on the session's first focus, terse "{i} of {n}" after — `verbose`). Focus
+// pauses the TTS so the label is spoken in silence; activation toggles this
+// paragraph's playback; a real pointer tap keeps sentence-level seek.
+// SnippetView routes clicks by focus provenance (recent pointerdown ⇒ pointer).
 const ReadingParagraph = memo(function ReadingParagraph({
   index,
+  total,
   html,
   active,
-  onTap,
-  onKeyActivate,
+  verbose,
+  onPress,
+  onActivate,
+  onSrFocus,
+  onSrBlur,
 }: {
   index: number;
+  total: number;
   html: string;
   active: boolean;
-  onTap: (seg: number, e: MouseEvent) => void;
-  // Keyboard/SR activation — pointer picks a sentence by coordinate, but a
-  // keyboard has none, so Enter/Space plays from the paragraph's start.
-  onKeyActivate: (seg: number) => void;
+  verbose: boolean;
+  // Click — routed in SnippetView: pointer → sentence seek; AT → toggle.
+  onPress: (seg: number, e: MouseEvent) => void;
+  // Enter/Space: toggle this paragraph's playback.
+  onActivate: (seg: number) => void;
+  onSrFocus: (seg: number) => void;
+  onSrBlur: (seg: number) => void;
 }) {
   return (
     <div
       data-testid={`seg-${index}`}
       data-active={active ? "true" : undefined}
-      // Operable by pointer AND keyboard (WCAG 2.1.1): `role="button"` + tabIndex
-      // make it focusable; the paragraph text remains its accessible name so the
-      // content is still conveyed. Enter/Space plays from the paragraph start.
+      // Operable by pointer AND keyboard/AT (WCAG 2.1.1): `role="button"` +
+      // tabIndex make it focusable; the aria-label is its whole spoken surface.
       role="button"
       tabIndex={0}
-      onClick={(e) => onTap(index, e)}
+      aria-label={paragraphLabel(index, total, verbose)}
+      onClick={(e) => onPress(index, e)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onKeyActivate(index);
+          onActivate(index);
         }
       }}
-      title="Tap a sentence to play from there (Enter plays from the top)"
+      onFocus={() => onSrFocus(index)}
+      onBlur={() => onSrBlur(index)}
       style={{ cursor: "pointer", margin: "0 -8px", padding: "0 8px", borderRadius: 2 }}
     >
       <ParagraphBody html={html} />
@@ -866,6 +888,10 @@ export default function SnippetView({
         title,
         url: snippetAudioUrl(snippet.id, audioVersion),
       });
+    // SR wayfinding: focus follows the playing paragraph on an explicit play
+    // (programmatic — doesn't re-pause). NOT on gapless auto-advance, where the
+    // label announcement would speak over the next paragraph's first words.
+    focusParagraph(0);
   }
 
   // Continue from the last sentence we played — a REQUEST-to-play of the saved
@@ -876,6 +902,7 @@ export default function SnippetView({
     if (!lastMark) return play();
     setPrimePending(null); // we're taking over — drop any pending staged positioning
     seekToSentence(lastMark.seg, lastMark.sentence, { via: "scrub", resume: true, hit: true });
+    focusParagraph(lastMark.seg); // SR wayfinding — see play()
   }
 
   // Restart from the top: forget the resume point and play from clip 0. If this
@@ -890,6 +917,7 @@ export default function SnippetView({
       goTo(0);
       seek(0);
       resumePlayback();
+      focusParagraph(0); // SR wayfinding — see play()
     } else {
       play();
     }
@@ -1043,13 +1071,69 @@ export default function SnippetView({
     const { index: sentence, text, hit } = sentenceOf(e);
     seekToSentence(seg, sentence, { via: "tap", text, hit });
   };
-  const onTap = useCallback((seg: number, e: MouseEvent) => tapRef.current(seg, e), []);
 
-  // Keyboard/SR activation of a paragraph: play from its start (sentence 0).
-  // Stable, ref-backed like onTap so the memoized body isn't broken.
-  const keyActivateRef = useRef<(seg: number) => void>(() => {});
-  keyActivateRef.current = (seg) => seekToSentence(seg, 0, { via: "tap", hit: false });
-  const onKeyActivate = useCallback((seg: number) => keyActivateRef.current(seg), []);
+  // ----- Screen-reader interaction (docs/screen-reader-experience.md) -------
+  // Everything hangs off FOCUS — the one primitive the platform bridges to every
+  // AT — because "is a screen reader active?" isn't detectable on the web while
+  // focus provenance is: a real finger tap fires pointerdown just before
+  // focus/click; AT interactions (TalkBack swipe/double-tap, keyboard) don't.
+  const lastPointerAtRef = useRef<number | null>(null);
+  const markPointer = useCallback(() => {
+    lastPointerAtRef.current = performance.now();
+  }, []);
+  // Our own focus moves (focus-on-play, re-anchor-on-pause) must not re-pause —
+  // the single carve-out to "focus always pauses".
+  const programmaticFocusRef = useRef(false);
+  // First paragraph-focus of a passage session speaks the verbose label
+  // ("Paragraph {i} of {n}"); terse after. The focused paragraph's label is
+  // FROZEN until it blurs — mutating the focused node's name makes TalkBack
+  // re-announce it.
+  const [announcedOnce, setAnnouncedOnce] = useState(false);
+  const [labelFreeze, setLabelFreeze] = useState<number | null>(null);
+
+  const focusParagraph = useCallback((seg: number) => {
+    const el = bodyRef.current?.querySelector<HTMLElement>(`[data-testid="seg-${seg}"]`);
+    if (!el) return;
+    programmaticFocusRef.current = true;
+    // preventScroll: useSpokenScroll owns the reading view's scroll position.
+    el.focus({ preventScroll: true });
+    programmaticFocusRef.current = false; // focus events dispatch synchronously
+  }, []);
+
+  // Toggle the FOCUSED paragraph: current one → play/pause in place; another →
+  // play it from its start (the old keyboard-activation path).
+  const toggleParagraphRef = useRef<(seg: number) => void>(() => {});
+  toggleParagraphRef.current = (seg) => {
+    if (passageOwnsTrack(currentTrack?.groupId, snippet.id) && activeSegment === seg) toggle();
+    else seekToSentence(seg, 0, { via: "tap", hit: false });
+  };
+  const onActivate = useCallback((seg: number) => toggleParagraphRef.current(seg), []);
+
+  // Click routing: pointer → sentence seek; AT (no recent pointerdown — a
+  // TalkBack double-tap's synthesized click) → the same toggle as Enter/Space.
+  const pressRef = useRef<(seg: number, e: MouseEvent) => void>(() => {});
+  pressRef.current = (seg, e) => {
+    if (isPointerDriven(lastPointerAtRef.current, performance.now())) tapRef.current(seg, e);
+    else toggleParagraphRef.current(seg);
+  };
+  const onPress = useCallback((seg: number, e: MouseEvent) => pressRef.current(seg, e), []);
+
+  // Focus always pauses (announce in silence, by construction) — except our own
+  // programmatic moves and the incidental focus of a sighted pointer tap.
+  const srFocusRef = useRef<(seg: number) => void>(() => {});
+  srFocusRef.current = (seg) => {
+    if (!announcedOnce) {
+      setAnnouncedOnce(true);
+      setLabelFreeze(seg);
+    }
+    if (programmaticFocusRef.current) return;
+    if (isPointerDriven(lastPointerAtRef.current, performance.now())) return;
+    if (passageOwnsTrack(currentTrack?.groupId, snippet.id) && state.isPlaying) pause();
+  };
+  const onSrFocus = useCallback((seg: number) => srFocusRef.current(seg), []);
+  const onSrBlur = useCallback((seg: number) => {
+    setLabelFreeze((cur) => (cur === seg ? null : cur));
+  }, []);
 
   // SCRUBBER RELEASE → play the sentence under the seeker exactly as a tap would
   // (reusing seekToSentence: same-clip seek + postSeekHold, or the deferred
@@ -1376,30 +1460,61 @@ export default function SnippetView({
       // screen readers ECHO each highlighted sentence OVER the narration
       // (screen-reader-validation.md, finding 3). The text stays fully
       // readable by SR navigation — only auto-announced churn is suppressed.
-      <div data-testid="snippet-rendered" className={proseClass} aria-live="off">
+      // onPointerDownCapture feeds the focus-provenance ref (pointer vs. AT) that
+      // routes clicks and gates pause-on-focus — see the SR block above.
+      <div
+        data-testid="snippet-rendered"
+        className={proseClass}
+        aria-live="off"
+        onPointerDownCapture={markPointer}
+      >
         {segments.map((seg, i) => (
           <ReadingParagraph
             key={i}
             index={i}
+            total={segments.length}
             html={wrapped?.[i]?.html ?? seg.html}
             active={activeSegment === i}
-            onTap={onTap}
-            onKeyActivate={onKeyActivate}
+            verbose={!announcedOnce || labelFreeze === i}
+            onPress={onPress}
+            onActivate={onActivate}
+            onSrFocus={onSrFocus}
+            onSrBlur={onSrBlur}
           />
         ))}
       </div>
     ),
-    [segments, wrapped, activeSegment, onTap, onKeyActivate, proseClass]
+    [segments, wrapped, activeSegment, onPress, onActivate, onSrFocus, onSrBlur, markPointer, announcedOnce, labelFreeze, proseClass]
   );
 
   const isThisPlaying =
     currentTrack?.groupId === snippet.id && state.isPlaying;
+
+  // Re-anchor on pause (SR wayfinding): whenever playback stops, put focus on
+  // the paragraph the audio is at — the pause is silent, so the platform speaks
+  // its "{i} of {n}" label for free ("paused at 14 of 27"). Skip when focus is
+  // already on a paragraph: that pause may BE the focus-pause, and yanking
+  // focus would fight the user's navigation.
+  const srWasPlayingRef = useRef(false);
+  useEffect(() => {
+    if (srWasPlayingRef.current && !isThisPlaying) {
+      const ae = document.activeElement as HTMLElement | null;
+      const onParagraph = !!ae?.dataset?.testid?.startsWith("seg-");
+      if (!onParagraph && activeSegment != null) focusParagraph(activeSegment);
+    }
+    srWasPlayingRef.current = isThisPlaying;
+  }, [isThisPlaying, activeSegment, focusParagraph]);
+
   const minutes = listenMinutes(countWords(snippet.body_markdown));
 
   return (
     <>
-      <h1 className="read-title">{title}</h1>
-      <div className="read-meta">
+      {/* aria-hidden title/meta/source: the dialog name ("Passage: {title}")
+          already announced the title, so the SR swipe order goes straight from
+          the back button to the play button — nothing re-read, nothing obvious
+          (docs/screen-reader-experience.md). Visuals unchanged. */}
+      <h1 className="read-title" aria-hidden="true">{title}</h1>
+      <div className="read-meta" aria-hidden="true">
         <Clock />
         <span>{minutes} min listen</span>
         {offline.available && (
@@ -1411,6 +1526,7 @@ export default function SnippetView({
               data-testid="offline-available"
               aria-label="Saved offline — tap to remove"
               title="Saved offline — tap to remove"
+              tabIndex={-1}
               style={{ color: "var(--accent)" }}
             >
               available offline
@@ -1425,7 +1541,7 @@ export default function SnippetView({
         )}
       </div>
       {snippet.source_url && (
-        <p style={{ marginTop: -12, marginBottom: 16, fontSize: 12, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <p aria-hidden="true" style={{ marginTop: -12, marginBottom: 16, fontSize: 12, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           Source: {snippet.source_url}
         </p>
       )}
@@ -1676,16 +1792,17 @@ export default function SnippetView({
 
       {refineError && <p role="alert" style={{ marginTop: 8, fontSize: 14, color: "var(--danger)" }}>{refineError}</p>}
 
-      <div className="rule-flourish">◦</div>
+      <div className="rule-flourish" aria-hidden="true">◦</div>
 
       {/* "Not ready" indicator: while a tapped sentence is being prepared, the
           highlight is already pinned there (override) and the sound has eased
           down — this just says so, instead of leaving the wait unexplained. */}
+      {/* Visual only — the ONE spoken loading state ("rendering"/"fetching",
+          2s-throttled) lives in PlayerStateAnnouncer; a second live region here
+          would double-announce it. */}
       {pendingSeek && (
         <div
           data-testid="seek-rendering"
-          role="status"
-          aria-live="polite"
           style={{
             position: "sticky",
             top: 8,
@@ -1716,6 +1833,8 @@ export default function SnippetView({
             data-testid="snippet-rendered"
             className={proseClass}
             aria-live="off"
+            // Same rule as ParagraphBody: the SR never reads passage content.
+            aria-hidden="true"
             dangerouslySetInnerHTML={{ __html: renderedHtml }}
           />
         )}

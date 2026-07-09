@@ -17,6 +17,7 @@ import {
   setMediaSessionPositionState,
 } from "@/lib/media-session";
 import MiniPlayer from "@/components/MiniPlayer";
+import PlayerStateAnnouncer from "@/components/PlayerStateAnnouncer";
 import { captureError, breadcrumb, trackEvent } from "@/lib/telemetry";
 
 interface PlayerContextValue {
@@ -504,6 +505,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       {children}
       <audio ref={audioRef} data-testid="player-audio" hidden preload="auto" />
       <MiniPlayer />
+      {/* The one SPOKEN player state (rendering/fetching, 2s throttle) — must sit
+          outside the aria-hidden MiniPlayer or it would be mute. */}
+      <PlayerStateAnnouncer />
     </PlayerContext.Provider>
   );
 }

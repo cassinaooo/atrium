@@ -33,7 +33,9 @@ test.describe("Instant passage overlay", () => {
     await expect(overlay).toBeVisible();
     await expect(overlay.getByTestId("snippet-rendered")).toBeVisible();
     // Scope the title to the overlay — the home card underneath still shows it too.
-    await expect(overlay.getByRole("heading", { name: "Overlay Passage" })).toBeVisible();
+    // (Visible h1, but aria-hidden — the dialog name carries the title for AT,
+    // so locate by CSS, not role. See passage-sr.spec.ts.)
+    await expect(overlay.locator("h1.read-title")).toHaveText("Overlay Passage");
     await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/);
 
     // Proof it's an overlay, NOT a navigation: the home Collection list is STILL mounted
@@ -41,7 +43,7 @@ test.describe("Instant passage overlay", () => {
     await expect(page.getByTestId("collection-list")).toBeAttached();
   });
 
-  test("opening lands focus on the Listen button inside a dialog named 'Reading {title}'", async ({ page, uid }) => {
+  test("opening lands focus on the Listen button inside a dialog named 'Passage: {title}'", async ({ page, uid }) => {
     await seedPassage(uid);
     await page.goto("/app");
     await page.getByTestId("snippet-card-link").first().click();
@@ -52,10 +54,12 @@ test.describe("Instant passage overlay", () => {
     // the container, which made Orca read the dialog's entire contents).
     const overlay = page.getByTestId("reader-overlay");
     await expect(overlay).toBeVisible();
-    await expect(overlay).toHaveAttribute("aria-label", "Reading Overlay Passage");
+    await expect(overlay).toHaveAttribute("aria-label", "Passage: Overlay Passage");
     await expect(page.getByTestId("snippet-play")).toBeFocused();
     await expect(page.getByTestId("snippet-play")).toHaveAccessibleName("Listen");
-    await expect(overlay.locator("[role=status]")).toHaveText("Reading Overlay Passage");
+    // Identical text to the dialog label (TalkBack reads the label; Orca needs
+    // the live region — same words either way).
+    await expect(overlay.locator("[role=status]")).toHaveText("Passage: Overlay Passage");
   });
 
   test("the in-app back button closes the overlay and returns to home (no reload)", async ({ page, uid }) => {
@@ -108,7 +112,7 @@ test.describe("Instant passage overlay", () => {
     await page.goto(`/app/snippets/${id}`);
 
     await expect(page.getByTestId("snippet-rendered")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByRole("heading", { name: "Overlay Passage" })).toBeVisible();
+    await expect(page.locator("h1.read-title")).toHaveText("Overlay Passage");
     await expect(page.getByTestId("snippet-play")).toBeVisible();
     // The deep-link header carries the in-app back affordance (its history target
     // depends on how the URL was reached, so we only assert it's present here).

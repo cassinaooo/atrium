@@ -111,3 +111,30 @@ virtualization → Android emulator).
 **Net:** the ideal transcript — structure and state announced in silence, one
 short handoff, then the app is the only voice — is what the recorded session
 now actually sounds like.
+
+## Passage screen v2 (PR #191, from the 2nd TalkBack walkthrough)
+
+The model above was superseded for the PASSAGE screen by a focus-driven design
+(owner-validated; principles in memory `sr-design-principles`):
+
+- The SR **never reads passage content** — each paragraph is ONE stop, labeled
+  "Paragraph {i} of {n}" (first focus of the session) then "{i} of {n}"; its
+  text is aria-hidden. Our TTS owns the content.
+- **Focus always pauses the TTS**, so announcements happen in silence by
+  construction. Carve-out: our own programmatic focus (focus-on-play,
+  re-anchor-on-pause).
+- **Activation toggles** the focused paragraph (Enter/Space/TalkBack
+  double-tap); sentence-seek is pointer-only. Click routing + pause gating key
+  on focus provenance: a click/focus without a recent real pointerdown is AT.
+- On play, focus lands on the playing paragraph; on pause it re-anchors to the
+  current one (unless focus is already on a paragraph). No focus-follow on
+  gapless auto-advance.
+- The dialog is named "Passage: {title}"; title/meta/masthead chrome are
+  aria-hidden (swipe order: back → [restart] → play → refine → download → edit
+  → share → archive → delete → paragraphs).
+- The docked player is pointer-only (aria-hidden, untabbable). The ONLY spoken
+  player states are "rendering"/"fetching" via one live region
+  (`PlayerStateAnnouncer`), 2s leading-edge throttle. "paused" is never spoken.
+
+Verified via ariaSnapshot in `tests/integration/ui/passage-sr.spec.ts`; the
+pointer-vs-AT heuristic awaits the owner's on-device TalkBack pass.
