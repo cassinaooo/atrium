@@ -1575,6 +1575,20 @@ export default function SnippetView({
     srWasPlayingRef.current = isThisPlaying;
   }, [isThisPlaying, activeSegment, focusParagraph]);
 
+  // SR cursor-follow (owner, round-4): while playing, if the user's focus is on
+  // a reading paragraph, keep it on the PLAYING paragraph across gapless
+  // auto-advance — swipe-right is then always "next of what I hear". The terse
+  // label ("32 of 57") announces over DUCKED TTS for ~1s at each boundary and
+  // doubles as a progress tick. Never steals focus from buttons/inputs: it only
+  // follows when focus is already on a paragraph. Programmatic (doesn't pause).
+  useEffect(() => {
+    if (!isThisPlaying || activeSegment == null) return;
+    const ae = document.activeElement as HTMLElement | null;
+    const tid = ae?.dataset?.testid;
+    if (!tid?.startsWith("seg-") || tid === `seg-${activeSegment}`) return;
+    focusParagraph(activeSegment);
+  }, [activeSegment, isThisPlaying, focusParagraph]);
+
   const minutes = listenMinutes(countWords(snippet.body_markdown));
 
   return (

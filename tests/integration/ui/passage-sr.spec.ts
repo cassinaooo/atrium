@@ -202,6 +202,28 @@ test.describe("Passage screen — screen-reader experience", () => {
     await expect.poll(() => activeTestId(page)).toBe("seg-0");
   });
 
+  test("the SR cursor follows playback across a paragraph advance (owner round-4)", async ({ page }) => {
+    await openPassage(page);
+    await playViaButton(page); // focus lands on seg-0 (playing)
+    await expect.poll(() => activeTestId(page)).toBe("seg-0");
+
+    // Wait for the gapless queue to append clip 1 (each silence clip is ~20.5s),
+    // then jump the media timeline near its end — the engine advances into
+    // paragraph 1 exactly like a natural auto-advance.
+    await page.waitForFunction(() => {
+      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+      return !!a && Number.isFinite(a.duration) && a.duration > 21;
+    });
+    await page.evaluate(() => {
+      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement;
+      a.currentTime = a.duration - 0.4;
+    });
+    await expect(page.getByTestId("seg-1")).toHaveAttribute("data-active", "true", { timeout: 20_000 });
+    // Focus was on a paragraph, so it follows the playing paragraph — swipe-right
+    // from here is always "next of what I hear".
+    await expect.poll(() => activeTestId(page)).toBe("seg-1");
+  });
+
   test("the docked player is invisible to AT and untabbable; 'paused' is never announced", async ({ page }) => {
     await openPassage(page);
     await playViaButton(page);
