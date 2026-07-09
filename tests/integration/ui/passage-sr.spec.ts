@@ -109,8 +109,9 @@ test.describe("Passage screen — screen-reader experience", () => {
     await openPassage(page);
     await expect(page.getByTestId("reader-overlay")).toHaveAttribute("aria-label", "Passage: Two Parts");
     expect(await activeTestId(page)).toBe("snippet-play");
-    // The old duplicate "Reading {title}" live region is gone (the dialog name
-    // already carries the title — don't say it twice).
+    // The live region now carries the SAME text as the dialog label ("Passage:
+    // {title}") — the old, differently-worded "Reading {title}" is gone, so the
+    // title is never spoken in two different phrasings.
     await expect(page.locator('[role="status"]', { hasText: "Reading Two Parts" })).toHaveCount(0);
   });
 
