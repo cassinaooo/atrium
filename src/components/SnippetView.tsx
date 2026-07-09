@@ -1118,6 +1118,60 @@ export default function SnippetView({
   };
   const onPress = useCallback((seg: number, e: MouseEvent) => pressRef.current(seg, e), []);
 
+  // ----- SR event-shape probe (TEMPORARY diagnostics, device round) --------
+  // The on-device TalkBack pass showed the focus-provenance heuristic failing:
+  // double-tap ran the pointer sentence-seek path ("touch pointer down
+  // captured somehow") and labels never went terse (DOM focus may not track
+  // TalkBack navigation at all). We can't see TalkBack's synthesized event
+  // shapes from here — log them through the telemetry seam and read them back
+  // with /sentry-logs (the scrubber Step-A/B workflow). trackEvent no-ops in
+  // test builds, so this is inert in CI. Remove after the routing fix lands.
+  useEffect(() => {
+    const root = bodyRef.current;
+    if (!root) return;
+    let lastDown: { t: number; x: number; y: number } | null = null;
+    const segOf = (n: EventTarget | null) => {
+      const el = n instanceof HTMLElement ? n : null;
+      const para = (el?.closest?.('[data-testid^="seg-"]') ?? null) as HTMLElement | null;
+      const sent = (el?.closest?.("[data-sentence]") ?? null) as HTMLElement | null;
+      return {
+        seg: para?.dataset.testid ? Number(para.dataset.testid.slice(4)) : -1,
+        sentence: sent?.dataset.sentence != null ? Number(sent.dataset.sentence) : -1,
+        para,
+      };
+    };
+    const log = (e: Event) => {
+      const { seg, sentence, para } = segOf(e.target);
+      if (seg < 0) return; // paragraph-area events only
+      const pe = e as PointerEvent;
+      const now = performance.now();
+      const hasXY = typeof pe.clientX === "number" && (pe.clientX !== 0 || pe.clientY !== 0);
+      const r = para?.getBoundingClientRect();
+      if (e.type === "pointerdown" && hasXY) lastDown = { t: now, x: pe.clientX, y: pe.clientY };
+      const ae = document.activeElement as HTMLElement | null;
+      trackEvent("sr.probe", {
+        t: e.type,
+        seg,
+        sentence,
+        pointerType: pe.pointerType ?? "n/a",
+        trusted: String(e.isTrusted),
+        detail: (e as UIEvent).detail ?? -1,
+        x: hasXY ? Math.round(pe.clientX) : -1,
+        y: hasXY ? Math.round(pe.clientY) : -1,
+        // Distance from the paragraph's center — TalkBack synthesized events
+        // historically land at the a11y-focused node's exact center.
+        cdx: hasXY && r ? Math.round(pe.clientX - (r.left + r.width / 2)) : -999,
+        cdy: hasXY && r ? Math.round(pe.clientY - (r.top + r.height / 2)) : -999,
+        sinceDownMs: lastDown ? Math.round(now - lastDown.t) : -1,
+        activeSeg: ae?.dataset?.testid?.startsWith("seg-") ? Number(ae.dataset.testid.slice(4)) : -1,
+        playing: String(passageOwnsTrack(currentTrackRef.current?.groupId, snippet.id) && !!isPlayingRef.current),
+      });
+    };
+    const types = ["pointerdown", "pointerup", "click", "focusin", "focusout"];
+    types.forEach((ty) => root.addEventListener(ty, log, true));
+    return () => types.forEach((ty) => root.removeEventListener(ty, log, true));
+  }, [snippet.id]);
+
   // Focus always pauses (announce in silence, by construction) — except our own
   // programmatic moves and the incidental focus of a sighted pointer tap.
   const srFocusRef = useRef<(seg: number) => void>(() => {});

@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { usePlayer } from "@/context/PlayerProvider";
 import { shouldAnnounce } from "@/lib/sr-reading";
+import { trackEvent } from "@/lib/telemetry";
 
 // The ONE live region for player state (docs/screen-reader-experience.md). A
 // screen reader hears exactly two player words, ever: "rendering" (cold TTS
@@ -38,10 +39,15 @@ export default function PlayerStateAnnouncer() {
     }
     if (inStateRef.current === word) return; // persisting — only entries trigger
     inStateRef.current = word;
-    if (shouldAnnounce(lastAnnounceAtRef.current, performance.now())) {
+    const announced = shouldAnnounce(lastAnnounceAtRef.current, performance.now());
+    if (announced) {
       lastAnnounceAtRef.current = performance.now();
       el.textContent = word;
     }
+    // TEMPORARY diagnostics (device round): the owner saw NO rendering/fetching
+    // announcements on device — this tells us whether the announcer even had a
+    // state entry to speak (cache hits can resolve before a loading frame).
+    trackEvent("sr.probe", { t: "announce", word, announced: String(announced) });
   }, [loading, word]);
 
   return (

@@ -67,6 +67,12 @@ export type TelemetryEvent =
   | "install.dismissed"
   | "install.denied"
   | "install.choice"
+  // TEMPORARY diagnostics: raw event shapes (pointer/click/focus) on reading
+  // paragraphs + player-announcer transitions, for the on-device TalkBack
+  // round — the AT-vs-pointer heuristic failed on device and we need to see
+  // TalkBack's actual event stream (read back via /sentry-logs). Remove after
+  // the SR click-routing fix is verified on device.
+  | "sr.probe"
   // Sentence-seek lifecycle → Structured Logs (queryable after the fact; a silent
   // seek bug captures no error, so breadcrumbs alone wouldn't be retrievable). The
   // sentence TEXT is kept OUT of these (only indices/timings/clip hash); the text
