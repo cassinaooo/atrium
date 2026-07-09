@@ -1102,10 +1102,10 @@ export default function SnippetView({
   // carries "paragraph", so the verbose form would say it twice).
   const [roleDescVariant, setRoleDescVariant] = useState<RoleDescVariant>("off");
   useEffect(() => {
+    // PlayerProvider synced any ?srrd= into localStorage at app mount (the
+    // overlay's pushState strips the query before this component mounts).
     const sync = () => {
       try {
-        const q = parseRoleDescVariant(new URLSearchParams(window.location.search).get("srrd"));
-        if (q) localStorage.setItem(SR_ROLEDESC_KEY, q);
         setRoleDescVariant(parseRoleDescVariant(localStorage.getItem(SR_ROLEDESC_KEY)) ?? "off");
       } catch {
         /* default stands */
