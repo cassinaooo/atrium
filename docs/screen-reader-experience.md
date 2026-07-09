@@ -137,6 +137,12 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
 - The docked player is pointer-only (aria-hidden, untabbable). The ONLY spoken
   player states are "rendering"/"fetching" via one live region
   (`PlayerStateAnnouncer`), 2s leading-edge throttle. "paused" is never spoken.
+- An inter-paragraph HOLD (~1s of encoded silence appended into the gapless
+  stream — never a pause, which would kill background audio) gives every
+  boundary a beat the cursor-follow tick is spoken into, for ALL users (SR
+  presence isn't detectable; the beat is cheap for sighted listeners).
+  `aria-roledescription` A/B variants for the tick's role word are toggled via
+  `?srrd=word|blank|off` pending the device verdict.
 
 Verified via ariaSnapshot in `tests/integration/ui/passage-sr.spec.ts`.
 
