@@ -127,8 +127,10 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   double-tap); sentence-seek is pointer-only. Click routing + pause gating key
   on focus provenance: a click/focus without a recent real pointerdown is AT.
 - On play, focus lands on the playing paragraph; on pause it re-anchors to the
-  current one (unless focus is already on a paragraph). No focus-follow on
-  gapless auto-advance.
+  current one (unless focus is already on a paragraph). While playing, the
+  cursor FOLLOWS gapless auto-advance whenever focus is on a paragraph (owner
+  round-4 call): the terse label ticks over DUCKED TTS (~1s/boundary) and
+  swipe-right is always "next of what I hear".
 - The dialog is named "Passage: {title}"; title/meta/masthead chrome are
   aria-hidden (swipe order: back → [restart] → play → refine → download → edit
   → share → archive → delete → paragraphs).
@@ -136,5 +138,14 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   player states are "rendering"/"fetching" via one live region
   (`PlayerStateAnnouncer`), 2s leading-edge throttle. "paused" is never spoken.
 
-Verified via ariaSnapshot in `tests/integration/ui/passage-sr.spec.ts`; the
-pointer-vs-AT heuristic awaits the owner's on-device TalkBack pass.
+Verified via ariaSnapshot in `tests/integration/ui/passage-sr.spec.ts`.
+
+Device rounds 3-4 (TalkBack, Brave/Android) refined the model with MEASURED
+facts (sr.probe telemetry + gemini-2.5-pro diarization): TalkBack double-tap =
+focusin + mouse-typed pointer events with a 0-1ms press at the node center
+(real fingers are pointerType "touch") → `isRealPointer` routes on that shape;
+one double-tap's focus-pause is CONSUMED by its click (gestureConsumedPause);
+DOM focus never fires on swipe-explore there, so announcements ride over
+DUCKED (not paused) TTS — the platform's own mitigation; the loading word is
+held ≥3s so polite live regions actually get voiced. Desktop SRs (Orca) keep
+the full focus-pause behavior.
