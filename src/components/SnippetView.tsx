@@ -1107,15 +1107,21 @@ export default function SnippetView({
   // play it from its start (the old keyboard-activation path).
   const toggleParagraphRef = useRef<(seg: number) => void>(() => {});
   toggleParagraphRef.current = (seg) => {
-    // A TalkBack double-tap is focusin (→ our pause) + click ~1ms later. If
-    // that focus already paused THIS paragraph, the pause was the toggle —
-    // consume the activation instead of instantly resuming (a net no-op).
-    if (gestureConsumedPause(gesturePauseRef.current, seg, performance.now())) {
-      gesturePauseRef.current = null;
-      return;
+    if (passageOwnsTrack(currentTrack?.groupId, snippet.id) && activeSegment === seg) {
+      // A TalkBack double-tap is focusin (→ our pause) + click ~1ms later. If
+      // that focus already paused THE PLAYING paragraph, the pause was the
+      // toggle — consume the activation instead of instantly resuming.
+      // Scoped to the current-paragraph branch ONLY (owner, round 5): a
+      // double-tap on a DIFFERENT paragraph must play it in ONE gesture —
+      // the focus pauses the old paragraph, the click plays the new one.
+      if (gestureConsumedPause(gesturePauseRef.current, seg, performance.now())) {
+        gesturePauseRef.current = null;
+        return;
+      }
+      toggle();
+    } else {
+      seekToSentence(seg, 0, { via: "tap", hit: false });
     }
-    if (passageOwnsTrack(currentTrack?.groupId, snippet.id) && activeSegment === seg) toggle();
-    else seekToSentence(seg, 0, { via: "tap", hit: false });
   };
   const onActivate = useCallback((seg: number) => toggleParagraphRef.current(seg), []);
 

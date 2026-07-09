@@ -177,6 +177,26 @@ test.describe("Passage screen — screen-reader experience", () => {
     expect(await pausedMidClip(page)).toBe(true);
   });
 
+  test("an AT double-tap on a DIFFERENT paragraph plays it in ONE gesture (owner round-5)", async ({ page }) => {
+    await openPassage(page);
+    await playViaButton(page); // paragraph 0 playing, focus on seg-0
+
+    // One TalkBack-shaped gesture on paragraph 1: focus (pauses the playing
+    // paragraph) + click 1ms later. The click must NOT be consumed here — the
+    // user asked for a different paragraph, so it plays from its start.
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="seg-1"]') as HTMLElement;
+      const r = el.getBoundingClientRect();
+      const xy = { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) };
+      el.focus();
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "mouse", ...xy }));
+      el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "mouse", ...xy }));
+      el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, ...xy }));
+    });
+    await expect(page.getByTestId("seg-1")).toHaveAttribute("data-active", "true", { timeout: 20_000 });
+    await expect.poll(async () => (await audioState(page))?.paused, { timeout: 20_000 }).toBe(false);
+  });
+
   test("a real mouse press (human duration) still sentence-seeks", async ({ page }) => {
     await openPassage(page);
     await playViaButton(page);
