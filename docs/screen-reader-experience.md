@@ -149,9 +149,19 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   (Pause-on-focus is gone with the roles — unreachable by construction;
   boundary announcements land in the inter-paragraph hold.)
 - On play, focus lands on the playing paragraph's shadow (Enter/Space there
-  toggles); on pause it re-anchors there. While playing, the cursor FOLLOWS
-  gapless auto-advance (owner round-4 call): the terse label ticks into the
-  hold beat (~1s/boundary) and swipe-right is always "next of what I hear".
+  toggles); on pause it re-anchors there; and every AT ACTIVATION re-anchors
+  at the gesture itself (round 9: the injected tap's pointerdown lands on the
+  non-focusable real paragraph, which the browser answers by blurring the
+  shadow to <body> — pause was masked by re-anchor-on-pause, but RESUME left
+  a11y focus on the page root and TalkBack restarted navigation). While
+  playing, the cursor FOLLOWS gapless auto-advance (owner round-4 call): the
+  terse label ticks into the hold beat and swipe-right is always "next of
+  what I hear". Known cosmetic: TalkBack's "Speak text formatting" verbosity
+  announces the shadow's text run once on entry from a control ("18 pixels,
+  color black…" — the transparent color resolves to rgba(0,0,0,0)); it's the
+  user's verbosity setting acting on any text run, delta-based so it speaks
+  once; killing it would require a text-run-less shadow (aria-label on an
+  empty node), which ARIA name-prohibition on paragraphs makes device-risky.
 - The dialog is named "Passage: {title}"; title/meta/masthead chrome are
   aria-hidden (swipe order: back → [restart] → play → refine → download → edit
   → share → archive → delete → paragraphs).

@@ -1150,6 +1150,16 @@ export default function SnippetView({
   // from its start. One TalkBack double-tap = ONE plain click now (the shadow
   // element is not focusable by the platform, so the old focusin→pause half of
   // the gesture — and the consume-the-pause dance it forced — no longer exists).
+  //
+  // ANCHOR focus on the activated paragraph's shadow (round 9): the injected
+  // tap's pointerdown lands on the non-focusable real paragraph, which the
+  // browser answers by BLURRING the focused shadow to <body>. On pause the
+  // re-anchor-on-pause effect masked that; on RESUME nothing did — a11y focus
+  // fell to the page root and TalkBack restarted navigation from the top
+  // (owner round-9 report). Re-anchoring here, at the activation itself, is
+  // symmetric for every branch (pause / resume / play-another) and a no-op
+  // when focus is already on the shadow (focus() on the focused element fires
+  // no event).
   const toggleParagraphRef = useRef<(seg: number) => void>(() => {});
   toggleParagraphRef.current = (seg) => {
     if (passageOwnsTrack(currentTrack?.groupId, snippet.id) && activeSegment === seg) {
@@ -1157,6 +1167,7 @@ export default function SnippetView({
     } else {
       seekToSentence(seg, 0, { via: "tap", hit: false });
     }
+    focusParagraph(seg);
   };
   const onActivate = useCallback((seg: number) => toggleParagraphRef.current(seg), []);
 
@@ -1191,6 +1202,26 @@ export default function SnippetView({
         para,
       };
     };
+    // Identify what a focus event landed on — round-9 heard TalkBack announce
+    // something unexpected ("color and font") on the first post-scrub focus,
+    // and the seg-scoped fields can't name a non-paragraph target. Tag + testid
+    // + a text head make the mystery node legible in the logs.
+    const idOf = (n: EventTarget | null) => {
+      const el = n instanceof HTMLElement ? n : null;
+      if (!el) return "?";
+      const tid = el.dataset?.testid ? `#${el.dataset.testid}` : "";
+      const cls = typeof el.className === "string" && el.className ? `.${el.className.split(/\s+/)[0]}` : "";
+      const txt = (el.getAttribute?.("aria-label") || el.textContent || "").trim().slice(0, 40);
+      return `${el.tagName.toLowerCase()}${tid}${cls} "${txt}"`;
+    };
+    const logFocus = (e: Event) => {
+      trackEvent("sr.probe", {
+        t: e.type,
+        target: idOf(e.target),
+        active: idOf(document.activeElement),
+        playing: String(passageOwnsTrack(currentTrackRef.current?.groupId, snippet.id) && !!isPlayingRef.current),
+      });
+    };
     const log = (e: Event) => {
       const { seg, sentence, para } = segOf(e.target);
       if (seg < 0) return; // paragraph-area events only
@@ -1222,9 +1253,16 @@ export default function SnippetView({
         playing: String(passageOwnsTrack(currentTrackRef.current?.groupId, snippet.id) && !!isPlayingRef.current),
       });
     };
-    const types = ["pointerdown", "pointerup", "click", "focusin", "focusout"];
+    const types = ["pointerdown", "pointerup", "click"];
     types.forEach((ty) => root.addEventListener(ty, log, true));
-    return () => types.forEach((ty) => root.removeEventListener(ty, log, true));
+    // Focus events DOCUMENT-wide with target identity: the round-9 mystery
+    // announcement's target may live outside the prose subtree entirely.
+    const focusTypes = ["focusin", "focusout"];
+    focusTypes.forEach((ty) => document.addEventListener(ty, logFocus, true));
+    return () => {
+      types.forEach((ty) => root.removeEventListener(ty, log, true));
+      focusTypes.forEach((ty) => document.removeEventListener(ty, logFocus, true));
+    };
   }, [snippet.id]);
 
   // (Pause-on-focus is GONE with the shadow rework: the shadows only receive

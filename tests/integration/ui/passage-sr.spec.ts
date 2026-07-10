@@ -274,6 +274,36 @@ test.describe("Passage screen — screen-reader experience", () => {
     await expect(page.getByTestId("seg-0")).toHaveAttribute("data-active", "true");
   });
 
+  test("resume after an AT pause re-anchors focus to the shadow (round 9: no page reset)", async ({ page }) => {
+    await openPassage(page);
+    await playViaButton(page); // playing, focus on shadow 0
+
+    const atTap = (sel: string) =>
+      page.evaluate((sel) => {
+        const el = document.querySelector(sel) as HTMLElement;
+        const r = el.getBoundingClientRect();
+        const xy = { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) };
+        el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "touch", ...xy }));
+        el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "touch", ...xy }));
+        el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, ...xy }));
+      }, sel);
+
+    // Double-tap pauses. On a real device the tap's pointerdown BLURS the
+    // focused shadow to <body> (the real paragraph is non-focusable); dispatch
+    // doesn't run that default, so blur explicitly to model it.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+    await atTap('[data-testid="seg-0"]');
+    await expect.poll(() => pausedMidClip(page)).toBe(true);
+    await expect.poll(() => activeTestId(page)).toBe("seg-sr-0"); // anchored on pause
+
+    // Double-tap again to RESUME — the round-9 bug: focus fell to the page and
+    // TalkBack restarted navigation. The activation itself must re-anchor.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.());
+    await atTap('[data-testid="seg-0"]');
+    await expect.poll(async () => (await audioState(page))?.paused, { timeout: 20_000 }).toBe(false);
+    await expect.poll(() => activeTestId(page)).toBe("seg-sr-0"); // anchored on resume too
+  });
+
   test("a real mouse press (human duration) still sentence-seeks", async ({ page }) => {
     await openPassage(page);
     await playViaButton(page);
