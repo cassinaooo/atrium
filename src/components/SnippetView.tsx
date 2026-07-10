@@ -160,7 +160,6 @@ const ReadingParagraph = memo(function ReadingParagraph({
   verbose,
   onPress,
   onActivate,
-  onSrFocus,
 }: {
   index: number;
   total: number;
@@ -171,18 +170,18 @@ const ReadingParagraph = memo(function ReadingParagraph({
   onPress: (seg: number, e: MouseEvent) => void;
   // Enter/Space on the (programmatically) focused shadow: toggle playback.
   onActivate: (seg: number) => void;
-  // Focus landing on the shadow from a USER move (TalkBack swipe sync) pauses
-  // the TTS — the announcement then happens in silence. (Programmatic moves
-  // are carved out in SnippetView.)
-  onSrFocus: (seg: number) => void;
 }) {
   return (
     <div style={{ position: "relative" }}>
+      {/* The label is TEXT CONTENT, deliberately: aria-label on a paragraph
+          is name-prohibited and Chromium STRIPS it (ariaSnapshot-verified —
+          an aria-label'd empty shadow announces nothing). The formatting
+          recital that text runs invite is handled by not letting DOM focus
+          RESIDE here (focusParagraph announces then releases). */}
       <p
         className="sr-shadow"
         data-testid={`seg-sr-${index}`}
         tabIndex={-1}
-        onFocus={() => onSrFocus(index)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
@@ -1129,22 +1128,53 @@ export default function SnippetView({
   const [announcedOnce, setAnnouncedOnce] = useState(false);
   const announcedOnceRef = useRef(false);
   const [labelFreeze, setLabelFreeze] = useState<number | null>(null);
-  // Our own focus moves (focus-on-play, re-anchor, cursor-follow, activation
-  // anchoring) must not trigger pause-on-focus — the one carve-out.
-  const programmaticFocusRef = useRef(false);
+
+  // Sticky "SR engagement": true once we've anchored focus to a shadow
+  // (focus-on-play / activation), false when the user moves DOM focus to a
+  // real control. The follow/re-anchor effects key on THIS, not on
+  // document.activeElement — because focusParagraph deliberately does not let
+  // DOM focus RESIDE on the shadow (see below).
+  const srEngagedRef = useRef(false);
+  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const focusParagraph = useCallback((seg: number) => {
     const el = bodyRef.current?.querySelector<HTMLElement>(`[data-testid="seg-sr-${seg}"]`);
     if (!el) return;
-    programmaticFocusRef.current = true;
     // preventScroll: useSpokenScroll owns the reading view's scroll position.
     el.focus({ preventScroll: true });
-    programmaticFocusRef.current = false; // focus events dispatch synchronously
+    srEngagedRef.current = true;
+    // ANNOUNCE-THEN-RELEASE (device round 10): the focus VISIT is what makes
+    // TalkBack announce the label and move its a11y focus here — but DOM focus
+    // RESIDING in the prose is what dragged the per-swipe formatting recital in
+    // ("start 18 pixels color black…": Chromium exposes text-run attributes
+    // around the focus, TalkBack recites them; the owner's pre-play swipes —
+    // no resident focus — were recital-free). Release after the announce beat:
+    // a plain blur moves nothing (TalkBack keeps its a11y focus on the
+    // paragraph, so swipe-right stays "next of what I hear").
+    if (blurTimerRef.current != null) clearTimeout(blurTimerRef.current);
+    blurTimerRef.current = setTimeout(() => {
+      blurTimerRef.current = null;
+      if (document.activeElement === el) el.blur();
+    }, 1500);
     if (!announcedOnceRef.current) {
       announcedOnceRef.current = true;
       setAnnouncedOnce(true);
       setLabelFreeze(seg);
     }
+  }, []);
+  // Disengage when the user lands DOM focus on a real control (Tab to a
+  // button, an input…) — the cursor-follow must not steal it back. Also clear
+  // the pending release on unmount.
+  useEffect(() => {
+    const onFocusIn = (e: FocusEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && !t.dataset?.testid?.startsWith("seg-sr-")) srEngagedRef.current = false;
+    };
+    document.addEventListener("focusin", onFocusIn, true);
+    return () => {
+      document.removeEventListener("focusin", onFocusIn, true);
+      if (blurTimerRef.current != null) clearTimeout(blurTimerRef.current);
+    };
   }, []);
   // Unfreeze when focus leaves the frozen shadow (the next focusParagraph
   // re-freezes its own target).
@@ -1276,58 +1306,72 @@ export default function SnippetView({
     };
   }, [snippet.id]);
 
-  // PAUSE-ON-FOCUS (reinstated, round 9): the round-7 removal assumed TalkBack
-  // a11y focus never reaches the DOM — but the document-wide probe showed that
-  // once DOM focus is engaged on a shadow (focus-on-play), TalkBack swipes DO
-  // sync DOM focus shadow-to-shadow (focusin on every swipe, playing or
-  // paused). So the original spec is implementable: a user-driven focus on a
-  // paragraph pauses the TTS, and the label is announced in silence. Our own
-  // programmatic moves are carved out via programmaticFocusRef; a sighted tap
-  // never focuses a shadow (pointer-events:none), so no pointer carve-out is
-  // needed. Double-tap on the playing paragraph doesn't re-fire focusin (a11y
-  // focus doesn't move), so the activation toggle is never consumed by this.
-  const onSrFocus = useCallback(
-    (seg: number) => {
-      void seg;
-      if (programmaticFocusRef.current) return;
-      if (passageOwnsTrack(currentTrackRef.current?.groupId, snippet.id) && isPlayingRef.current) {
-        pause();
-      }
-    },
-    [snippet.id, pause]
-  );
+  // (Pause-on-focus is OUT — verified twice now. Round 9 briefly reinstated it
+  // on a misread: the "swipe focusin" events in the probe were our own
+  // activation anchors (every one coincides with a click on the destination
+  // paragraph). TalkBack swipes produce ZERO DOM events; the only focus signal
+  // is the one we create. Announcements ride over DUCKED TTS, with the
+  // inter-paragraph hold as the quiet beat — the platform's boundary.)
 
-  // AT-tap RESCUE (device round 8): TalkBack activates a shadow by injecting a
-  // touch tap at the focused node's VISIBLE center. When the paragraph is
-  // partly scrolled under a fixed overlay — the docked player or the masthead —
-  // that center is on the overlay, so the tap hits IT: the scrubber seeks, or
-  // focus "resets to the page" (owner's report). Catch those clicks at the
-  // document (capture phase, before the overlay's own handlers): an AT-shaped
-  // click (sub-human press — see isRealPointer) whose target is one of the two
-  // fixed overlays but whose POINT is inside a paragraph's shadow rect was
-  // meant for that paragraph — stop it and toggle there instead. Scoped to the
-  // two overlays so a real sheet/dialog above the reading view is never hijacked.
+  // AT-tap ROUTING by VISIBLE-CENTER (device round 10, superseding the round-8
+  // containment rescue): TalkBack activates its focused node by injecting a
+  // touch tap at that node's VIEWPORT-CLIPPED center — the probe shows every
+  // genuine tap within ~1px of it. So the tap's coordinates identify the
+  // intended PARAGRAPH: find the shadow whose visible-center matches the click
+  // point (slack for the follow-scroll moving rects between TalkBack's
+  // snapshot and our handler) and toggle it — regardless of what element the
+  // point physically hit (prose, the docked player, the masthead). When NO
+  // shadow matches, the tap was aimed at a hidden/off-viewport paragraph and
+  // clamped somewhere arbitrary (round-10 report: it landed inside the PLAYING
+  // paragraph and toggled it) — suppress it entirely when it would hit the
+  // reading surface or the pointer-only overlays; doing nothing beats acting
+  // on the wrong paragraph. Real-pointer clicks and coordinate-less synthetic
+  // clicks (Orca's el.click()) are untouched.
   useEffect(() => {
+    const CENTER_SLACK_PX = 40;
     const onDocClick = (e: globalThis.MouseEvent) => {
       const root = bodyRef.current;
       if (!root) return;
       const t = e.target as HTMLElement | null;
       if (!t?.closest) return;
       if (isRealPointer(lastPointerRef.current, performance.now())) return;
-      if (t.closest('[data-testid^="seg-"]')) return; // paragraph's own onClick routes it
-      if (!t.closest('[data-testid="mini-player"], .masthead')) return;
+      // A real interactive control (Listen/Pause, back, tabs, menus…) is a
+      // LEGITIMATE AT activation target — TalkBack ACTION_CLICKs it with the
+      // same sub-25ms shape. Never intercept those; only pointer-only controls
+      // (tabindex=-1, e.g. the docked player's) stay eligible for routing.
+      const interactive = t.closest('button, a[href], [role="button"], [role="menuitem"], input, select, textarea');
+      if (interactive && interactive.getAttribute("tabindex") !== "-1") return;
       const { clientX: x, clientY: y } = e;
-      if (!x && !y) return; // keyboard-synthesized click, no point to rescue by
+      if (!x && !y) return; // keyboard-synthesized click, no coordinates to route by
+      const vh = window.innerHeight;
+      let best: { seg: number; d: number } | null = null;
       for (const el of root.querySelectorAll<HTMLElement>('[data-testid^="seg-sr-"]')) {
         const r = el.getBoundingClientRect();
-        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
-          e.preventDefault();
-          e.stopPropagation();
-          const seg = Number(el.dataset.testid!.slice("seg-sr-".length));
-          trackEvent("sr.probe", { t: "rescue", seg, x: Math.round(x), y: Math.round(y) });
-          toggleParagraphRef.current(seg);
-          return;
+        const top = Math.max(r.top, 0);
+        const bottom = Math.min(r.bottom, vh);
+        if (bottom <= top) continue; // fully off-viewport — TalkBack can't center-tap it
+        const cy = (top + bottom) / 2;
+        const cx = (r.left + r.right) / 2;
+        const d = Math.hypot(cx - x, cy - y);
+        if (d <= CENTER_SLACK_PX && (!best || d < best.d)) {
+          best = { seg: Number(el.dataset.testid!.slice("seg-sr-".length)), d };
         }
+      }
+      if (best) {
+        e.preventDefault();
+        e.stopPropagation();
+        trackEvent("sr.probe", { t: "rescue", seg: best.seg, d: Math.round(best.d), x: Math.round(x), y: Math.round(y) });
+        toggleParagraphRef.current(best.seg);
+        return;
+      }
+      // No visible-center match: a misdirected (clamped) AT tap. Suppress it on
+      // the reading surface + the pointer-only overlays so it can't toggle the
+      // wrong paragraph or trip a player control; leave real buttons (Listen,
+      // Refine, menus…) alone — TalkBack activates those with the same shape.
+      if (t.closest('[data-testid^="seg-"], [data-testid="mini-player"], .masthead')) {
+        e.preventDefault();
+        e.stopPropagation();
+        trackEvent("sr.probe", { t: "rescue_miss", x: Math.round(x), y: Math.round(y) });
       }
     };
     document.addEventListener("click", onDocClick, true);
@@ -1676,12 +1720,11 @@ export default function SnippetView({
             verbose={!announcedOnce || labelFreeze === i}
             onPress={onPress}
             onActivate={onActivate}
-            onSrFocus={onSrFocus}
           />
         ))}
       </div>
     ),
-    [segments, wrapped, activeSegment, onPress, onActivate, onSrFocus, announcedOnce, labelFreeze, proseClass]
+    [segments, wrapped, activeSegment, onPress, onActivate, announcedOnce, labelFreeze, proseClass]
   );
 
   const isThisPlaying =
@@ -1690,28 +1733,26 @@ export default function SnippetView({
   // Re-anchor on pause (SR wayfinding): whenever playback stops, put focus on
   // the shadow of the paragraph the audio is at — the pause is silent, so the
   // platform speaks its "{i} of {n}" label for free ("paused at 14 of 27").
-  // Skip when focus is already on a shadow (it's already anchored there).
+  // Unconditional per the spec (pause from the button/media-session included);
+  // engagement gates only the FOLLOW (which must not steal focus from a
+  // control the user moved to mid-playback) — anchoring re-engages.
   const srWasPlayingRef = useRef(false);
   useEffect(() => {
     if (srWasPlayingRef.current && !isThisPlaying) {
-      const ae = document.activeElement as HTMLElement | null;
-      const onShadow = !!ae?.dataset?.testid?.startsWith("seg-sr-");
-      if (!onShadow && activeSegment != null) focusParagraph(activeSegment);
+      if (activeSegment != null) focusParagraph(activeSegment);
     }
     srWasPlayingRef.current = isThisPlaying;
   }, [isThisPlaying, activeSegment, focusParagraph]);
 
-  // SR cursor-follow (owner, round-4): while playing, if focus is on a shadow
-  // (we put it there on play), keep it on the PLAYING paragraph's shadow across
-  // gapless auto-advance — swipe-right is then always "next of what I hear".
-  // The terse label ("32 of 57") is announced into the inter-paragraph hold at
-  // each boundary and doubles as a progress tick. Never steals focus from
-  // buttons/inputs: it only follows when focus is already on a shadow.
+  // SR cursor-follow (owner, round-4): while playing and SR-engaged, keep the
+  // announced position on the PLAYING paragraph across gapless auto-advance —
+  // swipe-right is then always "next of what I hear". The terse label
+  // ("32 of 57") is announced into the inter-paragraph hold at each boundary
+  // and doubles as a progress tick. Never steals focus from buttons/inputs:
+  // engagement drops the moment DOM focus lands on a real control.
   useEffect(() => {
     if (!isThisPlaying || activeSegment == null) return;
-    const ae = document.activeElement as HTMLElement | null;
-    const tid = ae?.dataset?.testid;
-    if (!tid?.startsWith("seg-sr-") || tid === `seg-sr-${activeSegment}`) return;
+    if (!srEngagedRef.current) return;
     focusParagraph(activeSegment);
   }, [activeSegment, isThisPlaying, focusParagraph]);
 

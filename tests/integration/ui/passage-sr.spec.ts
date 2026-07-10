@@ -96,7 +96,9 @@ test.describe("Passage screen — screen-reader experience", () => {
   test("the SR interface is role-less shadow labels; passage content and chatter-bearing roles are gone", async ({ page }) => {
     await openPassage(page);
 
-    // The shadows hold the labels as PLAIN TEXT — no role, no aria-label, no
+    // The shadows hold the labels as PLAIN TEXT — deliberately: aria-label on
+    // a paragraph is name-prohibited and Chromium STRIPS it (an aria-label'd
+    // empty shadow snapshots as a bare nameless paragraph). No role, no
     // roledescription, nothing actionable for the platform to append hints to.
     const sr0 = page.getByTestId("seg-sr-0");
     const sr1 = page.getByTestId("seg-sr-1");
@@ -250,6 +252,30 @@ test.describe("Passage screen — screen-reader experience", () => {
     await expect.poll(async () => (await audioState(page))?.paused, { timeout: 20_000 }).toBe(false);
   });
 
+  test("a clamped AT tap matching NO visible-center is suppressed (round 10: no wrong-paragraph toggle)", async ({ page }) => {
+    await openPassage(page);
+    await playViaButton(page); // paragraph 0 playing
+
+    // TalkBack taps a hidden target's tap point gets CLAMPED to some point
+    // inside another paragraph — far from that paragraph's own visible-center.
+    // Such a tap must do NOTHING (suppressed), never toggle the paragraph it
+    // happened to land in (the round-10 report: it paused the playing one).
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="seg-0"]') as HTMLElement;
+      const r = el.getBoundingClientRect();
+      // A point near the paragraph's top edge — >40px from its visible center.
+      const xy = { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + 4) };
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "touch", ...xy }));
+      el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "touch", ...xy }));
+      el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, ...xy }));
+    });
+    // Still playing paragraph 0 — the misdirected tap changed nothing.
+    await page.waitForTimeout(400);
+    const s = await audioState(page);
+    expect(s?.paused).toBe(false);
+    await expect(page.getByTestId("seg-0")).toHaveAttribute("data-active", "true");
+  });
+
   test("an AT tap on the scrubber does not scrub — the gesture undoes and the rescue toggles (round 8)", async ({ page }) => {
     await openPassage(page);
     await playViaButton(page); // paragraph 0 playing
@@ -277,22 +303,6 @@ test.describe("Passage screen — screen-reader experience", () => {
     );
     expect(after).toBeGreaterThanOrEqual(before - 0.1); // paused in place, not restarted
     await expect(page.getByTestId("seg-0")).toHaveAttribute("data-active", "true");
-  });
-
-  test("a user focus move onto a shadow pauses playback (announce in silence — round-9 reinstate)", async ({ page }) => {
-    await openPassage(page);
-    await playViaButton(page); // playing; programmatic focus on shadow 0 did NOT pause
-    expect((await audioState(page))?.paused).toBe(false);
-
-    // A USER-driven focus (TalkBack swipe syncs DOM focus shadow-to-shadow —
-    // probe-verified on device): pause, so the label is spoken in silence.
-    await page.evaluate(() => {
-      (document.querySelector('[data-testid="seg-sr-1"]') as HTMLElement).focus();
-    });
-    await expect.poll(() => pausedMidClip(page)).toBe(true);
-    // Focus stays where the user put it (the pause is the focus-pause; the
-    // re-anchor effect skips when focus is already on a shadow).
-    expect(await activeTestId(page)).toBe("seg-sr-1");
   });
 
   test("resume after an AT pause re-anchors focus to the shadow (round 9: no page reset)", async ({ page }) => {
@@ -347,6 +357,19 @@ test.describe("Passage screen — screen-reader experience", () => {
     await page.getByTestId("snippet-play").click();
     await expect.poll(() => pausedMidClip(page)).toBe(true);
     await expect.poll(() => activeTestId(page)).toBe("seg-sr-0");
+  });
+
+  test("focus visits the shadow to announce, then RELEASES (round 10: no resident-focus recital)", async ({ page }) => {
+    await openPassage(page);
+    await playViaButton(page);
+    // The announce visit…
+    await expect.poll(() => activeTestId(page)).toBe("seg-sr-0");
+    // …then the release: DOM focus leaves the prose (TalkBack keeps its a11y
+    // focus on the paragraph — device behavior), so text-run attributes never
+    // sit around a resident focus to be recited per swipe.
+    await expect.poll(() => activeTestId(page), { timeout: 5_000 }).not.toBe("seg-sr-0");
+    // Follow still works after release: the engagement flag, not activeElement,
+    // drives the tick (covered end-to-end by the cursor-follow test below).
   });
 
   test("the SR cursor follows playback across a paragraph advance (owner round-4)", async ({ page }) => {

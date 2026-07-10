@@ -158,19 +158,37 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   playing, the cursor FOLLOWS gapless auto-advance (owner round-4 call): the
   terse label ticks into the hold beat and swipe-right is always "next of
   what I hear".
-- **TalkBack DOES sync DOM focus on swipes** (round-9 correction of the
-  round-3 "never fires" finding): once DOM focus is engaged on a shadow
-  (focus-on-play), every swipe between paragraphs lands `focusin` on the next
-  shadow — playing or paused (document-wide probe, on-device). Two
-  consequences: (1) **pause-on-focus is REINSTATED** — a user-driven focus on
-  a shadow pauses the TTS, so labels are announced in silence, per the
-  original spec; programmatic moves are carved out (`programmaticFocusRef`).
-  (2) The focus transition parks on the nearest FOCUSABLE ANCESTOR — the
-  overlay dialog carried `tabIndex={-1}`, so every swipe bounced TalkBack's
-  reading context through the text-rich dialog node, which re-announced text
-  formatting ("18 pixels, color black…", the transparent color resolving to
-  rgba(0,0,0,0)) at every arrival. Fix: the overlay container is NOT
-  focusable; transitions fall through body (no focusin, no announcement).
+- **TalkBack swipes produce NO DOM events — twice-verified (round 10).**
+  Round 9 briefly claimed swipe focus-sync and reinstated pause-on-focus; the
+  owner challenged it and the correlation check settled it: every
+  paragraph-to-paragraph `focusin` in the probe coincides with a CLICK on the
+  destination (our own activation anchors), never a bare swipe. Pause-on-focus
+  is OUT for good; round-3's finding stands. What round 9 DID fix stands too:
+  the overlay dialog carried `tabIndex={-1}` and collected transient focus on
+  every activation blur (a context bounce through a text-rich node); it is no
+  longer focusable.
+- **The formatting readout & AT-tap routing (round 10):** the "18 pixels color
+  black…" recital tracked DOM focus RESIDING in the prose (post-play) — text
+  runs near the focus get their attributes exposed and TalkBack recites them
+  per swipe. (An aria-label'd EMPTY shadow was tried first and is DEAD:
+  aria-label is name-prohibited on paragraphs and Chromium strips it —
+  ariaSnapshot showed bare nameless paragraphs.) Fix: ANNOUNCE-THEN-RELEASE —
+  focusParagraph visits the shadow (TalkBack announces the label and moves its
+  a11y focus there) then blurs ~1.5s later; DOM focus never RESIDES in the
+  prose, restoring the recital-free pre-play condition, while TalkBack's a11y
+  focus stays on the paragraph (swipe-right remains "next of what I hear").
+  Follow/re-anchor key on a sticky SR-engagement flag instead of
+  document.activeElement (disengaged when focus lands on a real control).
+  And TalkBack's injected tap lands at the target's
+  VIEWPORT-CLIPPED CENTER (probe: within ~1px), so AT clicks are routed by
+  visible-center matching: the shadow whose visible-center matches the point
+  gets toggled regardless of what the point physically hit; an AT click
+  matching NO center (a clamped tap aimed at a hidden paragraph) is SUPPRESSED
+  on the reading surface — doing nothing beats toggling the paragraph it
+  happened to land in. The follow-scroll also YIELDS to external scrolls
+  (TalkBack's show-on-screen fires no touch events; scroll positions we didn't
+  write suspend the follow for ~5s) so swiped-to paragraphs stay in view for
+  the double-tap.
 - The dialog is named "Passage: {title}"; title/meta/masthead chrome are
   aria-hidden (swipe order: back → [restart] → play → refine → download → edit
   → share → archive → delete → paragraphs).
