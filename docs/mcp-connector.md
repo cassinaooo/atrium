@@ -365,6 +365,22 @@ suffix. The **working** fix, in two parts:
   out-of-basePath source, and middleware's matcher is force-prefixed to `/app` (verified
   in the compiled `middleware-manifest.json`) so it can never match the apex.
 
+### DCR must register clients as PUBLIC (`none`)
+
+Even with discovery + `/authorize` working, the **token exchange** failed for Claude with
+`invalid_client: "Client not found."` Claude's DCR sends
+`token_endpoint_auth_method: client_secret_post`, so `@mcpauth/auth` stores it as a
+**confidential** client with a secret — but Claude is a **public** client (PKCE, sends no
+secret at `/token`), and the library's `getClient()` returns `null` for a non-`none`
+client whose secret is absent → the token endpoint reports "Client not found." Every
+earlier e2e sent `token_endpoint_auth_method=none` explicitly, so only the public path was
+tested (the prod `oauth_client` table had 9 clients but **0 codes / 0 tokens**). Fix
+(`route.ts`): pre-process `POST /register` and force `token_endpoint_auth_method="none"` —
+every MCP client registers PUBLIC (PKCE, no secret), the OAuth 2.1 / MCP-correct posture.
+RFC 7591 §3.2.1 lets the AS override the requested method.
+
+### Discovery-document endpoints
+
 Endpoint URLs inside the docs (`authorize`/`token`/`register`) stay under `/app/api/oauth`
 — absolute URLs can live anywhere; only the **discovery documents** must sit at the apex.
 `jwks_uri` is advertised but unconfigured (opaque tokens, no `MCPAUTH_PRIVATE_KEY`) — not
