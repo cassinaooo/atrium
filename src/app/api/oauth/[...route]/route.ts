@@ -32,9 +32,19 @@
 // `resource` is pinned to the exact MCP URL the user enters (Claude requires an
 // EXACT match).
 //
+// PUBLIC-CLIENT FIX (DCR): MCP clients (Claude/ChatGPT/Gemini) are PUBLIC clients —
+// they authenticate at /token with PKCE and send NO client_secret. But the library
+// registers a client as CONFIDENTIAL unless the DCR request sets
+// `token_endpoint_auth_method: "none"` (Claude sends `client_secret_post`), and then
+// `getClient()` rejects the secretless /token call → `invalid_client: "Client not
+// found."` So we force every DCR registration to PUBLIC (`none`) — the OAuth 2.1 /
+// MCP-correct posture, and the only path that completes end-to-end. RFC 7591 §3.2.1
+// lets the AS override the requested auth method; the client uses the returned
+// metadata (`none`, no secret).
+//
 // See docs/mcp-connector.md §7, vercel.json, and src/mcpauth.ts.
 
-import type { NextRequest } from "next/server";
+import { NextRequest } from "next/server";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -43,6 +53,7 @@ type RouteCtx = { params: Promise<{ route?: string[] }> };
 
 const AS_META = ".well-known/oauth-authorization-server";
 const PR_META = ".well-known/oauth-protected-resource";
+const REGISTER = "register";
 
 async function dispatch(
   method: "GET" | "POST" | "OPTIONS",
@@ -50,6 +61,33 @@ async function dispatch(
   ctx: RouteCtx
 ): Promise<Response> {
   const { handlers, mcpAuthConfig } = await import("@/mcpauth");
+
+  // PRE-process DCR: force the registered client to be PUBLIC (`none`) so PKCE
+  // clients that send no secret at /token aren't rejected as "Client not found".
+  if (method === "POST") {
+    const { route } = await ctx.params;
+    if ((route ?? []).join("/") === REGISTER) {
+      let body: Record<string, unknown> | null = null;
+      try {
+        body = await req.json();
+      } catch {
+        body = null;
+      }
+      if (body && typeof body === "object") {
+        body.token_endpoint_auth_method = "none";
+        const headers = new Headers(req.headers);
+        headers.delete("content-length"); // body length changed
+        headers.set("content-type", "application/json");
+        const patched = new NextRequest(req.url, {
+          method: "POST",
+          headers,
+          body: JSON.stringify(body),
+        });
+        return handlers.POST(patched, ctx);
+      }
+    }
+  }
+
   const res = await handlers[method](req, ctx);
 
   // Only GET discovery documents need patching; everything else passes through.
