@@ -984,7 +984,9 @@ describe("audio-engine — inter-paragraph HOLD (encoded-silence pads)", () => {
   async function startPaddedQueue() {
     const el = fakeAudio();
     const cb = callbacks();
-    const engine = createAudioEngine({ holdUrl: HOLD_URL });
+    // holdSeconds matches the FAKE pad (100 bytes = 1.0s in this timeline);
+    // prod passes the real asset's length the same way.
+    const engine = createAudioEngine({ holdUrl: HOLD_URL, holdSeconds: 1.0 });
     engine.attach(el as unknown as HTMLAudioElement, cb);
     await flush(); // hold asset resolves at mount, before any queue exists
     engine.setQueue(Q, 0);
@@ -997,6 +999,38 @@ describe("audio-engine — inter-paragraph HOLD (encoded-silence pads)", () => {
     await startPaddedQueue();
     // clip0, pad, clip1, pad, clip2 — timeline: [0,0.5) pad [1.5,2.0) pad [3.0,3.5)
     expect(lastMS!.sourceBuffers[0].appended).toEqual([50, 100, 50, 100, 50]);
+  });
+
+  it("remaps at pad start even when clips carried NO X-Audio-Duration (device round 8)", async () => {
+    // A cold streamed miss sends no duration header. The pad's position is
+    // still exact — the KNOWN next-clip boundary minus the pad's own length —
+    // so the announcement beat must not degrade to firing at pad END (which
+    // put the SR tick on top of the next paragraph's first words on device).
+    const headerless = fetchReturning(
+      {
+        "/api/snippets/a/tts?v=1": 50,
+        "/api/snippets/b/tts?v=1": 50,
+        "/api/snippets/c/tts?v=1": 50,
+      },
+      {} // no X-Audio-Duration on any clip
+    );
+    global.fetch = vi.fn((url: string) =>
+      url === HOLD_URL
+        ? Promise.resolve({
+            ok: true,
+            arrayBuffer: () => Promise.resolve(new Uint8Array(100).buffer),
+          } as unknown as Response)
+        : (headerless as unknown as (u: string) => Promise<Response>)(url)
+    ) as unknown as typeof fetch;
+
+    const { el, cb } = await startPaddedQueue();
+    el.currentTime = 0.4; // still inside clip 0's samples
+    el.emit("timeupdate");
+    expect(cb.onTrackChange).not.toHaveBeenCalled();
+    el.currentTime = 0.7; // inside clip 0's trailing pad [0.5, 1.5)
+    el.emit("timeupdate");
+    expect(cb.onTrackChange.mock.calls.map((c) => c[0])).toEqual([1]);
+    expect(cb.onTime.mock.calls.at(-1)![0]).toBe(0); // next clip pinned at 0:00
   });
 
   it("reports the NEXT clip at 0:00 while the pad plays (the announcement beat)", async () => {

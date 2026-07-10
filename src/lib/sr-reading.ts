@@ -25,25 +25,38 @@ export function paragraphLabel(index: number, total: number, verbose: boolean): 
 export interface PointerDownRec {
   at: number;
   pointerType: string;
+  // When the gesture's pointerup landed (recorded by the same document-level
+  // listener). A REAL pointer's click fires within a frame of its up; a
+  // synthesized click (Orca/keyboard `el.click()`) floats free of any up.
+  upAt?: number | null;
 }
 
 // Was this click caused by a REAL pointer (finger, pen, human mouse press)
 // rather than an AT activation? Measured on-device (sr.probe, TalkBack on
-// Android Chromium): TalkBack double-tap dispatches a synthesized sequence
-// typed `pointerType:"mouse"` with a 0–1ms press duration at the node's exact
-// center; a real finger is always `pointerType:"touch"`, and a real mouse
-// press lasts tens of milliseconds. So: touch/pen ⇒ real; mouse ⇒ real only
-// with a human press duration. Routes clicks: real → sentence-seek,
-// AT → paragraph toggle.
+// Android Chromium), and the shape depends on the TARGET:
+//   - clickable node (round 4, when paragraphs were role=button): TalkBack
+//     dispatches ACTION_CLICK → a synthesized sequence typed
+//     `pointerType:"mouse"`, 0–1ms press, at the node's exact center.
+//   - NON-clickable node (round 8, the shadow rework): TalkBack falls back to
+//     INJECTING A REAL TOUCH GESTURE — `pointerType:"touch"`, still a 0–1ms
+//     press (down→click 3–13ms), at the focused node's visible center.
+// Real humans can't do that: measured finger taps press for 50–150ms, and a
+// real mouse press lasts tens of ms. So the discriminator is PRESS DURATION,
+// for every pointer type. One more shape matters: a click that belongs to a
+// real gesture fires within a frame or two of its pointerUP — a click with no
+// recent up (Orca's ACTION_CLICK, `el.click()`) is synthesized even when some
+// unrelated real pointerdown happened in the last second (e.g. a button tap
+// just before). Routes clicks: real → sentence-seek, AT → toggle.
 export function isRealPointer(
   down: PointerDownRec | null,
   now: number,
   windowMs = 800,
-  minMousePressMs = 25
+  minPressMs = 25,
+  maxSinceUpMs = 150
 ): boolean {
   if (!down || now - down.at >= windowMs) return false;
-  if (down.pointerType === "touch" || down.pointerType === "pen") return true;
-  return now - down.at >= minMousePressMs;
+  if (now - down.at < minPressMs) return false;
+  return down.upAt != null && now - down.upAt <= maxSinceUpMs;
 }
 
 // Leading-edge throttle for the player-state announcer ("rendering" /

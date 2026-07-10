@@ -93,6 +93,10 @@ export type TelemetryEvent =
   // dragSamples) + the snapped sentence it seeks to. Complements `seek.scrub`
   // (which logs touch/drag/release) by naming the tap-vs-drag decision explicitly.
   | "scrub.tap"
+  // An AT-injected tap (sub-25ms press, no drag — TalkBack activating a paragraph
+  // whose center sits under the docked player) that the scrubber UNDID instead of
+  // treating as a grab; the document-level rescue owns the trailing click.
+  | "scrub.at_tap"
   // Significant AUDIO ELEMENT reactions, emitted from the engine callbacks so the
   // play/pause/seek/stall/ended lifecycle is QUERYABLE (it previously only reached
   // the reducer + a breadcrumb visible solely inside an error). No transcript text.

@@ -199,11 +199,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // Attach the engine to the shared element once (client-only).
   useEffect(() => {
     if (!audioRef.current) return;
-    // holdUrl: the inter-paragraph HOLD asset (~1s encoded silence, same
-    // vendored encoder as every clip) the gapless engine appends between
-    // paragraphs — the SR cursor-follow tick lands in that beat. Optional:
-    // a failed fetch simply means no pads.
-    const engine = createAudioEngine({ holdUrl: withBase("/sr-hold.m4a") });
+    // holdUrl: the inter-paragraph HOLD asset (encoded silence, same vendored
+    // encoder as every clip) the gapless engine appends between paragraphs —
+    // the SR cursor-follow tick lands in that beat. Optional: a failed fetch
+    // simply means no pads. holdSeconds MUST match the asset (3 fragments ×
+    // 0.512s from scripts/extend-silence-fixture.mjs) — the engine uses it to
+    // place the announcement boundary at pad START even for header-less clips.
+    const engine = createAudioEngine({ holdUrl: withBase("/sr-hold.m4a"), holdSeconds: 1.536 });
     engineRef.current = engine;
     // The playback strategy (gapless MSE vs native) is the single most useful bit
     // of context for the device-only audio bugs CI can't reproduce — record it.

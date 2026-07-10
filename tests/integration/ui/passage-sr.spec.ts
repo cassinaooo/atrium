@@ -181,20 +181,22 @@ test.describe("Passage screen — screen-reader experience", () => {
     await expect.poll(() => pausedMidClip(page)).toBe(true);
   });
 
-  test("a TalkBack-shaped double-tap (mouse-typed, ~0ms press) toggles — one action, no seek", async ({ page }) => {
+  test("a TalkBack-injected double-tap (touch, ~0ms press) toggles — one action, no seek", async ({ page }) => {
     await openPassage(page);
     await playViaButton(page);
 
-    // Replay the tap TalkBack synthesizes on activation (sr.probe, round 4):
-    // pointerdown/pointerup/click, all pointerType:"mouse", 0-1ms apart, at the
-    // node's center. With the shadow pointer-events:none, this lands on the
-    // REAL paragraph — the AT event shape routes it to toggle.
+    // Replay the tap TalkBack injects on activating a role-less node (sr.probe,
+    // round 8): pointerdown/pointerup/click, pointerType:"touch", 0-1ms apart,
+    // at the node's visible center. With the shadow pointer-events:none this
+    // lands on the REAL paragraph — the sub-human press routes it to toggle,
+    // NOT to the pointer sentence-seek (which restarted mid-paragraph audio on
+    // device before the duration-based discriminator).
     await page.evaluate(() => {
       const el = document.querySelector('[data-testid="seg-0"]') as HTMLElement;
       const r = el.getBoundingClientRect();
       const xy = { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) };
-      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "mouse", ...xy }));
-      el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "mouse", ...xy }));
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "touch", ...xy }));
+      el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "touch", ...xy }));
       el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, ...xy }));
     });
     // Net effect of ONE double-tap on the playing paragraph: paused, stays paused.
@@ -207,17 +209,69 @@ test.describe("Passage screen — screen-reader experience", () => {
     await openPassage(page);
     await playViaButton(page); // paragraph 0 playing
 
-    // One TalkBack-shaped tap on paragraph 1: plays it from its start.
+    // One TalkBack-injected tap on paragraph 1: plays it from its start.
     await page.evaluate(() => {
       const el = document.querySelector('[data-testid="seg-1"]') as HTMLElement;
       const r = el.getBoundingClientRect();
       const xy = { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) };
-      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "mouse", ...xy }));
-      el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "mouse", ...xy }));
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "touch", ...xy }));
+      el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "touch", ...xy }));
       el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, ...xy }));
     });
     await expect(page.getByTestId("seg-1")).toHaveAttribute("data-active", "true", { timeout: 20_000 });
     await expect.poll(async () => (await audioState(page))?.paused, { timeout: 20_000 }).toBe(false);
+  });
+
+  test("an AT tap landing on the docked player is RESCUED to the paragraph under it (round 8)", async ({ page }) => {
+    await openPassage(page);
+    await playViaButton(page); // paragraph 0 playing → mini-player visible
+
+    // TalkBack taps the focused paragraph's VISIBLE center — when the paragraph
+    // is scrolled under the docked player, the tap's TARGET is a player control
+    // while its POINT is the paragraph's. Replay that: an AT-shaped click on
+    // mini-play whose coordinates sit inside paragraph 1's shadow rect. The
+    // rescue must route it to paragraph 1's toggle (play from start), NOT let
+    // the player button swallow it.
+    await page.evaluate(() => {
+      const btn = document.querySelector('[data-testid="mini-play"]') as HTMLElement;
+      const sr = document.querySelector('[data-testid="seg-sr-1"]') as HTMLElement;
+      const r = sr.getBoundingClientRect();
+      const xy = { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) };
+      btn.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "touch", ...xy }));
+      btn.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "touch", ...xy }));
+      btn.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, ...xy }));
+    });
+    await expect(page.getByTestId("seg-1")).toHaveAttribute("data-active", "true", { timeout: 20_000 });
+    await expect.poll(async () => (await audioState(page))?.paused, { timeout: 20_000 }).toBe(false);
+  });
+
+  test("an AT tap on the scrubber does not scrub — the gesture undoes and the rescue toggles (round 8)", async ({ page }) => {
+    await openPassage(page);
+    await playViaButton(page); // paragraph 0 playing
+
+    // The same injected tap, landing on the SCRUBBER (input range acts on raw
+    // pointerdown — pause+fade — before any click). The sub-25ms press must be
+    // recognized as AT: the scrub gesture undoes itself, and the trailing click
+    // is rescued to the playing paragraph's toggle → net effect ONE clean pause,
+    // playhead untouched (no seek, no restart).
+    const before = await page.evaluate(
+      () => (document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement).currentTime
+    );
+    await page.evaluate(() => {
+      const bar = document.querySelector('[data-testid="mini-seek"]') as HTMLElement;
+      const sr = document.querySelector('[data-testid="seg-sr-0"]') as HTMLElement;
+      const r = sr.getBoundingClientRect();
+      const xy = { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) };
+      bar.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "touch", ...xy }));
+      bar.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "touch", ...xy }));
+      bar.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, ...xy }));
+    });
+    await expect.poll(() => pausedMidClip(page)).toBe(true);
+    const after = await page.evaluate(
+      () => (document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement).currentTime
+    );
+    expect(after).toBeGreaterThanOrEqual(before - 0.1); // paused in place, not restarted
+    await expect(page.getByTestId("seg-0")).toHaveAttribute("data-active", "true");
   });
 
   test("a real mouse press (human duration) still sentence-seeks", async ({ page }) => {

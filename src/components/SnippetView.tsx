@@ -1094,16 +1094,34 @@ export default function SnippetView({
   // and routes clicks on the real paragraph: pointer → sentence seek,
   // AT → play/pause toggle.
   const lastPointerRef = useRef<PointerDownRec | null>(null);
-  const markPointer = useCallback((e: React.PointerEvent) => {
-    lastPointerRef.current = { at: performance.now(), pointerType: e.pointerType ?? "" };
+  // Record EVERY pointerdown, document-wide (capture): the AT-vs-real decision
+  // is needed for clicks on the docked player / masthead too (the rescue below),
+  // not just the prose — a real finger tap anywhere must classify as real.
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      lastPointerRef.current = { at: performance.now(), pointerType: e.pointerType ?? "", upAt: null };
+    };
+    const up = () => {
+      if (lastPointerRef.current) lastPointerRef.current.upAt = performance.now();
+    };
+    document.addEventListener("pointerdown", down, true);
+    document.addEventListener("pointerup", up, true);
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      document.removeEventListener("pointerup", up, true);
+    };
   }, []);
   // The first shadow the session lands focus on speaks the verbose label
   // ("Paragraph {i} of {n}"); terse after. Focus only ever reaches a shadow
   // programmatically (focus-on-play / re-anchor / cursor-follow), so the flip
-  // happens in focusParagraph. The focused shadow's label is FROZEN until
-  // focus moves on — mutating the focused node's text makes TalkBack
-  // re-announce it.
+  // happens in focusParagraph. The FIRST focused shadow's label is FROZEN until
+  // focus moves on — its text was verbose at announce time, and mutating the
+  // focused node's text makes TalkBack re-announce it. Later focuses do NOT
+  // freeze: their labels are already terse, and freezing them would flip the
+  // text BACK to verbose (the round-8 device round heard every follow tick as
+  // "Paragraph 9 of 27" because of exactly that).
   const [announcedOnce, setAnnouncedOnce] = useState(false);
+  const announcedOnceRef = useRef(false);
   const [labelFreeze, setLabelFreeze] = useState<number | null>(null);
 
   const focusParagraph = useCallback((seg: number) => {
@@ -1111,8 +1129,11 @@ export default function SnippetView({
     if (!el) return;
     // preventScroll: useSpokenScroll owns the reading view's scroll position.
     el.focus({ preventScroll: true });
-    setAnnouncedOnce(true);
-    setLabelFreeze(seg);
+    if (!announcedOnceRef.current) {
+      announcedOnceRef.current = true;
+      setAnnouncedOnce(true);
+      setLabelFreeze(seg);
+    }
   }, []);
   // Unfreeze when focus leaves the frozen shadow (the next focusParagraph
   // re-freezes its own target).
@@ -1211,6 +1232,43 @@ export default function SnippetView({
   // on Android, and desktop browse-mode reads text without focusing — so the
   // handler had no remaining caller. Announcements ride over DUCKED TTS at
   // boundaries, with the inter-paragraph hold as the quiet beat.)
+
+  // AT-tap RESCUE (device round 8): TalkBack activates a shadow by injecting a
+  // touch tap at the focused node's VISIBLE center. When the paragraph is
+  // partly scrolled under a fixed overlay — the docked player or the masthead —
+  // that center is on the overlay, so the tap hits IT: the scrubber seeks, or
+  // focus "resets to the page" (owner's report). Catch those clicks at the
+  // document (capture phase, before the overlay's own handlers): an AT-shaped
+  // click (sub-human press — see isRealPointer) whose target is one of the two
+  // fixed overlays but whose POINT is inside a paragraph's shadow rect was
+  // meant for that paragraph — stop it and toggle there instead. Scoped to the
+  // two overlays so a real sheet/dialog above the reading view is never hijacked.
+  useEffect(() => {
+    const onDocClick = (e: globalThis.MouseEvent) => {
+      const root = bodyRef.current;
+      if (!root) return;
+      const t = e.target as HTMLElement | null;
+      if (!t?.closest) return;
+      if (isRealPointer(lastPointerRef.current, performance.now())) return;
+      if (t.closest('[data-testid^="seg-"]')) return; // paragraph's own onClick routes it
+      if (!t.closest('[data-testid="mini-player"], .masthead')) return;
+      const { clientX: x, clientY: y } = e;
+      if (!x && !y) return; // keyboard-synthesized click, no point to rescue by
+      for (const el of root.querySelectorAll<HTMLElement>('[data-testid^="seg-sr-"]')) {
+        const r = el.getBoundingClientRect();
+        if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) {
+          e.preventDefault();
+          e.stopPropagation();
+          const seg = Number(el.dataset.testid!.slice("seg-sr-".length));
+          trackEvent("sr.probe", { t: "rescue", seg, x: Math.round(x), y: Math.round(y) });
+          toggleParagraphRef.current(seg);
+          return;
+        }
+      }
+    };
+    document.addEventListener("click", onDocClick, true);
+    return () => document.removeEventListener("click", onDocClick, true);
+  }, []);
 
   // SCRUBBER RELEASE → play the sentence under the seeker exactly as a tap would
   // (reusing seekToSentence: same-clip seek + postSeekHold, or the deferred
@@ -1537,13 +1595,12 @@ export default function SnippetView({
       // screen readers ECHO each highlighted sentence OVER the narration
       // (screen-reader-validation.md, finding 3). The text stays fully
       // readable by SR navigation — only auto-announced churn is suppressed.
-      // onPointerDownCapture feeds the focus-provenance ref (pointer vs. AT) that
-      // routes clicks and gates pause-on-focus — see the SR block above.
+      // (Pointer provenance for click routing is recorded by a document-level
+      // pointerdown listener — see the SR block above.)
       <div
         data-testid="snippet-rendered"
         className={proseClass}
         aria-live="off"
-        onPointerDownCapture={markPointer}
       >
         {segments.map((seg, i) => (
           <ReadingParagraph
@@ -1559,7 +1616,7 @@ export default function SnippetView({
         ))}
       </div>
     ),
-    [segments, wrapped, activeSegment, onPress, onActivate, markPointer, announcedOnce, labelFreeze, proseClass]
+    [segments, wrapped, activeSegment, onPress, onActivate, announcedOnce, labelFreeze, proseClass]
   );
 
   const isThisPlaying =

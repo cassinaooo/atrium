@@ -7,9 +7,11 @@ import {
 
 // Pure helpers behind the passage-screen screen-reader experience. The
 // isRealPointer contract is grounded in ON-DEVICE sr.probe data (TalkBack,
-// Android Chromium): TalkBack double-tap = pointerType "mouse" with a 0–1ms
-// press at the node's exact center; a real finger = pointerType "touch"; a
-// real mouse press lasts tens of ms.
+// Android Chromium): a TalkBack double-tap presses for 0–1ms (click 3–13ms
+// after down) whatever the pointer type — "mouse" on a clickable target
+// (round 4), an INJECTED "touch" on the role-less shadows (round 8) — while
+// measured human fingers press for 50–150ms and a mouse for tens of ms. So
+// press DURATION, not pointer type, separates AT from real.
 
 describe("paragraphLabel", () => {
   it("is verbose on the first announcement of a session", () => {
@@ -22,23 +24,31 @@ describe("paragraphLabel", () => {
   });
 });
 
-describe("isRealPointer (device-measured contract)", () => {
-  it("touch and pen are always real", () => {
-    expect(isRealPointer({ at: 1000, pointerType: "touch" }, 1001)).toBe(true);
-    expect(isRealPointer({ at: 1000, pointerType: "pen" }, 1050)).toBe(true);
+describe("isRealPointer (device-measured contract, rounds 4+8)", () => {
+  it("an AT tap is NOT real regardless of pointer type (~0–13ms down→click)", () => {
+    // Round 4 (clickable target): TalkBack dispatches pointerType "mouse".
+    expect(isRealPointer({ at: 1000, pointerType: "mouse", upAt: 1001 }, 1001)).toBe(false);
+    // Round 8 (role-less shadow target): TalkBack INJECTS a real touch
+    // gesture — pointerType "touch", 0–1ms press, click 3–13ms after down.
+    expect(isRealPointer({ at: 1000, pointerType: "touch", upAt: 1001 }, 1003)).toBe(false);
+    expect(isRealPointer({ at: 1000, pointerType: "touch", upAt: 1001 }, 1013)).toBe(false);
+    expect(isRealPointer({ at: 1000, pointerType: "touch", upAt: 1001 }, 1024)).toBe(false);
   });
-  it("a TalkBack-shaped click (mouse, ~0–1ms press) is NOT real", () => {
-    expect(isRealPointer({ at: 1000, pointerType: "mouse" }, 1000)).toBe(false);
-    expect(isRealPointer({ at: 1000, pointerType: "mouse" }, 1001)).toBe(false);
-    expect(isRealPointer({ at: 1000, pointerType: "mouse" }, 1024)).toBe(false);
+  it("a human press (≥25ms; measured fingers run 50–150ms) IS real, any type", () => {
+    expect(isRealPointer({ at: 1000, pointerType: "touch", upAt: 1114 }, 1118)).toBe(true);
+    expect(isRealPointer({ at: 1000, pointerType: "pen", upAt: 1050 }, 1055)).toBe(true);
+    expect(isRealPointer({ at: 1000, pointerType: "mouse", upAt: 1080 }, 1081)).toBe(true);
   });
-  it("a human mouse press (≥25ms) IS real", () => {
-    expect(isRealPointer({ at: 1000, pointerType: "mouse" }, 1025)).toBe(true);
-    expect(isRealPointer({ at: 1000, pointerType: "mouse" }, 1120)).toBe(true);
+  it("a synthesized click with no fresh pointerUP is NOT real, even after a recent real press", () => {
+    // Orca/`el.click()` half a second after tapping some button: a real down
+    // exists in the window, but no gesture click arrives 500ms after its up.
+    expect(isRealPointer({ at: 1000, pointerType: "mouse", upAt: 1030 }, 1500)).toBe(false);
+    // No up recorded at all (down-only ghost) — not a real click either.
+    expect(isRealPointer({ at: 1000, pointerType: "touch", upAt: null }, 1100)).toBe(false);
   });
   it("no pointerdown, or one outside the window, is not real (keyboard/AT)", () => {
     expect(isRealPointer(null, 5000)).toBe(false);
-    expect(isRealPointer({ at: 1000, pointerType: "touch" }, 1800)).toBe(false);
+    expect(isRealPointer({ at: 1000, pointerType: "touch", upAt: 1120 }, 1800)).toBe(false);
   });
 });
 

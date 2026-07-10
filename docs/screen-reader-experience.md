@@ -131,16 +131,23 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   The shadow stretches invisibly over its paragraph (`.sr-shadow`: inset 0,
   transparent text, `pointer-events:none`), which puts the a11y focus rect AND
   TalkBack's double-tap center on the paragraph itself.
-- **Activation falls through**: TalkBack's double-tap synthesizes a tap at the
-  focused node's center; `pointer-events:none` on the shadow drops it onto the
-  real paragraph, whose click routing recognizes the AT event shape
-  (isRealPointer: mouse-typed, 0–1ms press) and **toggles** playback — one
-  gesture, no consumed-pause dance (the shadow is never platform-focusable, so
-  the old focusin-half of the gesture no longer exists). A real finger keeps
-  sentence-level seek. No listener touches the shadow, so nothing ever marks
-  it clickable. (Pause-on-focus is gone with the roles — unreachable by
-  construction; boundary announcements ride over DUCKED TTS, with the
-  inter-paragraph hold as the quiet beat.)
+- **Activation falls through**: TalkBack's double-tap on a role-less node
+  INJECTS a real touch tap (round 8 — pointerType "touch", 0–1ms press; the
+  round-4 mouse-typed ACTION_CLICK shape only applies to clickable targets) at
+  the focused node's visible center; `pointer-events:none` on the shadow drops
+  it onto the real paragraph, whose click routing recognizes the AT shape and
+  **toggles** playback — one gesture, no consumed-pause dance. The
+  discriminator is PRESS DURATION + up-proximity, never pointer type
+  (isRealPointer: real ⟺ down→click ≥25ms AND the click follows a fresh
+  pointerup; measured human fingers press 50–150ms, TalkBack 0–13ms). A real
+  finger keeps sentence-level seek. No listener touches the shadow, so nothing
+  ever marks it clickable. Two guards catch the injected tap when the
+  paragraph's visible center sits under a fixed overlay: a document-level
+  capture RESCUE re-routes an AT-shaped click that hit the docked player /
+  masthead to the paragraph whose shadow rect contains the point, and the
+  scrubber undoes a sub-25ms no-drag "grab" (scrub.at_tap) instead of seeking.
+  (Pause-on-focus is gone with the roles — unreachable by construction;
+  boundary announcements land in the inter-paragraph hold.)
 - On play, focus lands on the playing paragraph's shadow (Enter/Space there
   toggles); on pause it re-anchors there. While playing, the cursor FOLLOWS
   gapless auto-advance (owner round-4 call): the terse label ticks into the
@@ -151,12 +158,17 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
 - The docked player is pointer-only (aria-hidden, untabbable). The ONLY spoken
   player states are "rendering"/"fetching" via one live region
   (`PlayerStateAnnouncer`), 2s leading-edge throttle. "paused" is never spoken.
-- An inter-paragraph HOLD (~1s of encoded silence appended into the gapless
+- An inter-paragraph HOLD (~1.5s of encoded silence appended into the gapless
   stream — never a pause, which would kill background audio) gives every
   boundary a beat the cursor-follow tick is spoken into, for ALL users (SR
-  presence isn't detectable; the beat is cheap for sighted listeners).
-  (The `?srrd` A/B toggle is gone — the round-7 device verdict rejected both
-  roledescription variants in favor of the shadow elements above.)
+  presence isn't detectable; the beat is cheap for sighted listeners). The
+  announcement boundary (TRACK_CHANGED) fires at pad START — keyed on the
+  known next-clip boundary minus the pad's fixed length, so it holds even for
+  clips that streamed in without X-Audio-Duration (round 8: the header-gated
+  version degraded to pad-END for cold misses, putting the tick on top of the
+  next paragraph's first words). `holdSeconds` in PlayerProvider MUST match
+  the asset. (The `?srrd` A/B toggle is gone — the round-7 device verdict
+  rejected both roledescription variants in favor of the shadow elements.)
 
 Verified via ariaSnapshot in `tests/integration/ui/passage-sr.spec.ts`.
 

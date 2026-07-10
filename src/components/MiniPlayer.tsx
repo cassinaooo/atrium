@@ -59,6 +59,7 @@ export default function MiniPlayer() {
   const dragSamplesRef = useRef<Array<{ pct: number; bar: number; s: number }>>([]);
   const flushTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const wasPlayingRef = useRef(false); // play state when the drag began (restore on a no-move release)
+  const downAtRef = useRef(0); // pointer-down time: an AT-injected tap releases in <25ms (round 8)
   // Gesture kinematics for the tap-vs-drag classifier — these survive the 200ms
   // flush (dragSamplesRef is emptied each flush, so it can't be used for the count).
   const downPctRef = useRef(0); // bar % at pointer-down
@@ -253,6 +254,7 @@ export default function MiniPlayer() {
   const scrubStart = () => {
     if (!snaps.length) return;
     gestureActiveRef.current = true; // a real gesture began (pointer is down)
+    downAtRef.current = performance.now();
     // Haptic on CONTACT (pointer-down) — grabbing the scrubber begins a seek (a
     // state change), so it's `hard`, like every other state-changing pointer-down.
     // Fires for both a bar tap and a hold, so we don't have to tell them apart.
@@ -308,6 +310,23 @@ export default function MiniPlayer() {
       flushTimerRef.current = null;
     }
     flushDrag();
+    // AT-injected tap (device round 8): TalkBack activates its focused paragraph
+    // by injecting a touch tap at that node's visible center — which lands HERE
+    // when the paragraph is scrolled under the docked player. A sub-human press
+    // (<25ms, no drag — real grabs are 50ms+) is never a deliberate scrub: UNDO
+    // this gesture's pause/fade and let SnippetView's document-level rescue
+    // route the trailing click to the paragraph's toggle.
+    if (performance.now() - downAtRef.current < 25 && dragCountRef.current === 0) {
+      trackEvent("scrub.at_tap", { t: Math.round(performance.now() - downAtRef.current) });
+      if (wasPlayingRef.current) {
+        play();
+        fade(1, 150);
+      }
+      gestureActiveRef.current = false;
+      lastScrubIdx.current = -1;
+      setSeekUi({ previewSentence: null, seeking: false });
+      return;
+    }
     const kind = classifyScrubGesture({ movedPct: maxMovedPctRef.current, dragSamples: dragCountRef.current });
     if (drag != null && snaps.length) {
       const i = snapIndexBiased(snaps, drag, snapBias);
