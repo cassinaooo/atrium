@@ -162,10 +162,10 @@ Verified via ariaSnapshot in `tests/integration/ui/passage-sr.spec.ts`.
 
 Device rounds 3-4 (TalkBack, Brave/Android) refined the model with MEASURED
 facts (sr.probe telemetry + gemini-2.5-pro diarization): TalkBack double-tap =
-focusin + mouse-typed pointer events with a 0-1ms press at the node center
-(real fingers are pointerType "touch") → `isRealPointer` routes on that shape;
-one double-tap's focus-pause is CONSUMED by its click (gestureConsumedPause);
-DOM focus never fires on swipe-explore there, so announcements ride over
-DUCKED (not paused) TTS — the platform's own mitigation; the loading word is
-held ≥3s so polite live regions actually get voiced. Desktop SRs (Orca) keep
-the full focus-pause behavior.
+mouse-typed pointer events with a 0-1ms press at the node center (real fingers
+are pointerType "touch") → `isRealPointer` routes on that shape; DOM focus
+never fires on swipe-explore there, so announcements ride over DUCKED (not
+paused) TTS — the platform's own mitigation; the loading word is held ≥3s so
+polite live regions actually get voiced. (Rounds 4-6 also carried a focus-pause
++ consumed-pause dance for the double-tap's focusin half; the round-7 shadow
+rework made both unreachable and they were removed.)
