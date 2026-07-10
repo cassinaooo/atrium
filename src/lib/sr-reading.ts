@@ -70,3 +70,26 @@ export function shouldAnnounce(
 ): boolean {
   return lastAnnounceAt == null || now - lastAnnounceAt >= windowMs;
 }
+
+// ---------------------------------------------------------------------------
+// Shadow-variant A/B (device round 12). Round 11's empty role="text" shadow
+// exposed a name in Blink's tree (CDP-verified) that the ANDROID projection
+// evidently drops: focus events announced nothing, and TalkBack's ML content
+// detection narrated the pixels underneath ("detected: text, 2 inches"). Two
+// candidates, both keeping the label speakable without bare text runs:
+//   "flat" → role="text" + aria-label + TEXT CONTENT: content keeps TalkBack's
+//            normal speech path alive; role="text" flattens descendants, which
+//            may strip the run-level formatting attributes the swipe recital
+//            reads. No role word.
+//   "img"  → role="img" + aria-label, empty: the alt-text path — the most
+//            battle-tested name channel on Android. No text runs, no
+//            emptiness-detection. May append "Image".
+//   "off"  → the round-11 control (empty role="text").
+// Toggled via ?srsh=flat|img|off (persisted to localStorage at app mount).
+export type ShadowVariant = "off" | "flat" | "img";
+
+export const SR_SHADOW_KEY = "sr.shadow";
+
+export function parseShadowVariant(v: unknown): ShadowVariant | null {
+  return v === "off" || v === "flat" || v === "img" ? v : null;
+}

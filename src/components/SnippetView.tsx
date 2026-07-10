@@ -37,7 +37,7 @@ import { resolveSeekOverride, holdIsCurrent } from "@/lib/seek-override";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
-import { paragraphLabel, isRealPointer, type PointerDownRec } from "@/lib/sr-reading";
+import { paragraphLabel, isRealPointer, parseShadowVariant, SR_SHADOW_KEY, type PointerDownRec, type ShadowVariant } from "@/lib/sr-reading";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore, Download } from "./atrium-icons";
 import {
   loadLastSentence,
@@ -160,6 +160,7 @@ const ReadingParagraph = memo(function ReadingParagraph({
   verbose,
   onPress,
   onActivate,
+  variant,
 }: {
   index: number;
   total: number;
@@ -170,33 +171,31 @@ const ReadingParagraph = memo(function ReadingParagraph({
   onPress: (seg: number, e: MouseEvent) => void;
   // Enter/Space on the (programmatically) focused shadow: toggle playback.
   onActivate: (seg: number) => void;
+  // Shadow-variant A/B (?srsh= — see sr-reading.ts ShadowVariant): round 11's
+  // empty role="text" name never reached TalkBack (silent focus + ML
+  // "detected:" narration of the pixels underneath). "flat" adds TEXT CONTENT
+  // back under role="text" (content keeps the speech path alive; flattening
+  // may strip the recited run attributes); "img" uses the alt-text channel.
+  variant: ShadowVariant;
 }) {
+  const label = paragraphLabel(index, total, verbose);
   return (
     <div style={{ position: "relative" }}>
-      {/* NAMED, EMPTY, role="text" (device round 11). TalkBack has two
-          announcement paths and only one of them recited formatting: a
-          focus-event announcement reads the accessible NAME (clean — the
-          owner's Continue/Start double-taps always announced just
-          "Paragraph i of N"), while a SWIPE reads the node's TEXT RUNS,
-          whose font/size/color attributes it recites ("start 18 pixels
-          color black…"). So the label is a NAME with no text runs at all.
-          Plain aria-label on a paragraph is name-prohibited and Chromium
-          strips it; role="text" (Chromium's static-text role, non-spec but
-          long-supported) ACCEPTS an author name — an empty named text leaf,
-          no role word, no hint, nothing to recite on either path. */}
       <p
-        role="text"
+        role={variant === "img" ? "img" : "text"}
         className="sr-shadow"
         data-testid={`seg-sr-${index}`}
         tabIndex={-1}
-        aria-label={paragraphLabel(index, total, verbose)}
+        aria-label={label}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             onActivate(index);
           }
         }}
-      />
+      >
+        {variant === "flat" ? label : null}
+      </p>
       <div
         data-testid={`seg-${index}`}
         data-active={active ? "true" : undefined}
@@ -1134,6 +1133,19 @@ export default function SnippetView({
   const [announcedOnce, setAnnouncedOnce] = useState(false);
   const announcedOnceRef = useRef(false);
   const [labelFreeze, setLabelFreeze] = useState<number | null>(null);
+  // Shadow-variant A/B: PlayerProvider synced any ?srsh= into localStorage at
+  // app mount (the overlay's pushState strips the query before this mounts).
+  const [shadowVariant, setShadowVariant] = useState<ShadowVariant>("off");
+  useEffect(() => {
+    const sync = () => {
+      try {
+        setShadowVariant(parseShadowVariant(localStorage.getItem(SR_SHADOW_KEY)) ?? "off");
+      } catch {
+        /* default stands */
+      }
+    };
+    sync();
+  }, []);
 
   const focusParagraph = useCallback((seg: number) => {
     const el = bodyRef.current?.querySelector<HTMLElement>(`[data-testid="seg-sr-${seg}"]`);
@@ -1694,11 +1706,12 @@ export default function SnippetView({
             verbose={!announcedOnce || labelFreeze === i}
             onPress={onPress}
             onActivate={onActivate}
+            variant={shadowVariant}
           />
         ))}
       </div>
     ),
-    [segments, wrapped, activeSegment, onPress, onActivate, announcedOnce, labelFreeze, proseClass]
+    [segments, wrapped, activeSegment, onPress, onActivate, announcedOnce, labelFreeze, shadowVariant, proseClass]
   );
 
   const isThisPlaying =

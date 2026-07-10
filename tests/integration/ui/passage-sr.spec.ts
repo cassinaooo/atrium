@@ -415,6 +415,42 @@ test.describe("Passage screen — screen-reader experience", () => {
     expect(s?.ended).toBe(false);
   });
 
+  test("?srsh=flat: label as text content under role=text (content + name, flattened)", async ({ page }) => {
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: AUDIO });
+    });
+    await page.goto("/app?srsh=flat");
+    await page.getByRole("link", { name: /Passage: Two Parts/ }).click();
+    await expect(page.getByTestId("seg-sr-1")).toBeAttached();
+    const sr0 = page.getByTestId("seg-sr-0");
+    await expect(sr0).toHaveAttribute("role", "text");
+    await expect(sr0).toHaveAttribute("aria-label", "Paragraph 1 of 2");
+    await expect(sr0).toHaveText("Paragraph 1 of 2");
+  });
+
+  test("?srsh=img: the alt-text channel (role=img + aria-label, empty)", async ({ page }) => {
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: AUDIO });
+    });
+    await page.goto("/app?srsh=img");
+    await page.getByRole("link", { name: /Passage: Two Parts/ }).click();
+    await expect(page.getByTestId("seg-sr-1")).toBeAttached();
+    const sr0 = page.getByTestId("seg-sr-0");
+    await expect(sr0).toHaveAttribute("role", "img");
+    await expect(sr0).toHaveAttribute("aria-label", "Paragraph 1 of 2");
+    await expect(sr0).toHaveText("");
+    // The alt-text channel must survive to the REAL a11y tree (the round-11
+    // control's name lived in Blink but never reached the device).
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Accessibility.enable");
+    const doc = await cdp.send("DOM.getDocument", { depth: -1 });
+    const q = await cdp.send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: '[data-testid="seg-sr-0"]' });
+    const ax = await cdp.send("Accessibility.getPartialAXTree", { nodeId: q.nodeId, fetchRelatives: false });
+    expect(ax.nodes[0].ignored).toBe(false);
+    expect(ax.nodes[0].role?.value).toBe("image");
+    expect(ax.nodes[0].name?.value).toBe("Paragraph 1 of 2");
+  });
+
   test("the docked player is invisible to AT and untabbable; 'paused' is never announced", async ({ page }) => {
     await openPassage(page);
     await playViaButton(page);

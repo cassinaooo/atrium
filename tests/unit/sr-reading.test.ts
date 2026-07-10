@@ -3,6 +3,7 @@ import {
   paragraphLabel,
   isRealPointer,
   shouldAnnounce,
+  parseShadowVariant,
 } from "@/lib/sr-reading";
 
 // Pure helpers behind the passage-screen screen-reader experience. The
@@ -65,3 +66,13 @@ describe("shouldAnnounce (2s leading-edge throttle)", () => {
   });
 });
 
+
+describe("shadow-variant A/B parsing", () => {
+  it("parses only known variants", () => {
+    expect(parseShadowVariant("flat")).toBe("flat");
+    expect(parseShadowVariant("img")).toBe("img");
+    expect(parseShadowVariant("off")).toBe("off");
+    expect(parseShadowVariant("nope")).toBeNull();
+    expect(parseShadowVariant(null)).toBeNull();
+  });
+});
