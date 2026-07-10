@@ -22,7 +22,15 @@ const CSP = [
   "font-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
-  "form-action 'self'",
+  // 'self' + any https: — the MCP connector's OAuth consent page (@mcpauth/auth,
+  // /app/api/oauth/authorize) submits a form that the server 302-redirects to the
+  // registered CLIENT's callback (e.g. https://claude.ai/api/mcp/auth_callback).
+  // Browsers enforce `form-action` across that redirect chain, so a strict
+  // `'self'` silently BLOCKS the redirect — the user's browser hangs after "Allow"
+  // and the assistant never receives the auth code (nothing reaches /token). An
+  // authorization server must let the consent form reach arbitrary registered
+  // (https) client callbacks. Guarded by tests/unit/csp-telemetry.test.ts.
+  "form-action 'self' https:",
 ].join("; ");
 
 // The app lives under /app; the apex ("/") of atriumreader.com is the static
