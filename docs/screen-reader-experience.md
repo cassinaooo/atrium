@@ -117,20 +117,34 @@ now actually sounds like.
 The model above was superseded for the PASSAGE screen by a focus-driven design
 (owner-validated; principles in memory `sr-design-principles`):
 
-- The SR **never reads passage content** — each paragraph is ONE stop, labeled
-  "Paragraph {i} of {n}" (first focus of the session) then "{i} of {n}"; its
-  text is aria-hidden. Our TTS owns the content.
-- **Focus always pauses the TTS**, so announcements happen in silence by
-  construction. Carve-out: our own programmatic focus (focus-on-play,
-  re-anchor-on-pause).
-- **Activation toggles** the focused paragraph (Enter/Space/TalkBack
-  double-tap); sentence-seek is pointer-only. Click routing + pause gating key
-  on focus provenance: a click/focus without a recent real pointerdown is AT.
-- On play, focus lands on the playing paragraph; on pause it re-anchors to the
-  current one (unless focus is already on a paragraph). While playing, the
-  cursor FOLLOWS gapless auto-advance whenever focus is on a paragraph (owner
-  round-4 call): the terse label ticks over DUCKED TTS (~1s/boundary) and
-  swipe-right is always "next of what I hear".
+- The SR **never reads passage content** — our TTS owns the content. Each
+  paragraph's accessible surface is a **role-less SHADOW `<p>`** (device round
+  7 — see below) holding ONLY the label: "Paragraph {i} of {n}" the first time
+  focus lands on one, "{i} of {n}" after. The real, visual paragraph is fully
+  aria-hidden and pointer-only.
+- **The shadow cheat (round 7).** Every role-bearing variant dragged platform
+  chatter into the announcement: `role="button"` → "button, double tap to
+  activate"; the `aria-roledescription` A/B (round 6, measured on device) →
+  "paragraph" appended (word) or a *voiced space artifact* (blank — TalkBack
+  passes the non-conformant `" "` through instead of ignoring it). Plain text
+  has no role and no actionable state, so the platform appends **nothing**.
+  The shadow stretches invisibly over its paragraph (`.sr-shadow`: inset 0,
+  transparent text, `pointer-events:none`), which puts the a11y focus rect AND
+  TalkBack's double-tap center on the paragraph itself.
+- **Activation falls through**: TalkBack's double-tap synthesizes a tap at the
+  focused node's center; `pointer-events:none` on the shadow drops it onto the
+  real paragraph, whose click routing recognizes the AT event shape
+  (isRealPointer: mouse-typed, 0–1ms press) and **toggles** playback — one
+  gesture, no consumed-pause dance (the shadow is never platform-focusable, so
+  the old focusin-half of the gesture no longer exists). A real finger keeps
+  sentence-level seek. No listener touches the shadow, so nothing ever marks
+  it clickable. (Pause-on-focus is gone with the roles — unreachable by
+  construction; boundary announcements ride over DUCKED TTS, with the
+  inter-paragraph hold as the quiet beat.)
+- On play, focus lands on the playing paragraph's shadow (Enter/Space there
+  toggles); on pause it re-anchors there. While playing, the cursor FOLLOWS
+  gapless auto-advance (owner round-4 call): the terse label ticks into the
+  hold beat (~1s/boundary) and swipe-right is always "next of what I hear".
 - The dialog is named "Passage: {title}"; title/meta/masthead chrome are
   aria-hidden (swipe order: back → [restart] → play → refine → download → edit
   → share → archive → delete → paragraphs).
@@ -141,8 +155,8 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   stream — never a pause, which would kill background audio) gives every
   boundary a beat the cursor-follow tick is spoken into, for ALL users (SR
   presence isn't detectable; the beat is cheap for sighted listeners).
-  `aria-roledescription` A/B variants for the tick's role word are toggled via
-  `?srrd=word|blank|off` pending the device verdict.
+  (The `?srrd` A/B toggle is gone — the round-7 device verdict rejected both
+  roledescription variants in favor of the shadow elements above.)
 
 Verified via ariaSnapshot in `tests/integration/ui/passage-sr.spec.ts`.
 

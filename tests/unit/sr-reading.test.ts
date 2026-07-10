@@ -2,7 +2,6 @@ import { describe, it, expect } from "vitest";
 import {
   paragraphLabel,
   isRealPointer,
-  gestureConsumedPause,
   shouldAnnounce,
 } from "@/lib/sr-reading";
 
@@ -43,18 +42,6 @@ describe("isRealPointer (device-measured contract)", () => {
   });
 });
 
-describe("gestureConsumedPause", () => {
-  it("consumes the activation when the same gesture's focus already paused this paragraph", () => {
-    expect(gestureConsumedPause({ seg: 4, at: 1000 }, 4, 1001)).toBe(true);
-    expect(gestureConsumedPause({ seg: 4, at: 1000 }, 4, 1599)).toBe(true);
-  });
-  it("does not consume for another paragraph, an old pause, or no pause", () => {
-    expect(gestureConsumedPause({ seg: 4, at: 1000 }, 5, 1001)).toBe(false);
-    expect(gestureConsumedPause({ seg: 4, at: 1000 }, 4, 1600)).toBe(false);
-    expect(gestureConsumedPause(null, 4, 1001)).toBe(false);
-  });
-});
-
 describe("shouldAnnounce (2s leading-edge throttle)", () => {
   it("announces immediately on the first trigger", () => {
     expect(shouldAnnounce(null, 12345)).toBe(true);
@@ -68,19 +55,3 @@ describe("shouldAnnounce (2s leading-edge throttle)", () => {
   });
 });
 
-describe("roledescription A/B variants", () => {
-  it("parses only known variants", async () => {
-    const { parseRoleDescVariant } = await import("@/lib/sr-reading");
-    expect(parseRoleDescVariant("word")).toBe("word");
-    expect(parseRoleDescVariant("blank")).toBe("blank");
-    expect(parseRoleDescVariant("off")).toBe("off");
-    expect(parseRoleDescVariant("nope")).toBeNull();
-    expect(parseRoleDescVariant(null)).toBeNull();
-  });
-  it("maps variants to the attribute value", async () => {
-    const { roleDescriptionAttr } = await import("@/lib/sr-reading");
-    expect(roleDescriptionAttr("word")).toBe("paragraph");
-    expect(roleDescriptionAttr("blank")).toBe(" ");
-    expect(roleDescriptionAttr("off")).toBeUndefined();
-  });
-});

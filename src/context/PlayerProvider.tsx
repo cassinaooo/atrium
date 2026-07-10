@@ -18,7 +18,6 @@ import {
 } from "@/lib/media-session";
 import MiniPlayer from "@/components/MiniPlayer";
 import { withBase } from "@/lib/base-path";
-import { parseRoleDescVariant, SR_ROLEDESC_KEY } from "@/lib/sr-reading";
 import PlayerStateAnnouncer from "@/components/PlayerStateAnnouncer";
 import { captureError, breadcrumb, trackEvent } from "@/lib/telemetry";
 
@@ -198,21 +197,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const scrubCommit = useCallback((sentence: number) => scrubCommitRef.current?.(sentence), []);
 
   // Attach the engine to the shared element once (client-only).
-  // ?srrd=word|blank|off → localStorage, read HERE (app mount, URL still intact —
-  // the reading overlay opens via pushState, which strips the query before
-  // SnippetView could see it; reading it there was a race CI caught).
-  useEffect(() => {
-    const sync = () => {
-      try {
-        const q = parseRoleDescVariant(new URLSearchParams(window.location.search).get("srrd"));
-        if (q) localStorage.setItem(SR_ROLEDESC_KEY, q);
-      } catch {
-        /* no-op */
-      }
-    };
-    sync();
-  }, []);
-
   useEffect(() => {
     if (!audioRef.current) return;
     // holdUrl: the inter-paragraph HOLD asset (~1s encoded silence, same

@@ -37,7 +37,7 @@ import { resolveSeekOverride, holdIsCurrent } from "@/lib/seek-override";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
-import { paragraphLabel, isRealPointer, gestureConsumedPause, parseRoleDescVariant, roleDescriptionAttr, SR_ROLEDESC_KEY, type PointerDownRec, type GesturePauseRec, type RoleDescVariant } from "@/lib/sr-reading";
+import { paragraphLabel, isRealPointer, type PointerDownRec } from "@/lib/sr-reading";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore, Download } from "./atrium-icons";
 import {
   loadLastSentence,
@@ -134,59 +134,67 @@ const ParagraphBody = memo(function ParagraphBody({ html }: { html: string }) {
 // referentially stable (ref-backed useCallbacks in SnippetView), so they never
 // break the memo.
 //
-// To assistive tech the paragraph is ONE labeled stop ("Paragraph {i} of {n}"
-// on the session's first focus, terse "{i} of {n}" after — `verbose`). Focus
-// pauses the TTS so the label is spoken in silence; activation toggles this
-// paragraph's playback; a real pointer tap keeps sentence-level seek.
-// SnippetView routes clicks by focus provenance (recent pointerdown ⇒ pointer).
+// The SR interface is a SHADOW element (device round 7 — "the platform is not
+// designed for what we're trying to do; let's cheat"): every role we tried
+// dragged platform chatter into the announcement (role=button → "button,
+// double tap to activate"; aria-roledescription "paragraph"/"" → the word or a
+// voiced space artifact). So the paragraph splits in two:
+//   • a plain <p class="sr-shadow"> holding ONLY the label — a role-less text
+//     node, so assistive tech speaks "N of M" and NOTHING else. It stretches
+//     invisibly over the paragraph (a11y focus rect + double-tap center land
+//     on the paragraph) and is pointer-events:none.
+//   • the real, visual paragraph — aria-hidden, click/keyboard target. A
+//     TalkBack double-tap on the shadow synthesizes a tap at its center, which
+//     falls THROUGH to this element; SnippetView's click routing recognizes
+//     the AT event shape (isRealPointer) and toggles playback, while a real
+//     finger keeps sentence-level seek. No listener touches the shadow, so
+//     nothing ever marks it clickable to the platform.
+// The shadow takes programmatic focus only (tabIndex=-1): focus-on-play,
+// re-anchor-on-pause and cursor-follow move DOM focus there, and Enter/Space
+// on it toggle — so keyboard reach follows playback.
 const ReadingParagraph = memo(function ReadingParagraph({
   index,
   total,
   html,
   active,
   verbose,
-  roleDesc,
   onPress,
   onActivate,
-  onSrFocus,
-  onSrBlur,
 }: {
   index: number;
   total: number;
   html: string;
   active: boolean;
   verbose: boolean;
-  // aria-roledescription for the A/B round (see sr-reading.ts RoleDescVariant).
-  roleDesc?: string;
   // Click — routed in SnippetView: pointer → sentence seek; AT → toggle.
   onPress: (seg: number, e: MouseEvent) => void;
-  // Enter/Space: toggle this paragraph's playback.
+  // Enter/Space on the (programmatically) focused shadow: toggle playback.
   onActivate: (seg: number) => void;
-  onSrFocus: (seg: number) => void;
-  onSrBlur: (seg: number) => void;
 }) {
   return (
-    <div
-      data-testid={`seg-${index}`}
-      data-active={active ? "true" : undefined}
-      // Operable by pointer AND keyboard/AT (WCAG 2.1.1): `role="button"` +
-      // tabIndex make it focusable; the aria-label is its whole spoken surface.
-      role="button"
-      tabIndex={0}
-      aria-label={paragraphLabel(index, total, verbose)}
-      aria-roledescription={roleDesc}
-      onClick={(e) => onPress(index, e)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onActivate(index);
-        }
-      }}
-      onFocus={() => onSrFocus(index)}
-      onBlur={() => onSrBlur(index)}
-      style={{ cursor: "pointer", margin: "0 -8px", padding: "0 8px", borderRadius: 2 }}
-    >
-      <ParagraphBody html={html} />
+    <div style={{ position: "relative" }}>
+      <p
+        className="sr-shadow"
+        data-testid={`seg-sr-${index}`}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onActivate(index);
+          }
+        }}
+      >
+        {paragraphLabel(index, total, verbose)}
+      </p>
+      <div
+        data-testid={`seg-${index}`}
+        data-active={active ? "true" : undefined}
+        aria-hidden="true"
+        onClick={(e) => onPress(index, e)}
+        style={{ cursor: "pointer", margin: "0 -8px", padding: "0 8px", borderRadius: 2 }}
+      >
+        <ParagraphBody html={html} />
+      </div>
     </div>
   );
 });
@@ -1077,67 +1085,53 @@ export default function SnippetView({
   };
 
   // ----- Screen-reader interaction (docs/screen-reader-experience.md) -------
-  // Everything hangs off FOCUS — the one primitive the platform bridges to every
-  // AT — because "is a screen reader active?" isn't detectable on the web while
-  // focus provenance is: a real finger tap fires pointerdown just before
-  // focus/click; AT interactions (TalkBack swipe/double-tap, keyboard) don't.
-  // Records {at, pointerType}: the on-device sr.probe round showed TalkBack
-  // dispatching `pointerType:"mouse"` with a 0–1ms press, while real fingers
-  // are "touch" — isRealPointer() keys on both (type + press duration).
+  // The SR interface is the per-paragraph SHADOW <p> (see ReadingParagraph):
+  // role-less text stops, so the platform appends no chatter. "Is a screen
+  // reader active?" isn't detectable on the web, but the EVENT SHAPE is:
+  // a real finger tap fires pointerdown just before its click; a TalkBack
+  // double-tap synthesizes `pointerType:"mouse"` with a 0–1ms press (measured
+  // on-device via sr.probe) — isRealPointer() keys on both (type + duration)
+  // and routes clicks on the real paragraph: pointer → sentence seek,
+  // AT → play/pause toggle.
   const lastPointerRef = useRef<PointerDownRec | null>(null);
   const markPointer = useCallback((e: React.PointerEvent) => {
     lastPointerRef.current = { at: performance.now(), pointerType: e.pointerType ?? "" };
   }, []);
-  // Our own focus moves (focus-on-play, re-anchor-on-pause) must not re-pause —
-  // the single carve-out to "focus always pauses".
-  const programmaticFocusRef = useRef(false);
-  // First paragraph-focus of a passage session speaks the verbose label
-  // ("Paragraph {i} of {n}"); terse after. The focused paragraph's label is
-  // FROZEN until it blurs — mutating the focused node's name makes TalkBack
+  // The first shadow the session lands focus on speaks the verbose label
+  // ("Paragraph {i} of {n}"); terse after. Focus only ever reaches a shadow
+  // programmatically (focus-on-play / re-anchor / cursor-follow), so the flip
+  // happens in focusParagraph. The focused shadow's label is FROZEN until
+  // focus moves on — mutating the focused node's text makes TalkBack
   // re-announce it.
   const [announcedOnce, setAnnouncedOnce] = useState(false);
   const [labelFreeze, setLabelFreeze] = useState<number | null>(null);
-  // aria-roledescription A/B (device round): ?srrd=word|blank|off persists to
-  // localStorage; read on mount. "word" also forces terse labels (the role slot
-  // carries "paragraph", so the verbose form would say it twice).
-  const [roleDescVariant, setRoleDescVariant] = useState<RoleDescVariant>("off");
-  useEffect(() => {
-    // PlayerProvider synced any ?srrd= into localStorage at app mount (the
-    // overlay's pushState strips the query before this component mounts).
-    const sync = () => {
-      try {
-        setRoleDescVariant(parseRoleDescVariant(localStorage.getItem(SR_ROLEDESC_KEY)) ?? "off");
-      } catch {
-        /* default stands */
-      }
-    };
-    sync();
-  }, []);
 
   const focusParagraph = useCallback((seg: number) => {
-    const el = bodyRef.current?.querySelector<HTMLElement>(`[data-testid="seg-${seg}"]`);
+    const el = bodyRef.current?.querySelector<HTMLElement>(`[data-testid="seg-sr-${seg}"]`);
     if (!el) return;
-    programmaticFocusRef.current = true;
     // preventScroll: useSpokenScroll owns the reading view's scroll position.
     el.focus({ preventScroll: true });
-    programmaticFocusRef.current = false; // focus events dispatch synchronously
+    setAnnouncedOnce(true);
+    setLabelFreeze(seg);
   }, []);
+  // Unfreeze when focus leaves the frozen shadow (the next focusParagraph
+  // re-freezes its own target).
+  useEffect(() => {
+    if (labelFreeze == null) return;
+    const el = bodyRef.current?.querySelector<HTMLElement>(`[data-testid="seg-sr-${labelFreeze}"]`);
+    if (!el) return;
+    const unfreeze = () => setLabelFreeze((cur) => (cur === labelFreeze ? null : cur));
+    el.addEventListener("blur", unfreeze);
+    return () => el.removeEventListener("blur", unfreeze);
+  }, [labelFreeze]);
 
-  // Toggle the FOCUSED paragraph: current one → play/pause in place; another →
-  // play it from its start (the old keyboard-activation path).
+  // Toggle a paragraph: current one → play/pause in place; another → play it
+  // from its start. One TalkBack double-tap = ONE plain click now (the shadow
+  // element is not focusable by the platform, so the old focusin→pause half of
+  // the gesture — and the consume-the-pause dance it forced — no longer exists).
   const toggleParagraphRef = useRef<(seg: number) => void>(() => {});
   toggleParagraphRef.current = (seg) => {
     if (passageOwnsTrack(currentTrack?.groupId, snippet.id) && activeSegment === seg) {
-      // A TalkBack double-tap is focusin (→ our pause) + click ~1ms later. If
-      // that focus already paused THE PLAYING paragraph, the pause was the
-      // toggle — consume the activation instead of instantly resuming.
-      // Scoped to the current-paragraph branch ONLY (owner, round 5): a
-      // double-tap on a DIFFERENT paragraph must play it in ONE gesture —
-      // the focus pauses the old paragraph, the click plays the new one.
-      if (gestureConsumedPause(gesturePauseRef.current, seg, performance.now())) {
-        gesturePauseRef.current = null;
-        return;
-      }
       toggle();
     } else {
       seekToSentence(seg, 0, { via: "tap", hit: false });
@@ -1199,7 +1193,11 @@ export default function SnippetView({
         cdx: hasXY && r ? Math.round(pe.clientX - (r.left + r.width / 2)) : -999,
         cdy: hasXY && r ? Math.round(pe.clientY - (r.top + r.height / 2)) : -999,
         sinceDownMs: lastDown ? Math.round(now - lastDown.t) : -1,
-        activeSeg: ae?.dataset?.testid?.startsWith("seg-") ? Number(ae.dataset.testid.slice(4)) : -1,
+        activeSeg: ae?.dataset?.testid?.startsWith("seg-sr-")
+          ? Number(ae.dataset.testid.slice(7))
+          : ae?.dataset?.testid?.startsWith("seg-")
+            ? Number(ae.dataset.testid.slice(4))
+            : -1,
         playing: String(passageOwnsTrack(currentTrackRef.current?.groupId, snippet.id) && !!isPlayingRef.current),
       });
     };
@@ -1208,28 +1206,11 @@ export default function SnippetView({
     return () => types.forEach((ty) => root.removeEventListener(ty, log, true));
   }, [snippet.id]);
 
-  // Focus always pauses (announce in silence, by construction) — except our own
-  // programmatic moves and the incidental focus of a sighted pointer tap.
-  const gesturePauseRef = useRef<GesturePauseRec | null>(null);
-  const srFocusRef = useRef<(seg: number) => void>(() => {});
-  srFocusRef.current = (seg) => {
-    if (!announcedOnce) {
-      setAnnouncedOnce(true);
-      setLabelFreeze(seg);
-    }
-    if (programmaticFocusRef.current) return;
-    if (isRealPointer(lastPointerRef.current, performance.now())) return;
-    if (passageOwnsTrack(currentTrack?.groupId, snippet.id) && state.isPlaying) {
-      pause();
-      // Remember which paragraph this gesture paused — a click ~1ms later on
-      // the SAME paragraph (TalkBack double-tap) must not un-pause it.
-      gesturePauseRef.current = { seg, at: performance.now() };
-    }
-  };
-  const onSrFocus = useCallback((seg: number) => srFocusRef.current(seg), []);
-  const onSrBlur = useCallback((seg: number) => {
-    setLabelFreeze((cur) => (cur === seg ? null : cur));
-  }, []);
+  // (Pause-on-focus is GONE with the shadow rework: the shadows only receive
+  // our own programmatic focus — TalkBack's a11y focus never reaches the DOM
+  // on Android, and desktop browse-mode reads text without focusing — so the
+  // handler had no remaining caller. Announcements ride over DUCKED TTS at
+  // boundaries, with the inter-paragraph hold as the quiet beat.)
 
   // SCRUBBER RELEASE → play the sentence under the seeker exactly as a tap would
   // (reusing seekToSentence: same-clip seek + postSeekHold, or the deferred
@@ -1571,48 +1552,44 @@ export default function SnippetView({
             total={segments.length}
             html={wrapped?.[i]?.html ?? seg.html}
             active={activeSegment === i}
-            verbose={roleDescVariant === "word" ? false : !announcedOnce || labelFreeze === i}
-            roleDesc={roleDescriptionAttr(roleDescVariant)}
+            verbose={!announcedOnce || labelFreeze === i}
             onPress={onPress}
             onActivate={onActivate}
-            onSrFocus={onSrFocus}
-            onSrBlur={onSrBlur}
           />
         ))}
       </div>
     ),
-    [segments, wrapped, activeSegment, onPress, onActivate, onSrFocus, onSrBlur, markPointer, announcedOnce, labelFreeze, roleDescVariant, proseClass]
+    [segments, wrapped, activeSegment, onPress, onActivate, markPointer, announcedOnce, labelFreeze, proseClass]
   );
 
   const isThisPlaying =
     currentTrack?.groupId === snippet.id && state.isPlaying;
 
   // Re-anchor on pause (SR wayfinding): whenever playback stops, put focus on
-  // the paragraph the audio is at — the pause is silent, so the platform speaks
-  // its "{i} of {n}" label for free ("paused at 14 of 27"). Skip when focus is
-  // already on a paragraph: that pause may BE the focus-pause, and yanking
-  // focus would fight the user's navigation.
+  // the shadow of the paragraph the audio is at — the pause is silent, so the
+  // platform speaks its "{i} of {n}" label for free ("paused at 14 of 27").
+  // Skip when focus is already on a shadow (it's already anchored there).
   const srWasPlayingRef = useRef(false);
   useEffect(() => {
     if (srWasPlayingRef.current && !isThisPlaying) {
       const ae = document.activeElement as HTMLElement | null;
-      const onParagraph = !!ae?.dataset?.testid?.startsWith("seg-");
-      if (!onParagraph && activeSegment != null) focusParagraph(activeSegment);
+      const onShadow = !!ae?.dataset?.testid?.startsWith("seg-sr-");
+      if (!onShadow && activeSegment != null) focusParagraph(activeSegment);
     }
     srWasPlayingRef.current = isThisPlaying;
   }, [isThisPlaying, activeSegment, focusParagraph]);
 
-  // SR cursor-follow (owner, round-4): while playing, if the user's focus is on
-  // a reading paragraph, keep it on the PLAYING paragraph across gapless
-  // auto-advance — swipe-right is then always "next of what I hear". The terse
-  // label ("32 of 57") announces over DUCKED TTS for ~1s at each boundary and
-  // doubles as a progress tick. Never steals focus from buttons/inputs: it only
-  // follows when focus is already on a paragraph. Programmatic (doesn't pause).
+  // SR cursor-follow (owner, round-4): while playing, if focus is on a shadow
+  // (we put it there on play), keep it on the PLAYING paragraph's shadow across
+  // gapless auto-advance — swipe-right is then always "next of what I hear".
+  // The terse label ("32 of 57") is announced into the inter-paragraph hold at
+  // each boundary and doubles as a progress tick. Never steals focus from
+  // buttons/inputs: it only follows when focus is already on a shadow.
   useEffect(() => {
     if (!isThisPlaying || activeSegment == null) return;
     const ae = document.activeElement as HTMLElement | null;
     const tid = ae?.dataset?.testid;
-    if (!tid?.startsWith("seg-") || tid === `seg-${activeSegment}`) return;
+    if (!tid?.startsWith("seg-sr-") || tid === `seg-sr-${activeSegment}`) return;
     focusParagraph(activeSegment);
   }, [activeSegment, isThisPlaying, focusParagraph]);
 

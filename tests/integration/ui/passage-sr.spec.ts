@@ -4,22 +4,25 @@ import * as path from "path";
 
 // Screen-reader (TalkBack) experience of the PASSAGE screen — the validated owner
 // spec (see docs/screen-reader-experience.md "passage screen" + memory
-// project-passage-sr-experience). The invariants under test:
-//   - SR NEVER reads passage content: each paragraph is ONE labeled stop
-//     ("Paragraph {i} of {n}" on the session's first focus, "{i} of {n}" after),
-//     its text aria-hidden. Our TTS owns the content.
-//   - Focus always pauses TTS (announcements happen in silence, by construction).
-//     One carve-out: our own programmatic focus (on play / re-anchor).
-//   - AT activation (Enter/Space/synthesized click without a real pointerdown)
-//     toggles play/pause of the focused paragraph — sentence-seek is pointer-only.
-//   - On play, focus lands on the playing paragraph; on pause, focus re-anchors
-//     to the current paragraph unless the user is already on one (the pause may
-//     BE the focus-pause).
+// project-passage-sr-experience). Device round 7 replaced role-bearing paragraph
+// stops with SHADOW elements ("the platform is not designed for what we're trying
+// to do; let's cheat"). The invariants under test:
+//   - The SR interface is a role-less shadow <p> per paragraph holding ONLY the
+//     label ("Paragraph {i} of {n}" once, "{i} of {n}" after): no role, no
+//     aria-roledescription, no actionable state ⇒ the platform appends NOTHING
+//     ("button", "double tap to activate"). The real paragraph is aria-hidden.
+//   - The shadow stretches over its paragraph with pointer-events:none, so a
+//     TalkBack double-tap (a synthesized tap at the focused node's center) falls
+//     through to the real paragraph, whose click routing recognizes the AT event
+//     shape (isRealPointer) and TOGGLES playback — sentence-seek is pointer-only.
+//   - On play, focus lands on the playing paragraph's shadow; on pause it
+//     re-anchors there; while playing, focus follows gapless auto-advance.
+//     Enter/Space on the focused shadow toggles.
 //   - The docked player is invisible to AT + untabbable; the only spoken player
 //     states are "rendering"/"fetching" (2s throttle) — never "paused".
 // ~20s of silence (scripts/extend-silence-fixture.mjs) — these tests observe a
 // clip that is genuinely PLAYING across interactions; the canonical 0.51s
-// silence.m4a ends before any focus/pause assertion could run (a paused-because-
+// silence.m4a ends before any pause assertion could run (a paused-because-
 // ended clip would false-pass every pause assertion).
 const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence-20s.m4a"));
 
@@ -74,11 +77,6 @@ const pausedMidClip = async (page: P) => {
   return !!s && s.paused && !s.ended;
 };
 
-const focusSeg = (page: P, i: number) =>
-  page.evaluate((i) => {
-    (document.querySelector(`[data-testid="seg-${i}"]`) as HTMLElement).focus();
-  }, i);
-
 const activeTestId = (page: P) =>
   page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset?.testid ?? null);
 
@@ -95,85 +93,106 @@ test.describe("Passage screen — screen-reader experience", () => {
     await seed(uid);
   });
 
-  test("paragraphs are single labeled stops; passage content is hidden from AT", async ({ page }) => {
+  test("the SR interface is role-less shadow labels; passage content and chatter-bearing roles are gone", async ({ page }) => {
     await openPassage(page);
 
-    const seg0 = page.getByTestId("seg-0");
-    const seg1 = page.getByTestId("seg-1");
-    await expect(seg0).toHaveAttribute("role", "button");
-    await expect(seg0).toHaveAttribute("aria-label", "Paragraph 1 of 2");
-    await expect(seg1).toHaveAttribute("aria-label", "Paragraph 2 of 2");
+    // The shadows hold the labels as PLAIN TEXT — no role, no aria-label, no
+    // roledescription, nothing actionable for the platform to append hints to.
+    const sr0 = page.getByTestId("seg-sr-0");
+    const sr1 = page.getByTestId("seg-sr-1");
+    await expect(sr0).toHaveText("Paragraph 1 of 2");
+    await expect(sr1).toHaveText("Paragraph 2 of 2");
+    await expect(sr0).not.toHaveAttribute("role");
+    await expect(sr0).not.toHaveAttribute("aria-roledescription");
 
-    // The text is visible but aria-hidden — the a11y tree exposes ONLY the labels.
-    await expect(seg0.locator('[aria-hidden="true"]').first()).toContainText("first long paragraph");
+    // The real paragraphs are fully hidden from AT.
+    await expect(page.getByTestId("seg-0")).toHaveAttribute("aria-hidden", "true");
+    await expect(page.getByTestId("seg-0")).not.toHaveAttribute("role");
+
+    // The a11y tree exposes ONLY the shadow text — as paragraphs, not buttons.
     const tree = await page.getByTestId("snippet-rendered").ariaSnapshot();
-    expect(tree).toContain('button "Paragraph 1 of 2"');
-    expect(tree).toContain('button "Paragraph 2 of 2"');
+    expect(tree).toContain("Paragraph 1 of 2");
+    expect(tree).toContain("Paragraph 2 of 2");
+    expect(tree).not.toContain("button");
     expect(tree).not.toContain("first long paragraph");
+  });
+
+  test("the shadow overlays its paragraph and lets every tap fall through", async ({ page }) => {
+    await openPassage(page);
+    // Geometry: the shadow covers the paragraph, so TalkBack's focus rect and
+    // its double-tap center land on the paragraph itself.
+    const boxes = await page.evaluate(() => {
+      const s = (document.querySelector('[data-testid="seg-sr-0"]') as HTMLElement).getBoundingClientRect();
+      const p = (document.querySelector('[data-testid="seg-0"]') as HTMLElement).getBoundingClientRect();
+      const cx = s.left + s.width / 2;
+      const cy = s.top + s.height / 2;
+      const hit = document.elementFromPoint(cx, cy) as HTMLElement | null;
+      return {
+        overlap: Math.abs(s.top - p.top) < 2 && Math.abs(s.height - p.height) < 24 && s.width > 100,
+        // pointer-events:none — a hit test at the shadow's center resolves to
+        // the REAL paragraph's content, never the shadow.
+        hitInsidePara: !!hit?.closest('[data-testid="seg-0"]'),
+        hitIsShadow: hit?.dataset?.testid === "seg-sr-0",
+      };
+    });
+    expect(boxes.overlap).toBe(true);
+    expect(boxes.hitInsidePara).toBe(true);
+    expect(boxes.hitIsShadow).toBe(false);
   });
 
   test("the overlay is named 'Passage: {title}' and focus lands on the play button", async ({ page }) => {
     await openPassage(page);
     await expect(page.getByTestId("reader-overlay")).toHaveAttribute("aria-label", "Passage: Two Parts");
     expect(await activeTestId(page)).toBe("snippet-play");
-    // The live region now carries the SAME text as the dialog label ("Passage:
+    // The live region carries the SAME text as the dialog label ("Passage:
     // {title}") — the old, differently-worded "Reading {title}" is gone, so the
     // title is never spoken in two different phrasings.
     await expect(page.locator('[role="status"]', { hasText: "Reading Two Parts" })).toHaveCount(0);
   });
 
-  test("labels flip to terse after the first paragraph focus — but never mutate while focused", async ({ page }) => {
+  test("labels flip to terse after the first shadow focus — but never mutate while focused", async ({ page }) => {
     await openPassage(page);
-    await focusSeg(page, 0);
-    // Others flip immediately; the focused one is frozen (a label change on the
+    await playViaButton(page); // focus-on-play lands on shadow 0
+    // Others flip immediately; the focused one is frozen (a text change on the
     // focused node would make TalkBack re-announce it).
-    await expect(page.getByTestId("seg-1")).toHaveAttribute("aria-label", "2 of 2");
-    await expect(page.getByTestId("seg-0")).toHaveAttribute("aria-label", "Paragraph 1 of 2");
-    // Once it blurs, it flips too.
+    await expect(page.getByTestId("seg-sr-1")).toHaveText("2 of 2");
+    await expect(page.getByTestId("seg-sr-0")).toHaveText("Paragraph 1 of 2");
+    // Once focus moves on, it flips too.
     await page.evaluate(() => (document.querySelector('[data-testid="snippet-play"]') as HTMLElement).focus());
-    await expect(page.getByTestId("seg-0")).toHaveAttribute("aria-label", "1 of 2");
+    await expect(page.getByTestId("seg-sr-0")).toHaveText("1 of 2");
   });
 
-  test("AT focus on a paragraph pauses playback (announce in silence, by construction)", async ({ page }) => {
+  test("Enter on the focused shadow toggles; a role-less click routes to toggle, not seek", async ({ page }) => {
     await openPassage(page);
-    await playViaButton(page);
-    await focusSeg(page, 1);
+    await playViaButton(page); // focus on shadow 0, playing
+    await expect.poll(() => activeTestId(page)).toBe("seg-sr-0");
+
+    // Enter on the shadow pauses…
+    await page.keyboard.press("Enter");
     await expect.poll(() => pausedMidClip(page)).toBe(true);
-  });
-
-  test("AT activation toggles the focused paragraph; sentence-seek stays pointer-only", async ({ page }) => {
-    await openPassage(page);
-    await playViaButton(page);
-    await focusSeg(page, 1); // pauses (previous test's invariant)
-    await expect.poll(async () => (await audioState(page))?.paused).toBe(true);
-    // Past the gesture-consume window (a real user hears the label before
-    // activating; only a same-gesture click ~1ms after the focus is consumed).
-    await page.waitForTimeout(700);
-
-    // Enter on the focused paragraph plays THAT paragraph (from its start).
+    // …and Enter again resumes (toggle semantics).
     await page.keyboard.press("Enter");
     await expect.poll(async () => (await audioState(page))?.paused, { timeout: 20_000 }).toBe(false);
-    await expect(page.getByTestId("seg-1")).toHaveAttribute("data-active", "true");
 
-    // A synthesized click with no real pointerdown (Orca-style activation)
-    // toggles pause — it must NOT run the pointer sentence-seek path.
-    await page.evaluate(() => (document.querySelector('[data-testid="seg-1"]') as HTMLElement).click());
+    // A synthesized click with no real pointerdown (Orca-style activation, on
+    // the real paragraph — where TalkBack's fall-through tap lands) toggles
+    // pause — it must NOT run the pointer sentence-seek path.
+    await page.evaluate(() => (document.querySelector('[data-testid="seg-0"]') as HTMLElement).click());
     await expect.poll(() => pausedMidClip(page)).toBe(true);
   });
 
-  test("a TalkBack-shaped double-tap (mouse-typed, ~0ms press) toggles — one action, no seek, no resume", async ({ page }) => {
+  test("a TalkBack-shaped double-tap (mouse-typed, ~0ms press) toggles — one action, no seek", async ({ page }) => {
     await openPassage(page);
     await playViaButton(page);
 
-    // Replay the EXACT sequence measured on device (sr.probe, round 4):
-    // focusin(para) then pointerdown/pointerup/click, all pointerType:"mouse",
-    // 0-1ms apart, at the paragraph's center. The focus pauses; the click must
-    // CONSUME that pause (same gesture), not resume or seek.
+    // Replay the tap TalkBack synthesizes on activation (sr.probe, round 4):
+    // pointerdown/pointerup/click, all pointerType:"mouse", 0-1ms apart, at the
+    // node's center. With the shadow pointer-events:none, this lands on the
+    // REAL paragraph — the AT event shape routes it to toggle.
     await page.evaluate(() => {
       const el = document.querySelector('[data-testid="seg-0"]') as HTMLElement;
       const r = el.getBoundingClientRect();
       const xy = { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) };
-      el.focus();
       el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "mouse", ...xy }));
       el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "mouse", ...xy }));
       el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, ...xy }));
@@ -186,16 +205,13 @@ test.describe("Passage screen — screen-reader experience", () => {
 
   test("an AT double-tap on a DIFFERENT paragraph plays it in ONE gesture (owner round-5)", async ({ page }) => {
     await openPassage(page);
-    await playViaButton(page); // paragraph 0 playing, focus on seg-0
+    await playViaButton(page); // paragraph 0 playing
 
-    // One TalkBack-shaped gesture on paragraph 1: focus (pauses the playing
-    // paragraph) + click 1ms later. The click must NOT be consumed here — the
-    // user asked for a different paragraph, so it plays from its start.
+    // One TalkBack-shaped tap on paragraph 1: plays it from its start.
     await page.evaluate(() => {
       const el = document.querySelector('[data-testid="seg-1"]') as HTMLElement;
       const r = el.getBoundingClientRect();
       const xy = { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) };
-      el.focus();
       el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "mouse", ...xy }));
       el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "mouse", ...xy }));
       el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, ...xy }));
@@ -215,24 +231,23 @@ test.describe("Passage screen — screen-reader experience", () => {
     await expect(page.getByTestId("seg-1")).toHaveAttribute("data-active", "true", { timeout: 20_000 });
   });
 
-  test("on play focus lands on the playing paragraph; on pause it re-anchors there", async ({ page }) => {
+  test("on play focus lands on the playing paragraph's shadow; on pause it re-anchors there", async ({ page }) => {
     await openPassage(page);
     await playViaButton(page);
-    // Play moved focus to the playing paragraph — and did NOT pause it (the
-    // programmatic-focus carve-out).
-    await expect.poll(() => activeTestId(page)).toBe("seg-0");
+    // Play moved focus to the playing paragraph's shadow — and playback runs.
+    await expect.poll(() => activeTestId(page)).toBe("seg-sr-0");
     expect((await audioState(page))?.paused).toBe(false);
 
-    // Pause via the button: focus re-anchors to the current paragraph.
+    // Pause via the button: focus re-anchors to the current paragraph's shadow.
     await page.getByTestId("snippet-play").click();
     await expect.poll(() => pausedMidClip(page)).toBe(true);
-    await expect.poll(() => activeTestId(page)).toBe("seg-0");
+    await expect.poll(() => activeTestId(page)).toBe("seg-sr-0");
   });
 
   test("the SR cursor follows playback across a paragraph advance (owner round-4)", async ({ page }) => {
     await openPassage(page);
-    await playViaButton(page); // focus lands on seg-0 (playing)
-    await expect.poll(() => activeTestId(page)).toBe("seg-0");
+    await playViaButton(page); // focus lands on shadow 0 (playing)
+    await expect.poll(() => activeTestId(page)).toBe("seg-sr-0");
 
     // Wait for the gapless queue to append clip 1 (each silence clip is ~20.5s),
     // then jump the media timeline near its end — the engine advances into
@@ -246,9 +261,9 @@ test.describe("Passage screen — screen-reader experience", () => {
       a.currentTime = a.duration - 0.4;
     });
     await expect(page.getByTestId("seg-1")).toHaveAttribute("data-active", "true", { timeout: 20_000 });
-    // Focus was on a paragraph, so it follows the playing paragraph — swipe-right
+    // Focus was on a shadow, so it follows the playing paragraph — swipe-right
     // from here is always "next of what I hear".
-    await expect.poll(() => activeTestId(page)).toBe("seg-1");
+    await expect.poll(() => activeTestId(page)).toBe("seg-sr-1");
   });
 
   test("the inter-paragraph hold: the advance fires at the silence beat; audio never pauses", async ({ page }) => {
@@ -271,30 +286,6 @@ test.describe("Passage screen — screen-reader experience", () => {
     const s = await audioState(page);
     expect(s?.paused).toBe(false);
     expect(s?.ended).toBe(false);
-  });
-
-  test("?srrd=word: conformant 'paragraph' role word + always-terse labels", async ({ page }) => {
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
-      await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: AUDIO });
-    });
-    await page.goto("/app?srrd=word");
-    await page.getByRole("link", { name: /Passage: Two Parts/ }).click();
-    await expect(page.getByTestId("seg-1")).toBeVisible();
-    await expect(page.getByTestId("seg-0")).toHaveAttribute("aria-roledescription", "paragraph");
-    // The role slot teaches, so the label is terse from the very first focus.
-    await expect(page.getByTestId("seg-0")).toHaveAttribute("aria-label", "1 of 2");
-  });
-
-  test("?srrd=blank: the whitespace suppression variant (device-measured hack)", async ({ page }) => {
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
-      await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: AUDIO });
-    });
-    await page.goto("/app?srrd=blank");
-    await page.getByRole("link", { name: /Passage: Two Parts/ }).click();
-    await expect(page.getByTestId("seg-1")).toBeVisible();
-    await expect(page.getByTestId("seg-0")).toHaveAttribute("aria-roledescription", " ");
-    // Labels keep the verbose-once machinery in this variant.
-    await expect(page.getByTestId("seg-0")).toHaveAttribute("aria-label", "Paragraph 1 of 2");
   });
 
   test("the docked player is invisible to AT and untabbable; 'paused' is never announced", async ({ page }) => {
