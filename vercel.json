@@ -1,0 +1,25 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/.well-known/oauth-authorization-server",
+      "destination": "/app/api/oauth/.well-known/oauth-authorization-server"
+    },
+    {
+      "source": "/.well-known/oauth-authorization-server/app/api/oauth",
+      "destination": "/app/api/oauth/.well-known/oauth-authorization-server"
+    },
+    {
+      "source": "/.well-known/openid-configuration",
+      "destination": "/app/api/oauth/.well-known/openid-configuration"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource",
+      "destination": "/app/api/oauth/.well-known/oauth-protected-resource"
+    },
+    {
+      "source": "/.well-known/oauth-protected-resource/app/api/agents/v1/mcp",
+      "destination": "/app/api/oauth/.well-known/oauth-protected-resource"
+    }
+  ]
+}
