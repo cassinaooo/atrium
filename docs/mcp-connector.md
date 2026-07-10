@@ -309,8 +309,12 @@ save_passage / save_link tools → createSnippet / saveLink (google_id)
   `--legacy-peer-deps`; it's young (v0.1.4) — the maturity caveat the owner accepted.
 - **`src/mcpauth.ts`** — `McpAuth({ adapter: PostgresAdapter({connectionString: DATABASE_URL}),
   issuerUrl, issuerPath, authenticateUser: () => auth().then(s => s?.user ?? null), signInUrl })`.
-- **`src/app/api/oauth/[...route]/route.ts`** — re-exports `handlers` (the AS endpoints +
-  `.well-known` discovery + DCR).
+- **`src/app/api/oauth/[...route]/route.ts`** — wraps `handlers` (the AS endpoints +
+  `.well-known` discovery + DCR). **Discovery patch (PR #196):** the library derives the
+  AS *identifier* (AS-metadata `issuer`, protected-resource `authorization_servers`) from
+  `issuerUrl` alone → clients would look for AS metadata at the apex `/.well-known/…` (404)
+  instead of `/app/api/oauth/…`. The route rewrites those two GET docs to `issuerUrl`+
+  `issuerPath`; endpoint URLs (already correct) are untouched.
 - **`src/app/api/mcp/[transport]/route.ts`** — `withMcpAuth(createMcpHandler(...))`;
   tools call the shared save helpers with `session.user.id` (= google_id).
 - **Migration** — `oauth_client`, `oauth_authorization_code`, `oauth_token` (replicated
