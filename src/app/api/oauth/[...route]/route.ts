@@ -12,16 +12,27 @@
 // handler, so a build without the secret wired yet doesn't fail "collect page data"
 // for the whole app — the connector just errors at request time until it's set.
 //
-// DISCOVERY FIX: the library builds the discovery documents' *endpoint* URLs from
-// issuerUrl+issuerPath (correct — they point at /app/api/oauth/*), but derives the
-// `issuer` and the protected-resource `authorization_servers` from issuerUrl ALONE
-// (e.g. https://atriumreader.com), so a spec-compliant client (Claude) fetches AS
-// metadata at `<issuer>/.well-known/oauth-authorization-server` = the APEX, where
-// nothing is mounted, and registration fails ("Couldn't register…"). We rewrite
-// those two fields to the real AS base (issuerUrl+issuerPath) so discovery lands
-// where the endpoints actually live. Endpoints are already correct and untouched.
+// DISCOVERY FIX: an MCP client (Claude) resolves the authorization server from the
+// AS *identifier* (the AS-metadata `issuer` / the protected-resource
+// `authorization_servers`), then fetches its metadata at the RFC 8414 well-known
+// URL derived from that identifier. For a path-bearing identifier like
+// `…/app/api/oauth`, RFC 8414 uses HOST-INSERTION —
+// `https://host/.well-known/oauth-authorization-server/app/api/oauth` — NOT the
+// path-suffix location the library actually serves, so discovery 404s and
+// registration fails ("Couldn't register…").
 //
-// See docs/mcp-connector.md §7 and src/mcpauth.ts.
+// So we advertise the APEX as the AS identifier (`issuer`/`authorization_servers`
+// = origin, no path). That makes the identifier's RFC 8414 URL the canonical
+// no-path `https://host/.well-known/oauth-authorization-server`. The app lives
+// under basePath /app, so those apex well-known paths are mapped back to this
+// route by a Vercel EDGE rewrite (vercel.json) — NOT a Next rewrite (rejected for
+// out-of-basePath sources) or middleware (its matcher is basePath-prefixed to
+// /app and can't see the apex). The AS *endpoints* inside the document stay at
+// /app/api/oauth/* (absolute URLs the library already emits) and are untouched.
+// `resource` is pinned to the exact MCP URL the user enters (Claude requires an
+// EXACT match).
+//
+// See docs/mcp-connector.md §7, vercel.json, and src/mcpauth.ts.
 
 import type { NextRequest } from "next/server";
 
@@ -48,7 +59,6 @@ async function dispatch(
   if (path !== AS_META && path !== PR_META) return res;
 
   const origin = String(mcpAuthConfig.issuerUrl).replace(/\/$/, "");
-  const asBase = `${origin}${mcpAuthConfig.issuerPath}`; // https://host/app/api/oauth
 
   let doc: Record<string, unknown>;
   try {
@@ -58,14 +68,16 @@ async function dispatch(
   }
 
   if (path === AS_META) {
-    // The authorization server identifier must equal the base clients derive the
-    // metadata URL from; endpoints inside stay as the library built them.
-    doc.issuer = asBase;
+    // The AS identifier is the APEX origin: its RFC 8414 well-known URL is the
+    // canonical no-path `origin/.well-known/oauth-authorization-server`, which
+    // next.config.ts rewrites back here. Endpoints inside stay as the library
+    // built them (absolute, under /app/api/oauth).
+    doc.issuer = origin;
   } else {
-    // Protected-resource metadata: point clients at the AS where it's mounted, and
-    // at the canonical MCP resource URL.
-    doc.authorization_servers = [asBase];
-    doc.resource = `${origin}/app/api/mcp/mcp`;
+    // Protected-resource metadata: point clients at the APEX AS identifier and at
+    // the canonical MCP resource URL (must match what the user enters exactly).
+    doc.authorization_servers = [origin];
+    doc.resource = `${origin}/app/api/agents/v1/mcp`;
   }
 
   const headers = new Headers(res.headers);

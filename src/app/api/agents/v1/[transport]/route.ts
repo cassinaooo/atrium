@@ -6,8 +6,9 @@
 // hands the tools the caller's google_id. Tools are write-only and scoped to
 // that account. See docs/mcp-connector.md §7.
 //
-// Externally this is served under Next's /app basePath at /app/api/mcp/mcp;
-// Next strips /app before the handler, so mcp-handler's basePath is /api/mcp.
+// Externally this is served under Next's /app basePath at /app/api/agents/v1/mcp
+// (mcp-handler's [transport] segment = "mcp" for Streamable HTTP). Next strips
+// /app before the handler, so mcp-handler's basePath is /api/agents/v1.
 
 import { createMcpHandler } from "mcp-handler";
 import { z } from "zod";
@@ -71,7 +72,7 @@ const handler = withMcpAuth((req, session) => {
       );
     },
     {},
-    { basePath: "/api/mcp", maxDuration: 60, verboseLogs: false }
+    { basePath: "/api/agents/v1", maxDuration: 60, verboseLogs: false }
   )(req);
 });
 
