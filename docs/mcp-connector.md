@@ -128,17 +128,18 @@ Streamable HTTP. A separate service would duplicate auth + DB access for no gain
 `app/api/[transport]/route.ts`, but a bare `[transport]` segment at
 `src/app/api/` would sit alongside our existing static routes (`items`, `snippets`,
 `profile`, …). Next resolves static segments before dynamic ones so it wouldn't
-break them, but it's fragile. **Plan:** nest it — `src/app/api/mcp/[transport]/route.ts`
-with the adapter `basePath` set to `/api/mcp` (our Next `basePath: "/app"` is applied
-on top by the framework). Public MCP endpoint becomes:
+break them, but it's fragile. **Plan:** nest it — `src/app/api/agents/v1/[transport]/route.ts`
+with the adapter `basePath` set to `/api/agents/v1` (our Next `basePath: "/app"` is applied
+on top by the framework). Public MCP endpoint:
 
 ```
-https://atriumreader.com/app/api/mcp/mcp        (Streamable HTTP)
+https://atriumreader.com/app/api/agents/v1/mcp        (Streamable HTTP)
 ```
 
-That `/app/api/mcp/mcp` URL is what a user pastes into Claude. (We can add a tidy
-redirect from `/app/api/mcp` if the double segment bothers us. Exact final path is an
-implementation detail, not a design blocker.)
+That `/app/api/agents/v1/mcp` URL is what a user pastes into Claude. (`mcp` is
+mcp-handler's `[transport]` segment for Streamable HTTP. The earlier `/app/api/mcp/mcp`
+had an awkward double `mcp`; renamed to the versioned `agents/v1` namespace before any
+client had connected, so there was no installed base to migrate.)
 
 ### Tools exposed
 
@@ -291,7 +292,7 @@ server, both inside this Next app.** No hand-rolled OAuth; no vendor; one login.
 Claude / ChatGPT / Gemini
         │  (adds connector by URL → Streamable HTTP)
         ▼
-/app/api/mcp/mcp   ── resource server (mcp-handler + withMcpAuth)
+/app/api/agents/v1/mcp   ── resource server (mcp-handler + withMcpAuth)
         │  401 + WWW-Authenticate → resource_metadata
         ▼
 /app/api/oauth/*   ── authorization server (@mcpauth/auth)
@@ -310,12 +311,14 @@ save_passage / save_link tools → createSnippet / saveLink (google_id)
 - **`src/mcpauth.ts`** — `McpAuth({ adapter: PostgresAdapter({connectionString: DATABASE_URL}),
   issuerUrl, issuerPath, authenticateUser: () => auth().then(s => s?.user ?? null), signInUrl })`.
 - **`src/app/api/oauth/[...route]/route.ts`** — wraps `handlers` (the AS endpoints +
-  `.well-known` discovery + DCR). **Discovery patch (PR #196):** the library derives the
-  AS *identifier* (AS-metadata `issuer`, protected-resource `authorization_servers`) from
-  `issuerUrl` alone → clients would look for AS metadata at the apex `/.well-known/…` (404)
-  instead of `/app/api/oauth/…`. The route rewrites those two GET docs to `issuerUrl`+
-  `issuerPath`; endpoint URLs (already correct) are untouched.
-- **`src/app/api/mcp/[transport]/route.ts`** — `withMcpAuth(createMcpHandler(...))`;
+  `.well-known` discovery + DCR). **Discovery fix (see the DISCOVERY GOTCHA below):** the
+  route rewrites the AS-metadata `issuer` and protected-resource `authorization_servers` to
+  the **apex origin**, and pins `resource` to the exact MCP URL. Endpoint URLs are untouched.
+- **`vercel.json`** — Vercel edge rewrites mapping the apex `/.well-known/*` discovery
+  paths (where an RFC 8414/9728 client looks) back into the `/app/api/oauth` route. Must be
+  an edge rewrite: a Next rewrite is rejected for out-of-basePath sources, and middleware's
+  matcher is basePath-prefixed to `/app` so it never sees the apex.
+- **`src/app/api/agents/v1/[transport]/route.ts`** — `withMcpAuth(createMcpHandler(...))`;
   tools call the shared save helpers with `session.user.id` (= google_id).
 - **Migration** — `oauth_client`, `oauth_authorization_code`, `oauth_token` (replicated
   from the library's Postgres schema generator; accessed by the adapter's own pool).
@@ -329,6 +332,45 @@ save_passage / save_link tools → createSnippet / saveLink (google_id)
 deputy); tools are write-only to the caller's own account; `save_link` reuses
 `validatePublicUrl` (SSRF); shared rate limiter still required (the in-process one
 won't hold on serverless); never log the bearer/authorization header.
+
+### DISCOVERY GOTCHA — basePath /app breaks OAuth `.well-known` resolution
+
+The single hardest part of making a real MCP client (Claude) connect. The connect
+flow is: MCP `401` → `WWW-Authenticate: resource_metadata=…` → fetch
+**protected-resource** metadata → read `authorization_servers[0]` (the AS identifier)
+→ fetch **AS metadata** at the RFC 8414 URL derived from that identifier → DCR →
+authorize → token. Claude does **not** fall back between well-known URL forms; if the
+one it constructs 404s, the connection fails with "Couldn't register…" and the AS sees
+zero traffic.
+
+Two properties of this app collide:
+
+1. **basePath `/app`.** Every route is under `/app`, but a client derives the AS
+   metadata URL for identifier `X` per **RFC 8414 host-insertion**:
+   `https://host/.well-known/oauth-authorization-server` + `X`'s path — always rooted at
+   the **host apex**, never under `/app`. `@mcpauth/auth` only serves the doc at the
+   path-**suffix** location (`/app/api/oauth/.well-known/…`), so the apex URL 404s.
+2. **The library advertises the AS identifier from `issuerUrl` alone** (no `issuerPath`),
+   which was the apex — but never served the doc there.
+
+The two failed attempts (PR #196) — pointing the identifier at `/app/api/oauth` and
+relying on the suffix location — didn't work because Claude uses host-insertion, not the
+suffix. The **working** fix, in two parts:
+
+- **`route.ts`:** advertise the **apex origin** as the AS identifier (`issuer` /
+  `authorization_servers`), pin `resource` to the exact MCP URL. The identifier's RFC 8414
+  URL is then the canonical no-path `https://host/.well-known/oauth-authorization-server`.
+- **`vercel.json`:** an **edge** rewrite maps that apex `/.well-known/*` back into the
+  `/app/api/oauth` route. It must be the edge layer — a Next rewrite errors on an
+  out-of-basePath source, and middleware's matcher is force-prefixed to `/app` (verified
+  in the compiled `middleware-manifest.json`) so it can never match the apex.
+
+Endpoint URLs inside the docs (`authorize`/`token`/`register`) stay under `/app/api/oauth`
+— absolute URLs can live anywhere; only the **discovery documents** must sit at the apex.
+`jwks_uri` is advertised but unconfigured (opaque tokens, no `MCPAUTH_PRIVATE_KEY`) — not
+on the connect path, so it's left as-is. Verify with a client that walks the **full**
+chain via host-insertion (scratch `discovery-chain.mjs`), not one that hits `/register`
+directly — the direct test masked this for two rounds.
 
 ## Sources
 

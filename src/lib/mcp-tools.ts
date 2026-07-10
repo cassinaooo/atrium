@@ -1,5 +1,5 @@
 // The MCP connector's tool logic, factored out of the route handler so it's
-// unit-testable and so the transport wiring (src/app/api/mcp) stays thin. Each
+// unit-testable and so the transport wiring (src/app/api/agents/v1) stays thin. Each
 // tool is a thin, rate-limited wrapper over the shared save helpers
 // (src/lib/save-content), scoped to the caller's own Atrium account.
 

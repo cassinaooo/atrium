@@ -16,7 +16,7 @@ interface ConnectionStatus {
 }
 
 // MCP endpoint path (under the /app basePath). The origin is filled in on mount.
-const MCP_PATH = "/app/api/mcp/mcp";
+const MCP_PATH = "/app/api/agents/v1/mcp";
 
 export default function MCPSettings() {
   const [origin, setOrigin] = useState("");

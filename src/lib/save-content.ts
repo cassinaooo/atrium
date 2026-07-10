@@ -1,5 +1,5 @@
 // Shared "save into Atrium" core — the SINGLE path used by both the HTTP routes
-// (src/app/api/items/link, snippets) and the MCP tools (src/app/api/mcp). Keeping
+// (src/app/api/items/link, snippets) and the MCP tools (src/app/api/agents/v1). Keeping
 // the passage/link write logic here means the connector and the app can never
 // drift on validation, SSRF guarding, title fallback, or positioning.
 

@@ -20,7 +20,7 @@ test.describe("MCP connector", () => {
 
     // The server URL a user pastes into their assistant.
     await expect(page.getByTestId("mcp-server-url")).toContainText(
-      "/app/api/mcp/mcp"
+      "/app/api/agents/v1/mcp"
     );
 
     // Per-client connect steps for all three target assistants.

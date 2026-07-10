@@ -1,6 +1,6 @@
 // MCP connector — OAuth 2.1 authorization server (delegated to @mcpauth/auth).
 //
-// See docs/mcp-connector.md §7. Our MCP route (src/app/api/mcp) is a thin
+// See docs/mcp-connector.md §7. Our MCP route (src/app/api/agents/v1) is a thin
 // RESOURCE server; this module is the AUTHORIZATION server the library runs for
 // us — Dynamic Client Registration (RFC 7591), /authorize, /token, PKCE, and the
 // discovery documents. We do NOT hand-roll any of that.
