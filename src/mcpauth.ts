@@ -78,9 +78,14 @@ export const mcpAuthConfig = {
     return session?.user?.id ? (session.user as OAuthUser) : null;
   },
 
-  // Where to send an unauthenticated /authorize hit. Preserve the callbackUrl
-  // (the /authorize URL to resume) as a same-origin relative path; the login
-  // page (src/app/login) honours it. Absolute → relative so it stays same-origin.
+  // Where to send an unauthenticated /authorize hit. MUST be an ABSOLUTE URL: the
+  // library hands this straight to NextResponse.redirect(), which throws on a
+  // relative path ("Please use only absolute URLs" → a 500 on /authorize). So
+  // prepend the canonical origin (ISSUER_URL — the domain the user signs in on,
+  // where the NextAuth cookie lives). The callbackUrl (the /authorize URL to
+  // resume after login) is kept as a same-origin RELATIVE path; the login page
+  // (src/app/login) honours it. NB: this path only runs for a signed-OUT visitor,
+  // so DISABLE_AUTH (which stubs a session) masks it — validate signed-out.
   signInUrl: (_request: NextRequest, callbackUrl: string): string => {
     let target = callbackUrl;
     try {
@@ -89,7 +94,8 @@ export const mcpAuthConfig = {
     } catch {
       // already relative
     }
-    return `/app/login?callbackUrl=${encodeURIComponent(target)}`;
+    const origin = ISSUER_URL.replace(/\/$/, "");
+    return `${origin}/app/login?callbackUrl=${encodeURIComponent(target)}`;
   },
 };
 
