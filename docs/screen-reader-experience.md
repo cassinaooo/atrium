@@ -146,8 +146,9 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   capture RESCUE re-routes an AT-shaped click that hit the docked player /
   masthead to the paragraph whose shadow rect contains the point, and the
   scrubber undoes a sub-25ms no-drag "grab" (scrub.at_tap) instead of seeking.
-  (Pause-on-focus is gone with the roles — unreachable by construction;
-  boundary announcements land in the inter-paragraph hold.)
+  (Round 7 removed pause-on-focus as "unreachable"; round 9's probe proved
+  otherwise and it is REINSTATED — see the focus-sync bullet below. Boundary
+  announcements land in the inter-paragraph hold either way.)
 - On play, focus lands on the playing paragraph's shadow (Enter/Space there
   toggles); on pause it re-anchors there; and every AT ACTIVATION re-anchors
   at the gesture itself (round 9: the injected tap's pointerdown lands on the
