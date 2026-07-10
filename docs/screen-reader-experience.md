@@ -174,12 +174,19 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   Continue/Start double-tap focus announcements were ALWAYS clean —
   "Paragraph i of N" only): a FOCUS-event announcement reads the accessible
   NAME (a plain string), while a SWIPE reads the node's TEXT RUNS with their
-  formatting attributes. Fix: the shadow is a NAMED, EMPTY `role="text"` leaf
-  — both announcement paths read the name, and there are no text runs to
-  recite. (Two dead ends first: bare aria-label on a paragraph is
-  name-prohibited and Chromium strips it; announce-then-release blur dropped
-  TalkBack's a11y focus to the page root on device — "Brave Atrium Web View",
-  navigation from scratch — so focus RESIDES on the shadow again.)
+  formatting attributes. Round-11 attempt: a NAMED, EMPTY `role="text"` leaf
+  — both announcement paths read the name, no text runs to recite. (Two dead
+  ends before it: bare aria-label on a paragraph is name-prohibited and
+  Chromium strips it; announce-then-release blur dropped TalkBack's a11y
+  focus to the page root on device — "Brave Atrium Web View", navigation from
+  scratch — so focus RESIDES on the shadow again.) DEVICE VERDICT (round 12):
+  Blink computes that name (CDP-verified) but the ANDROID projection DROPS it
+  — focus announced nothing, and TalkBack's ML content detection narrated the
+  pixels underneath ("detected: text, 2 inches"). Round 12 A/Bs the two
+  remaining name channels via `?srsh=flat|img|off`: "flat" = role="text" +
+  aria-label + TEXT CONTENT (content keeps the speech path alive; flattening
+  may strip the recited run attributes), "img" = role="img" + aria-label (the
+  alt-text channel; may append "Image"), "off" = the round-11 control.
   And TalkBack's injected tap lands at the target's
   VIEWPORT-CLIPPED CENTER (probe: within ~1px), so AT clicks are routed by
   visible-center matching: the shadow whose visible-center matches the point
