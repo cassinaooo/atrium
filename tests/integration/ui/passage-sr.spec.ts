@@ -96,25 +96,37 @@ test.describe("Passage screen — screen-reader experience", () => {
   test("the SR interface is role-less shadow labels; passage content and chatter-bearing roles are gone", async ({ page }) => {
     await openPassage(page);
 
-    // The shadows hold the labels as PLAIN TEXT — deliberately: aria-label on
-    // a paragraph is name-prohibited and Chromium STRIPS it (an aria-label'd
-    // empty shadow snapshots as a bare nameless paragraph). No role, no
-    // roledescription, nothing actionable for the platform to append hints to.
+    // The shadows are NAMED, EMPTY role="text" leaves (round 11): a swipe
+    // announcement reads a node's TEXT RUNS (and recites their formatting);
+    // a name is a plain string on both announcement paths. role="text" is
+    // what makes the name stick — aria-label on a bare paragraph is
+    // name-prohibited and Chromium strips it (round-10 dead end).
     const sr0 = page.getByTestId("seg-sr-0");
     const sr1 = page.getByTestId("seg-sr-1");
-    await expect(sr0).toHaveText("Paragraph 1 of 2");
-    await expect(sr1).toHaveText("Paragraph 2 of 2");
-    await expect(sr0).not.toHaveAttribute("role");
+    await expect(sr0).toHaveAttribute("role", "text");
+    await expect(sr0).toHaveAttribute("aria-label", "Paragraph 1 of 2");
+    await expect(sr1).toHaveAttribute("aria-label", "Paragraph 2 of 2");
+    await expect(sr0).toHaveText(""); // NO text runs — nothing to recite
     await expect(sr0).not.toHaveAttribute("aria-roledescription");
 
     // The real paragraphs are fully hidden from AT.
     await expect(page.getByTestId("seg-0")).toHaveAttribute("aria-hidden", "true");
     await expect(page.getByTestId("seg-0")).not.toHaveAttribute("role");
 
-    // The a11y tree exposes ONLY the shadow text — as paragraphs, not buttons.
+    // Playwright's ariaSnapshot doesn't PRINT names on paragraph-role nodes,
+    // so assert the real Chromium a11y tree via CDP: the shadow must be an
+    // exposed (not ignored) node whose accessible NAME is the label — that
+    // name is what Android maps to contentDescription for TalkBack.
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Accessibility.enable");
+    const doc = await cdp.send("DOM.getDocument", { depth: -1 });
+    const q = await cdp.send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: '[data-testid="seg-sr-0"]' });
+    const ax = await cdp.send("Accessibility.getPartialAXTree", { nodeId: q.nodeId, fetchRelatives: false });
+    const node = ax.nodes[0];
+    expect(node.ignored).toBe(false);
+    expect(node.name?.value).toBe("Paragraph 1 of 2");
+    // …and the aria projection stays free of buttons and passage content.
     const tree = await page.getByTestId("snippet-rendered").ariaSnapshot();
-    expect(tree).toContain("Paragraph 1 of 2");
-    expect(tree).toContain("Paragraph 2 of 2");
     expect(tree).not.toContain("button");
     expect(tree).not.toContain("first long paragraph");
   });
@@ -162,11 +174,11 @@ test.describe("Passage screen — screen-reader experience", () => {
     await playViaButton(page); // focus-on-play lands on shadow 0
     // Others flip immediately; the focused one is frozen (a text change on the
     // focused node would make TalkBack re-announce it).
-    await expect(page.getByTestId("seg-sr-1")).toHaveText("2 of 2");
-    await expect(page.getByTestId("seg-sr-0")).toHaveText("Paragraph 1 of 2");
+    await expect(page.getByTestId("seg-sr-1")).toHaveAttribute("aria-label", "2 of 2");
+    await expect(page.getByTestId("seg-sr-0")).toHaveAttribute("aria-label", "Paragraph 1 of 2");
     // Once focus moves on, it flips too.
     await page.evaluate(() => (document.querySelector('[data-testid="snippet-play"]') as HTMLElement).focus());
-    await expect(page.getByTestId("seg-sr-0")).toHaveText("1 of 2");
+    await expect(page.getByTestId("seg-sr-0")).toHaveAttribute("aria-label", "1 of 2");
   });
 
   test("Enter on the focused shadow toggles; a role-less click routes to toggle, not seek", async ({ page }) => {
@@ -357,19 +369,6 @@ test.describe("Passage screen — screen-reader experience", () => {
     await page.getByTestId("snippet-play").click();
     await expect.poll(() => pausedMidClip(page)).toBe(true);
     await expect.poll(() => activeTestId(page)).toBe("seg-sr-0");
-  });
-
-  test("focus visits the shadow to announce, then RELEASES (round 10: no resident-focus recital)", async ({ page }) => {
-    await openPassage(page);
-    await playViaButton(page);
-    // The announce visit…
-    await expect.poll(() => activeTestId(page)).toBe("seg-sr-0");
-    // …then the release: DOM focus leaves the prose (TalkBack keeps its a11y
-    // focus on the paragraph — device behavior), so text-run attributes never
-    // sit around a resident focus to be recited per swipe.
-    await expect.poll(() => activeTestId(page), { timeout: 5_000 }).not.toBe("seg-sr-0");
-    // Follow still works after release: the engagement flag, not activeElement,
-    // drives the tick (covered end-to-end by the cursor-follow test below).
   });
 
   test("the SR cursor follows playback across a paragraph advance (owner round-4)", async ({ page }) => {

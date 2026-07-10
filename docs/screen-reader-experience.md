@@ -170,15 +170,16 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
 - **The formatting readout & AT-tap routing (round 10):** the "18 pixels color
   black…" recital tracked DOM focus RESIDING in the prose (post-play) — text
   runs near the focus get their attributes exposed and TalkBack recites them
-  per swipe. (An aria-label'd EMPTY shadow was tried first and is DEAD:
-  aria-label is name-prohibited on paragraphs and Chromium strips it —
-  ariaSnapshot showed bare nameless paragraphs.) Fix: ANNOUNCE-THEN-RELEASE —
-  focusParagraph visits the shadow (TalkBack announces the label and moves its
-  a11y focus there) then blurs ~1.5s later; DOM focus never RESIDES in the
-  prose, restoring the recital-free pre-play condition, while TalkBack's a11y
-  focus stays on the paragraph (swipe-right remains "next of what I hear").
-  Follow/re-anchor key on a sticky SR-engagement flag instead of
-  document.activeElement (disengaged when focus lands on a real control).
+  per swipe. Round 11 nailed the asymmetry (owner's observation: the
+  Continue/Start double-tap focus announcements were ALWAYS clean —
+  "Paragraph i of N" only): a FOCUS-event announcement reads the accessible
+  NAME (a plain string), while a SWIPE reads the node's TEXT RUNS with their
+  formatting attributes. Fix: the shadow is a NAMED, EMPTY `role="text"` leaf
+  — both announcement paths read the name, and there are no text runs to
+  recite. (Two dead ends first: bare aria-label on a paragraph is
+  name-prohibited and Chromium strips it; announce-then-release blur dropped
+  TalkBack's a11y focus to the page root on device — "Brave Atrium Web View",
+  navigation from scratch — so focus RESIDES on the shadow again.)
   And TalkBack's injected tap lands at the target's
   VIEWPORT-CLIPPED CENTER (probe: within ~1px), so AT clicks are routed by
   visible-center matching: the shadow whose visible-center matches the point

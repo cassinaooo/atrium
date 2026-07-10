@@ -173,24 +173,30 @@ const ReadingParagraph = memo(function ReadingParagraph({
 }) {
   return (
     <div style={{ position: "relative" }}>
-      {/* The label is TEXT CONTENT, deliberately: aria-label on a paragraph
-          is name-prohibited and Chromium STRIPS it (ariaSnapshot-verified —
-          an aria-label'd empty shadow announces nothing). The formatting
-          recital that text runs invite is handled by not letting DOM focus
-          RESIDE here (focusParagraph announces then releases). */}
+      {/* NAMED, EMPTY, role="text" (device round 11). TalkBack has two
+          announcement paths and only one of them recited formatting: a
+          focus-event announcement reads the accessible NAME (clean — the
+          owner's Continue/Start double-taps always announced just
+          "Paragraph i of N"), while a SWIPE reads the node's TEXT RUNS,
+          whose font/size/color attributes it recites ("start 18 pixels
+          color black…"). So the label is a NAME with no text runs at all.
+          Plain aria-label on a paragraph is name-prohibited and Chromium
+          strips it; role="text" (Chromium's static-text role, non-spec but
+          long-supported) ACCEPTS an author name — an empty named text leaf,
+          no role word, no hint, nothing to recite on either path. */}
       <p
+        role="text"
         className="sr-shadow"
         data-testid={`seg-sr-${index}`}
         tabIndex={-1}
+        aria-label={paragraphLabel(index, total, verbose)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             onActivate(index);
           }
         }}
-      >
-        {paragraphLabel(index, total, verbose)}
-      </p>
+      />
       <div
         data-testid={`seg-${index}`}
         data-active={active ? "true" : undefined}
@@ -1129,52 +1135,20 @@ export default function SnippetView({
   const announcedOnceRef = useRef(false);
   const [labelFreeze, setLabelFreeze] = useState<number | null>(null);
 
-  // Sticky "SR engagement": true once we've anchored focus to a shadow
-  // (focus-on-play / activation), false when the user moves DOM focus to a
-  // real control. The follow/re-anchor effects key on THIS, not on
-  // document.activeElement — because focusParagraph deliberately does not let
-  // DOM focus RESIDE on the shadow (see below).
-  const srEngagedRef = useRef(false);
-  const blurTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
   const focusParagraph = useCallback((seg: number) => {
     const el = bodyRef.current?.querySelector<HTMLElement>(`[data-testid="seg-sr-${seg}"]`);
     if (!el) return;
     // preventScroll: useSpokenScroll owns the reading view's scroll position.
+    // Focus RESIDES here (an announce-then-release blur was tried in round 10
+    // and device-disproven: a plain blur dropped TalkBack's a11y focus to the
+    // page root — "Brave Atrium Web View", navigation from scratch). Residency
+    // is safe now that the shadow has NO text runs for a swipe to recite.
     el.focus({ preventScroll: true });
-    srEngagedRef.current = true;
-    // ANNOUNCE-THEN-RELEASE (device round 10): the focus VISIT is what makes
-    // TalkBack announce the label and move its a11y focus here — but DOM focus
-    // RESIDING in the prose is what dragged the per-swipe formatting recital in
-    // ("start 18 pixels color black…": Chromium exposes text-run attributes
-    // around the focus, TalkBack recites them; the owner's pre-play swipes —
-    // no resident focus — were recital-free). Release after the announce beat:
-    // a plain blur moves nothing (TalkBack keeps its a11y focus on the
-    // paragraph, so swipe-right stays "next of what I hear").
-    if (blurTimerRef.current != null) clearTimeout(blurTimerRef.current);
-    blurTimerRef.current = setTimeout(() => {
-      blurTimerRef.current = null;
-      if (document.activeElement === el) el.blur();
-    }, 1500);
     if (!announcedOnceRef.current) {
       announcedOnceRef.current = true;
       setAnnouncedOnce(true);
       setLabelFreeze(seg);
     }
-  }, []);
-  // Disengage when the user lands DOM focus on a real control (Tab to a
-  // button, an input…) — the cursor-follow must not steal it back. Also clear
-  // the pending release on unmount.
-  useEffect(() => {
-    const onFocusIn = (e: FocusEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t && !t.dataset?.testid?.startsWith("seg-sr-")) srEngagedRef.current = false;
-    };
-    document.addEventListener("focusin", onFocusIn, true);
-    return () => {
-      document.removeEventListener("focusin", onFocusIn, true);
-      if (blurTimerRef.current != null) clearTimeout(blurTimerRef.current);
-    };
   }, []);
   // Unfreeze when focus leaves the frozen shadow (the next focusParagraph
   // re-freezes its own target).
@@ -1733,9 +1707,7 @@ export default function SnippetView({
   // Re-anchor on pause (SR wayfinding): whenever playback stops, put focus on
   // the shadow of the paragraph the audio is at — the pause is silent, so the
   // platform speaks its "{i} of {n}" label for free ("paused at 14 of 27").
-  // Unconditional per the spec (pause from the button/media-session included);
-  // engagement gates only the FOLLOW (which must not steal focus from a
-  // control the user moved to mid-playback) — anchoring re-engages.
+  // Unconditional per the spec (pause from the button/media-session included).
   const srWasPlayingRef = useRef(false);
   useEffect(() => {
     if (srWasPlayingRef.current && !isThisPlaying) {
@@ -1744,15 +1716,17 @@ export default function SnippetView({
     srWasPlayingRef.current = isThisPlaying;
   }, [isThisPlaying, activeSegment, focusParagraph]);
 
-  // SR cursor-follow (owner, round-4): while playing and SR-engaged, keep the
-  // announced position on the PLAYING paragraph across gapless auto-advance —
-  // swipe-right is then always "next of what I hear". The terse label
-  // ("32 of 57") is announced into the inter-paragraph hold at each boundary
-  // and doubles as a progress tick. Never steals focus from buttons/inputs:
-  // engagement drops the moment DOM focus lands on a real control.
+  // SR cursor-follow (owner, round-4): while playing, if focus is on a shadow
+  // (we put it there on play), keep it on the PLAYING paragraph's shadow across
+  // gapless auto-advance — swipe-right is then always "next of what I hear".
+  // The terse label ("32 of 57") is announced into the inter-paragraph hold at
+  // each boundary and doubles as a progress tick. Never steals focus from
+  // buttons/inputs: it only follows when focus is already on a shadow.
   useEffect(() => {
     if (!isThisPlaying || activeSegment == null) return;
-    if (!srEngagedRef.current) return;
+    const ae = document.activeElement as HTMLElement | null;
+    const tid = ae?.dataset?.testid;
+    if (!tid?.startsWith("seg-sr-") || tid === `seg-sr-${activeSegment}`) return;
     focusParagraph(activeSegment);
   }, [activeSegment, isThisPlaying, focusParagraph]);
 
