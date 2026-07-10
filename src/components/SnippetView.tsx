@@ -160,6 +160,7 @@ const ReadingParagraph = memo(function ReadingParagraph({
   verbose,
   onPress,
   onActivate,
+  onSrFocus,
 }: {
   index: number;
   total: number;
@@ -170,6 +171,10 @@ const ReadingParagraph = memo(function ReadingParagraph({
   onPress: (seg: number, e: MouseEvent) => void;
   // Enter/Space on the (programmatically) focused shadow: toggle playback.
   onActivate: (seg: number) => void;
+  // Focus landing on the shadow from a USER move (TalkBack swipe sync) pauses
+  // the TTS — the announcement then happens in silence. (Programmatic moves
+  // are carved out in SnippetView.)
+  onSrFocus: (seg: number) => void;
 }) {
   return (
     <div style={{ position: "relative" }}>
@@ -177,6 +182,7 @@ const ReadingParagraph = memo(function ReadingParagraph({
         className="sr-shadow"
         data-testid={`seg-sr-${index}`}
         tabIndex={-1}
+        onFocus={() => onSrFocus(index)}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
@@ -1123,12 +1129,17 @@ export default function SnippetView({
   const [announcedOnce, setAnnouncedOnce] = useState(false);
   const announcedOnceRef = useRef(false);
   const [labelFreeze, setLabelFreeze] = useState<number | null>(null);
+  // Our own focus moves (focus-on-play, re-anchor, cursor-follow, activation
+  // anchoring) must not trigger pause-on-focus — the one carve-out.
+  const programmaticFocusRef = useRef(false);
 
   const focusParagraph = useCallback((seg: number) => {
     const el = bodyRef.current?.querySelector<HTMLElement>(`[data-testid="seg-sr-${seg}"]`);
     if (!el) return;
+    programmaticFocusRef.current = true;
     // preventScroll: useSpokenScroll owns the reading view's scroll position.
     el.focus({ preventScroll: true });
+    programmaticFocusRef.current = false; // focus events dispatch synchronously
     if (!announcedOnceRef.current) {
       announcedOnceRef.current = true;
       setAnnouncedOnce(true);
@@ -1265,11 +1276,26 @@ export default function SnippetView({
     };
   }, [snippet.id]);
 
-  // (Pause-on-focus is GONE with the shadow rework: the shadows only receive
-  // our own programmatic focus — TalkBack's a11y focus never reaches the DOM
-  // on Android, and desktop browse-mode reads text without focusing — so the
-  // handler had no remaining caller. Announcements ride over DUCKED TTS at
-  // boundaries, with the inter-paragraph hold as the quiet beat.)
+  // PAUSE-ON-FOCUS (reinstated, round 9): the round-7 removal assumed TalkBack
+  // a11y focus never reaches the DOM — but the document-wide probe showed that
+  // once DOM focus is engaged on a shadow (focus-on-play), TalkBack swipes DO
+  // sync DOM focus shadow-to-shadow (focusin on every swipe, playing or
+  // paused). So the original spec is implementable: a user-driven focus on a
+  // paragraph pauses the TTS, and the label is announced in silence. Our own
+  // programmatic moves are carved out via programmaticFocusRef; a sighted tap
+  // never focuses a shadow (pointer-events:none), so no pointer carve-out is
+  // needed. Double-tap on the playing paragraph doesn't re-fire focusin (a11y
+  // focus doesn't move), so the activation toggle is never consumed by this.
+  const onSrFocus = useCallback(
+    (seg: number) => {
+      void seg;
+      if (programmaticFocusRef.current) return;
+      if (passageOwnsTrack(currentTrackRef.current?.groupId, snippet.id) && isPlayingRef.current) {
+        pause();
+      }
+    },
+    [snippet.id, pause]
+  );
 
   // AT-tap RESCUE (device round 8): TalkBack activates a shadow by injecting a
   // touch tap at the focused node's VISIBLE center. When the paragraph is
@@ -1650,11 +1676,12 @@ export default function SnippetView({
             verbose={!announcedOnce || labelFreeze === i}
             onPress={onPress}
             onActivate={onActivate}
+            onSrFocus={onSrFocus}
           />
         ))}
       </div>
     ),
-    [segments, wrapped, activeSegment, onPress, onActivate, announcedOnce, labelFreeze, proseClass]
+    [segments, wrapped, activeSegment, onPress, onActivate, onSrFocus, announcedOnce, labelFreeze, proseClass]
   );
 
   const isThisPlaying =

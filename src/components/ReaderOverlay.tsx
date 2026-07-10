@@ -43,18 +43,24 @@ export default function ReaderOverlay({
   const overlayRef = useRef<HTMLDivElement>(null);
   useFocusTrap(overlayRef, {
     initialFocusSelector: '[data-testid="snippet-play"]',
-    initialFocus: overlayRef,
   });
   const title = snippet.title || "Untitled passage";
 
   return (
+    // NOT focusable (no tabIndex): a focusable container is where Chromium
+    // parks DOM focus during every focus transition between the paragraph
+    // shadows — the round-9 probe showed focusout(shadow A) → focusin(THIS
+    // dialog) → focusin(shadow B) on every TalkBack swipe, bouncing the SR's
+    // reading context through a text-rich node (and re-announcing text
+    // formatting at each arrival). With no focusable ancestor the transition
+    // falls through body (no focusin, no announcement). The trap's on-open
+    // focus lands on the Listen button, which never needed the container.
     <div
       ref={overlayRef}
       className="reader-overlay"
       role="dialog"
       aria-modal="true"
       aria-label={`Passage: ${title}`}
-      tabIndex={-1}
       data-testid="reader-overlay"
     >
       {/* The one concise announcement of the open — dialog contents are never

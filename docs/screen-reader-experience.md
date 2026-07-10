@@ -156,12 +156,20 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   a11y focus on the page root and TalkBack restarted navigation). While
   playing, the cursor FOLLOWS gapless auto-advance (owner round-4 call): the
   terse label ticks into the hold beat and swipe-right is always "next of
-  what I hear". Known cosmetic: TalkBack's "Speak text formatting" verbosity
-  announces the shadow's text run once on entry from a control ("18 pixels,
-  color black…" — the transparent color resolves to rgba(0,0,0,0)); it's the
-  user's verbosity setting acting on any text run, delta-based so it speaks
-  once; killing it would require a text-run-less shadow (aria-label on an
-  empty node), which ARIA name-prohibition on paragraphs makes device-risky.
+  what I hear".
+- **TalkBack DOES sync DOM focus on swipes** (round-9 correction of the
+  round-3 "never fires" finding): once DOM focus is engaged on a shadow
+  (focus-on-play), every swipe between paragraphs lands `focusin` on the next
+  shadow — playing or paused (document-wide probe, on-device). Two
+  consequences: (1) **pause-on-focus is REINSTATED** — a user-driven focus on
+  a shadow pauses the TTS, so labels are announced in silence, per the
+  original spec; programmatic moves are carved out (`programmaticFocusRef`).
+  (2) The focus transition parks on the nearest FOCUSABLE ANCESTOR — the
+  overlay dialog carried `tabIndex={-1}`, so every swipe bounced TalkBack's
+  reading context through the text-rich dialog node, which re-announced text
+  formatting ("18 pixels, color black…", the transparent color resolving to
+  rgba(0,0,0,0)) at every arrival. Fix: the overlay container is NOT
+  focusable; transitions fall through body (no focusin, no announcement).
 - The dialog is named "Passage: {title}"; title/meta/masthead chrome are
   aria-hidden (swipe order: back → [restart] → play → refine → download → edit
   → share → archive → delete → paragraphs).

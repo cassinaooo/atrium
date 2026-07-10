@@ -143,6 +143,11 @@ test.describe("Passage screen — screen-reader experience", () => {
   test("the overlay is named 'Passage: {title}' and focus lands on the play button", async ({ page }) => {
     await openPassage(page);
     await expect(page.getByTestId("reader-overlay")).toHaveAttribute("aria-label", "Passage: Two Parts");
+    // NOT focusable: a focusable dialog container is where Chromium parks DOM
+    // focus during shadow-to-shadow transitions — TalkBack's context then
+    // bounces through this text-rich node on every swipe and re-announces text
+    // formatting (round 9, probe-verified).
+    await expect(page.getByTestId("reader-overlay")).not.toHaveAttribute("tabindex");
     expect(await activeTestId(page)).toBe("snippet-play");
     // The live region carries the SAME text as the dialog label ("Passage:
     // {title}") — the old, differently-worded "Reading {title}" is gone, so the
@@ -272,6 +277,22 @@ test.describe("Passage screen — screen-reader experience", () => {
     );
     expect(after).toBeGreaterThanOrEqual(before - 0.1); // paused in place, not restarted
     await expect(page.getByTestId("seg-0")).toHaveAttribute("data-active", "true");
+  });
+
+  test("a user focus move onto a shadow pauses playback (announce in silence — round-9 reinstate)", async ({ page }) => {
+    await openPassage(page);
+    await playViaButton(page); // playing; programmatic focus on shadow 0 did NOT pause
+    expect((await audioState(page))?.paused).toBe(false);
+
+    // A USER-driven focus (TalkBack swipe syncs DOM focus shadow-to-shadow —
+    // probe-verified on device): pause, so the label is spoken in silence.
+    await page.evaluate(() => {
+      (document.querySelector('[data-testid="seg-sr-1"]') as HTMLElement).focus();
+    });
+    await expect.poll(() => pausedMidClip(page)).toBe(true);
+    // Focus stays where the user put it (the pause is the focus-pause; the
+    // re-anchor effect skips when focus is already on a shadow).
+    expect(await activeTestId(page)).toBe("seg-sr-1");
   });
 
   test("resume after an AT pause re-anchors focus to the shadow (round 9: no page reset)", async ({ page }) => {

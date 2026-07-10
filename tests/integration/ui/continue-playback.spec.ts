@@ -197,15 +197,24 @@ test.describe("Continue from last sentence played", () => {
 
     // Restart → playback returns to the very top (it then replays from there, so the
     // saved key re-accumulates; the meaningful invariant is the jump back to clip start).
+    // Track the MINIMUM currentTime seen from here on (timeupdate + seeked): the
+    // playhead is a MOVING target once the restart plays, so polling its live value
+    // races the sampling cadence — on a slow CI box the first sample landed after
+    // 0.2s and the poll could then never succeed (the value only grows).
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement;
+      const w = window as unknown as { __minT: number };
+      w.__minT = el.currentTime;
+      const track = () => {
+        w.__minT = Math.min(w.__minT, el.currentTime);
+      };
+      el.addEventListener("timeupdate", track);
+      el.addEventListener("seeked", track);
+    });
     await page.getByTestId("snippet-restart").click();
     await expect(page.getByTestId("seg-0")).toHaveAttribute("data-active", "true");
     await expect
-      .poll(async () => {
-        return page.evaluate(() => {
-          const el = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
-          return el ? el.currentTime : 999;
-        });
-      }, { timeout: 10_000 })
+      .poll(() => page.evaluate(() => (window as unknown as { __minT: number }).__minT), { timeout: 10_000 })
       .toBeLessThan(0.2);
   });
 
