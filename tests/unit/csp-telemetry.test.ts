@@ -11,6 +11,7 @@ const CONFIG = readFileSync(resolve(__dirname, "../../next.config.ts"), "utf8");
 // Pull the connect-src directive out of the CSP array so we assert the hosts are
 // actually in connect-src, not merely mentioned somewhere in the file.
 const connectSrc = CONFIG.match(/"connect-src[^"]*"/)?.[0] ?? "";
+const formAction = CONFIG.match(/"form-action[^"]*"/)?.[0] ?? "";
 
 describe("CSP allows telemetry egress (Sentry)", () => {
   it("has a connect-src directive", () => {
@@ -24,6 +25,15 @@ describe("CSP allows telemetry egress (Sentry)", () => {
   it("still allows same-origin and Supabase HTTP (no regression)", () => {
     expect(connectSrc).toMatch(/'self'/);
     expect(connectSrc).toMatch(/https:\/\/\*\.supabase\.co/);
+  });
+
+  it("form-action allows https: so the OAuth consent redirect to client callbacks isn't blocked", () => {
+    // The MCP connector's consent form (/app/api/oauth/authorize) 302-redirects to
+    // the registered client's callback (e.g. https://claude.ai/api/mcp/auth_callback).
+    // Browsers enforce form-action across that redirect; a strict 'self' blocks it and
+    // the browser hangs after "Allow" (no auth code reaches the assistant). Keep https:.
+    expect(formAction).toMatch(/'self'/);
+    expect(formAction).toMatch(/\bhttps:/);
   });
 
   it("does NOT grant the Supabase Realtime WebSocket (wss) — retired with the marker stream", () => {
