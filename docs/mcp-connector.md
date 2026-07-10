@@ -379,6 +379,18 @@ tested (the prod `oauth_client` table had 9 clients but **0 codes / 0 tokens**).
 every MCP client registers PUBLIC (PKCE, no secret), the OAuth 2.1 / MCP-correct posture.
 RFC 7591 §3.2.1 lets the AS override the requested method.
 
+### CSP `form-action` must allow the consent redirect
+
+The consent page (`/app/api/oauth/authorize`) submits a form that the server
+302-redirects to the registered **client** callback (e.g.
+`https://claude.ai/api/mcp/auth_callback`). Browsers enforce `form-action` across a form
+submission's **redirect chain**, so the default `form-action 'self'` silently **blocks**
+that cross-origin redirect — the browser hangs after "Allow" and the assistant never
+receives the code (the `authorization_code` row is created and a 302 is returned, but no
+`/token` call ever arrives). `next.config.ts` CSP uses **`form-action 'self' https:`** so
+the consent form can reach arbitrary registered https client callbacks. `fetch()` does
+not enforce `form-action`, so only a real-browser test catches this.
+
 ### Discovery-document endpoints
 
 Endpoint URLs inside the docs (`authorize`/`token`/`register`) stay under `/app/api/oauth`
