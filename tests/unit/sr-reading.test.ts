@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import {
   paragraphLabel,
+  labelTier,
+  leadInMs,
   isRealPointer,
   shouldAnnounce,
 } from "@/lib/sr-reading";
@@ -14,13 +16,40 @@ import {
 // press DURATION, not pointer type, separates AT from real.
 
 describe("paragraphLabel", () => {
-  it("is verbose on the first announcement of a session", () => {
-    expect(paragraphLabel(0, 27, true)).toBe("Paragraph 1 of 27");
-    expect(paragraphLabel(13, 27, true)).toBe("Paragraph 14 of 27");
+  it("is FULL for the first announcement (teaches the shape)", () => {
+    expect(paragraphLabel(0, 27, "full")).toBe("Paragraph 1 of 27");
+    expect(paragraphLabel(13, 27, "full")).toBe("Paragraph 14 of 27");
   });
-  it("is terse afterwards (minimize time-to-goal)", () => {
-    expect(paragraphLabel(0, 27, false)).toBe("1 of 27");
-    expect(paragraphLabel(26, 27, false)).toBe("27 of 27");
+  it("is TERSE for the second (drops the word 'Paragraph')", () => {
+    expect(paragraphLabel(0, 27, "terse")).toBe("1 of 27");
+    expect(paragraphLabel(26, 27, "terse")).toBe("27 of 27");
+  });
+  it("is MINIMAL from the third on (just the number)", () => {
+    expect(paragraphLabel(13, 27, "minimal")).toBe("14");
+    expect(paragraphLabel(0, 27, "minimal")).toBe("1");
+  });
+});
+
+describe("labelTier", () => {
+  it("progresses full → terse → minimal by announcement count (1-based)", () => {
+    expect(labelTier(1)).toBe("full");
+    expect(labelTier(2)).toBe("terse");
+    expect(labelTier(3)).toBe("minimal");
+    expect(labelTier(57)).toBe("minimal");
+  });
+  // Guards the render's `labelTier(announceCount + 1)` for the initial (count 0)
+  // state: every shadow starts FULL before anything has been announced.
+  it("treats the pre-announcement count (1) as full", () => {
+    expect(labelTier(0 + 1)).toBe("full");
+  });
+});
+
+describe("leadInMs", () => {
+  it("holds ~1.5s while the announcement is long (first two), 1s once minimal", () => {
+    expect(leadInMs(1)).toBe(1500); // full
+    expect(leadInMs(2)).toBe(1500); // terse
+    expect(leadInMs(3)).toBe(1000); // minimal
+    expect(leadInMs(40)).toBe(1000);
   });
 });
 
