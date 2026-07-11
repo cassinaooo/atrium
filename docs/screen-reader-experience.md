@@ -253,23 +253,45 @@ does not, which is why the older specs modelled the blur by hand). Our
 activation/pause re-anchor then `focus()`es the shadow back — a genuine
 body→shadow *move* → `FOCUS_SYNCHRONIZATION` → reset → recital on the next swipe.
 
-**Fix (round 14):** `preventDefault()` on the reading paragraph's `pointerdown`
-(`ReadingParagraph`, `SnippetView.tsx`). It cancels the browser's focus default
-so the tap never blurs the shadow; focus stays put, so `focusParagraph()` for the
-same paragraph is a browser no-op (`focus()` on the focused element fires no
-event) → **no reset**. Verified in Chromium: the tap still delivers its `click`,
-so sentence-seek and the AT-toggle routing are untouched. Net: the formatting
-recital now fires **at most once per listening session** — on the unavoidable
-initial focus-on-play — and never again on pause/resume/toggle-in-place, matching
-the owner's "reading the styles once per session is fine."
+**Fix attempt (round 14a):** `preventDefault()` on the reading paragraph's
+`pointerdown` (`ReadingParagraph`, `SnippetView.tsx`). It cancels the browser's
+focus default so a *tap* never blurs the shadow to `<body>`; focus stays put, so
+the activation/pause re-anchor `focusParagraph()` for the same paragraph is a
+browser no-op → no reset for the toggle-in-place case. Verified in Chromium the
+tap still delivers its `click`, so sentence-seek and AT-toggle routing are
+untouched. **This is correct but did NOT fix the owner's actual complaint** — see
+14b.
 
-Residual (documented, not fixed): a genuine focus MOVE still resets — the initial
-focus-on-play (once, accepted), **cursor-follow at each gapless auto-advance
-boundary**, and tapping a *different* paragraph to play it. These are inherent to
-programmatic focus (the only non-resetting sources are user swipes/explore, which
-web JS can't synthesize); the auto-advance reset is silent unless the user swipes
-in the same beat. Eliminating it would mean dropping cursor-follow, which the
-owner wants — a tradeoff for a future device pass.
+**Round 14b — the real source (device audio + telemetry, triangulated).** A
+device pass WITH TalkBack audio showed the recital still firing ~once per
+paragraph the audio advanced through (not once per session), each followed by a
+burst of clean `"N of 57"` swipes until the next one. Correlating the recital
+times against `sr.probe` `focusin` (playing=true) events nailed it: the reset
+source in a *listening* session is **cursor-follow** — every gapless auto-advance
+boundary calls `focusParagraph()` onto the now-playing paragraph, a programmatic
+`FOCUS_SYNCHRONIZATION` that resets the formatting history, so the reader's next
+swipe recites. The same telemetry exposed a sibling problem: cursor-follow also
+**yanks a read-ahead reader backward** (`"38 of 57"` → `"36 of 57"`) to wherever
+the audio is, every boundary. Owner's call: keep cursor-follow, kill the recital
+**at the source** instead.
+
+**Fix (round 14b): `font-size: 0` on `.sr-shadow`.** TalkBack announces a WEB
+node's formatting only when the node's accessible text carries an
+`AbsoluteSizeSpan` (`supportInlineFormatting` →
+`hasTargetSpan(node.getText(), AbsoluteSizeSpan.class)` in
+`EventTypeViewAccessibilityFocusedFeedbackRule`). Chromium's Android bridge adds
+that span only for a static-text node that `HasFloatAttribute(kFontSize)`
+(`browser_accessibility_android.cc`), and Blink serializes `kFontSize` only for a
+**non-zero `SpecifiedFontSize()`** (`ax_object.cc` `if (FontSize())`). So a zero
+*specified* size on the invisible shadow removes the span and gates the entire
+`"start 18 pixels color…"` recital off — no matter how often cursor-follow resets
+the history. Verified in Chromium that the label survives: the static text keeps
+its accessible name and is `ignored:false` at `font-size:0`. The shadow is
+transparent and box-sized by `inset:0`, so zeroing the font changes nothing
+visual or geometric (focus rect + double-tap fall-through unaffected). CI pins the
+CSS lever + proves the label isn't pruned; the Android span removal itself is
+device-verified. Cursor-follow (and its backward-yank) is left as-is per the
+owner — a separate future call.
 
 Verified via ariaSnapshot in `tests/integration/ui/passage-sr.spec.ts`.
 

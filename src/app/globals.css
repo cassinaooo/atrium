@@ -89,6 +89,25 @@ body {
   pointer-events: none;
   user-select: none;
   outline: none;
+  /* font-size:0 KILLS TalkBack's "Speak text formatting" recital ("start 18
+     pixels color black background color white font Source Serif…") on this SR
+     label. Traced through three sources: TalkBack only announces a WEB node's
+     formatting when the node's accessible text carries an AbsoluteSizeSpan
+     (supportInlineFormatting → hasTargetSpan(AbsoluteSizeSpan) in
+     EventTypeViewAccessibilityFocusedFeedbackRule); Chromium's Android bridge
+     adds that span only for a static-text node that HasFloatAttribute(kFontSize)
+     (browser_accessibility_android.cc); and Blink serializes kFontSize only when
+     SpecifiedFontSize() is non-zero (ax_object.cc `if (FontSize())`). So a zero
+     SPECIFIED size removes the span and gates the whole recital off — while the
+     label text stays fully in the a11y tree (verified in Chromium: the static
+     text keeps its name and is not ignored at font-size:0). The shadow is
+     invisible (transparent) and box-sized by inset:0, so zeroing the font
+     changes nothing visual or geometric. This is why the recital survived the
+     pointerdown fix: cursor-follow re-focuses the playing paragraph at every
+     auto-advance boundary (a programmatic FOCUS_SYNCHRONIZATION that resets
+     TalkBack's formatting history), so the next swipe re-recited — the reset is
+     unavoidable while cursor-follow stays, so we remove what it has to recite. */
+  font-size: 0;
 }
 
 /* Keyboard skip link — off-screen until focused, then it lands top-left. */

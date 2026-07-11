@@ -119,6 +119,27 @@ test.describe("Passage screen — screen-reader experience", () => {
     expect(tree).not.toContain("first long paragraph");
   });
 
+  test("the SR shadow carries no absolute font-size, so TalkBack's formatting recital is gated off — but the label survives", async ({ page }) => {
+    await openPassage(page);
+    // TalkBack announces a WEB node's text formatting ("start 18 pixels color
+    // black … font Source Serif") ONLY when the node's accessible text carries
+    // an AbsoluteSizeSpan (supportInlineFormatting → hasTargetSpan(
+    // AbsoluteSizeSpan) in the TalkBack source). Chromium adds that span only
+    // for a static-text node whose Blink serialization set kFontSize, which it
+    // does only for a NON-ZERO SpecifiedFontSize (ax_object.cc `if (FontSize())`).
+    // So font-size:0 on the invisible shadow removes the span and gates the whole
+    // recital off — no matter how often cursor-follow resets the formatting
+    // history at auto-advance boundaries. (Device-verified separately; here we
+    // pin the CSS lever + prove the label is NOT pruned by the zero size.)
+    const sr0 = page.getByTestId("seg-sr-0");
+    await expect(sr0).toHaveCSS("font-size", "0px");
+    // The label text stays in the a11y tree at font-size:0 (verified in
+    // Chromium: the static text keeps its name and is not ignored).
+    await expect(sr0).toHaveText("Paragraph 1 of 2");
+    const tree = await page.getByTestId("snippet-rendered").ariaSnapshot();
+    expect(tree).toContain("Paragraph 1 of 2");
+  });
+
   test("the shadow overlays its paragraph and lets every tap fall through", async ({ page }) => {
     await openPassage(page);
     // Geometry: the shadow covers the paragraph, so TalkBack's focus rect and
