@@ -119,9 +119,15 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
 
 - The SR **never reads passage content** — our TTS owns the content. Each
   paragraph's accessible surface is a **role-less SHADOW `<p>`** (device round
-  7 — see below) holding ONLY the label: "Paragraph {i} of {n}" the first time
-  focus lands on one, "{i} of {n}" after. The real, visual paragraph is fully
-  aria-hidden and pointer-only.
+  7 — see below) holding ONLY the label, in **three tiers that get terser as the
+  session goes on** (minimize time-to-goal once the shape is taught, `labelTier`):
+  the 1st announcement is "Paragraph {i} of {n}", the 2nd "{i} of {n}", and every
+  one after that just "{i}". `announceCount` (distinct paragraphs announced this
+  session) drives the tier and only rises on a PROGRAMMATIC focus of a new
+  paragraph (focus-on-play / re-anchor / cursor-follow) — TalkBack swipes fire no
+  DOM event, so during pure paused-swiping the tier can't advance per-swipe; it
+  advances with the cursor-follow tick while playing (the reading-ahead-while-
+  listening flow). The real, visual paragraph is fully aria-hidden and pointer-only.
 - **The shadow cheat (round 7).** Every role-bearing variant dragged platform
   chatter into the announcement: `role="button"` → "button, double tap to
   activate"; the `aria-roledescription` A/B (round 6, measured on device) →
@@ -220,14 +226,16 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   next paragraph's first words). `holdSeconds` in PlayerProvider MUST match
   the asset. (The `?srrd` A/B toggle is gone — the round-7 device verdict
   rejected both roledescription variants in favor of the shadow elements.)
-- A **SR lead-in beat** (`SR_LEAD_IN_MS`, `SnippetView.startWithLeadIn`) gives the
+- A **SR lead-in beat** (`SnippetView.startWithLeadIn`, `leadInMs`) gives the
   SAME breathing room at every USER-TRIGGERED start — Listen, Continue, Restart,
   and double-tapping another paragraph. Each of those moves focus onto a paragraph,
   so a screen reader announces it ("Paragraph 12 of 57"); without a beat the
   narration talks over that announcement (the device demo showed exactly this
   overlap at Continue and paragraph taps). So we hold the narration SILENT for the
   beat: focus the paragraph, position the queue at its start PAUSED, and begin the
-  narration only after ~1.5s. Unlike the inter-paragraph hold this is a **pause**,
+  narration only after it. The beat's length **scales to the announcement** (`leadInMs`,
+  keyed on the same `announceCount` as the label tier): ~1.5s while the label is
+  still long (full / terse), 1s once it's minimal ("14"). Unlike the inter-paragraph hold this is a **pause**,
   not encoded silence — and that's correct here: these are all FOREGROUND actions
   starting from a paused/idle state, so there's no backgrounded gap to drop audio
   focus (the encoded-silence property the hold needs). Owner's call: these all
