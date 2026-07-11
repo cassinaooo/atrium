@@ -179,11 +179,11 @@ const ReadingParagraph = memo(function ReadingParagraph({
           "N of M", verbose→terse flip working). The named/empty experiments
           all failed the Android projection (round 11: silent focus + ML
           "detected:" narration; round 12: neither name channel satisfied).
-          The text runs still carry CSS-derived formatting spans, so a focus MOVE
-          onto this region makes TalkBack recite them once (see the real
-          paragraph's onPointerDown below + docs/screen-reader-experience.md
-          "round 14"): the fix keeps that to once per session rather than once
-          per play event by never blurring focus off the shadow on a tap. */}
+          The shadow's text would carry CSS-derived formatting spans, which
+          TalkBack's "Speak text formatting" recites on focus — but `.sr-shadow`
+          sets `font-size: 0`, which drops the AbsoluteSizeSpan that gates that
+          announcement for web nodes, so it is silenced entirely (globals.css +
+          docs/screen-reader-experience.md "round 14b"). */}
       <p
         className="sr-shadow"
         data-testid={`seg-sr-${index}`}
