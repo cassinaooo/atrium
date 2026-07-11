@@ -93,7 +93,7 @@ test("refine streams into the STANDARD reader (sentence spans + tap-to-play), pr
 
   // Tap a sentence in a streamed paragraph → it warms preview for THAT paragraph
   // and docks the standard player (groupId === snippet → paragraph highlight).
-  await page.getByTestId("seg-1").click();
+  await page.getByTestId("seg-1").click({ delay: 40 });
   await expect.poll(() => previewPosted, { timeout: 15_000 }).toContain("First paragraph.");
   await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
 

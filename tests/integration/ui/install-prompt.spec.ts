@@ -59,7 +59,11 @@ async function openPlayPause(page: import("@playwright/test").Page) {
   const miniPlay = page.getByTestId("mini-play");
   // Wait until it is actually PLAYING (button offers "Pause") so the toggle pauses.
   await expect(miniPlay).toHaveAttribute("aria-label", "Pause", { timeout: 20_000 });
-  await miniPlay.click();
+  // delay:40 = a human press. The docked player is pointer-only (tabIndex=-1),
+  // and an INSTANT click matches TalkBack's injected-tap shape — the round-10
+  // AT-click router suppresses those on the player (they're misdirected
+  // paragraph taps on device). A sighted finger always presses ≥50ms.
+  await miniPlay.click({ delay: 40 });
 }
 
 // Stub: fire a fake beforeinstallprompt SYNCHRONOUSLY the moment the app attaches

@@ -86,7 +86,7 @@ test.describe("Offline banner does not cover the masthead", () => {
 
     const overlay = page.getByTestId("reader-overlay");
     await expect(overlay).toBeVisible();
-    await expect(overlay.getByRole("heading", { name: "Overlay Passage" })).toBeVisible();
+    await expect(overlay.locator("h1.read-title")).toHaveText("Overlay Passage");
 
     await goOffline(page);
 

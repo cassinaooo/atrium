@@ -2,7 +2,7 @@
 // real test. Reports server TTFB vs client main-thread CPU (JS exec/layout) vs JS
 // payload, and which /api/* the client re-fetches after SSR. Run via page-load.sh.
 import { chromium } from "@playwright/test";
-const BASE = "http://localhost:3000";
+const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const browser = await chromium.launch();
 
 // warm the server so TTFB isn't first-hit inflated

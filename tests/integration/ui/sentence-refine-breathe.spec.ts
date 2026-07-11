@@ -163,7 +163,7 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
     // But TAP a sentence in the far paragraph (a jump): now it's actively being refined
     // for that jump → it breathes, independent of the playhead position.
     const last = (await sentenceCount(page, 1)) - 1;
-    await page.locator(`[data-testid="seg-1"] [data-sentence="${last}"]`).first().click();
+    await page.locator(`[data-testid="seg-1"] [data-sentence="${last}"]`).first().click({ delay: 40 });
     await expect.poll(() => breathingCount(page, 1), { timeout: 15_000 }).toBeGreaterThan(0);
   });
 
@@ -207,7 +207,7 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
 
     // Tap the LAST sentence while alignment is NOT known. The gate must keep audio
     // from jumping there (no certain start) — currentTime stays near the start.
-    await page.locator(`[data-testid="seg-0"] [data-sentence="${last}"]`).first().click();
+    await page.locator(`[data-testid="seg-0"] [data-sentence="${last}"]`).first().click({ delay: 40 });
     await page.waitForTimeout(2500); // well within the resolver's fallback ceiling
     const dur = await page.evaluate(
       () => (document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement).duration

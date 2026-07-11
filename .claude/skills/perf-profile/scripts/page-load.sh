@@ -13,7 +13,7 @@ trap kill_app EXIT
 node "$DIR/page-load.mjs"
 
 # Is the home list in the SSR'd HTML, or only rendered client-side after the /api fetch?
-HTML=$(curl -s -b "test-worker=w0" http://localhost:3000/)
+HTML=$(curl -s -b "test-worker=w0" "${BASE_URL:-http://localhost:3000}/")
 echo ""
 echo "SSR check (home /): item-card in initial HTML -> $(printf '%s' "$HTML" | grep -oc 'data-testid="item-card"') · skeleton placeholders -> $(printf '%s' "$HTML" | grep -oEc 'skeleton|animate-pulse|aria-busy')"
 echo "Read: 0 cards + skeletons present ⇒ the list is client-rendered (SSR ships a shell, the client re-fetches /api and renders) — data-dependent tests then wait on that extra round-trip."

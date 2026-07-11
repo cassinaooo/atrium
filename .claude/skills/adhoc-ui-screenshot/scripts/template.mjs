@@ -2,13 +2,22 @@
 // labelled steps. Copy into /tmp/<task>.mjs, fill in the FLOW section,
 // then run with `node /tmp/<task>.mjs`.
 //
-// Assumes the dev server is already running on localhost:3000 with
-// DISABLE_AUTH=true so the session check is bypassed.
+// Assumes the dev server is already running (per-working-tree port from
+// scripts/worker-ports.mjs, or set BASE_URL) with DISABLE_AUTH=true so the
+// session check is bypassed.
 
 import { chromium } from 'playwright';
 import { mkdirSync } from 'node:fs';
+import { execSync } from 'node:child_process';
 
-const BASE_URL = process.env.BASE_URL ?? 'http://localhost:3000';
+function defaultBase() {
+  try {
+    return `http://localhost:${execSync('node scripts/worker-ports.mjs', { encoding: 'utf8' }).trim()}`;
+  } catch {
+    return 'http://localhost:3000';
+  }
+}
+const BASE_URL = process.env.BASE_URL ?? defaultBase();
 const OUT_DIR  = process.env.OUT_DIR  ?? '/tmp/adhoc-ui';
 mkdirSync(OUT_DIR, { recursive: true });
 

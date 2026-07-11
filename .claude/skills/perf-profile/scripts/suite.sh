@@ -12,7 +12,7 @@ WORKERS="${*:-1 2 4}"
 
 build_app || exit 1
 start_app || exit 1
-export BASE_URL=http://localhost:3000
+# BASE_URL is exported by _lib.sh (per-working-tree app port).
 trap kill_app EXIT
 
 case "$MODE" in

@@ -17,6 +17,8 @@ import {
   setMediaSessionPositionState,
 } from "@/lib/media-session";
 import MiniPlayer from "@/components/MiniPlayer";
+import { withBase } from "@/lib/base-path";
+import PlayerStateAnnouncer from "@/components/PlayerStateAnnouncer";
 import { captureError, breadcrumb, trackEvent } from "@/lib/telemetry";
 
 interface PlayerContextValue {
@@ -197,7 +199,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // Attach the engine to the shared element once (client-only).
   useEffect(() => {
     if (!audioRef.current) return;
-    const engine = createAudioEngine();
+    // holdUrl: the inter-paragraph HOLD asset (encoded silence, same vendored
+    // encoder as every clip) the gapless engine appends between paragraphs —
+    // the SR cursor-follow tick lands in that beat. Optional: a failed fetch
+    // simply means no pads. holdSeconds MUST match the asset (3 fragments ×
+    // 0.512s from scripts/extend-silence-fixture.mjs) — the engine uses it to
+    // place the announcement boundary at pad START even for header-less clips.
+    const engine = createAudioEngine({ holdUrl: withBase("/sr-hold.m4a"), holdSeconds: 1.536 });
     engineRef.current = engine;
     // The playback strategy (gapless MSE vs native) is the single most useful bit
     // of context for the device-only audio bugs CI can't reproduce — record it.
@@ -504,6 +512,9 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       {children}
       <audio ref={audioRef} data-testid="player-audio" hidden preload="auto" />
       <MiniPlayer />
+      {/* The one SPOKEN player state (rendering/fetching, 2s throttle) — must sit
+          outside the aria-hidden MiniPlayer or it would be mute. */}
+      <PlayerStateAnnouncer />
     </PlayerContext.Provider>
   );
 }
