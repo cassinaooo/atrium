@@ -221,6 +221,56 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   the asset. (The `?srrd` A/B toggle is gone — the round-7 device verdict
   rejected both roledescription variants in favor of the shadow elements.)
 
+### The formatting recital — mechanism found, from the TalkBack source (round 14)
+
+Rounds 9–13 could see the recital ("start 18 pixels color black background color
+white font source serif 4") but never its *trigger* — only that it fired on "the
+first swipe after a play event" and never on the Continue/Start focus itself. The
+TalkBack source settles it:
+
+- TalkBack's **Speak text formatting** reads the CSS-derived spans Chromium hangs
+  on a text node (font-family/size, fg/bg color) via `TextFormattingInfo`
+  (`utils/.../output/TextFormattingInfo.java`), and **suppresses repeats** by
+  diffing against a cached `InlineFormattingHistory` on the `SpeechController`.
+  Two shadows with identical CSS diff to nothing → silent. That is why *most*
+  swipes are clean.
+- The cache is wiped by a `RESET_FORMATTING_HISTORY` speech action, emitted from
+  **`FocusActor.newItemFocused`**: on every accessibility-focus change whose
+  `sourceAction` is **neither `LOGICAL_NAVIGATION` (a swipe) nor
+  `TOUCH_EXPLORATION` (explore-by-touch)**. After a reset the next node's
+  formatting has no baseline to diff against, so the **full** formatting is read.
+- A web `element.focus()` reaches TalkBack as **`FOCUS_SYNCHRONIZATION`** (a11y
+  focus synced to input focus) — a reset source. So **every `focusParagraph()`
+  that actually MOVES focus arms exactly one formatting recital on the next
+  swipe.** This is the whole phenomenon: focus-on-play, re-anchor-on-pause and
+  activation-anchor are all programmatic focuses.
+
+Why it fired after *every* play event (not just the first): a tap on the
+non-focusable real paragraph **blurs the focused shadow to `<body>`** by browser
+default (reproduced in headless Chromium — a real mouse/touch tap on a
+non-focusable sibling blurs the focused element; a synthetic `dispatchEvent`
+does not, which is why the older specs modelled the blur by hand). Our
+activation/pause re-anchor then `focus()`es the shadow back — a genuine
+body→shadow *move* → `FOCUS_SYNCHRONIZATION` → reset → recital on the next swipe.
+
+**Fix (round 14):** `preventDefault()` on the reading paragraph's `pointerdown`
+(`ReadingParagraph`, `SnippetView.tsx`). It cancels the browser's focus default
+so the tap never blurs the shadow; focus stays put, so `focusParagraph()` for the
+same paragraph is a browser no-op (`focus()` on the focused element fires no
+event) → **no reset**. Verified in Chromium: the tap still delivers its `click`,
+so sentence-seek and the AT-toggle routing are untouched. Net: the formatting
+recital now fires **at most once per listening session** — on the unavoidable
+initial focus-on-play — and never again on pause/resume/toggle-in-place, matching
+the owner's "reading the styles once per session is fine."
+
+Residual (documented, not fixed): a genuine focus MOVE still resets — the initial
+focus-on-play (once, accepted), **cursor-follow at each gapless auto-advance
+boundary**, and tapping a *different* paragraph to play it. These are inherent to
+programmatic focus (the only non-resetting sources are user swipes/explore, which
+web JS can't synthesize); the auto-advance reset is silent unless the user swipes
+in the same beat. Eliminating it would mean dropping cursor-follow, which the
+owner wants — a tradeoff for a future device pass.
+
 Verified via ariaSnapshot in `tests/integration/ui/passage-sr.spec.ts`.
 
 Device rounds 3-4 (TalkBack, Brave/Android) refined the model with MEASURED

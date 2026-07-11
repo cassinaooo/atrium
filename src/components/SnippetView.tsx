@@ -179,8 +179,11 @@ const ReadingParagraph = memo(function ReadingParagraph({
           "N of M", verbose→terse flip working). The named/empty experiments
           all failed the Android projection (round 11: silent focus + ML
           "detected:" narration; round 12: neither name channel satisfied).
-          Known cost being iterated on: text runs can invite the formatting
-          recital when DOM focus resides nearby. */}
+          The text runs still carry CSS-derived formatting spans, so a focus MOVE
+          onto this region makes TalkBack recite them once (see the real
+          paragraph's onPointerDown below + docs/screen-reader-experience.md
+          "round 14"): the fix keeps that to once per session rather than once
+          per play event by never blurring focus off the shadow on a tap. */}
       <p
         className="sr-shadow"
         data-testid={`seg-sr-${index}`}
@@ -198,6 +201,24 @@ const ReadingParagraph = memo(function ReadingParagraph({
         data-testid={`seg-${index}`}
         data-active={active ? "true" : undefined}
         aria-hidden="true"
+        // KEEP SR FOCUS ON THE SHADOW THROUGH A TAP — the formatting-recital
+        // root cause (from the TalkBack source, FocusActor.newItemFocused):
+        // TalkBack resets its text-formatting diff history on any a11y-focus
+        // change whose source is NOT a swipe (LOGICAL_NAVIGATION) or
+        // explore-by-touch (TOUCH_EXPLORATION); a programmatic web focus()
+        // reaches it as FOCUS_SYNCHRONIZATION — a reset source. A tap on this
+        // NON-focusable paragraph blurs the focused shadow to <body> by browser
+        // default (verified in Chromium); our activation/pause re-anchor then
+        // focus()es it back — a genuine focus MOVE, so TalkBack resets and the
+        // NEXT swipe recites the full "18 pixels color black…" formatting. That
+        // is why the owner heard styles re-read on the first swipe after EVERY
+        // play event. preventDefault here stops the blur, so focus never leaves
+        // the shadow → focusParagraph is a browser no-op (focus() on the focused
+        // element fires nothing) → no reset. Styles then recite at most ONCE per
+        // session (the unavoidable initial focus-on-play), never per play/pause/
+        // toggle. It does NOT suppress the click (verified), so sentence-seek and
+        // AT-toggle routing are untouched.
+        onPointerDown={(e) => e.preventDefault()}
         onClick={(e) => onPress(index, e)}
         style={{ cursor: "pointer", margin: "0 -8px", padding: "0 8px", borderRadius: 2 }}
       >

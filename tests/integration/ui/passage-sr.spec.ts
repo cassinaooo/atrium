@@ -335,6 +335,45 @@ test.describe("Passage screen — screen-reader experience", () => {
     await expect.poll(() => activeTestId(page)).toBe("seg-sr-0"); // anchored on resume too
   });
 
+  test("a tap on a reading paragraph never blurs its SR shadow — TalkBack's formatting baseline is not reset", async ({ page }) => {
+    await openPassage(page);
+    await playViaButton(page); // focus lands on shadow 0
+    await expect.poll(() => activeTestId(page)).toBe("seg-sr-0");
+
+    // WHY THIS MATTERS (the formatting-recital root cause, from the TalkBack
+    // source — FocusActor.newItemFocused): TalkBack resets its text-formatting
+    // diff history on any accessibility-focus change whose source is NOT a swipe
+    // (LOGICAL_NAVIGATION) or explore-by-touch (TOUCH_EXPLORATION). A web
+    // element.focus() reaches it as FOCUS_SYNCHRONIZATION — a reset source. A
+    // real tap on the non-focusable real paragraph BLURS the focused shadow to
+    // <body> (browser default, reproduced in Chromium); our re-anchor then
+    // focus()es the shadow back — a genuine focus MOVE = a reset = the next
+    // swipe recites the full "18 pixels color black…" formatting. Keeping focus
+    // ON the shadow through the tap (preventDefault on the paragraph's
+    // pointerdown) makes focusParagraph a browser no-op (focus() on the focused
+    // element fires nothing) → no reset → styles recite at most ONCE per session
+    // (the initial focus-on-play), never again per play/pause/toggle.
+    //
+    // A focusout on the shadow IS the reset trigger; assert it never fires.
+    await page.evaluate(() => {
+      (window as unknown as { __srBlur: number }).__srBlur = 0;
+      document
+        .querySelector('[data-testid="seg-sr-0"]')!
+        .addEventListener("focusout", () => {
+          (window as unknown as { __srBlur: number }).__srBlur++;
+        });
+    });
+
+    // A REAL press (human duration) on the paragraph. Real input runs the
+    // browser's focus default — unlike the synthetic dispatch the other tests
+    // use — so this genuinely exercises the blur.
+    const box = (await page.getByTestId("seg-0").boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { delay: 40 });
+
+    expect(await page.evaluate(() => (window as unknown as { __srBlur: number }).__srBlur)).toBe(0);
+    await expect.poll(() => activeTestId(page)).toBe("seg-sr-0");
+  });
+
   test("a real mouse press (human duration) still sentence-seeks", async ({ page }) => {
     await openPassage(page);
     await playViaButton(page);
