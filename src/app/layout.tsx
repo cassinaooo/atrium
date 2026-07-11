@@ -6,6 +6,8 @@ import { ShareProvider } from "@/context/ShareProvider";
 import { ConfirmProvider } from "@/context/ConfirmProvider";
 import { ReaderProvider } from "@/context/ReaderProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
+import PostHogIdentifier from "@/components/PostHogIdentifier";
+import { auth } from "@/auth";
 import PushRegistrar from "@/components/PushRegistrar";
 import SkeletonPulseSync from "@/components/SkeletonPulseSync";
 import HapticsProvider from "@/components/HapticsProvider";
@@ -76,11 +78,14 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  // Read the session here so PostHog can identify the user by their internal
+  // (non-PII) id. auth() is request-cached; the app is largely dynamic already.
+  const session = await auth();
   return (
     <html lang="en" className={`${inter.variable} ${sourceSerif.variable} h-full overflow-x-hidden`}>
       <body className="h-full antialiased overflow-x-hidden">
@@ -102,6 +107,9 @@ export default function RootLayout({
         {/* Client instrumentation: forward Web Vitals through the telemetry seam
             (→ Sentry logs). No-op without a Sentry DSN. */}
         <WebVitalsReporter />
+        {/* Identify the user to PostHog by their internal (non-PII) id so product
+            analytics (funnels/retention) is per-user. No-op without PostHog. */}
+        <PostHogIdentifier userId={session?.user?.id ?? null} />
         {/* Registers this browser for Web Push (incoming-share notifications).
             No-op without push support / a configured VAPID key / permission. */}
         <PushRegistrar />

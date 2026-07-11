@@ -22,6 +22,12 @@ describe("CSP allows telemetry egress (Sentry)", () => {
     expect(connectSrc).toMatch(/\*\.sentry\.io/);
   });
 
+  it("allows PostHog ingest (product analytics) — direct-to-vendor egress", () => {
+    // PostHog capture is direct to *.posthog.com; without this grant the browser
+    // silently blocks it (prod included), the same silent-failure class as Sentry.
+    expect(connectSrc).toMatch(/\*\.posthog\.com/);
+  });
+
   it("still allows same-origin and Supabase HTTP (no regression)", () => {
     expect(connectSrc).toMatch(/'self'/);
     expect(connectSrc).toMatch(/https:\/\/\*\.supabase\.co/);

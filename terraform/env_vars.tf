@@ -237,3 +237,39 @@ resource "vercel_project_environment_variable" "mcp_issuer_url" {
   value      = "https://atriumreader.com"
   target     = toset(["production"])
 }
+
+# ── PostHog (product analytics) ───────────────────────────────────────────────
+# PUBLIC per-env project tokens (phc_…) → NEXT_PUBLIC_POSTHOG_KEY, one PostHog
+# project per environment (prod token on production, preview token on preview).
+# Values are PUBLIC capture keys, so they're plain tfvars (not Secret Manager) and
+# NOT `sensitive`. Each is count-gated on a non-empty token so `terraform plan`
+# stays green until the operator supplies the tokens (mirrors var.enable_push).
+# The token by-env is chosen by WHICH value is injected per target — no code branch.
+resource "vercel_project_environment_variable" "posthog_key_prod" {
+  count      = var.posthog_project_token_prod != "" ? 1 : 0
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "NEXT_PUBLIC_POSTHOG_KEY"
+  value      = var.posthog_project_token_prod
+  target     = toset(["production"])
+}
+
+resource "vercel_project_environment_variable" "posthog_key_preview" {
+  count      = var.posthog_project_token_preview != "" ? 1 : 0
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "NEXT_PUBLIC_POSTHOG_KEY"
+  value      = var.posthog_project_token_preview
+  target     = toset(["preview"])
+}
+
+# Host is the same for both environments (US Cloud). Created only when at least one
+# project token is configured, so plan stays green in a token-less bootstrap.
+resource "vercel_project_environment_variable" "posthog_host" {
+  count      = (var.posthog_project_token_prod != "" || var.posthog_project_token_preview != "") ? 1 : 0
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "NEXT_PUBLIC_POSTHOG_HOST"
+  value      = var.posthog_host
+  target     = local.prod_preview
+}
