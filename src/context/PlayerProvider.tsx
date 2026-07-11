@@ -9,7 +9,6 @@ import {
   type PlayerState,
 } from "@/lib/player-queue";
 import type { QueueTrack } from "@/lib/snippet-audio";
-import { parseShadowVariant, SR_SHADOW_KEY } from "@/lib/sr-reading";
 import { createAudioEngine, type AudioEngine } from "@/lib/audio-engine";
 import {
   wireMediaSession,
@@ -196,21 +195,6 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     scrubCommitRef.current = fn;
   }, []);
   const scrubCommit = useCallback((sentence: number) => scrubCommitRef.current?.(sentence), []);
-
-  // ?srsh=flat|img|off → localStorage, read HERE (app mount, URL still intact —
-  // the reading overlay opens via pushState, which strips the query before
-  // SnippetView could see it; the round-6 srrd A/B hit that race in CI).
-  useEffect(() => {
-    const sync = () => {
-      try {
-        const q = parseShadowVariant(new URLSearchParams(window.location.search).get("srsh"));
-        if (q) localStorage.setItem(SR_SHADOW_KEY, q);
-      } catch {
-        /* no-op */
-      }
-    };
-    sync();
-  }, []);
 
   // Attach the engine to the shared element once (client-only).
   useEffect(() => {

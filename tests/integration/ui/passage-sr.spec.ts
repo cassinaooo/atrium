@@ -96,37 +96,25 @@ test.describe("Passage screen — screen-reader experience", () => {
   test("the SR interface is role-less shadow labels; passage content and chatter-bearing roles are gone", async ({ page }) => {
     await openPassage(page);
 
-    // The shadows are NAMED, EMPTY role="text" leaves (round 11): a swipe
-    // announcement reads a node's TEXT RUNS (and recites their formatting);
-    // a name is a plain string on both announcement paths. role="text" is
-    // what makes the name stick — aria-label on a bare paragraph is
-    // name-prohibited and Chromium strips it (round-10 dead end).
+    // The ROUND-7 shadows, restored (owner, round 13): bare text nodes — the
+    // only variant that provably announced clean labels on device. No role,
+    // no aria-label, no roledescription, nothing actionable.
     const sr0 = page.getByTestId("seg-sr-0");
     const sr1 = page.getByTestId("seg-sr-1");
-    await expect(sr0).toHaveAttribute("role", "text");
-    await expect(sr0).toHaveAttribute("aria-label", "Paragraph 1 of 2");
-    await expect(sr1).toHaveAttribute("aria-label", "Paragraph 2 of 2");
-    await expect(sr0).toHaveText(""); // NO text runs — nothing to recite
+    await expect(sr0).toHaveText("Paragraph 1 of 2");
+    await expect(sr1).toHaveText("Paragraph 2 of 2");
+    await expect(sr0).not.toHaveAttribute("role");
+    await expect(sr0).not.toHaveAttribute("aria-label");
     await expect(sr0).not.toHaveAttribute("aria-roledescription");
 
     // The real paragraphs are fully hidden from AT.
     await expect(page.getByTestId("seg-0")).toHaveAttribute("aria-hidden", "true");
     await expect(page.getByTestId("seg-0")).not.toHaveAttribute("role");
 
-    // Playwright's ariaSnapshot doesn't PRINT names on paragraph-role nodes,
-    // so assert the real Chromium a11y tree via CDP: the shadow must be an
-    // exposed (not ignored) node whose accessible NAME is the label — that
-    // name is what Android maps to contentDescription for TalkBack.
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Accessibility.enable");
-    const doc = await cdp.send("DOM.getDocument", { depth: -1 });
-    const q = await cdp.send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: '[data-testid="seg-sr-0"]' });
-    const ax = await cdp.send("Accessibility.getPartialAXTree", { nodeId: q.nodeId, fetchRelatives: false });
-    const node = ax.nodes[0];
-    expect(node.ignored).toBe(false);
-    expect(node.name?.value).toBe("Paragraph 1 of 2");
-    // …and the aria projection stays free of buttons and passage content.
+    // The a11y tree exposes ONLY the shadow text — as paragraphs, not buttons.
     const tree = await page.getByTestId("snippet-rendered").ariaSnapshot();
+    expect(tree).toContain("Paragraph 1 of 2");
+    expect(tree).toContain("Paragraph 2 of 2");
     expect(tree).not.toContain("button");
     expect(tree).not.toContain("first long paragraph");
   });
@@ -174,11 +162,11 @@ test.describe("Passage screen — screen-reader experience", () => {
     await playViaButton(page); // focus-on-play lands on shadow 0
     // Others flip immediately; the focused one is frozen (a text change on the
     // focused node would make TalkBack re-announce it).
-    await expect(page.getByTestId("seg-sr-1")).toHaveAttribute("aria-label", "2 of 2");
-    await expect(page.getByTestId("seg-sr-0")).toHaveAttribute("aria-label", "Paragraph 1 of 2");
+    await expect(page.getByTestId("seg-sr-1")).toHaveText("2 of 2");
+    await expect(page.getByTestId("seg-sr-0")).toHaveText("Paragraph 1 of 2");
     // Once focus moves on, it flips too.
     await page.evaluate(() => (document.querySelector('[data-testid="snippet-play"]') as HTMLElement).focus());
-    await expect(page.getByTestId("seg-sr-0")).toHaveAttribute("aria-label", "1 of 2");
+    await expect(page.getByTestId("seg-sr-0")).toHaveText("1 of 2");
   });
 
   test("Enter on the focused shadow toggles; a role-less click routes to toggle, not seek", async ({ page }) => {
@@ -413,42 +401,6 @@ test.describe("Passage screen — screen-reader experience", () => {
     const s = await audioState(page);
     expect(s?.paused).toBe(false);
     expect(s?.ended).toBe(false);
-  });
-
-  test("?srsh=flat: label as text content under role=text (content + name, flattened)", async ({ page }) => {
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
-      await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: AUDIO });
-    });
-    await page.goto("/app?srsh=flat");
-    await page.getByRole("link", { name: /Passage: Two Parts/ }).click();
-    await expect(page.getByTestId("seg-sr-1")).toBeAttached();
-    const sr0 = page.getByTestId("seg-sr-0");
-    await expect(sr0).toHaveAttribute("role", "text");
-    await expect(sr0).toHaveAttribute("aria-label", "Paragraph 1 of 2");
-    await expect(sr0).toHaveText("Paragraph 1 of 2");
-  });
-
-  test("?srsh=img: the alt-text channel (role=img + aria-label, empty)", async ({ page }) => {
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
-      await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: AUDIO });
-    });
-    await page.goto("/app?srsh=img");
-    await page.getByRole("link", { name: /Passage: Two Parts/ }).click();
-    await expect(page.getByTestId("seg-sr-1")).toBeAttached();
-    const sr0 = page.getByTestId("seg-sr-0");
-    await expect(sr0).toHaveAttribute("role", "img");
-    await expect(sr0).toHaveAttribute("aria-label", "Paragraph 1 of 2");
-    await expect(sr0).toHaveText("");
-    // The alt-text channel must survive to the REAL a11y tree (the round-11
-    // control's name lived in Blink but never reached the device).
-    const cdp = await page.context().newCDPSession(page);
-    await cdp.send("Accessibility.enable");
-    const doc = await cdp.send("DOM.getDocument", { depth: -1 });
-    const q = await cdp.send("DOM.querySelector", { nodeId: doc.root.nodeId, selector: '[data-testid="seg-sr-0"]' });
-    const ax = await cdp.send("Accessibility.getPartialAXTree", { nodeId: q.nodeId, fetchRelatives: false });
-    expect(ax.nodes[0].ignored).toBe(false);
-    expect(ax.nodes[0].role?.value).toBe("image");
-    expect(ax.nodes[0].name?.value).toBe("Paragraph 1 of 2");
   });
 
   test("the docked player is invisible to AT and untabbable; 'paused' is never announced", async ({ page }) => {

@@ -187,6 +187,12 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   aria-label + TEXT CONTENT (content keeps the speech path alive; flattening
   may strip the recited run attributes), "img" = role="img" + aria-label (the
   alt-text channel; may append "Image"), "off" = the round-11 control.
+  ROUND-13 VERDICT: none satisfied — the aria-label/role name channels are a
+  dead family on this Android projection. The BARE round-7 text shadow is
+  restored (no role, no aria-label; the only variant that provably announced
+  clean labels on device) and the ?srsh toggle is deleted. The open cost
+  carried forward: text runs + resident focus may re-invite the formatting
+  recital — the next iteration target.
   And TalkBack's injected tap lands at the target's
   VIEWPORT-CLIPPED CENTER (probe: within ~1px), so AT clicks are routed by
   visible-center matching: the shadow whose visible-center matches the point
