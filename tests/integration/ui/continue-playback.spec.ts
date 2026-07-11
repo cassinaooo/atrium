@@ -124,7 +124,12 @@ test.describe("Continue from last sentence played", () => {
     uid,
   }) => {
     const id = await insert(uid, { title: "Lighthouse", body_markdown: LIGHTHOUSE, position: 1 });
-    await stubTts(page);
+    // LONG fixture so playback is observable through the SR lead-in beat (the 0.5s
+    // clip would end before we could watch Continue resume from the paragraph start).
+    const LONG = fs.readFileSync(path.resolve(__dirname, "fixtures/silence-20s.m4a"));
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: LONG });
+    });
 
     await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
@@ -134,10 +139,8 @@ test.describe("Continue from last sentence played", () => {
     await page.getByTestId("snippet-play").click();
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("seg-0")).toHaveAttribute("data-active", "true");
-    await page.waitForFunction(() => {
-      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
-      return !!a && Number.isFinite(a.duration) && a.duration > 0;
-    });
+    // Playback starts only after the SR lead-in beat — wait for it before tapping.
+    await expect.poll(async () => (await sentenceWindow(page, 0, 0)).paused, { timeout: 20_000 }).toBe(false);
     await page.waitForTimeout(400);
 
     // Tap a later sentence while playing → recorded as the resume point.
@@ -166,14 +169,50 @@ test.describe("Continue from last sentence played", () => {
       )
       .toBe(true);
 
-    // Continue → now PLAYING, still within the saved sentence's window.
+    // Continue → resumes at the START of the saved PARAGRAPH (owner's call:
+    // paragraph-level resume) after the SR lead-in beat. It stays SILENT (paused)
+    // through the beat so a screen reader can announce the paragraph, then plays
+    // from the paragraph's first sentence.
     await page.getByTestId("snippet-play").click();
+    await page.waitForTimeout(800); // inside the ~1.5s lead-in
+    expect((await sentenceWindow(page, saved.seg, 0)).paused).toBe(true); // still silent
     await expect
       .poll(async () => {
-        const w = await sentenceWindow(page, saved.seg, saved.sentence);
-        return !w.paused && w.cur >= w.start - 0.05 && w.cur < w.end + 0.2;
+        const w = await sentenceWindow(page, saved.seg, 0);
+        return !w.paused && w.cur < w.end + 0.2; // playing within the paragraph's first sentence
       }, { timeout: 20_000 })
       .toBe(true);
+  });
+
+  test("Continue holds the narration silent for a lead-in beat (a screen reader announces the paragraph before playback starts)", async ({ page, uid }) => {
+    const id = await insert(uid, { title: "Lighthouse leadin", body_markdown: LIGHTHOUSE, position: 1 });
+    await stubTts(page);
+    // Long fixture so the clip stays PLAYING once it starts (a 0.5s clip would END
+    // and false-read paused=true).
+    const LONG = fs.readFileSync(path.resolve(__dirname, "fixtures/silence-20s.m4a"));
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: LONG });
+    });
+    await page.goto(`/app/snippets/${id}`);
+    await setMark(page, id, 0, 2);
+    await page.reload();
+    await expect(page.getByTestId("snippet-play")).toContainText("Continue", { timeout: 20_000 });
+
+    const isPlaying = () =>
+      page.evaluate(() => {
+        const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+        return !!a && !a.paused && !a.ended;
+      });
+
+    // Continue moves focus to the paragraph — a screen reader announces it. The
+    // narration must NOT start immediately (it would speak over that); it stays
+    // SILENT (element paused) through the ~1.5s lead-in beat, then begins.
+    const t0 = Date.now();
+    await page.getByTestId("snippet-play").click();
+    await page.waitForTimeout(800); // comfortably inside the lead-in
+    expect(await isPlaying()).toBe(false); // still silent — the announcement's window
+    await expect.poll(isPlaying, { timeout: 20_000 }).toBe(true); // then it plays
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(1200); // it waited out the lead-in
   });
 
   test("restart goes back to the beginning and clears the resume point", async ({ page, uid }) => {

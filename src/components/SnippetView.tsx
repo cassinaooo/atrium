@@ -111,6 +111,16 @@ function nearestSentenceSpan(segEl: Element | null, x: number, y: number): Eleme
   return best;
 }
 
+// SR LEAD-IN beat. A user-triggered start that moves focus onto a paragraph —
+// Listen, Continue, Restart, or a double-tap on another paragraph — makes a screen
+// reader announce it ("Paragraph 12 of 57"). Without a beat the narration talks
+// over that announcement. So we hold the narration SILENT for this interval before
+// it starts: the queue is staged PAUSED at the target and playback begins only
+// after the beat. A pause (not encoded silence) is fine here because every one of
+// these is a FOREGROUND action starting from a paused/idle state — the encoded
+// inter-paragraph hold exists for the BACKGROUNDED auto-advance, a different case.
+const SR_LEAD_IN_MS = 1500;
+
 // The paragraph BODY, isolated so its dangerouslySetInnerHTML can only ever be
 // re-committed when the html STRING changes. When it shared an element with the
 // changing `data-active` attribute, React re-set innerHTML on the active flip —
@@ -337,6 +347,16 @@ export default function SnippetView({
   // render). Refining/reverting and leaving the passage all stop + dismiss the player.
   const clearPlayerRef = useRef(clearPlayer);
   clearPlayerRef.current = clearPlayer;
+
+  // Pending SR lead-in beat (see SR_LEAD_IN_MS): the deferred "start playing" timer.
+  // Cancelled by a superseding start, an in-place pause/toggle, or leaving the passage.
+  const leadInRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const clearLeadIn = useCallback(() => {
+    if (leadInRef.current != null) {
+      clearTimeout(leadInRef.current);
+      leadInRef.current = null;
+    }
+  }, []);
 
   // SEAMLESS PROMOTE HANDOFF: when a refine completes WHILE its preview is playing,
   // we keep the audio going (the preview clips are byte-identical to the saved ones —
@@ -705,6 +725,7 @@ export default function SnippetView({
   // clip. On unmount, if this passage still owns the playing queue, hard-stop + dismiss it.
   useEffect(() => {
     return () => {
+      clearLeadIn(); // don't let a pending lead-in resume fire after we leave
       if (passageOwnsTrack(currentTrackRef.current?.groupId, snippet.id)) clearPlayerRef.current();
     };
     // Unmount-only; reads live values via refs.
@@ -921,47 +942,59 @@ export default function SnippetView({
     markerSource: { weightsAt: (seg) => markerStore.getState().getMarkers(seg)?.weights },
   });
 
+  // Start playback at the START of paragraph `seg` with the SR lead-in beat (see
+  // SR_LEAD_IN_MS): focus the paragraph so a screen reader announces it, position
+  // there PAUSED (silence — no blip), and begin the narration only after the beat.
+  // Owner's call: these all resume at the PARAGRAPH start. When this passage is
+  // already the active queue, primeQueue(seg) would NOT reposition (same tracks +
+  // possibly same index no-op), so jump to the clip and seek to its start
+  // explicitly; otherwise build the queue there staged-paused.
+  function startWithLeadIn(seg: number) {
+    const s = Math.min(seg, tracks.length - 1);
+    focusParagraph(s);
+    clearLeadIn();
+    if (tracks.length && passageOwnsTrack(currentTrack?.groupId, snippet.id)) {
+      goTo(s);
+      seek(0);
+      pause();
+    } else {
+      primeQueue(tracks, s);
+    }
+    leadInRef.current = setTimeout(() => {
+      leadInRef.current = null;
+      resumePlayback();
+    }, SR_LEAD_IN_MS);
+  }
+
   function play() {
-    if (tracks.length) playQueue(tracks, 0);
-    else
+    if (tracks.length) startWithLeadIn(0);
+    else {
       playSnippet({
         id: snippet.id,
         title,
         url: snippetAudioUrl(snippet.id, audioVersion),
       });
-    // SR wayfinding: focus follows the playing paragraph on an explicit play
-    // (programmatic — doesn't re-pause). NOT on gapless auto-advance, where the
-    // label announcement would speak over the next paragraph's first words.
-    focusParagraph(0);
+      focusParagraph(0);
+    }
   }
 
-  // Continue from the last sentence we played — a REQUEST-to-play of the saved
-  // mark through the EXACT same seam as a scrubber release: `resume:true` so it
-  // fades in and PLAYS from that sentence whether we're cold (idle) or staged
-  // PAUSED (the resume-staged queue), landing once the clip's duration is final.
+  // Continue from where we left off — resumes at the START of the saved paragraph
+  // (owner's call: paragraph-level resume), with the SR lead-in beat so a screen
+  // reader announces the paragraph before the narration begins.
   function continuePlayback() {
     if (!lastMark) return play();
     setPrimePending(null); // we're taking over — drop any pending staged positioning
-    seekToSentence(lastMark.seg, lastMark.sentence, { via: "scrub", resume: true, hit: true });
-    focusParagraph(lastMark.seg); // SR wayfinding — see play()
+    startWithLeadIn(lastMark.seg);
   }
 
-  // Restart from the top: forget the resume point and play from clip 0. If this
-  // passage is already the active queue (e.g. staged paused at the resume sentence),
-  // playQueue with the same memoized tracks won't re-fire the engine — so jump to
-  // clip 0 AND seek to 0 explicitly, then play.
+  // Restart from the top: forget the resume point and play from clip 0, with the
+  // lead-in beat (startWithLeadIn reliably repositions to the clip start).
   function restartFromTop() {
     clearLastSentence(snippet.id);
     setLastMark(null);
     setPrimePending(null);
-    if (tracks.length && passageOwnsTrack(currentTrack?.groupId, snippet.id)) {
-      goTo(0);
-      seek(0);
-      resumePlayback();
-      focusParagraph(0); // SR wayfinding — see play()
-    } else {
-      play();
-    }
+    if (tracks.length) startWithLeadIn(0);
+    else play();
   }
 
   // Tap a SENTENCE: jump playback to the start of the tapped sentence. A tap that
@@ -1195,11 +1228,16 @@ export default function SnippetView({
   const toggleParagraphRef = useRef<(seg: number) => void>(() => {});
   toggleParagraphRef.current = (seg) => {
     if (passageOwnsTrack(currentTrack?.groupId, snippet.id) && activeSegment === seg) {
+      // Same paragraph → pause/resume in place (focus doesn't move, so no
+      // re-announce, no lead-in). Cancel any pending lead-in the user is overriding.
+      clearLeadIn();
       toggle();
+      focusParagraph(seg);
     } else {
-      seekToSentence(seg, 0, { via: "tap", hit: false });
+      // A DIFFERENT paragraph → play it from its start with the SR lead-in beat, so
+      // TalkBack announces the paragraph before the narration talks over it.
+      startWithLeadIn(seg);
     }
-    focusParagraph(seg);
   };
   const onActivate = useCallback((seg: number) => toggleParagraphRef.current(seg), []);
 

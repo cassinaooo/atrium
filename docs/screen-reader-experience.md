@@ -220,6 +220,21 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   next paragraph's first words). `holdSeconds` in PlayerProvider MUST match
   the asset. (The `?srrd` A/B toggle is gone — the round-7 device verdict
   rejected both roledescription variants in favor of the shadow elements.)
+- A **SR lead-in beat** (`SR_LEAD_IN_MS`, `SnippetView.startWithLeadIn`) gives the
+  SAME breathing room at every USER-TRIGGERED start — Listen, Continue, Restart,
+  and double-tapping another paragraph. Each of those moves focus onto a paragraph,
+  so a screen reader announces it ("Paragraph 12 of 57"); without a beat the
+  narration talks over that announcement (the device demo showed exactly this
+  overlap at Continue and paragraph taps). So we hold the narration SILENT for the
+  beat: focus the paragraph, position the queue at its start PAUSED, and begin the
+  narration only after ~1.5s. Unlike the inter-paragraph hold this is a **pause**,
+  not encoded silence — and that's correct here: these are all FOREGROUND actions
+  starting from a paused/idle state, so there's no backgrounded gap to drop audio
+  focus (the encoded-silence property the hold needs). Owner's call: these all
+  resume at the **paragraph start** (Continue drops sentence-level resume), so
+  every start lands on a clip boundary. Cancelled by a superseding start, an
+  in-place pause/toggle, or leaving the passage. Sighted users pay the ~1.5s too
+  (SR presence isn't detectable), matching the hold's "cheap beat for everyone".
 
 ### The formatting recital — mechanism found, from the TalkBack source (round 14)
 

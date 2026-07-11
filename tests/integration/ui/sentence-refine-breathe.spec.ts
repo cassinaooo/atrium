@@ -193,9 +193,11 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
 
     await page.getByTestId("snippet-play").click();
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+    // Playback starts only after the SR lead-in beat — WAIT for it, so the lead-in
+    // timer has already fired (it won't resume the element again after we freeze it).
     await page.waitForFunction(() => {
       const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
-      return !!a && Number.isFinite(a.duration) && a.duration > 0;
+      return !!a && Number.isFinite(a.duration) && a.duration > 0 && !a.paused;
     });
     // Freeze at the clip start so "did audio jump?" is unambiguous (the silent fixture
     // is ~0.5s and would otherwise end). The seek itself works regardless of play state.
