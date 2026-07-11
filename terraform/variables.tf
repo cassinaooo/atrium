@@ -151,3 +151,27 @@ variable "aligner_image" {
   type        = string
   default     = "us-docker.pkg.dev/cloudrun/container/hello"
 }
+
+# ── PostHog (product analytics) ───────────────────────────────────────────────
+# One PostHog project PER environment, wired to NEXT_PUBLIC_POSTHOG_KEY per Vercel
+# target (prod→prod token, preview→preview token). The tokens are PUBLIC client-side
+# capture keys (phc_…), so they are PLAIN tfvars — NOT sourced from Secret Manager,
+# NOT `sensitive`. Empty (default) = the resource is skipped and the app no-ops
+# analytics, so `terraform plan` stays green until the operator fills the tokens.
+variable "posthog_project_token_prod" {
+  description = "PUBLIC PostHog project token (phc_…) for the Atrium Prod project → NEXT_PUBLIC_POSTHOG_KEY on production. Empty = skip."
+  type        = string
+  default     = ""
+}
+
+variable "posthog_project_token_preview" {
+  description = "PUBLIC PostHog project token (phc_…) for the Atrium Preview project → NEXT_PUBLIC_POSTHOG_KEY on preview. Empty = skip."
+  type        = string
+  default     = ""
+}
+
+variable "posthog_host" {
+  description = "PostHog ingest host → NEXT_PUBLIC_POSTHOG_HOST (US Cloud)."
+  type        = string
+  default     = "https://us.i.posthog.com"
+}

@@ -28,7 +28,22 @@ export interface TelemetryClient {
   logger: { info(message: string, attributes?: Record<string, unknown>): void };
 }
 
+// The minimal PRODUCT-ANALYTICS vendor surface (PostHog today). Kept abstract like
+// TelemetryClient so the vendor stays swappable in this one file and unit tests can
+// inject a plain mock. Product analytics is a SEPARATE concern from Sentry: only the
+// curated PRODUCT_ANALYTICS_EVENTS allowlist reaches it (funnels/retention), never
+// the high-volume engineering diagnostics or the PII-bearing capture* paths.
+export interface AnalyticsClient {
+  capture(event: string, props?: Record<string, unknown>): void;
+  identify(distinctId: string): void;
+  reset(): void;
+}
+
 let client: TelemetryClient | null = null;
+let analytics: AnalyticsClient | null = null;
+// The user id to identify with, remembered so an identify() that races the lazy SDK
+// load (identify called before setAnalyticsClient) is applied the moment it lands.
+let pendingDistinctId: string | null = null;
 
 /** Register (or clear) the telemetry vendor client. Called once by
  *  instrumentation-client.ts after it lazily loads + inits Sentry. */
@@ -36,10 +51,54 @@ export function setSentryClient(c: TelemetryClient | null): void {
   client = c;
 }
 
+/** Register (or clear) the product-analytics client. Called once by
+ *  instrumentation-client.ts after it lazily loads + inits PostHog. Applies any
+ *  identify() that arrived before the SDK finished loading. */
+export function setAnalyticsClient(c: AnalyticsClient | null): void {
+  analytics = c;
+  if (c && pendingDistinctId) {
+    try {
+      c.identify(pendingDistinctId);
+    } catch {
+      /* telemetry must never break the app */
+    }
+  }
+}
+
 // A call is live only with a real `window` AND a registered client (so importing
 // this during SSR, or before the lazy SDK load resolves, is a harmless no-op).
 function active(): TelemetryClient | null {
   return typeof window !== "undefined" ? client : null;
+}
+
+function activeAnalytics(): AnalyticsClient | null {
+  return typeof window !== "undefined" ? analytics : null;
+}
+
+/** Tie subsequent product events to a stable, NON-PII distinct id (the internal
+ *  user UUID) so PostHog can build retention/funnels per user. No email/name is
+ *  ever sent as a person property — only this opaque id. */
+export function identifyUser(distinctId: string): void {
+  pendingDistinctId = distinctId;
+  const a = activeAnalytics();
+  if (!a) return;
+  try {
+    a.identify(distinctId);
+  } catch {
+    /* telemetry must never break the app */
+  }
+}
+
+/** Detach the current person (sign-out) so a shared device doesn't merge users. */
+export function resetUser(): void {
+  pendingDistinctId = null;
+  const a = activeAnalytics();
+  if (!a) return;
+  try {
+    a.reset();
+  } catch {
+    /* telemetry must never break the app */
+  }
 }
 
 // Closed set of product events. Typing the names keeps call sites from drifting
@@ -177,6 +236,13 @@ export type TelemetryEvent =
   // ready — the single queryable measure of how far markers lag behind audio (the
   // co-located-synth before/after metric). Indices/timings only, no transcript text.
   | "align.lag"
+  // Reading-funnel PRODUCT events (the missing middle between save and share) —
+  // routed to PostHog product analytics as well as Sentry. NO passage text.
+  //   reader.opened     — the reading view opened (source=overlay = in-app instant
+  //                       overlay, or cold = deep-link/refresh/share cold route)
+  //   reading.completed — the audio queue reached its end (tracks = clips played)
+  | "reader.opened"
+  | "reading.completed"
   // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
   | "app.launched"
   | "app.installed"
@@ -205,21 +271,77 @@ export type TelemetryEvent =
 // captureRequestFailure.)
 export type TelemetryProps = Record<string, string | number | boolean | null | undefined>;
 
+// The curated PRODUCT-ANALYTICS subset. trackEvent fans EVERY event to Sentry
+// (durable diagnostics), but only these to PostHog (funnels/retention). The rest of
+// the TelemetryEvent union — audio.*, align.*, seek.*, scrub.*, highlight.scroll,
+// scrub.settle, sr.probe, web_vital, app.update_reload — are engineering diagnostics
+// that would flood product analytics and burn PostHog's event quota. Adding an event
+// here is the ONE deliberate step that promotes it to a product metric. Every entry
+// carries only bounded primitives (indices/counts/flags) — NEVER passage text/PII.
+const PRODUCT_ANALYTICS_EVENTS: ReadonlySet<TelemetryEvent> = new Set<TelemetryEvent>([
+  // Content in
+  "link.saved",
+  "snippet.saved",
+  // Reading + listening
+  "reader.opened",
+  "snippet.played",
+  "reading.completed",
+  "snippet.refined",
+  // Growth loop (sharing) — sender side; recipient side is server-captured
+  "share.sent",
+  "share.accepted",
+  "share.rejected",
+  // Feature adoption
+  "offline.download.start",
+  "offline.download.done",
+  "offline.download.removed",
+  "install.prompt.shown",
+  "install.accepted",
+  "install.dismissed",
+  "install.denied",
+  "notif.explainer.shown",
+  "notif.explainer.allowed",
+  "notif.explainer.denied",
+  "notif.settings.saved",
+  // Sessions
+  "app.launched",
+  "app.installed",
+]);
+
+/** Whether an event is in the curated product-analytics allowlist (→ PostHog).
+ *  Exported for the guard test that keeps free-text events off the allowlist. */
+export function isProductAnalyticsEvent(event: TelemetryEvent): boolean {
+  return PRODUCT_ANALYTICS_EVENTS.has(event);
+}
+
 /** Emit a product event as a Sentry structured log (durable, queryable) and leave
- *  a breadcrumb so the event also shows up inline in the trail of any later error. */
+ *  a breadcrumb so the event also shows up inline in the trail of any later error.
+ *  Allowlisted product events additionally fan out to PostHog (funnels/retention). */
 export function trackEvent(event: TelemetryEvent, props?: TelemetryProps): void {
-  const c = active();
-  if (!c) return;
   const data = props ?? {};
-  try {
-    c.logger.info(event, data);
-  } catch {
-    /* telemetry must never break the app */
+  const c = active();
+  if (c) {
+    try {
+      c.logger.info(event, data);
+    } catch {
+      /* telemetry must never break the app */
+    }
+    try {
+      c.addBreadcrumb({ category: "event", message: event, data, level: "info" });
+    } catch {
+      /* ignore */
+    }
   }
-  try {
-    c.addBreadcrumb({ category: "event", message: event, data, level: "info" });
-  } catch {
-    /* ignore */
+  // Product-analytics fan-out — independent of Sentry (either vendor may be off).
+  if (PRODUCT_ANALYTICS_EVENTS.has(event)) {
+    const a = activeAnalytics();
+    if (a) {
+      try {
+        a.capture(event, data);
+      } catch {
+        /* telemetry must never break the app */
+      }
+    }
   }
 }
 

@@ -5,6 +5,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { usePathname } from "next/navigation";
 import ReaderOverlay from "@/components/ReaderOverlay";
 import type { ReaderSnippet } from "@/lib/reader-props";
+import { trackEvent } from "@/lib/telemetry";
 
 // Owns the instant reading OVERLAY. Lives in the root layout (like ShareProvider) so any
 // card on any tab can open a passage with ZERO navigation: `openReader(snippet)` renders
@@ -69,6 +70,9 @@ export function ReaderProvider({ children }: { children: React.ReactNode }) {
 
   const openReader = useCallback(
     (snippet: ReaderSnippet) => {
+      // The reading-funnel "opened" product event (in-app instant overlay path). The
+      // cold deep-link/refresh/share path fires source=cold from SnippetReader.
+      trackEvent("reader.opened", { source: "overlay" });
       const url = readerUrl(snippet.id);
       if (activeRef.current) {
         // Swap passages without stacking history (reader→reader stays one entry).

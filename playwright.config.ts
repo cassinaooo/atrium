@@ -104,6 +104,11 @@ export default defineConfig({
           PORT: String(APP_PORT),
           DISABLE_AUTH: "true",
           NEXT_PUBLIC_SENTRY_DISABLED: "1",
+          // Kill-switch (client) + server so the test build/run never sends PostHog
+          // product analytics into the Dev/Preview/Prod projects, and posthog-js is
+          // aliased out of the client bundle (next.config.ts). Mirrors the Sentry flag.
+          NEXT_PUBLIC_POSTHOG_DISABLED: "1",
+          POSTHOG_DISABLED: "1",
           VAPID_PUBLIC_KEY:
             "BE9HhsYS3tAHtbcr72fyO8CM6zES-J-ssPRTj-Uqm2DrqrNEEsSwub5Hh257sriMGj6gnOr5mkx-p0hQX7ZArJc",
           VAPID_PRIVATE_KEY: "UAn00UmC5Lwmcvt5bwHQQDQQTePcfa6dGERw1c3Bdmc",

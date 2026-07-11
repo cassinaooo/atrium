@@ -15,10 +15,11 @@
 // NEXT_PUBLIC_* are inlined by Next), so webpack DCE drops the import — and the whole
 // SDK — from any build with telemetry off: the Playwright test build
 // (NEXT_PUBLIC_SENTRY_DISABLED=1) and every DSN-less build.
-import { breadcrumb, setSentryClient } from "@/lib/telemetry";
+import { breadcrumb, setSentryClient, setAnalyticsClient } from "@/lib/telemetry";
 import { registerLifecycle } from "@/lib/lifecycle";
 import { registerInstall } from "@/lib/install-client";
 import { resolveSentrySettings } from "@/lib/sentry-config";
+import { resolvePosthogSettings } from "@/lib/posthog-config";
 
 // Gate on DSN-PRESENCE (not environment) on purpose: NEXT_PUBLIC_SENTRY_DSN is wired
 // for BOTH `production` and `preview` (terraform `prod_preview`), so both keep Sentry
@@ -69,6 +70,53 @@ if (SENTRY_ENABLED) {
         // Sentry's SeverityLevel at the vendor boundary.
         addBreadcrumb: (b) => Sentry.addBreadcrumb(b as Parameters<typeof Sentry.addBreadcrumb>[0]),
         logger: { info: (m, a) => Sentry.logger.info(m, a) },
+      });
+    })();
+  }
+}
+
+// ── PostHog (product analytics) ──────────────────────────────────────────────
+// Second vendor behind the SAME telemetry seam (AGENTS.md: "product-analytics
+// tooling … a deliberate later add behind the same seam"). Gated on the PUBLIC
+// per-env project token NEXT_PUBLIC_POSTHOG_KEY (prod→prod / preview→preview /
+// local+CI→dev token, injected by Vercel), so a DSN-/key-less build tree-shakes the
+// SDK out entirely — same pattern as Sentry. Lazily imported so posthog-js lands in
+// its own async chunk off the hydration critical path. Independent of Sentry: either
+// vendor can be on or off. Do NOT narrow the gate to VERCEL_ENV==="production".
+const POSTHOG_ENABLED =
+  process.env.NEXT_PUBLIC_POSTHOG_DISABLED !== "1" && !!process.env.NEXT_PUBLIC_POSTHOG_KEY;
+
+if (POSTHOG_ENABLED) {
+  const settings = resolvePosthogSettings({
+    key: process.env.NEXT_PUBLIC_POSTHOG_KEY,
+    host: process.env.NEXT_PUBLIC_POSTHOG_HOST,
+    disabled: process.env.NEXT_PUBLIC_POSTHOG_DISABLED,
+  });
+  if (settings) {
+    void (async () => {
+      const { default: posthog } = await import("posthog-js");
+      posthog.init(settings.key, {
+        api_host: settings.host,
+        // PRIVACY — this app handles user reading content, so autocapture is OFF:
+        // no DOM-text/click scraping (that would send passage text), no manual
+        // pageviews (the instant-overlay app puts snippet ids in the URL — we emit
+        // explicit product events instead), and NO session recording ever.
+        autocapture: false,
+        capture_pageview: false,
+        capture_pageleave: false,
+        disable_session_recording: true,
+        // Honour Do-Not-Track, and only build a person profile once we explicitly
+        // identify (with the internal user UUID — never email/name). Anonymous
+        // visitors get no persisted profile.
+        respect_dnt: true,
+        person_profiles: "identified_only",
+      });
+      // Adapt PostHog to the seam's minimal AnalyticsClient surface. Bind so the
+      // methods keep PostHog's `this`.
+      setAnalyticsClient({
+        capture: (event, props) => posthog.capture(event, props),
+        identify: (distinctId) => posthog.identify(distinctId),
+        reset: () => posthog.reset(),
       });
     })();
   }
