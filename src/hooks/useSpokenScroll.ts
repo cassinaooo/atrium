@@ -24,6 +24,11 @@ const TOP_MARGIN_PX = 8;
 // After any user pointer/scroll/key action, leave the scroll alone for this long
 // before re-engaging the auto-nudge (so a tap/scroll isn't immediately undone).
 const USER_IDLE_MS = 2000;
+// Grace after an EXTERNAL programmatic scroll (TalkBack scrolling a swiped-to
+// paragraph into view): longer than a touch's — the SR rhythm is announce
+// (~1.5s), decide, double-tap — and the follow-scroll must not steal the
+// target back out of view in between.
+const EXTERNAL_SCROLL_IDLE_MS = 5000;
 // Fast easing while the scrubber is being dragged — the preview should track the
 // finger almost immediately (the user asked for ~100ms).
 const SEEK_TAU_MS = 100;
@@ -95,6 +100,9 @@ type Scroller = {
   // Height of the sticky top bar overlapping the scroll area — the spoken line
   // must stay BELOW it to be visible.
   topInset(): number;
+  // The last position WE wrote (null before the first write) — lets the scroll
+  // listener tell our own writes from an EXTERNAL scroll (TalkBack show-on-screen).
+  lastWrite(): number | null;
 };
 
 export function useSpokenScroll({
@@ -153,7 +161,7 @@ export function useSpokenScroll({
 
     // ANY user pointer/scroll/key action releases auto-scroll (and cancels an
     // in-flight nudge); we re-engage only after USER_IDLE_MS of quiet. Our own
-    // programmatic scrolling fires "scroll", which we don't listen to — no false
+    // programmatic scrolling fires "scroll", which we don't act on — no false
     // positives. (pointermove/mousemove are deliberately NOT listened to, or a
     // desktop hover would suspend scrolling.)
     const onUserAction = () => {
@@ -162,6 +170,23 @@ export function useSpokenScroll({
     };
     const events = ["wheel", "touchstart", "touchmove", "pointerdown", "keydown"];
     for (const ev of events) window.addEventListener(ev, onUserAction, { passive: true });
+    // EXTERNAL programmatic scrolls must ALSO yield (device round 10): TalkBack's
+    // show-on-screen — scrolling a swiped-to paragraph into view — arrives with NO
+    // touch/pointer events, so the follow-scroll used to override it on the next
+    // frame and bounce the user's target back out of view (their double-tap then
+    // landed on the wrong paragraph). Distinguish ours from external by position:
+    // the scroller records every value WE write; a scroll event whose position is
+    // away from our last write wasn't ours → treat like a user action, with a
+    // longer grace (the SR rhythm is announce ~1.5s, then decide, then double-tap).
+    const onScroll = () => {
+      const s = scroller;
+      if (!s) return;
+      const w = s.lastWrite();
+      if (w != null && Math.abs(s.get() - w) <= 24) return; // our own write
+      userAt = now() + (EXTERNAL_SCROLL_IDLE_MS - USER_IDLE_MS); // extend the quiet window
+      nudgingKey = null;
+    };
+    window.addEventListener("scroll", onScroll, { passive: true, capture: true });
 
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
@@ -303,6 +328,7 @@ export function useSpokenScroll({
     return () => {
       cancelAnimationFrame(raf);
       for (const ev of events) window.removeEventListener(ev, onUserAction);
+      window.removeEventListener("scroll", onScroll, { capture: true } as EventListenerOptions);
       applyHighlight(body, null, 0);
       applyRefining(body, null);
     };
@@ -386,24 +412,31 @@ function makeScroller(from: HTMLElement): Scroller {
     if ((oy === "auto" || oy === "scroll") && el.scrollHeight > el.clientHeight) break;
     el = el.parentElement;
   }
+  let wrote: number | null = null;
   if (!el) {
     return {
       get: () => window.scrollY,
-      set: (v) => window.scrollTo(0, v),
+      set: (v) => {
+        wrote = v;
+        window.scrollTo(0, v);
+      },
       viewport: () => window.innerHeight,
       topOf: (node) => node.getBoundingClientRect().top + window.scrollY,
       topInset: () => mastheadInset(0),
+      lastWrite: () => wrote,
     };
   }
   const container = el;
   return {
     get: () => container.scrollTop,
     set: (v) => {
+      wrote = v;
       container.scrollTop = v;
     },
     viewport: () => container.clientHeight,
     topOf: (node) =>
       node.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop,
     topInset: () => mastheadInset(container.getBoundingClientRect().top),
+    lastWrite: () => wrote,
   };
 }

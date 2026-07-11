@@ -47,12 +47,12 @@ test.describe("Paragraph playback + highlight", () => {
 
     // Tap the second paragraph -> highlight moves there (paragraph navigation is
     // by tapping now; the player has no prev/next buttons).
-    await page.getByTestId("seg-1").click();
+    await page.getByTestId("seg-1").click({ delay: 40 });
     await expect(page.getByTestId("seg-1")).toHaveAttribute("data-active", "true");
     await expect(page.getByTestId("seg-0")).not.toHaveAttribute("data-active", "true");
 
     // Tap the third paragraph -> it becomes active (jump-to-here).
-    await page.getByTestId("seg-2").click();
+    await page.getByTestId("seg-2").click({ delay: 40 });
     await expect(page.getByTestId("seg-2")).toHaveAttribute("data-active", "true");
     await expect(page.getByTestId("seg-1")).not.toHaveAttribute("data-active", "true");
   });

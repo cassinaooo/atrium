@@ -67,6 +67,12 @@ export type TelemetryEvent =
   | "install.dismissed"
   | "install.denied"
   | "install.choice"
+  // TEMPORARY diagnostics: raw event shapes (pointer/click/focus) on reading
+  // paragraphs + player-announcer transitions, for the on-device TalkBack
+  // round — the AT-vs-pointer heuristic failed on device and we need to see
+  // TalkBack's actual event stream (read back via /sentry-logs). Remove after
+  // the SR click-routing fix is verified on device.
+  | "sr.probe"
   // Sentence-seek lifecycle → Structured Logs (queryable after the fact; a silent
   // seek bug captures no error, so breadcrumbs alone wouldn't be retrievable). The
   // sentence TEXT is kept OUT of these (only indices/timings/clip hash); the text
@@ -87,6 +93,10 @@ export type TelemetryEvent =
   // dragSamples) + the snapped sentence it seeks to. Complements `seek.scrub`
   // (which logs touch/drag/release) by naming the tap-vs-drag decision explicitly.
   | "scrub.tap"
+  // An AT-injected tap (sub-25ms press, no drag — TalkBack activating a paragraph
+  // whose center sits under the docked player) that the scrubber UNDID instead of
+  // treating as a grab; the document-level rescue owns the trailing click.
+  | "scrub.at_tap"
   // Significant AUDIO ELEMENT reactions, emitted from the engine callbacks so the
   // play/pause/seek/stall/ended lifecycle is QUERYABLE (it previously only reached
   // the reducer + a breadcrumb visible solely inside an error). No transcript text.

@@ -141,7 +141,7 @@ test.describe("Continue from last sentence played", () => {
     await page.waitForTimeout(400);
 
     // Tap a later sentence while playing → recorded as the resume point.
-    await sentences.nth(2).click();
+    await sentences.nth(2).click({ delay: 40 });
     await expect
       .poll(async () => (await markOf(page, id))?.sentence ?? -1, { timeout: 15_000 })
       .toBeGreaterThanOrEqual(1);
@@ -179,6 +179,15 @@ test.describe("Continue from last sentence played", () => {
   test("restart goes back to the beginning and clears the resume point", async ({ page, uid }) => {
     const id = await insert(uid, { title: "Lighthouse restart", body_markdown: LIGHTHOUSE, position: 1 });
     await stubTts(page);
+    // Override (Playwright routes are LIFO) with the LONG fixture: the 0.512s
+    // clip gave a ~200ms window to observe currentTime<0.2 before the clip
+    // ENDED and parked at 0.512 — a long-known flake that CI's slower boxes
+    // finally failed three times in a row. A 20s clip makes the observation
+    // window effectively unbounded without touching the assertion.
+    const LONG = fs.readFileSync(path.resolve(__dirname, "fixtures/silence-20s.m4a"));
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: LONG });
+    });
 
     await page.goto(`/app/snippets/${id}`);
     await setMark(page, id, 0, 2);
@@ -188,15 +197,24 @@ test.describe("Continue from last sentence played", () => {
 
     // Restart → playback returns to the very top (it then replays from there, so the
     // saved key re-accumulates; the meaningful invariant is the jump back to clip start).
+    // Track the MINIMUM currentTime seen from here on (timeupdate + seeked): the
+    // playhead is a MOVING target once the restart plays, so polling its live value
+    // races the sampling cadence — on a slow CI box the first sample landed after
+    // 0.2s and the poll could then never succeed (the value only grows).
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement;
+      const w = window as unknown as { __minT: number };
+      w.__minT = el.currentTime;
+      const track = () => {
+        w.__minT = Math.min(w.__minT, el.currentTime);
+      };
+      el.addEventListener("timeupdate", track);
+      el.addEventListener("seeked", track);
+    });
     await page.getByTestId("snippet-restart").click();
     await expect(page.getByTestId("seg-0")).toHaveAttribute("data-active", "true");
     await expect
-      .poll(async () => {
-        return page.evaluate(() => {
-          const el = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
-          return el ? el.currentTime : 999;
-        });
-      }, { timeout: 10_000 })
+      .poll(() => page.evaluate(() => (window as unknown as { __minT: number }).__minT), { timeout: 10_000 })
       .toBeLessThan(0.2);
   });
 

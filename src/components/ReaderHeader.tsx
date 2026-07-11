@@ -25,14 +25,18 @@ export default function ReaderHeader({ onBack }: { onBack?: () => void }) {
         <button
           type="button"
           data-testid="back-button"
-          aria-label="Go back"
+          aria-label="Go back to home"
           onClick={back}
           className="icon-btn"
           style={{ marginLeft: -8 }}
         >
           <Back />
         </button>
-        <MastheadTitle section="Passage" brand={false} />
+        {/* Wayfinding chrome — the dialog is already named "Passage: {title}",
+            so this would be a redundant SR stop between Back and Play. */}
+        <span aria-hidden="true">
+          <MastheadTitle section="Passage" brand={false} />
+        </span>
       </div>
     </header>
   );

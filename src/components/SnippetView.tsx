@@ -37,6 +37,7 @@ import { resolveSeekOverride, holdIsCurrent } from "@/lib/seek-override";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
+import { paragraphLabel, isRealPointer, type PointerDownRec } from "@/lib/sr-reading";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore, Download } from "./atrium-icons";
 import {
   loadLastSentence,
@@ -118,49 +119,111 @@ function nearestSentenceSpan(segEl: Element | null, x: number, y: number): Eleme
 // focus and narrate page structure OVER the narration (screen-reader gap 2's
 // real cause; verified via a MutationObserver + Orca's debug log).
 const ParagraphBody = memo(function ParagraphBody({ html }: { html: string }) {
-  return <div dangerouslySetInnerHTML={{ __html: html }} />;
+  // aria-hidden: a screen reader NEVER reads passage content — the paragraph's
+  // label ("{i} of {n}") is its entire accessible surface; our TTS owns the
+  // content (docs/screen-reader-experience.md). Hiding the sentence spans also
+  // removes sentence granularity from SR navigation by construction — sentence
+  // seek stays pointer-only, keeping the SR interaction to one gesture set.
+  return <div aria-hidden="true" dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
 // One reading paragraph. React.memo so an unchanged paragraph (same html + active
 // flag) never re-renders — its dangerouslySetInnerHTML isn't re-committed, so the
 // imperative sentence highlight inside survives sibling/parent re-renders (a
-// timeupdate, or a newly-streamed paragraph being appended). `onTap` is referentially
-// stable (a ref-backed useCallback in SnippetView), so it never breaks the memo.
+// timeupdate, or a newly-streamed paragraph being appended). All callbacks are
+// referentially stable (ref-backed useCallbacks in SnippetView), so they never
+// break the memo.
+//
+// The SR interface is a SHADOW element (device round 7 — "the platform is not
+// designed for what we're trying to do; let's cheat"): every role we tried
+// dragged platform chatter into the announcement (role=button → "button,
+// double tap to activate"; aria-roledescription "paragraph"/"" → the word or a
+// voiced space artifact). So the paragraph splits in two:
+//   • a plain <p class="sr-shadow"> holding ONLY the label — a role-less text
+//     node, so assistive tech speaks "N of M" and NOTHING else. It stretches
+//     invisibly over the paragraph (a11y focus rect + double-tap center land
+//     on the paragraph) and is pointer-events:none.
+//   • the real, visual paragraph — aria-hidden, click/keyboard target. A
+//     TalkBack double-tap on the shadow synthesizes a tap at its center, which
+//     falls THROUGH to this element; SnippetView's click routing recognizes
+//     the AT event shape (isRealPointer) and toggles playback, while a real
+//     finger keeps sentence-level seek. No listener touches the shadow, so
+//     nothing ever marks it clickable to the platform.
+// The shadow takes programmatic focus only (tabIndex=-1): focus-on-play,
+// re-anchor-on-pause and cursor-follow move DOM focus there, and Enter/Space
+// on it toggle — so keyboard reach follows playback.
 const ReadingParagraph = memo(function ReadingParagraph({
   index,
+  total,
   html,
   active,
-  onTap,
-  onKeyActivate,
+  verbose,
+  onPress,
+  onActivate,
 }: {
   index: number;
+  total: number;
   html: string;
   active: boolean;
-  onTap: (seg: number, e: MouseEvent) => void;
-  // Keyboard/SR activation — pointer picks a sentence by coordinate, but a
-  // keyboard has none, so Enter/Space plays from the paragraph's start.
-  onKeyActivate: (seg: number) => void;
+  verbose: boolean;
+  // Click — routed in SnippetView: pointer → sentence seek; AT → toggle.
+  onPress: (seg: number, e: MouseEvent) => void;
+  // Enter/Space on the (programmatically) focused shadow: toggle playback.
+  onActivate: (seg: number) => void;
 }) {
   return (
-    <div
-      data-testid={`seg-${index}`}
-      data-active={active ? "true" : undefined}
-      // Operable by pointer AND keyboard (WCAG 2.1.1): `role="button"` + tabIndex
-      // make it focusable; the paragraph text remains its accessible name so the
-      // content is still conveyed. Enter/Space plays from the paragraph start.
-      role="button"
-      tabIndex={0}
-      onClick={(e) => onTap(index, e)}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
-          onKeyActivate(index);
-        }
-      }}
-      title="Tap a sentence to play from there (Enter plays from the top)"
-      style={{ cursor: "pointer", margin: "0 -8px", padding: "0 8px", borderRadius: 2 }}
-    >
-      <ParagraphBody html={html} />
+    <div style={{ position: "relative" }}>
+      {/* The ROUND-7 shadow, restored by owner's call after rounds 10-12: a
+          bare text node — no role, no aria-label. This is the only variant
+          that provably announced clean labels on device ("Paragraph i of N" /
+          "N of M", verbose→terse flip working). The named/empty experiments
+          all failed the Android projection (round 11: silent focus + ML
+          "detected:" narration; round 12: neither name channel satisfied).
+          The shadow's text would carry CSS-derived formatting spans, which
+          TalkBack's "Speak text formatting" recites on focus — but `.sr-shadow`
+          sets `font-size: 0`, which drops the AbsoluteSizeSpan that gates that
+          announcement for web nodes, so it is silenced entirely (globals.css +
+          docs/screen-reader-experience.md "round 14b"). */}
+      <p
+        className="sr-shadow"
+        data-testid={`seg-sr-${index}`}
+        tabIndex={-1}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            onActivate(index);
+          }
+        }}
+      >
+        {paragraphLabel(index, total, verbose)}
+      </p>
+      <div
+        data-testid={`seg-${index}`}
+        data-active={active ? "true" : undefined}
+        aria-hidden="true"
+        // KEEP SR FOCUS ON THE SHADOW THROUGH A TAP — the formatting-recital
+        // root cause (from the TalkBack source, FocusActor.newItemFocused):
+        // TalkBack resets its text-formatting diff history on any a11y-focus
+        // change whose source is NOT a swipe (LOGICAL_NAVIGATION) or
+        // explore-by-touch (TOUCH_EXPLORATION); a programmatic web focus()
+        // reaches it as FOCUS_SYNCHRONIZATION — a reset source. A tap on this
+        // NON-focusable paragraph blurs the focused shadow to <body> by browser
+        // default (verified in Chromium); our activation/pause re-anchor then
+        // focus()es it back — a genuine focus MOVE, so TalkBack resets and the
+        // NEXT swipe recites the full "18 pixels color black…" formatting. That
+        // is why the owner heard styles re-read on the first swipe after EVERY
+        // play event. preventDefault here stops the blur, so focus never leaves
+        // the shadow → focusParagraph is a browser no-op (focus() on the focused
+        // element fires nothing) → no reset. Styles then recite at most ONCE per
+        // session (the unavoidable initial focus-on-play), never per play/pause/
+        // toggle. It does NOT suppress the click (verified), so sentence-seek and
+        // AT-toggle routing are untouched.
+        onPointerDown={(e) => e.preventDefault()}
+        onClick={(e) => onPress(index, e)}
+        style={{ cursor: "pointer", margin: "0 -8px", padding: "0 8px", borderRadius: 2 }}
+      >
+        <ParagraphBody html={html} />
+      </div>
     </div>
   );
 });
@@ -866,6 +929,10 @@ export default function SnippetView({
         title,
         url: snippetAudioUrl(snippet.id, audioVersion),
       });
+    // SR wayfinding: focus follows the playing paragraph on an explicit play
+    // (programmatic — doesn't re-pause). NOT on gapless auto-advance, where the
+    // label announcement would speak over the next paragraph's first words.
+    focusParagraph(0);
   }
 
   // Continue from the last sentence we played — a REQUEST-to-play of the saved
@@ -876,6 +943,7 @@ export default function SnippetView({
     if (!lastMark) return play();
     setPrimePending(null); // we're taking over — drop any pending staged positioning
     seekToSentence(lastMark.seg, lastMark.sentence, { via: "scrub", resume: true, hit: true });
+    focusParagraph(lastMark.seg); // SR wayfinding — see play()
   }
 
   // Restart from the top: forget the resume point and play from clip 0. If this
@@ -890,6 +958,7 @@ export default function SnippetView({
       goTo(0);
       seek(0);
       resumePlayback();
+      focusParagraph(0); // SR wayfinding — see play()
     } else {
       play();
     }
@@ -1043,13 +1112,262 @@ export default function SnippetView({
     const { index: sentence, text, hit } = sentenceOf(e);
     seekToSentence(seg, sentence, { via: "tap", text, hit });
   };
-  const onTap = useCallback((seg: number, e: MouseEvent) => tapRef.current(seg, e), []);
 
-  // Keyboard/SR activation of a paragraph: play from its start (sentence 0).
-  // Stable, ref-backed like onTap so the memoized body isn't broken.
-  const keyActivateRef = useRef<(seg: number) => void>(() => {});
-  keyActivateRef.current = (seg) => seekToSentence(seg, 0, { via: "tap", hit: false });
-  const onKeyActivate = useCallback((seg: number) => keyActivateRef.current(seg), []);
+  // ----- Screen-reader interaction (docs/screen-reader-experience.md) -------
+  // The SR interface is the per-paragraph SHADOW <p> (see ReadingParagraph):
+  // role-less text stops, so the platform appends no chatter. "Is a screen
+  // reader active?" isn't detectable on the web, but the EVENT SHAPE is:
+  // a real finger tap fires pointerdown just before its click; a TalkBack
+  // double-tap synthesizes `pointerType:"mouse"` with a 0–1ms press (measured
+  // on-device via sr.probe) — isRealPointer() keys on both (type + duration)
+  // and routes clicks on the real paragraph: pointer → sentence seek,
+  // AT → play/pause toggle.
+  const lastPointerRef = useRef<PointerDownRec | null>(null);
+  // Record EVERY pointerdown, document-wide (capture): the AT-vs-real decision
+  // is needed for clicks on the docked player / masthead too (the rescue below),
+  // not just the prose — a real finger tap anywhere must classify as real.
+  useEffect(() => {
+    const down = (e: PointerEvent) => {
+      lastPointerRef.current = { at: performance.now(), pointerType: e.pointerType ?? "", upAt: null };
+    };
+    const up = () => {
+      if (lastPointerRef.current) lastPointerRef.current.upAt = performance.now();
+    };
+    document.addEventListener("pointerdown", down, true);
+    document.addEventListener("pointerup", up, true);
+    return () => {
+      document.removeEventListener("pointerdown", down, true);
+      document.removeEventListener("pointerup", up, true);
+    };
+  }, []);
+  // The first shadow the session lands focus on speaks the verbose label
+  // ("Paragraph {i} of {n}"); terse after. Focus only ever reaches a shadow
+  // programmatically (focus-on-play / re-anchor / cursor-follow), so the flip
+  // happens in focusParagraph. The FIRST focused shadow's label is FROZEN until
+  // focus moves on — its text was verbose at announce time, and mutating the
+  // focused node's text makes TalkBack re-announce it. Later focuses do NOT
+  // freeze: their labels are already terse, and freezing them would flip the
+  // text BACK to verbose (the round-8 device round heard every follow tick as
+  // "Paragraph 9 of 27" because of exactly that).
+  const [announcedOnce, setAnnouncedOnce] = useState(false);
+  const announcedOnceRef = useRef(false);
+  const [labelFreeze, setLabelFreeze] = useState<number | null>(null);
+  const focusParagraph = useCallback((seg: number) => {
+    const el = bodyRef.current?.querySelector<HTMLElement>(`[data-testid="seg-sr-${seg}"]`);
+    if (!el) return;
+    // preventScroll: useSpokenScroll owns the reading view's scroll position.
+    // Focus RESIDES here (an announce-then-release blur was tried in round 10
+    // and device-disproven: a plain blur dropped TalkBack's a11y focus to the
+    // page root — "Brave Atrium Web View", navigation from scratch). Residency
+    // is safe now that the shadow has NO text runs for a swipe to recite.
+    el.focus({ preventScroll: true });
+    if (!announcedOnceRef.current) {
+      announcedOnceRef.current = true;
+      setAnnouncedOnce(true);
+      setLabelFreeze(seg);
+    }
+  }, []);
+  // Unfreeze when focus leaves the frozen shadow (the next focusParagraph
+  // re-freezes its own target).
+  useEffect(() => {
+    if (labelFreeze == null) return;
+    const el = bodyRef.current?.querySelector<HTMLElement>(`[data-testid="seg-sr-${labelFreeze}"]`);
+    if (!el) return;
+    const unfreeze = () => setLabelFreeze((cur) => (cur === labelFreeze ? null : cur));
+    el.addEventListener("blur", unfreeze);
+    return () => el.removeEventListener("blur", unfreeze);
+  }, [labelFreeze]);
+
+  // Toggle a paragraph: current one → play/pause in place; another → play it
+  // from its start. One TalkBack double-tap = ONE plain click now (the shadow
+  // element is not focusable by the platform, so the old focusin→pause half of
+  // the gesture — and the consume-the-pause dance it forced — no longer exists).
+  //
+  // ANCHOR focus on the activated paragraph's shadow (round 9): the injected
+  // tap's pointerdown lands on the non-focusable real paragraph, which the
+  // browser answers by BLURRING the focused shadow to <body>. On pause the
+  // re-anchor-on-pause effect masked that; on RESUME nothing did — a11y focus
+  // fell to the page root and TalkBack restarted navigation from the top
+  // (owner round-9 report). Re-anchoring here, at the activation itself, is
+  // symmetric for every branch (pause / resume / play-another) and a no-op
+  // when focus is already on the shadow (focus() on the focused element fires
+  // no event).
+  const toggleParagraphRef = useRef<(seg: number) => void>(() => {});
+  toggleParagraphRef.current = (seg) => {
+    if (passageOwnsTrack(currentTrack?.groupId, snippet.id) && activeSegment === seg) {
+      toggle();
+    } else {
+      seekToSentence(seg, 0, { via: "tap", hit: false });
+    }
+    focusParagraph(seg);
+  };
+  const onActivate = useCallback((seg: number) => toggleParagraphRef.current(seg), []);
+
+  // Click routing: pointer → sentence seek; AT (no recent pointerdown — a
+  // TalkBack double-tap's synthesized click) → the same toggle as Enter/Space.
+  const pressRef = useRef<(seg: number, e: MouseEvent) => void>(() => {});
+  pressRef.current = (seg, e) => {
+    if (isRealPointer(lastPointerRef.current, performance.now())) tapRef.current(seg, e);
+    else toggleParagraphRef.current(seg);
+  };
+  const onPress = useCallback((seg: number, e: MouseEvent) => pressRef.current(seg, e), []);
+
+  // ----- SR event-shape probe (TEMPORARY diagnostics, device round) --------
+  // The on-device TalkBack pass showed the focus-provenance heuristic failing:
+  // double-tap ran the pointer sentence-seek path ("touch pointer down
+  // captured somehow") and labels never went terse (DOM focus may not track
+  // TalkBack navigation at all). We can't see TalkBack's synthesized event
+  // shapes from here — log them through the telemetry seam and read them back
+  // with /sentry-logs (the scrubber Step-A/B workflow). trackEvent no-ops in
+  // test builds, so this is inert in CI. Remove after the routing fix lands.
+  useEffect(() => {
+    const root = bodyRef.current;
+    if (!root) return;
+    let lastDown: { t: number; x: number; y: number } | null = null;
+    const segOf = (n: EventTarget | null) => {
+      const el = n instanceof HTMLElement ? n : null;
+      const para = (el?.closest?.('[data-testid^="seg-"]') ?? null) as HTMLElement | null;
+      const sent = (el?.closest?.("[data-sentence]") ?? null) as HTMLElement | null;
+      return {
+        seg: para?.dataset.testid ? Number(para.dataset.testid.slice(4)) : -1,
+        sentence: sent?.dataset.sentence != null ? Number(sent.dataset.sentence) : -1,
+        para,
+      };
+    };
+    // Identify what a focus event landed on — round-9 heard TalkBack announce
+    // something unexpected ("color and font") on the first post-scrub focus,
+    // and the seg-scoped fields can't name a non-paragraph target. Tag + testid
+    // + a text head make the mystery node legible in the logs.
+    const idOf = (n: EventTarget | null) => {
+      const el = n instanceof HTMLElement ? n : null;
+      if (!el) return "?";
+      const tid = el.dataset?.testid ? `#${el.dataset.testid}` : "";
+      const cls = typeof el.className === "string" && el.className ? `.${el.className.split(/\s+/)[0]}` : "";
+      const txt = (el.getAttribute?.("aria-label") || el.textContent || "").trim().slice(0, 40);
+      return `${el.tagName.toLowerCase()}${tid}${cls} "${txt}"`;
+    };
+    const logFocus = (e: Event) => {
+      trackEvent("sr.probe", {
+        t: e.type,
+        target: idOf(e.target),
+        active: idOf(document.activeElement),
+        playing: String(passageOwnsTrack(currentTrackRef.current?.groupId, snippet.id) && !!isPlayingRef.current),
+      });
+    };
+    const log = (e: Event) => {
+      const { seg, sentence, para } = segOf(e.target);
+      if (seg < 0) return; // paragraph-area events only
+      const pe = e as PointerEvent;
+      const now = performance.now();
+      const hasXY = typeof pe.clientX === "number" && (pe.clientX !== 0 || pe.clientY !== 0);
+      const r = para?.getBoundingClientRect();
+      if (e.type === "pointerdown" && hasXY) lastDown = { t: now, x: pe.clientX, y: pe.clientY };
+      const ae = document.activeElement as HTMLElement | null;
+      trackEvent("sr.probe", {
+        t: e.type,
+        seg,
+        sentence,
+        pointerType: pe.pointerType ?? "n/a",
+        trusted: String(e.isTrusted),
+        detail: (e as UIEvent).detail ?? -1,
+        x: hasXY ? Math.round(pe.clientX) : -1,
+        y: hasXY ? Math.round(pe.clientY) : -1,
+        // Distance from the paragraph's center — TalkBack synthesized events
+        // historically land at the a11y-focused node's exact center.
+        cdx: hasXY && r ? Math.round(pe.clientX - (r.left + r.width / 2)) : -999,
+        cdy: hasXY && r ? Math.round(pe.clientY - (r.top + r.height / 2)) : -999,
+        sinceDownMs: lastDown ? Math.round(now - lastDown.t) : -1,
+        activeSeg: ae?.dataset?.testid?.startsWith("seg-sr-")
+          ? Number(ae.dataset.testid.slice(7))
+          : ae?.dataset?.testid?.startsWith("seg-")
+            ? Number(ae.dataset.testid.slice(4))
+            : -1,
+        playing: String(passageOwnsTrack(currentTrackRef.current?.groupId, snippet.id) && !!isPlayingRef.current),
+      });
+    };
+    const types = ["pointerdown", "pointerup", "click"];
+    types.forEach((ty) => root.addEventListener(ty, log, true));
+    // Focus events DOCUMENT-wide with target identity: the round-9 mystery
+    // announcement's target may live outside the prose subtree entirely.
+    const focusTypes = ["focusin", "focusout"];
+    focusTypes.forEach((ty) => document.addEventListener(ty, logFocus, true));
+    return () => {
+      types.forEach((ty) => root.removeEventListener(ty, log, true));
+      focusTypes.forEach((ty) => document.removeEventListener(ty, logFocus, true));
+    };
+  }, [snippet.id]);
+
+  // (Pause-on-focus is OUT — verified twice now. Round 9 briefly reinstated it
+  // on a misread: the "swipe focusin" events in the probe were our own
+  // activation anchors (every one coincides with a click on the destination
+  // paragraph). TalkBack swipes produce ZERO DOM events; the only focus signal
+  // is the one we create. Announcements ride over DUCKED TTS, with the
+  // inter-paragraph hold as the quiet beat — the platform's boundary.)
+
+  // AT-tap ROUTING by VISIBLE-CENTER (device round 10, superseding the round-8
+  // containment rescue): TalkBack activates its focused node by injecting a
+  // touch tap at that node's VIEWPORT-CLIPPED center — the probe shows every
+  // genuine tap within ~1px of it. So the tap's coordinates identify the
+  // intended PARAGRAPH: find the shadow whose visible-center matches the click
+  // point (slack for the follow-scroll moving rects between TalkBack's
+  // snapshot and our handler) and toggle it — regardless of what element the
+  // point physically hit (prose, the docked player, the masthead). When NO
+  // shadow matches, the tap was aimed at a hidden/off-viewport paragraph and
+  // clamped somewhere arbitrary (round-10 report: it landed inside the PLAYING
+  // paragraph and toggled it) — suppress it entirely when it would hit the
+  // reading surface or the pointer-only overlays; doing nothing beats acting
+  // on the wrong paragraph. Real-pointer clicks and coordinate-less synthetic
+  // clicks (Orca's el.click()) are untouched.
+  useEffect(() => {
+    const CENTER_SLACK_PX = 40;
+    const onDocClick = (e: globalThis.MouseEvent) => {
+      const root = bodyRef.current;
+      if (!root) return;
+      const t = e.target as HTMLElement | null;
+      if (!t?.closest) return;
+      if (isRealPointer(lastPointerRef.current, performance.now())) return;
+      // A real interactive control (Listen/Pause, back, tabs, menus…) is a
+      // LEGITIMATE AT activation target — TalkBack ACTION_CLICKs it with the
+      // same sub-25ms shape. Never intercept those; only pointer-only controls
+      // (tabindex=-1, e.g. the docked player's) stay eligible for routing.
+      const interactive = t.closest('button, a[href], [role="button"], [role="menuitem"], input, select, textarea');
+      if (interactive && interactive.getAttribute("tabindex") !== "-1") return;
+      const { clientX: x, clientY: y } = e;
+      if (!x && !y) return; // keyboard-synthesized click, no coordinates to route by
+      const vh = window.innerHeight;
+      let best: { seg: number; d: number } | null = null;
+      for (const el of root.querySelectorAll<HTMLElement>('[data-testid^="seg-sr-"]')) {
+        const r = el.getBoundingClientRect();
+        const top = Math.max(r.top, 0);
+        const bottom = Math.min(r.bottom, vh);
+        if (bottom <= top) continue; // fully off-viewport — TalkBack can't center-tap it
+        const cy = (top + bottom) / 2;
+        const cx = (r.left + r.right) / 2;
+        const d = Math.hypot(cx - x, cy - y);
+        if (d <= CENTER_SLACK_PX && (!best || d < best.d)) {
+          best = { seg: Number(el.dataset.testid!.slice("seg-sr-".length)), d };
+        }
+      }
+      if (best) {
+        e.preventDefault();
+        e.stopPropagation();
+        trackEvent("sr.probe", { t: "rescue", seg: best.seg, d: Math.round(best.d), x: Math.round(x), y: Math.round(y) });
+        toggleParagraphRef.current(best.seg);
+        return;
+      }
+      // No visible-center match: a misdirected (clamped) AT tap. Suppress it on
+      // the reading surface + the pointer-only overlays so it can't toggle the
+      // wrong paragraph or trip a player control; leave real buttons (Listen,
+      // Refine, menus…) alone — TalkBack activates those with the same shape.
+      if (t.closest('[data-testid^="seg-"], [data-testid="mini-player"], .masthead')) {
+        e.preventDefault();
+        e.stopPropagation();
+        trackEvent("sr.probe", { t: "rescue_miss", x: Math.round(x), y: Math.round(y) });
+      }
+    };
+    document.addEventListener("click", onDocClick, true);
+    return () => document.removeEventListener("click", onDocClick, true);
+  }, []);
 
   // SCRUBBER RELEASE → play the sentence under the seeker exactly as a tap would
   // (reusing seekToSentence: same-clip seek + postSeekHold, or the deferred
@@ -1376,30 +1694,69 @@ export default function SnippetView({
       // screen readers ECHO each highlighted sentence OVER the narration
       // (screen-reader-validation.md, finding 3). The text stays fully
       // readable by SR navigation — only auto-announced churn is suppressed.
-      <div data-testid="snippet-rendered" className={proseClass} aria-live="off">
+      // (Pointer provenance for click routing is recorded by a document-level
+      // pointerdown listener — see the SR block above.)
+      <div
+        data-testid="snippet-rendered"
+        className={proseClass}
+        aria-live="off"
+      >
         {segments.map((seg, i) => (
           <ReadingParagraph
             key={i}
             index={i}
+            total={segments.length}
             html={wrapped?.[i]?.html ?? seg.html}
             active={activeSegment === i}
-            onTap={onTap}
-            onKeyActivate={onKeyActivate}
+            verbose={!announcedOnce || labelFreeze === i}
+            onPress={onPress}
+            onActivate={onActivate}
           />
         ))}
       </div>
     ),
-    [segments, wrapped, activeSegment, onTap, onKeyActivate, proseClass]
+    [segments, wrapped, activeSegment, onPress, onActivate, announcedOnce, labelFreeze, proseClass]
   );
 
   const isThisPlaying =
     currentTrack?.groupId === snippet.id && state.isPlaying;
+
+  // Re-anchor on pause (SR wayfinding): whenever playback stops, put focus on
+  // the shadow of the paragraph the audio is at — the pause is silent, so the
+  // platform speaks its "{i} of {n}" label for free ("paused at 14 of 27").
+  // Unconditional per the spec (pause from the button/media-session included).
+  const srWasPlayingRef = useRef(false);
+  useEffect(() => {
+    if (srWasPlayingRef.current && !isThisPlaying) {
+      if (activeSegment != null) focusParagraph(activeSegment);
+    }
+    srWasPlayingRef.current = isThisPlaying;
+  }, [isThisPlaying, activeSegment, focusParagraph]);
+
+  // SR cursor-follow (owner, round-4): while playing, if focus is on a shadow
+  // (we put it there on play), keep it on the PLAYING paragraph's shadow across
+  // gapless auto-advance — swipe-right is then always "next of what I hear".
+  // The terse label ("32 of 57") is announced into the inter-paragraph hold at
+  // each boundary and doubles as a progress tick. Never steals focus from
+  // buttons/inputs: it only follows when focus is already on a shadow.
+  useEffect(() => {
+    if (!isThisPlaying || activeSegment == null) return;
+    const ae = document.activeElement as HTMLElement | null;
+    const tid = ae?.dataset?.testid;
+    if (!tid?.startsWith("seg-sr-") || tid === `seg-sr-${activeSegment}`) return;
+    focusParagraph(activeSegment);
+  }, [activeSegment, isThisPlaying, focusParagraph]);
+
   const minutes = listenMinutes(countWords(snippet.body_markdown));
 
   return (
     <>
-      <h1 className="read-title">{title}</h1>
-      <div className="read-meta">
+      {/* aria-hidden title/meta/source: the dialog name ("Passage: {title}")
+          already announced the title, so the SR swipe order goes straight from
+          the back button to the play button — nothing re-read, nothing obvious
+          (docs/screen-reader-experience.md). Visuals unchanged. */}
+      <h1 className="read-title" aria-hidden="true">{title}</h1>
+      <div className="read-meta" aria-hidden="true">
         <Clock />
         <span>{minutes} min listen</span>
         {offline.available && (
@@ -1411,6 +1768,7 @@ export default function SnippetView({
               data-testid="offline-available"
               aria-label="Saved offline — tap to remove"
               title="Saved offline — tap to remove"
+              tabIndex={-1}
               style={{ color: "var(--accent)" }}
             >
               available offline
@@ -1425,7 +1783,7 @@ export default function SnippetView({
         )}
       </div>
       {snippet.source_url && (
-        <p style={{ marginTop: -12, marginBottom: 16, fontSize: 12, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+        <p aria-hidden="true" style={{ marginTop: -12, marginBottom: 16, fontSize: 12, color: "var(--muted)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
           Source: {snippet.source_url}
         </p>
       )}
@@ -1676,16 +2034,17 @@ export default function SnippetView({
 
       {refineError && <p role="alert" style={{ marginTop: 8, fontSize: 14, color: "var(--danger)" }}>{refineError}</p>}
 
-      <div className="rule-flourish">◦</div>
+      <div className="rule-flourish" aria-hidden="true">◦</div>
 
       {/* "Not ready" indicator: while a tapped sentence is being prepared, the
           highlight is already pinned there (override) and the sound has eased
           down — this just says so, instead of leaving the wait unexplained. */}
+      {/* Visual only — the ONE spoken loading state ("rendering"/"fetching",
+          2s-throttled) lives in PlayerStateAnnouncer; a second live region here
+          would double-announce it. */}
       {pendingSeek && (
         <div
           data-testid="seek-rendering"
-          role="status"
-          aria-live="polite"
           style={{
             position: "sticky",
             top: 8,
@@ -1716,6 +2075,8 @@ export default function SnippetView({
             data-testid="snippet-rendered"
             className={proseClass}
             aria-live="off"
+            // Same rule as ParagraphBody: the SR never reads passage content.
+            aria-hidden="true"
             dangerouslySetInnerHTML={{ __html: renderedHtml }}
           />
         )}

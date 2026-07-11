@@ -1,6 +1,18 @@
 import { chromium } from 'playwright';
+import { execSync } from 'node:child_process';
 
-const url = process.env.BASE_URL ?? 'http://localhost:3000/app'; // app lives under /app
+// Default to THIS working tree's app port (scripts/worker-ports.mjs) so the
+// skill points at the right server when several agents share the VM. BASE_URL
+// still wins. Run from the repo root (git rev-parse resolves the port).
+function defaultUrl() {
+  try {
+    const p = execSync('node scripts/worker-ports.mjs', { encoding: 'utf8' }).trim();
+    return `http://localhost:${p}/app`;
+  } catch {
+    return 'http://localhost:3000/app';
+  }
+}
+const url = process.env.BASE_URL ?? defaultUrl(); // app lives under /app
 const outputPath = process.env.OUTPUT ?? '/tmp/screenshot.png';
 
 // Galaxy Z Fold 6, unfolded inner display, portrait — CSS viewport ~884x1104.

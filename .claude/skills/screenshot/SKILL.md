@@ -17,9 +17,9 @@ Path given: $ARGUMENTS
 
 ## Steps
 
-1. **Check the dev server** — curl `http://localhost:3000` silently. If it fails, start it with `npm run dev &` and wait for it to be ready (poll until curl succeeds, max ~15s).
+1. **Find this tree's app port** — `PORT=$(node scripts/worker-ports.mjs)` (per-working-tree, so agents don't collide on :3000). curl `http://localhost:$PORT` silently. If it fails, start it with `npm run dev &` (binds the same port) and wait until curl succeeds (max ~15s). The screenshot script defaults to this port on its own; pass `BASE_URL` to override.
 
-2. **Determine the target URL** — if an argument was given, append it to `http://localhost:3000` (e.g. `/login`). Otherwise use `http://localhost:3000`.
+2. **Determine the target URL** — if an argument was given, append it to `http://localhost:$PORT` (e.g. `/login`). Otherwise use `http://localhost:$PORT`.
 
 3. **Run the screenshot script**:
    ```bash
