@@ -27,18 +27,28 @@ function vapidConfig(): { publicKey: string; privateKey: string; subject: string
  * notification's title; `url` is where a tap should land. No-op when push isn't
  * configured or the recipient has no subscriptions. Never throws.
  */
+// The delivery summary of a push attempt — returned so callers (product analytics)
+// can record real delivery/failure counts. `null` when no push was attempted at all
+// (push unconfigured, or the recipient has no registered browser).
+export interface PushSendResult {
+  attempted: number;
+  delivered: number;
+  pruned: number;
+  failed: number;
+}
+
 export async function sendShareNotificationToUser(
   recipientUserId: string,
   text: string,
   url = "/shared"
-): Promise<void> {
+): Promise<PushSendResult | null> {
   const vapid = vapidConfig();
   if (!vapid) {
     // Push isn't configured (no/partial VAPID env). A LEGIBLE no-op, not a silent
     // one — this is what makes a missing-secret deploy diagnosable from the logs
     // (queryable as event:"push.skip" reason:"no_vapid_keys").
     logger.info("push.skip", { reason: "no_vapid_keys" });
-    return;
+    return null;
   }
 
   webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
@@ -49,7 +59,7 @@ export async function sendShareNotificationToUser(
     // the prod incident (subscriptions never persisted client-side). Logged so
     // "shares delivered, notifications never arrive" is visible, not invisible.
     logger.info("push.skip", { reason: "no_subscription", recipientUserId });
-    return;
+    return null;
   }
 
   const payload = JSON.stringify({ title: text, url });
@@ -96,4 +106,6 @@ export async function sendShareNotificationToUser(
     pruned,
     failed,
   });
+
+  return { attempted: subs.length, delivered, pruned, failed };
 }

@@ -14,11 +14,16 @@ const CSP = [
   //  • https://*.supabase.co — Supabase REST/auth/Storage over HTTP.
   //  • https://*.sentry.io — Sentry ingest + Structured Logs (covers
   //    o*.ingest.sentry.io / .ingest.de.sentry.io).
+  //  • https://*.posthog.com — PostHog product-analytics ingest (US Cloud
+  //    us.i.posthog.com + us-assets.i.posthog.com). Direct-to-PostHog, so the CSP
+  //    MUST allow it or the browser silently blocks capture (same silent-failure
+  //    class as the Sentry / media-src blob: grants). NB: ad-blockers (Brave/uBlock)
+  //    also block this host — a preview-validation gotcha, NOT a CSP issue.
   // NB: the `wss://*.supabase.co` Realtime-socket grant was removed once the client
   // marker stream (same-origin /clip/markers fetch) replaced the Supabase Realtime
   // delivery (PR5) — no browser opens the Realtime WebSocket anymore.
   // Keep in sync with tests/unit/csp-telemetry.test.ts.
-  "connect-src 'self' https://*.supabase.co https://*.sentry.io",
+  "connect-src 'self' https://*.supabase.co https://*.sentry.io https://*.posthog.com",
   "font-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
@@ -166,6 +171,16 @@ const nextConfig: NextConfig = {
         ...config.resolve.alias,
         "@sentry/nextjs": false,
         "@sentry/browser": false,
+      };
+    }
+    // Same treatment for posthog-js: drop the dead async chunk from the client when
+    // product analytics is off (the Playwright test build sets POSTHOG_DISABLED=1, and
+    // any key-less build). The lazy import() in instrumentation-client.ts is gated, but
+    // webpack still emits the chunk otherwise.
+    if (!isServer && process.env.NEXT_PUBLIC_POSTHOG_DISABLED === "1") {
+      config.resolve.alias = {
+        ...config.resolve.alias,
+        "posthog-js": false,
       };
     }
     return config;

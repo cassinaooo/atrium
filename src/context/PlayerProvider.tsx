@@ -216,6 +216,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       onBuffered: (buffered) => dispatch({ type: "BUFFERED", buffered }),
       onEnded: () => {
         trackEvent("audio.ended", { ...audioCtx() });
+        // Queue COMPLETION (a headline TTS metric): onEnded fires once at whole-queue
+        // end on the gapless path, and per-clip on native — so it's a completion only
+        // when the engine is on the LAST clip. engineIndexRef is the live clip index.
+        const tracks = liveRef.current.tracks;
+        if (tracks.length && engineIndexRef.current >= tracks.length - 1) {
+          trackEvent("reading.completed", { tracks: tracks.length });
+        }
         dispatch({ type: "ENDED" });
       },
       onPlaying: () => {

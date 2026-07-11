@@ -5,6 +5,7 @@ import { audioVersionForSnippet } from "@/lib/audio-cache";
 import { isValidEmail, type ShareItemType, type SnippetPayload } from "@/lib/share-payload";
 import { formatShareNotification } from "@/lib/share-notification";
 import { sendShareNotificationToUser } from "@/lib/push";
+import { captureServer } from "@/lib/telemetry-server";
 import { rateLimit } from "@/lib/rate-limit";
 import { withLogging } from "@/lib/with-logging";
 
@@ -71,13 +72,28 @@ export const POST = withLogging(async (req) => {
   // it in their "Shared with me" tab when they claim it on sign-in. Push is
   // best-effort: a notification failure must never fail the share itself.
   if (result.status === "received" && result.recipientUserId) {
+    // The recipient side of the growth loop, captured SERVER-side against the
+    // recipient's (non-PII) id — signals the client can't emit (the recipient isn't
+    // present) and that survive an ad-blocker. No email/title/text is sent.
+    await captureServer(result.recipientUserId, "share.received", { itemType });
     try {
       const text = formatShareNotification({
         sender_name: result.senderName,
         item_type: itemType as ShareItemType,
         payload: { title: result.title },
       });
-      await sendShareNotificationToUser(result.recipientUserId, text);
+      const push = await sendShareNotificationToUser(result.recipientUserId, text);
+      // Only when a push was actually attempted (recipient had a registered browser
+      // and push is configured) — carries delivery counts, no message text.
+      if (push) {
+        await captureServer(result.recipientUserId, "push.sent", {
+          itemType,
+          attempted: push.attempted,
+          delivered: push.delivered,
+          failed: push.failed,
+          pruned: push.pruned,
+        });
+      }
     } catch {
       /* swallow — push is best-effort */
     }

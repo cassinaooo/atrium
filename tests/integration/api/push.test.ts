@@ -79,7 +79,8 @@ describe("sendShareNotificationToUser", () => {
 
   it("no-ops (no throw, no send) when the recipient has no subscriptions", async () => {
     vi.mocked(getPushSubscriptionsByUserId).mockResolvedValueOnce([]);
-    await expect(sendShareNotificationToUser("recipient-uuid", "hi")).resolves.toBeUndefined();
+    // null (not a summary) signals "no push attempted" so the caller skips push.sent.
+    await expect(sendShareNotificationToUser("recipient-uuid", "hi")).resolves.toBeNull();
     expect(webpush.sendNotification).not.toHaveBeenCalled();
     // The "shares delivered but no notification" case is now LOGGED, not silent —
     // this is the signal that would have surfaced the prod incident.
@@ -125,9 +126,10 @@ describe("sendShareNotificationToUser", () => {
       .mockRejectedValueOnce({ statusCode: 410 } as never)
       .mockResolvedValueOnce({} as never);
 
+    // Returns the delivery summary so product analytics can record real counts.
     await expect(
       sendShareNotificationToUser("recipient-uuid", "hi")
-    ).resolves.toBeUndefined();
+    ).resolves.toEqual({ attempted: 2, delivered: 1, pruned: 1, failed: 0 });
 
     expect(deletePushSubscriptionByEndpoint).toHaveBeenCalledWith(SUB_A.endpoint);
     expect(deletePushSubscriptionByEndpoint).not.toHaveBeenCalledWith(SUB_B.endpoint);

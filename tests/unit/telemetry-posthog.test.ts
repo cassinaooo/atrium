@@ -1,0 +1,144 @@
+// @vitest-environment jsdom
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import {
+  trackEvent,
+  setAnalyticsClient,
+  setSentryClient,
+  identifyUser,
+  resetUser,
+  isProductAnalyticsEvent,
+} from "@/lib/telemetry";
+
+// The product-analytics fan-out: trackEvent forwards to Sentry for EVERY event, but
+// to PostHog ONLY for the curated allowlist. Runs in jsdom so `window` exists (the
+// seam no-ops without a real window). No SDK — a plain mock stands in for PostHog.
+
+function mockAnalytics() {
+  return { capture: vi.fn(), identify: vi.fn(), reset: vi.fn() };
+}
+
+beforeEach(() => {
+  // Clear the module-level singletons + any pending identify between tests.
+  resetUser();
+  setAnalyticsClient(null);
+  setSentryClient(null);
+});
+
+describe("trackEvent → PostHog fan-out", () => {
+  it("forwards an allowlisted product event with its props", () => {
+    const ph = mockAnalytics();
+    setAnalyticsClient(ph);
+    trackEvent("link.saved", { titled: true });
+    expect(ph.capture).toHaveBeenCalledWith("link.saved", { titled: true });
+  });
+
+  it("forwards the new reading-funnel events", () => {
+    const ph = mockAnalytics();
+    setAnalyticsClient(ph);
+    trackEvent("reader.opened", { source: "overlay" });
+    trackEvent("reading.completed", { tracks: 4 });
+    expect(ph.capture).toHaveBeenCalledWith("reader.opened", { source: "overlay" });
+    expect(ph.capture).toHaveBeenCalledWith("reading.completed", { tracks: 4 });
+  });
+
+  it("does NOT forward engineering-diagnostic events (keeps product analytics clean)", () => {
+    const ph = mockAnalytics();
+    setAnalyticsClient(ph);
+    trackEvent("audio.wedge", { seg: 1 });
+    trackEvent("align.hit", { seg: 1 });
+    trackEvent("seek.tap", { seg: 1 });
+    trackEvent("sr.probe", { t: "announce" });
+    trackEvent("scrub.settle", { seg: 1 });
+    expect(ph.capture).not.toHaveBeenCalled();
+  });
+
+  it("fans out to PostHog even when Sentry is not configured (vendors are independent)", () => {
+    const ph = mockAnalytics();
+    setAnalyticsClient(ph); // no setSentryClient → Sentry off
+    trackEvent("snippet.played", { tracks: 2, startIndex: 0 });
+    expect(ph.capture).toHaveBeenCalledWith("snippet.played", { tracks: 2, startIndex: 0 });
+  });
+
+  it("no-ops safely when no analytics client is registered", () => {
+    expect(() => trackEvent("share.sent", { itemType: "link" })).not.toThrow();
+  });
+
+  it("swallows a throwing capture — telemetry must never break the app", () => {
+    const ph = mockAnalytics();
+    ph.capture.mockImplementation(() => {
+      throw new Error("boom");
+    });
+    setAnalyticsClient(ph);
+    expect(() => trackEvent("link.saved")).not.toThrow();
+  });
+});
+
+describe("identifyUser / resetUser", () => {
+  it("identifies immediately when a client is already registered", () => {
+    const ph = mockAnalytics();
+    setAnalyticsClient(ph);
+    identifyUser("user-123");
+    expect(ph.identify).toHaveBeenCalledWith("user-123");
+  });
+
+  it("applies a pending identify the moment the client is registered (races the lazy load)", () => {
+    identifyUser("user-abc"); // called BEFORE the SDK finished loading
+    const ph = mockAnalytics();
+    setAnalyticsClient(ph);
+    expect(ph.identify).toHaveBeenCalledWith("user-abc");
+  });
+
+  it("resets the person on sign-out", () => {
+    const ph = mockAnalytics();
+    setAnalyticsClient(ph);
+    resetUser();
+    expect(ph.reset).toHaveBeenCalled();
+  });
+
+  it("does not re-identify a cleared pending id when a later client registers", () => {
+    identifyUser("user-x");
+    resetUser(); // clears pending
+    const ph = mockAnalytics();
+    setAnalyticsClient(ph);
+    expect(ph.identify).not.toHaveBeenCalled();
+  });
+});
+
+describe("isProductAnalyticsEvent — the allowlist", () => {
+  it("includes the curated product events", () => {
+    for (const e of [
+      "link.saved",
+      "snippet.saved",
+      "snippet.played",
+      "snippet.refined",
+      "reader.opened",
+      "reading.completed",
+      "share.sent",
+      "share.accepted",
+      "share.rejected",
+      "offline.download.done",
+      "install.accepted",
+      "notif.settings.saved",
+      "app.launched",
+      "app.installed",
+    ] as const) {
+      expect(isProductAnalyticsEvent(e)).toBe(true);
+    }
+  });
+
+  it("excludes engineering diagnostics + web vitals", () => {
+    for (const e of [
+      "audio.wedge",
+      "audio.play",
+      "align.hit",
+      "seek.tap",
+      "scrub.settle",
+      "highlight.scroll",
+      "sr.probe",
+      "web_vital",
+      "app.update_reload",
+    ] as const) {
+      expect(isProductAnalyticsEvent(e)).toBe(false);
+    }
+  });
+});

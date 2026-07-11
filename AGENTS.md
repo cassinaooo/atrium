@@ -96,9 +96,35 @@ environment, so **preview AND prod both keep Sentry** (DSN wired to terraform
 `prod_preview`); do not narrow it to `production`. Egress is direct-to-Sentry, so `next.config.ts` CSP
 `connect-src` must keep the `*.sentry.io` grant — same class of silent-failure as the
 `media-src blob:` gotcha; guarded by `tests/unit/csp-telemetry.test.ts`. `/dev/crash`
-is a diagnostic route (404s in prod) that exercises the error boundary. Sentry is the
-only telemetry vendor today; product-analytics tooling (funnels/retention) is a
-deliberate later add behind the same seam (PostHog was the leading candidate).
+is a diagnostic route (404s in prod) that exercises the error boundary.
+
+**PostHog (product analytics).** The SECOND vendor behind the SAME telemetry seam
+(funnels/retention). `trackEvent` fans EVERY event to Sentry (durable diagnostics) but
+only the curated **`PRODUCT_ANALYTICS_EVENTS` allowlist** to PostHog — the rest
+(`audio.*`, `align.*`, `seek.*`, `scrub.*`, `sr.probe`, `web_vital`, …) are engineering
+diagnostics that would flood product analytics and burn quota. Adding an event to that
+`Set` in `telemetry.ts` is the ONE step that promotes it to a product metric.
+`instrumentation-client.ts` lazily `import()`s **posthog-js** (its own async chunk),
+inits it **privacy-locked** — `autocapture:false` (never scrape reading content),
+`capture_pageview:false` (the instant-overlay app puts snippet ids in the URL — we emit
+explicit `reader.opened`/`reading.completed` events instead), `disable_session_recording`,
+`respect_dnt`, `person_profiles:'identified_only'` — then `setAnalyticsClient` into the
+seam. Users are identified by their **internal (non-PII) user UUID** only (root layout
+`auth()` → `PostHogIdentifier` → `identifyUser`); NO email/name is ever a person prop.
+The PII-bearing seam paths (`captureRequestFailure`, breadcrumbs) stay **Sentry-only** —
+they never reach PostHog. **Server-authoritative** events the client can't emit (or that
+an ad-blocker would eat) go through **`telemetry-server.ts`** (posthog-node, flush-per-call):
+`share.received` + `push.sent` on the shares POST route, keyed on the recipient's id.
+Token-by-env is NOT branched in code — Vercel injects the PUBLIC per-env project token
+into **`NEXT_PUBLIC_POSTHOG_KEY`** (prod→prod / preview→preview / local+CI→dev; plain
+per-env vars via terraform, NOT Secret Manager — the token is public). Gated exactly like
+Sentry: a key-less or `NEXT_PUBLIC_POSTHOG_DISABLED=1` build (the Playwright build) tree-
+shakes posthog-js out (`next.config.ts` aliases it to `false`) and no-ops. Egress is
+direct-to-PostHog, so CSP `connect-src` must keep the **`*.posthog.com`** grant (guarded
+by `tests/unit/csp-telemetry.test.ts`). **GOTCHA:** ad-blockers (Brave Shields / uBlock)
+block `*.posthog.com` AND `*.sentry.io`, so analytics silently vanish while validating a
+preview — test with Shields down / plain Chrome. `resolvePosthogSettings`
+(`src/lib/posthog-config.ts`, unit-tested) is the shared on/off decision.
 
 **Source maps.** `next.config.ts` wraps the config in `withSentryConfig` to upload
 source maps (de-minified prod/preview stack traces), but **only when `SENTRY_CI_AUTH_TOKEN`
