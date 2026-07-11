@@ -35,6 +35,11 @@ jobs:
       TF_VAR_supabase_url: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       TF_VAR_supabase_publishable_key: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
       TF_VAR_supabase_secret_key: ${{ secrets.SUPABASE_SECRET_KEY }}
+      # PostHog product analytics (PR #203). PUBLIC per-env project tokens (phc_) →
+      # NEXT_PUBLIC_POSTHOG_KEY per Vercel target. Count-gated in env_vars.tf, so
+      # empty = the app safely no-ops analytics and plan stays green.
+      TF_VAR_posthog_project_token_prod: ${{ secrets.POSTHOG_PROJECT_TOKEN_PROD }}
+      TF_VAR_posthog_project_token_preview: ${{ secrets.POSTHOG_PROJECT_TOKEN_PREVIEW }}
       # Web Push enabled now that the VAPID_* secrets exist in Secret Manager
       # (and the TF CI service account has secretAccessor on them). Flips the
       # gate in variables.tf so plan/apply wires the VAPID Vercel env vars.
