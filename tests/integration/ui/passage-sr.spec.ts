@@ -190,6 +190,50 @@ test.describe("Passage screen — screen-reader experience", () => {
     await expect(page.getByTestId("seg-sr-0")).toHaveText("1 of 2");
   });
 
+  test("labels get MINIMAL from the third announcement on: 'Paragraph 1 of 3' → '2 of 3' → '3'", async ({ page, uid }) => {
+    // A THREE-paragraph passage so a third label exists to reach the minimal tier.
+    const THREE =
+      [
+        "The first long paragraph opens here with a sentence that deliberately runs on for quite a while so that it comfortably clears the minimum chunk length the reader enforces on every passage.",
+        "The second substantial paragraph continues with clauses and commas describing the slow and unhurried rhythm of a quiet afternoon spent reading beside a tall and sunlit window somewhere.",
+        "The third and final paragraph closes the passage with one more roomy sentence whose only job here is to exist as a distinct third block so a third screen-reader label is present.",
+      ].join("\n\n");
+    await supaInsert("snippets", [
+      { user_id: uid, title: "Three Parts", body_markdown: THREE, position: 1, collection_position: 1 },
+    ]);
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: AUDIO });
+    });
+    await page.goto("/app");
+    await page.getByRole("link", { name: /Passage: Three Parts/ }).click();
+    await expect(page.getByTestId("reader-overlay")).toBeVisible();
+    await expect(page.getByTestId("seg-2")).toBeVisible();
+
+    // Before any announcement: ALL full.
+    await expect(page.getByTestId("seg-sr-0")).toHaveText("Paragraph 1 of 3");
+    await expect(page.getByTestId("seg-sr-2")).toHaveText("Paragraph 3 of 3");
+
+    // Announcement #1 (Listen focuses paragraph 0): it's FULL (frozen), the rest TERSE.
+    await playViaButton(page);
+    await expect(page.getByTestId("seg-sr-0")).toHaveText("Paragraph 1 of 3");
+    await expect(page.getByTestId("seg-sr-1")).toHaveText("2 of 3");
+    await expect(page.getByTestId("seg-sr-2")).toHaveText("3 of 3");
+
+    // Announcement #2 (AT double-tap paragraph 1 → a new start): paragraph 1 is TERSE
+    // (frozen at its announce tier), and every OTHER paragraph is now MINIMAL.
+    await page.evaluate(() => {
+      const el = document.querySelector('[data-testid="seg-1"]') as HTMLElement;
+      const r = el.getBoundingClientRect();
+      const xy = { clientX: Math.round(r.left + r.width / 2), clientY: Math.round(r.top + r.height / 2) };
+      el.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true, pointerType: "touch", ...xy }));
+      el.dispatchEvent(new PointerEvent("pointerup", { bubbles: true, cancelable: true, pointerType: "touch", ...xy }));
+      el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1, ...xy }));
+    });
+    await expect(page.getByTestId("seg-sr-2")).toHaveText("3"); // MINIMAL — just the number
+    await expect(page.getByTestId("seg-sr-0")).toHaveText("1"); // MINIMAL too
+    await expect(page.getByTestId("seg-sr-1")).toHaveText("2 of 3"); // frozen at its terse tier
+  });
+
   test("Enter on the focused shadow toggles; a role-less click routes to toggle, not seek", async ({ page }) => {
     await openPassage(page);
     await playViaButton(page); // focus on shadow 0, playing

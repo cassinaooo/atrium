@@ -13,13 +13,33 @@
 // falls through to the real paragraph, whose click routing recognizes the
 // AT event shape (isRealPointer) and toggles playback.
 
-// The ONLY thing a SR speaks for a reading paragraph. Verbose the first time
-// the passage session lands focus on a paragraph ("Paragraph 1 of 27" —
-// teaches the shape once), terse afterwards ("14 of 27" — minimize
-// time-to-goal).
-export function paragraphLabel(index: number, total: number, verbose: boolean): string {
-  const pos = `${index + 1} of ${total}`;
-  return verbose ? `Paragraph ${pos}` : pos;
+// The ONLY thing a SR speaks for a reading paragraph, in three tiers that get
+// terser as the session goes on (minimize time-to-goal once the shape is taught):
+//   "full"    → "Paragraph 14 of 27"  (teaches the shape)
+//   "terse"   → "14 of 27"
+//   "minimal" → "14"                  (steady state — just the number)
+export type LabelTier = "full" | "terse" | "minimal";
+export function paragraphLabel(index: number, total: number, tier: LabelTier): string {
+  const n = index + 1;
+  if (tier === "minimal") return `${n}`;
+  const pos = `${n} of ${total}`;
+  return tier === "full" ? `Paragraph ${pos}` : pos;
+}
+
+// The tier for the k-th paragraph announcement of the session (1-based): the
+// FIRST is full, the SECOND terse, and every one after that minimal.
+export function labelTier(announcement: number): LabelTier {
+  if (announcement <= 1) return "full";
+  if (announcement === 2) return "terse";
+  return "minimal";
+}
+
+// The SR lead-in silence (ms) before playback begins, scaled to the announcement
+// length: the first two (full / terse) need the ~1.5s beat to finish speaking; the
+// minimal ones ("14") are short, so 1s is enough. Keyed on the SAME 1-based
+// announcement count as labelTier so the pause tracks the label.
+export function leadInMs(announcement: number): number {
+  return announcement <= 2 ? 1500 : 1000;
 }
 
 export interface PointerDownRec {
