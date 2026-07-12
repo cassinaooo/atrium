@@ -33,7 +33,7 @@ export default function SharedCard({ share }: Props) {
   return (
     <article className={`card ${leaving ? "exit" : ""}`} data-testid="shared-card">
       <div className="thumb-glyph" aria-hidden="true">
-        {isSnippet ? <Speaker className="thumb-glyph-svg" /> : <Link className="thumb-glyph-svg" />}
+        {isSnippet ? <Speaker className="thumb-glyph-svg" /> : <Link className="thumb-glyph-svg is-link" />}
       </div>
 
       <div className="card-body">

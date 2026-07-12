@@ -366,6 +366,12 @@ html.is-offline .masthead {
   width: 28px;
   height: 28px;
 }
+/* The chain-link artwork fills its viewBox more than the speaker's, so at the
+   same box it reads larger — scale it down to match the speaker's visual size. */
+.thumb-glyph-svg.is-link {
+  width: 22px;
+  height: 22px;
+}
 /* Title pinned to the top, meta pinned to the bottom. */
 .card-body {
   flex: 1;

@@ -122,7 +122,7 @@ export default function CollectionRow({
         // screen reader doesn't read it as its own stop; the card's accessible
         // name carries the type. See src/lib/card-a11y.ts.
         <div className="thumb-glyph" aria-hidden="true">
-          {isArticle ? <Link className="thumb-glyph-svg" /> : <Speaker className="thumb-glyph-svg" />}
+          {isArticle ? <Link className="thumb-glyph-svg is-link" /> : <Speaker className="thumb-glyph-svg" />}
         </div>
       )}
 
