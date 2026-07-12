@@ -131,6 +131,16 @@ const nextConfig: NextConfig = {
         destination: `${LANDING_ORIGIN}/robots.txt`,
         basePath: false,
       },
+      {
+        // The landing's self-hosted PostHog loader. Like /media + /robots.txt, the
+        // apex is served by THIS app project, so a landing asset only resolves if it's
+        // explicitly proxied to the landing origin — otherwise /analytics.js 404s and
+        // the landing's <script src="/analytics.js"> silently fails (no analytics, plus
+        // a console 404 on every visit). Keep in step with landing/index.html.
+        source: "/analytics.js",
+        destination: `${LANDING_ORIGIN}/analytics.js`,
+        basePath: false,
+      },
     ];
   },
   images: {
