@@ -74,6 +74,13 @@ export const Bookmark = ({ className }: P) => (
     <path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z" />
   </L>
 );
+// Chain link — the article (link) thumbnail glyph. Two interlocking capsules.
+export const Link = ({ className }: P) => (
+  <L className={className}>
+    <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
+    <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
+  </L>
+);
 export const Inbox = ({ className }: P) => (
   <L className={className}>
     <path d="M4 13l2.5-7h11L20 13" />

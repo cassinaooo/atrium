@@ -360,6 +360,12 @@ html.is-offline .masthead {
   font-family: var(--font-display);
   font-size: 21px;
 }
+/* The thumbnail glyphs are SVGs (chain link for articles, speaker for passages);
+   size them to fill the tile; they inherit --accent via currentColor. */
+.thumb-glyph-svg {
+  width: 28px;
+  height: 28px;
+}
 /* Title pinned to the top, meta pinned to the bottom. */
 .card-body {
   flex: 1;

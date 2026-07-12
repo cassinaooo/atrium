@@ -4,7 +4,7 @@ import { useState } from "react";
 import type { Share } from "@/lib/shares-db";
 import { useSharedItems } from "@/context/SharedContext";
 import { firstName } from "@/lib/display-name";
-import { Plus, X } from "./atrium-icons";
+import { Plus, X, Speaker, Link } from "./atrium-icons";
 
 interface Props {
   share: Share;
@@ -32,7 +32,9 @@ export default function SharedCard({ share }: Props) {
 
   return (
     <article className={`card ${leaving ? "exit" : ""}`} data-testid="shared-card">
-      <div className="thumb-glyph">{isSnippet ? "¶" : "▢"}</div>
+      <div className="thumb-glyph" aria-hidden="true">
+        {isSnippet ? <Speaker className="thumb-glyph-svg" /> : <Link className="thumb-glyph-svg" />}
+      </div>
 
       <div className="card-body">
         <div className="card-title">{title}</div>

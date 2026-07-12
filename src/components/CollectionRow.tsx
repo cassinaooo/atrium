@@ -9,7 +9,7 @@ import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import type { CollectionEntry } from "@/lib/collection";
 import { cardAccessibleName, hostOf } from "@/lib/card-a11y";
 import CardActionsMenu, { type CardAction } from "./CardActionsMenu";
-import { Speaker, Restore, Trash } from "./atrium-icons";
+import { Play, Speaker, Link, Restore, Trash } from "./atrium-icons";
 
 function safeHref(url: string | null): string | null {
   if (!url) return null;
@@ -117,11 +117,13 @@ export default function CollectionRow({
         <img className="thumb" src={favicon} alt="" referrerPolicy="no-referrer" onError={() => setFaviconFailed(true)} />
       ) : (
         // No site logo (or it failed): a minimal gallery glyph tile, on-brand —
-        // ▢ for an article, ¶ for a passage. (Avoids the off-brand app-glyph.)
-        // Decorative — aria-hidden so a screen reader doesn't read it as its own
-        // stop ("paragraph mark" / "21 pixels color brown"); the card's
-        // accessible name carries the type. See src/lib/card-a11y.ts.
-        <div className="thumb-glyph" aria-hidden="true">{isArticle ? "▢" : "¶"}</div>
+        // a chain link for an article, a speaker for a passage (the audio/listen
+        // unit). (Avoids the off-brand app-glyph.) Decorative — aria-hidden so a
+        // screen reader doesn't read it as its own stop; the card's accessible
+        // name carries the type. See src/lib/card-a11y.ts.
+        <div className="thumb-glyph" aria-hidden="true">
+          {isArticle ? <Link className="thumb-glyph-svg" /> : <Speaker className="thumb-glyph-svg" />}
+        </div>
       )}
 
       <div
@@ -188,7 +190,7 @@ export default function CollectionRow({
               openReader(entry.snippet);
             }}
           >
-            <Speaker />
+            <Play />
           </a>
         )}
         {archived ? (
