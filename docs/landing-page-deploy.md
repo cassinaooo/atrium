@@ -15,7 +15,9 @@ atriumreader.com          DNS/domain: attached to the reader-app Vercel project
 ├── /                     reader-app next.config.ts routes the apex:
 │     · session cookie?   → 307 redirect to /app   (logged-in users skip the pitch)
 │     · otherwise         → rewrite (proxy) to the atrium-landing project
-├── /media/*, /robots.txt → rewrite to atrium-landing        (landing assets)
+├── /media/*, /robots.txt, → rewrite to atrium-landing       (landing assets)
+│   /analytics.js            (each landing asset must be listed — the apex is
+│                             served by reader-app, so only proxied paths resolve)
 │
 ├── /app/**               the Next.js app itself (basePath "/app")
 │     · /app/api/**       all API routes
@@ -43,9 +45,11 @@ serves the landing. Sign-in lands on `/app`.
 
 ## The landing project
 
-- **Source:** `landing/` — one hand-written `index.html` (zero JS, inline CSS),
+- **Source:** `landing/` — one hand-written `index.html` (inline CSS + a single
+  deferred `analytics.js`, the self-hosted privacy-locked PostHog loader),
   `media/` (demo video, poster, VTT captions, fonts, mark), `vercel.json`
-  (security headers + cache), `robots.txt`.
+  (security headers + cache), `robots.txt`. `analytics.js` is proxied at the apex
+  (see the map above) and its CSP grants the PostHog hosts.
 - **Vercel project:** `atrium-landing` (terraform/landing.tf), root directory
   `landing`, no framework, git-connected to this repo. `ignore_command` skips
   builds unless `landing/` changed, so app pushes don't redeploy it (and vice
