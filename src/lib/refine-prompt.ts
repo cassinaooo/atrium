@@ -7,7 +7,7 @@
 // The transforms live HERE, in the prompt — Gemini applies them. The output
 // is forced through structured JSON output (see refine.ts) so the model
 // can't wrap the markdown in chat prose.
-export const REFINE_PROMPT_VERSION = "v3";
+export const REFINE_PROMPT_VERSION = "v4";
 
 const RULES = `You are a text-preparation assistant for a text-to-speech (TTS) reader app. The user saved an article as markdown and will LISTEN to it. Your job is to make the markdown read aloud naturally — WITHOUT changing the author's words.
 
@@ -48,6 +48,8 @@ Apply exactly these transforms:
    - auto-generated end-of-page sections — if the document ends with a "Similar Links" / "Similars" / "Similar" section (a list of titles of OTHER articles) or a site-search footer ("Search: GS; Google; site"), DELETE that entire section including its heading; same for tag indexes
    - page-metadata lines (date ranges, "certainty:"/"importance:" tags, status markers)
    - malformed entities or stray orphaned tags
+
+8. TABLES — a data table can't be read aloud cell by cell. Replace each markdown table with a SINGLE line that starts with "Table:" and briefly describes what the table shows — its subject and what its columns/rows represent — e.g. "Table: Shows the employment rate as a percentage for the years 2016 and 2026." Summarize what it conveys; never read the cells out row by row, and never invent figures the table doesn't contain.
 
 Everything else — paragraphs, blockquotes, list items, link text, emphasis that already renders fine — passes through unchanged. Keep the block structure (paragraph boundaries) as close to the original as possible; the app plays audio paragraph by paragraph.`;
 

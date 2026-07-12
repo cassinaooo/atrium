@@ -9,6 +9,15 @@ import type { NewSnippet } from "./snippets-db";
 // It is a plain `NewSnippet` (title + body_markdown), so it flows through the
 // exact same createSnippet() path as any user-authored passage: it renders in
 // the reader overlay and is fully listenable via /api/snippets/[id]/tts.
+//
+// SCREENCAPS: the embedded figures live in `public/onboarding/*.png` (served at
+// `/app/onboarding/*.png` under the basePath) and were captured at iPhone size.
+// Each image is attached to the END of its preceding paragraph (a single
+// newline, NOT a blank line) on purpose: the reading pipeline drops a block with
+// no spoken text (plan-reading.ts), so a *standalone* image would never render —
+// riding on the preceding paragraph's segment makes the figure show while the
+// stripped <img> contributes nothing to the spoken audio. A unit test
+// (tests/unit/default-passage.test.ts) fails if a referenced asset is missing.
 // ─────────────────────────────────────────────────────────────────────────────
 export const DEFAULT_PASSAGE: NewSnippet = {
   title: "How to use the app",
@@ -27,8 +36,7 @@ The **player** below lets your quickly seek to a sentence inside a paragraph. Th
 ## Saving passages
 
 To get a passage in, **press the "+" button in the home screen, and paste your text in**. If the app can determine the formatting and structure of the content, it will convert it to a simplified format convenient for reading, known as Markdown and allow you to make changes before saving.
-
-{Screencap with Save button highlighted}
+![The Save button highlighted in the passage editor's action bar](/app/onboarding/save.png)
 
 If you use **AI Assitants** on your day to day, you can also use our native connector to ask them to upload passages for you. For visually impaired users specially, this makes it very easy to pull content anywhere from your phone or computer into Atrium for a nice and accessible reading experience. **The app works with Claude, Gemini, ChatGPT and many other AI agents through the MCP protocol**.
 
@@ -40,8 +48,7 @@ We support installing Atrium as a home screen app on your phone. On Android, thi
 ## Editing and refining Passages
 
 At any point, you can go back to **edit a saved Passage**. Our rich text editor has many shortcuts designed for editing Passages, such a "jump to the last paragrah" or "expand selection to the end of the next sentence".
-
-{Editor screencap of this page}
+![The passage editor, showing this passage](/app/onboarding/editor.png)
 
 Try editing this passage to remove this paragraph by clicking on the pencil icon at the top of the page.
 
@@ -50,8 +57,7 @@ Try editing this passage to remove this paragraph by clicking on the pencil icon
 Sometimes the text you paste in can be garbled, due to the original text coming from a web page that mixes interactable elements with content, or from a malformed PDF file. Your text can also contain tables, code snippets or other elements that are difficult to listen to verbatim.
 
 At the top of the passage screen you will fine a "Refine" button. The app will invoke a LLM with an optimized prompt and **convert these sections into text that's nice to listen to by interpreting hard-to-read sections**. It will to preserve the existing prose at all times. If you're not happy with the refine text, use custom instructions to add your preferences to it!
-
-{Screencap highlighting the Refine button for this Passage}
+![The Refine button highlighted at the top of the Passage screen](/app/onboarding/refine.png)
 
 Test "Refine" and check what happens to the table below:
 
@@ -65,9 +71,7 @@ Test "Refine" and check what happens to the table below:
 
 
 You can always go back to the original markdown text at any time by clicking on "Revert to original".
-
-
-{Screen cap with Revert to original highlighted}
+![The Revert to original button highlighted in the refined Passage screen](/app/onboarding/revert.png)
 
 
 We think this covers all things you need to know to enjoy the app. If you want to learn more about what Atrium is able to do and why it works the way it does, continue listening. Otherwise, we think you should **try to add your favorite blog post to the app and give it a spin!**
