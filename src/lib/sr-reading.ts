@@ -35,11 +35,11 @@ export function labelTier(announcement: number): LabelTier {
 }
 
 // The SR lead-in silence (ms) before playback begins, scaled to the announcement
-// length: the first two (full / terse) need the ~1.5s beat to finish speaking; the
-// minimal ones ("14") are short, so 1s is enough. Keyed on the SAME 1-based
+// length: the first two (full / terse) need the ~1s beat to finish speaking; the
+// minimal ones ("14") are short, so 0.7s is enough. Keyed on the SAME 1-based
 // announcement count as labelTier so the pause tracks the label.
 export function leadInMs(announcement: number): number {
-  return announcement <= 2 ? 1500 : 1000;
+  return announcement <= 2 ? 1000 : 700;
 }
 
 export interface PointerDownRec {
