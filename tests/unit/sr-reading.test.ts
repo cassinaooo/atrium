@@ -45,11 +45,11 @@ describe("labelTier", () => {
 });
 
 describe("leadInMs", () => {
-  it("holds ~1.5s while the announcement is long (first two), 1s once minimal", () => {
-    expect(leadInMs(1)).toBe(1500); // full
-    expect(leadInMs(2)).toBe(1500); // terse
-    expect(leadInMs(3)).toBe(1000); // minimal
-    expect(leadInMs(40)).toBe(1000);
+  it("holds ~1s while the announcement is long (first two), 0.7s once minimal", () => {
+    expect(leadInMs(1)).toBe(1000); // full
+    expect(leadInMs(2)).toBe(1000); // terse
+    expect(leadInMs(3)).toBe(700); // minimal
+    expect(leadInMs(40)).toBe(700);
   });
 });
 
