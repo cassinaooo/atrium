@@ -9,7 +9,7 @@ import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import type { CollectionEntry } from "@/lib/collection";
 import { cardAccessibleName, hostOf } from "@/lib/card-a11y";
 import CardActionsMenu, { type CardAction } from "./CardActionsMenu";
-import { Play, Restore, Trash } from "./atrium-icons";
+import { Speaker, Restore, Trash } from "./atrium-icons";
 
 function safeHref(url: string | null): string | null {
   if (!url) return null;
@@ -188,7 +188,7 @@ export default function CollectionRow({
               openReader(entry.snippet);
             }}
           >
-            <Play />
+            <Speaker />
           </a>
         )}
         {archived ? (

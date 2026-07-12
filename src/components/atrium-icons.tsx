@@ -39,6 +39,21 @@ export const Dots = ({ className }: P) => (
     <circle cx="19" cy="12" r="1.7" />
   </S>
 );
+// Speaker with sound waves — the passage card's "listen" affordance. Hybrid of
+// the filled family (solid cone, matching the Play/Pause transport weight) plus
+// two stroked waves, so it drops into the filled play-chip cleanly.
+export const Speaker = ({ className }: P) => (
+  <S className={className} fill="currentColor" stroke="none">
+    <path d="M4 9.5h3.2L12 5.5v13l-4.8-4H4z" />
+    <path
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.6}
+      strokeLinecap="round"
+      d="M15 9.2a4 4 0 0 1 0 5.6M17.6 7a7.5 7.5 0 0 1 0 10"
+    />
+  </S>
+);
 
 // Stroked line icons
 const L = ({ className, children }: P & { children: React.ReactNode }) => (
