@@ -174,7 +174,7 @@ test.describe("Continue from last sentence played", () => {
     // through the beat so a screen reader can announce the paragraph, then plays
     // from the paragraph's first sentence.
     await page.getByTestId("snippet-play").click();
-    await page.waitForTimeout(800); // inside the ~1.5s lead-in
+    await page.waitForTimeout(600); // inside the ~1s lead-in
     expect((await sentenceWindow(page, saved.seg, 0)).paused).toBe(true); // still silent
     await expect
       .poll(async () => {
@@ -206,13 +206,13 @@ test.describe("Continue from last sentence played", () => {
 
     // Continue moves focus to the paragraph — a screen reader announces it. The
     // narration must NOT start immediately (it would speak over that); it stays
-    // SILENT (element paused) through the ~1.5s lead-in beat, then begins.
+    // SILENT (element paused) through the ~1s lead-in beat, then begins.
     const t0 = Date.now();
     await page.getByTestId("snippet-play").click();
-    await page.waitForTimeout(800); // comfortably inside the lead-in
+    await page.waitForTimeout(600); // comfortably inside the lead-in
     expect(await isPlaying()).toBe(false); // still silent — the announcement's window
     await expect.poll(isPlaying, { timeout: 20_000 }).toBe(true); // then it plays
-    expect(Date.now() - t0).toBeGreaterThanOrEqual(1200); // it waited out the lead-in
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(900); // it waited out the lead-in
   });
 
   test("restart goes back to the beginning and clears the resume point", async ({ page, uid }) => {

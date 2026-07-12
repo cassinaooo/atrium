@@ -945,7 +945,7 @@ export default function SnippetView({
   // Start playback at the START of paragraph `seg` with the SR lead-in beat: focus
   // the paragraph so a screen reader announces it, position there PAUSED (silence —
   // no blip), and begin the narration only after the beat. The beat's length scales
-  // to the announcement (leadInMs): ~1.5s for the first two (full / terse), 1s once
+  // to the announcement (leadInMs): ~1s for the first two (full / terse), 0.7s once
   // the labels are minimal. Owner's call: these all resume at the PARAGRAPH start.
   // When this passage is already the active queue, primeQueue(seg) would NOT
   // reposition (same tracks + possibly same index no-op), so jump to the clip and

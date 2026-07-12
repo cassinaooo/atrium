@@ -234,14 +234,14 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   overlap at Continue and paragraph taps). So we hold the narration SILENT for the
   beat: focus the paragraph, position the queue at its start PAUSED, and begin the
   narration only after it. The beat's length **scales to the announcement** (`leadInMs`,
-  keyed on the same `announceCount` as the label tier): ~1.5s while the label is
-  still long (full / terse), 1s once it's minimal ("14"). Unlike the inter-paragraph hold this is a **pause**,
+  keyed on the same `announceCount` as the label tier): ~1s while the label is
+  still long (full / terse), 0.7s once it's minimal ("14"). Unlike the inter-paragraph hold this is a **pause**,
   not encoded silence — and that's correct here: these are all FOREGROUND actions
   starting from a paused/idle state, so there's no backgrounded gap to drop audio
   focus (the encoded-silence property the hold needs). Owner's call: these all
   resume at the **paragraph start** (Continue drops sentence-level resume), so
   every start lands on a clip boundary. Cancelled by a superseding start, an
-  in-place pause/toggle, or leaving the passage. Sighted users pay the ~1.5s too
+  in-place pause/toggle, or leaving the passage. Sighted users pay the ~1s too
   (SR presence isn't detectable), matching the hold's "cheap beat for everyone".
 
 ### The formatting recital — mechanism found, from the TalkBack source (round 14)
