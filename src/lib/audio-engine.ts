@@ -92,6 +92,13 @@ export interface AudioEngine {
   // strategies (it's a native element property, not MSE-specific). Persisted via
   // `defaultPlaybackRate` too, so it survives the `load()` each clip triggers.
   setPlaybackRate(rate: number): void;
+  // Enable/disable the inter-paragraph HOLD (encoded-silence pads) at runtime.
+  // Pass the hold-asset URL to turn the gap ON (fetches the asset lazily), or
+  // `null` to turn it OFF (no further pads appended). Driven by the Settings →
+  // ACCESSIBILITY "Screen reader gaps" toggle via the PlayerProvider, so a
+  // mid-session flip takes effect without a reload. Already-appended pads stay
+  // in the buffered timeline; the change applies to subsequent boundaries.
+  setHold(holdUrl: string | null): void;
   seek(seconds: number): void;
   // The element's CURRENT per-clip playback time (s). Lets a seek caller read where
   // playback ACTUALLY landed (vs the intended target) — e.g. to detect a clamp when
@@ -258,12 +265,32 @@ class Engine implements AudioEngine {
   private ensureHold(): void {
     if (!this.holdUrl || this.holdBytes || this.holdFetching) return;
     this.holdFetching = true;
-    fetch(this.holdUrl)
+    const url = this.holdUrl;
+    fetch(url)
       .then((r) => (r.ok ? r.arrayBuffer() : null))
       .then((b) => {
-        if (b) this.holdBytes = new Uint8Array(b);
+        this.holdFetching = false;
+        // Guard against a race: if the hold was turned OFF (holdUrl cleared, or
+        // swapped) while this fetch was in flight, don't re-enable pads with the
+        // stale bytes.
+        if (b && this.holdUrl === url) this.holdBytes = new Uint8Array(b);
       })
-      .catch(() => {});
+      .catch(() => {
+        this.holdFetching = false;
+      });
+  }
+
+  setHold(holdUrl: string | null): void {
+    if (holdUrl === this.holdUrl) return;
+    this.holdUrl = holdUrl;
+    if (!holdUrl) {
+      // OFF: drop the cached silence so no further boundary gets padded.
+      this.holdBytes = null;
+      return;
+    }
+    // ON: fetch the asset (lazily; no-op if it's somehow already resolved).
+    this.holdBytes = null;
+    this.ensureHold();
   }
 
   attach(el: HTMLAudioElement, cb: EngineCallbacks): void {
