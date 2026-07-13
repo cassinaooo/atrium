@@ -270,6 +270,14 @@ test.describe("Continue from last sentence played", () => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
+    // This test asserts a fixed 120px follow-scroll DELTA, which is inherently
+    // font-size-dependent: seg-3 is the last paragraph, so the follow-scroll clamps
+    // at the document's max scroll, and a shorter document (smaller reading size)
+    // can't pull it as far up. Pin the reading size to Large (18px) — the geometry
+    // this threshold was calibrated against — so the on-device default (Medium/16px,
+    // Settings → Display) doesn't change the measured delta. See project-display-font-size.
+    await page.addInitScript(() => localStorage.setItem("reader.font-size", "large"));
+
     await page.goto(`/app/snippets/${id}`);
     await expect(page.getByTestId("seg-3")).toBeVisible({ timeout: 20_000 });
 
