@@ -41,7 +41,7 @@ type WrapStyles = {
 };
 
 const readWrapStyles = (
-  scope: import("@playwright/test").Locator
+  scope: import("@playwright/test").Page | import("@playwright/test").Locator
 ): Promise<WrapStyles> =>
   scope.getByTestId("snippet-rendered").evaluate((el) => {
     const s = getComputedStyle(el);
