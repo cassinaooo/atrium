@@ -772,15 +772,17 @@ textarea.field {
   margin-top: 1px;
   letter-spacing: 0.02em;
 }
-/* Playback-speed control: a circle EXACTLY the size of the play button
-   (.mini-btn — 38px), on the far right of the row. Secondary treatment (outlined,
-   not filled bronze) so it reads below the primary play action; the label ("1×"
-   … "1.25×") is centred, sized to fit the widest value inside the 38px circle. */
+/* Playback-speed control: a SQUARE EXACTLY the size of the play button
+   (.mini-btn — 38px), on the far right of the row. Square (not round) on purpose:
+   a hollow circle beside the filled circular play button reads as mis-padded /
+   misaligned (optical illusion) — the square sits cleanly. Sharp corners
+   (var(--radius) = 2px) match the design language. The label ("1×" … "1.25×") is
+   centred, sized to fit the widest value inside the 38px box. */
 .mini-speed {
   width: 38px;
   height: 38px;
   flex: 0 0 38px;
-  border-radius: 50%;
+  border-radius: var(--radius);
   display: grid;
   place-items: center;
   /* Outlined in the accent bronze (not filled) so it reads clearly at the full

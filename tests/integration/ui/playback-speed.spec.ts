@@ -36,7 +36,7 @@ test.describe("TTS playback speed control", () => {
     test.setTimeout(90_000);
   });
 
-  test("renders as a play-button-sized circle, right-aligned, replacing the arrows", async ({ page, uid }) => {
+  test("renders as a play-button-sized square, right-aligned, replacing the arrows", async ({ page, uid }) => {
     await seed([{ user_id: uid, title: "Speed Test", body_markdown: longPara("A single paragraph."), position: 1 }]);
     await openAndPlay(page);
 
@@ -44,14 +44,18 @@ test.describe("TTS playback speed control", () => {
     const play = page.getByTestId("mini-play");
     await expect(speed).toBeVisible();
 
-    // Exactly the play button's size + a circle.
+    // Exactly the play button's size, and a SQUARE (not the play button's circle —
+    // a hollow circle beside the filled circle reads as mis-padded, so it's square
+    // with the design's sharp 2px corners).
     const [sBox, pBox] = [await speed.boundingBox(), await play.boundingBox()];
     expect(sBox).not.toBeNull();
     expect(pBox).not.toBeNull();
     expect(Math.round(sBox!.width)).toBe(Math.round(pBox!.width));
     expect(Math.round(sBox!.height)).toBe(Math.round(pBox!.height));
-    expect(Math.round(sBox!.width)).toBe(Math.round(sBox!.height)); // square → circular
-    expect(await speed.evaluate((el) => getComputedStyle(el).borderRadius)).toBe("50%");
+    expect(Math.round(sBox!.width)).toBe(Math.round(sBox!.height)); // equal sides → square
+    const radius = await speed.evaluate((el) => getComputedStyle(el).borderRadius);
+    expect(radius).not.toBe("50%"); // not a circle
+    expect(parseFloat(radius)).toBeLessThanOrEqual(4); // sharp square corners
 
     // Right-aligned: play on the far left, the title between, speed on the far
     // right — so the title/paragraph-count get the reclaimed width.

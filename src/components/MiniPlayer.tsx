@@ -35,9 +35,10 @@ function readingPassageId(pathname: string): string | null {
 
 // Docked waveform player (`.mini`). Pinned flush to the viewport bottom so a
 // collapsing mobile toolbar can't clip it. Round accent play/pause on the left,
-// title + sub taking the middle, a same-size playback-SPEED circle on the right
-// (cycles 1×…3×), and a waveform seek bar below (played = solid ink, unplayed =
-// faded ink, bronze seeker). Mounted by PlayerProvider; renders nothing until a
+// title + sub taking the middle, a same-size (square) playback-SPEED button on
+// the right (cycles 1×…3×), and a waveform seek bar below (played = solid ink,
+// unplayed = faded ink, bronze seeker). Mounted by PlayerProvider; renders
+// nothing until a
 // queue is active AND we're on the reading screen.
 export default function MiniPlayer() {
   const { state, toggle, play, pause, fade, playbackRate, cyclePlaybackSpeed, seekUi, setSeekUi, scrubCommit, clipTime } = usePlayer();
