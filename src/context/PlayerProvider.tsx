@@ -19,8 +19,13 @@ import {
 import MiniPlayer from "@/components/MiniPlayer";
 import { withBase } from "@/lib/base-path";
 import { getPlaybackSpeed, setPlaybackSpeed, nextSpeed } from "@/lib/playback-speed";
+import { getSrGapsEnabled, SR_GAPS_FLAG_CHANGED_EVENT } from "@/lib/sr-gaps-flag";
 import PlayerStateAnnouncer from "@/components/PlayerStateAnnouncer";
 import { captureError, breadcrumb, trackEvent } from "@/lib/telemetry";
+
+// The inter-paragraph HOLD asset (encoded silence). withBase() applies the app's
+// basePath so the raw fetch inside the engine resolves under /app.
+const HOLD_URL = withBase("/sr-hold.m4a");
 
 interface PlayerContextValue {
   state: PlayerState;
@@ -220,7 +225,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     // simply means no pads. holdSeconds MUST match the asset (3 fragments ×
     // 0.512s from scripts/extend-silence-fixture.mjs) — the engine uses it to
     // place the announcement boundary at pad START even for header-less clips.
-    const engine = createAudioEngine({ holdUrl: withBase("/sr-hold.m4a"), holdSeconds: 1.536 });
+    //
+    // Gated on the Settings → ACCESSIBILITY "Screen reader gaps" flag (default
+    // OFF): pass null when disabled so no pads are appended. A live toggle is
+    // pushed via engine.setHold() by the sync effect below.
+    const engine = createAudioEngine({
+      holdUrl: getSrGapsEnabled() ? HOLD_URL : null,
+      holdSeconds: 1.536,
+    });
     engineRef.current = engine;
     // The playback strategy (gapless MSE vs native) is the single most useful bit
     // of context for the device-only audio bugs CI can't reproduce — record it.
@@ -322,6 +334,22 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     engineRef.current?.setPlaybackRate(playbackRate);
   }, [playbackRate]);
+
+  // Keep the engine's inter-paragraph HOLD in sync with the Settings →
+  // ACCESSIBILITY "Screen reader gaps" flag. The flag is on-device (localStorage);
+  // Settings dispatches SR_GAPS_FLAG_CHANGED_EVENT on flip, and a change from
+  // another tab/PWA-context lands via the native `storage` event — so a mid-session
+  // toggle takes effect on the next paragraph boundary without a reload.
+  useEffect(() => {
+    const sync = () =>
+      engineRef.current?.setHold(getSrGapsEnabled() ? HOLD_URL : null);
+    window.addEventListener(SR_GAPS_FLAG_CHANGED_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(SR_GAPS_FLAG_CHANGED_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
 
   const current = state.tracks[state.currentIndex];
   const currentUrl = current?.url;

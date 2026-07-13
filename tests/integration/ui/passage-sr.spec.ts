@@ -88,8 +88,14 @@ async function playViaButton(page: P) {
 }
 
 test.describe("Passage screen — screen-reader experience", () => {
-  test.beforeEach(async ({ uid }) => {
+  test.beforeEach(async ({ page, uid }) => {
     test.setTimeout(90_000);
+    // The inter-paragraph HOLD (encoded-silence pad) is gated behind the
+    // Settings → ACCESSIBILITY "Screen reader gaps" flag (default OFF). This is
+    // the screen-reader passage suite — the exact context where the gap belongs
+    // ON — and "the inter-paragraph hold" test below asserts the pad, so enable
+    // the on-device flag before any navigation.
+    await page.addInitScript(() => localStorage.setItem("sr-gaps.enabled", "true"));
     await seed(uid);
   });
 
