@@ -66,13 +66,18 @@ function makeMarker(glyph: string): HTMLSpanElement {
 
 // Insert ▪ before each INTERIOR sentence (not a block's first) and ¶ after each
 // block's last sentence — mirroring the editor's markers, grouped per block so a
-// new paragraph/list-item never gets a leading ▪.
+// new paragraph/list-item never gets a leading ▪. A ▪ marks a SENTENCE boundary
+// (the data-sentence index changes), not a span boundary: one sentence yields
+// multiple spans when inline markup (<strong>/<a>/…) splits it across text nodes,
+// and those must not get squares — the partition IS the TTS segmentation.
 function insertBreakMarkers(root: HTMLElement): void {
   const spans = Array.from(root.querySelectorAll(`span.${SENTENCE_CLASS}`)) as HTMLElement[];
   if (!spans.length) return;
+  const sentenceIdx = (el: HTMLElement) => el.getAttribute("data-sentence");
   let blockStart = 0;
   const flushBlock = (start: number, end: number) => {
     for (let i = start + 1; i < end; i++) {
+      if (sentenceIdx(spans[i]) === sentenceIdx(spans[i - 1])) continue;
       spans[i].parentNode?.insertBefore(makeMarker(SENTENCE_MARK), spans[i]);
     }
     const last = spans[end - 1];
