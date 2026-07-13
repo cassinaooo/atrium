@@ -253,6 +253,35 @@ describe("GET /api/snippets/[id]/tts", () => {
     expect(requestAlign).not.toHaveBeenCalled();
   });
 
+  it("synthesizes in the ?voice the client selected (and defaults to Orion)", async () => {
+    const segVoiceReq = (n: number, v?: string) =>
+      new Request(`http://localhost:3000/api/snippets/${ID}/tts?seg=${n}${v ? `&voice=${v}` : ""}`);
+
+    // Non-default voice → passed straight into synthesis.
+    await GET(segVoiceReq(1, "Flare"), CTX);
+    expect((vi.mocked(streamSpeechFmp4).mock.calls[0][1] as { voice?: string }).voice).toBe("Flare");
+    const flareKey = vi.mocked(getCachedAudio).mock.calls[0][0];
+
+    // Absent ?voice → the default (Orion), a DIFFERENT cache key for the same paragraph.
+    vi.clearAllMocks();
+    vi.mocked(getSnippet).mockResolvedValue(MOCK_SNIPPET);
+    vi.mocked(streamSpeechFmp4).mockImplementation(streamingMock(FAKE_AUDIO) as never);
+    vi.mocked(getCachedAudio).mockResolvedValue(null);
+    vi.mocked(putCachedAudio).mockResolvedValue();
+    vi.mocked(isAlignmentEnabled).mockReturnValue(true);
+    vi.mocked(startAlignStream).mockReturnValue({ onPcm: vi.fn(), end: vi.fn() });
+
+    await GET(segVoiceReq(1), CTX);
+    expect((vi.mocked(streamSpeechFmp4).mock.calls[0][1] as { voice?: string }).voice).toBe("Orion");
+    const orionKey = vi.mocked(getCachedAudio).mock.calls[0][0];
+    expect(flareKey).not.toBe(orionKey); // voice is part of the content-addressed key
+  });
+
+  it("rejects an unknown ?voice by falling back to the default (never synthesizes 'Glow')", async () => {
+    await GET(new Request(`http://localhost:3000/api/snippets/${ID}/tts?seg=1&voice=Glow`), CTX);
+    expect((vi.mocked(streamSpeechFmp4).mock.calls[0][1] as { voice?: string }).voice).toBe("Orion");
+  });
+
   it("404 when the snippet is not found", async () => {
     vi.mocked(getSnippet).mockResolvedValueOnce(null as never);
     const res = await GET(ttsReq(), CTX);

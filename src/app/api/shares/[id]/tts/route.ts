@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getShareForRecipient } from "@/lib/shares-db";
 import type { SnippetPayload } from "@/lib/share-payload";
-import { streamSpeechFmp4, synthesizeSpeech, DEFAULT_VOICE, TTS_MODEL } from "@/lib/tts";
+import { streamSpeechFmp4, synthesizeSpeech, TTS_MODEL } from "@/lib/tts";
+import { resolveVoice } from "@/lib/tts-config";
 import { audioCacheKey, getCachedAudio, putCachedAudio, spokenTextForSnippet } from "@/lib/audio-cache";
 import { bufferedAudioResponse, wantsBufferedAudio, streamAudioHeaders } from "@/lib/tts-http";
 import { logger } from "@/lib/logger";
@@ -33,8 +34,13 @@ export const GET = withLogging(async (req, ctx) => {
     return NextResponse.json({ error: "Nothing to read" }, { status: 400 });
   }
 
+  // The RECIPIENT hears the shared snippet in THEIR chosen voice (validated ?voice
+  // → default). A non-default voice is a cache miss vs. the sender's clip and
+  // synthesizes fresh; the default is the usual sender-cache hit.
+  const voice = resolveVoice(new URL(req.url).searchParams.get("voice"));
+
   try {
-    const key = audioCacheKey(text, DEFAULT_VOICE, TTS_MODEL);
+    const key = audioCacheKey(text, voice, TTS_MODEL);
 
     const cached = await getCachedAudio(key);
     if (cached) {
@@ -45,14 +51,14 @@ export const GET = withLogging(async (req, ctx) => {
     // Native/iOS client (Range or ?buffered=1) can't play a chunked stream —
     // synthesize the whole clip buffered, cache, serve Range-aware.
     if (wantsBufferedAudio(req)) {
-      const audio = await synthesizeSpeech(text, { voice: DEFAULT_VOICE });
+      const audio = await synthesizeSpeech(text, { voice });
       await putCachedAudio(key, audio);
       logger.info("share.tts", { id, bytes: audio.length, cached: false, streamed: false, buffered: true });
       return bufferedAudioResponse(audio, req);
     }
 
     const stream = await streamSpeechFmp4(text, {
-      voice: DEFAULT_VOICE,
+      voice,
       onComplete: async (audio) => {
         await putCachedAudio(key, audio);
         logger.info("share.tts", { id, bytes: audio.length, cached: false, streamed: true });

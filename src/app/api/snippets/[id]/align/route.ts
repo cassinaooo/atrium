@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getSnippet } from "@/lib/snippets-db";
 import { renderClip } from "@/lib/render-clip";
+import { resolveVoice } from "@/lib/tts-config";
 import { getStoredAlignment } from "@/lib/alignment";
 import { requestAlign } from "@/lib/aligner-client";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
@@ -32,10 +33,14 @@ export const GET = withLogging(async (req, ctx) => {
 
   const segParam = new URL(req.url).searchParams.get("seg");
   const seg = Number(segParam);
+  // Voice (validated ?voice) folds into the clipKey, so alignment keys off the SAME
+  // clip the /tts route synthesized — a non-default voice would otherwise align
+  // against the wrong (default) audio.
+  const voice = resolveVoice(new URL(req.url).searchParams.get("voice"));
   // Alignment is per-segment only (spec §5); a segment index is required. renderClip
   // is the single identity source (same spoken/offsets/keys the /tts route + marker
   // stream use), returning null for an out-of-range seg.
-  const clip = segParam === null ? null : renderClip(snippet, seg);
+  const clip = segParam === null ? null : renderClip(snippet, seg, voice);
   if (!clip) {
     return NextResponse.json({ error: "No such segment" }, { status: 400 });
   }
