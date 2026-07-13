@@ -34,12 +34,15 @@ export interface UserProfile {
   email: string;
   name: string | null;
   avatar_url: string | null;
+  // The user's chosen TTS voice (a Vertex voiceName; see src/lib/tts-config.ts).
+  // NOT NULL in the DB (defaults to DEFAULT_VOICE), so this is always a string.
+  tts_voice: string;
 }
 
-// The signed-in user's editable profile (Settings → Profile).
+// The signed-in user's editable profile (Settings → Profile / Text to speech).
 export async function getUserProfile(googleId: string): Promise<UserProfile | null> {
   return queryOne<UserProfile>(
-    `select id, google_id, email, name, avatar_url from users where google_id = $1`,
+    `select id, google_id, email, name, avatar_url, tts_voice from users where google_id = $1`,
     [googleId]
   );
 }
@@ -54,6 +57,30 @@ export async function updateUserName(googleId: string, name: string): Promise<vo
     throw error;
   }
   logger.info("db.update_user_name", {});
+}
+
+// Persist the user's chosen TTS voice (Settings → Text to speech). Server-side so
+// it syncs across the user's devices; the TTS routes read it (via the client) to
+// synthesize + cache in that voice. Caller validates against the voice allowlist.
+export async function updateUserVoice(googleId: string, voice: string): Promise<void> {
+  try {
+    await execute(`update users set tts_voice = $1 where google_id = $2`, [voice, googleId]);
+  } catch (error) {
+    logger.error("db.update_user_voice_failed", { error: error instanceof Error ? error.message : String(error) });
+    throw error;
+  }
+  logger.info("db.update_user_voice", { voice });
+}
+
+// Just the user's TTS voice — a lean read for the root layout, which seeds the
+// client VoiceProvider on every page load. Returns null for an unknown user; the
+// caller resolves that (and any bad value) to DEFAULT_VOICE via resolveVoice().
+export async function getUserVoice(googleId: string): Promise<string | null> {
+  const row = await queryOne<{ tts_voice: string }>(
+    `select tts_voice from users where google_id = $1`,
+    [googleId]
+  );
+  return row?.tts_voice ?? null;
 }
 
 // Resolve db user id from google_id

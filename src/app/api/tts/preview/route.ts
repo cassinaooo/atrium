@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
-import { synthesizeSpeech, streamSpeechFmp4, DEFAULT_VOICE, TTS_MODEL, type StreamMarks } from "@/lib/tts";
+import { synthesizeSpeech, streamSpeechFmp4, TTS_MODEL, type StreamMarks } from "@/lib/tts";
+import { resolveVoice } from "@/lib/tts-config";
 import { audioCacheKey, getCachedAudio, putCachedAudio } from "@/lib/audio-cache";
 import { bufferedAudioResponse, wantsBufferedAudio, streamAudioHeaders } from "@/lib/tts-http";
 import { rateLimit } from "@/lib/rate-limit";
@@ -57,7 +58,11 @@ export const POST = withLogging(async (req) => {
   }
 
   const stream = new URL(req.url).searchParams.get("stream") === "1";
-  const key = audioCacheKey(text, DEFAULT_VOICE, TTS_MODEL);
+  // Voice (validated ?voice → default). Same key derivation as the snippet route,
+  // so a refine-preview clip pre-warms the exact voice-specific entry the accepted
+  // snippet's queue will request. Also drives the Settings voice-sample button.
+  const voice = resolveVoice(new URL(req.url).searchParams.get("voice"));
+  const key = audioCacheKey(text, voice, TTS_MODEL);
 
   // Cache hit costs nothing — only gate actual synthesis.
   const cached = await getCachedAudio(key);
@@ -78,7 +83,7 @@ export const POST = withLogging(async (req) => {
     if (stream && !wantsBufferedAudio(req)) {
       const marks: StreamMarks = {};
       const body = await streamSpeechFmp4(text, {
-        voice: DEFAULT_VOICE,
+        voice,
         marks,
         onComplete: async (audio) => {
           await putCachedAudio(key, audio); // within the stream lifecycle -> lands before freeze
@@ -93,7 +98,7 @@ export const POST = withLogging(async (req) => {
 
     // Warm protocol, or a native/Range stream client (iOS can't play a chunked
     // stream): synthesize the whole clip buffered, cache it.
-    const audio = await synthesizeSpeech(text, { voice: DEFAULT_VOICE });
+    const audio = await synthesizeSpeech(text, { voice });
     await putCachedAudio(key, audio);
     logger.info("tts.preview", {
       chars: text.length, bytes: audio.length, cached: false, stream,

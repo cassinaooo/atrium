@@ -5,9 +5,12 @@ import { PlayerProvider } from "@/context/PlayerProvider";
 import { ShareProvider } from "@/context/ShareProvider";
 import { ConfirmProvider } from "@/context/ConfirmProvider";
 import { ReaderProvider } from "@/context/ReaderProvider";
+import { VoiceProvider } from "@/context/VoiceProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
 import PostHogIdentifier from "@/components/PostHogIdentifier";
 import { auth } from "@/auth";
+import { getUserVoice } from "@/lib/db";
+import { resolveVoice } from "@/lib/tts-config";
 import PushRegistrar from "@/components/PushRegistrar";
 import SkeletonPulseSync from "@/components/SkeletonPulseSync";
 import HapticsProvider from "@/components/HapticsProvider";
@@ -86,6 +89,10 @@ export default async function RootLayout({
   // Read the session here so PostHog can identify the user by their internal
   // (non-PII) id. auth() is request-cached; the app is largely dynamic already.
   const session = await auth();
+  // The user's synced TTS voice, seeded into the client so audio URLs (reader,
+  // alignment, offline) request the right voice. A lean single-column read;
+  // resolveVoice defaults unknown/absent to DEFAULT_VOICE.
+  const voice = resolveVoice(session?.user?.id ? await getUserVoice(session.user.id) : null);
   return (
     <html lang="en" className={`${inter.variable} ${sourceSerif.variable} h-full overflow-x-hidden`}>
       <body className="h-full antialiased overflow-x-hidden">
@@ -93,13 +100,15 @@ export default async function RootLayout({
             when offline instead of covering it. Renders nothing while online. */}
         <OfflineBanner />
         <ConfirmProvider>
-          <PlayerProvider>
-            <ShareProvider>
-              {/* ReaderProvider owns the instant passage overlay — it wraps the app so
-                  a card on any tab can open a passage with no server round-trip. */}
-              <ReaderProvider>{children}</ReaderProvider>
-            </ShareProvider>
-          </PlayerProvider>
+          <VoiceProvider initialVoice={voice}>
+            <PlayerProvider>
+              <ShareProvider>
+                {/* ReaderProvider owns the instant passage overlay — it wraps the app so
+                    a card on any tab can open a passage with no server round-trip. */}
+                <ReaderProvider>{children}</ReaderProvider>
+              </ShareProvider>
+            </PlayerProvider>
+          </VoiceProvider>
         </ConfirmProvider>
         {/* Keeps the service worker's "downloaded snippets" manifest in sync so it
             serves only downloaded passages offline. No-op without a SW. */}

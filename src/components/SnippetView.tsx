@@ -9,6 +9,7 @@ import { useShare } from "@/context/ShareProvider";
 import { useConfirm } from "@/context/ConfirmProvider";
 import { useOfflineDownload } from "@/hooks/useOfflineDownload";
 import { snippetAudioUrl, segmentTracks, previewSegmentTrack, passageOwnsTrack } from "@/lib/snippet-audio";
+import { useVoice } from "@/context/VoiceProvider";
 import { notifySnippetRemoved } from "@/lib/snippet-events";
 import { planReading } from "@/lib/plan-reading";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
@@ -295,6 +296,10 @@ export default function SnippetView({
     usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
+  // The user's chosen TTS voice (synced, server-seeded). Threaded into the audio
+  // URLs so playback synthesizes/caches in that voice; only added to the URL when
+  // non-default (see snippet-audio.voiceParam), so default-voice URLs are unchanged.
+  const { voice } = useVoice();
 
   // ----- Offline download --------------------------------------------------
   // Warming the reader's data cache so this passage reads with no network.
@@ -418,9 +423,9 @@ export default function SnippetView({
   const tracks = useMemo(
     () =>
       streamPlan
-        ? streamPlan.map((s, i) => previewSegmentTrack(snippet.id, title, i, s.spoken))
-        : segmentTracks(snippet.id, title, segments),
-    [streamPlan, snippet.id, title, segments]
+        ? streamPlan.map((s, i) => previewSegmentTrack(snippet.id, title, i, s.spoken, voice))
+        : segmentTracks(snippet.id, title, segments, voice),
+    [streamPlan, snippet.id, title, segments, voice]
   );
 
   // Once contentRefresh() delivers the snippet with OUR applied text, hand
@@ -554,6 +559,7 @@ export default function SnippetView({
     segments: alignWarm,
     streamSegments: engagedSegments,
     enabled: alignmentEnabled,
+    voice,
   });
 
   // The global MarkerStore is the SINGLE live, monotonic source of progressive-trust
@@ -973,7 +979,7 @@ export default function SnippetView({
       playSnippet({
         id: snippet.id,
         title,
-        url: snippetAudioUrl(snippet.id, audioVersion),
+        url: snippetAudioUrl(snippet.id, audioVersion, { voice }),
       });
       focusParagraph(0);
     }

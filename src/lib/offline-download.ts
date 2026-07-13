@@ -19,7 +19,7 @@
 
 import { withBase } from "./base-path";
 import { readerPropsFromSnippet, type ReaderSnippet } from "./reader-props";
-import { segmentTracks } from "./snippet-audio";
+import { segmentTracks, voiceParam } from "./snippet-audio";
 
 export interface DownloadItem {
   kind: "audio" | "align" | "snippet";
@@ -29,6 +29,9 @@ export interface DownloadItem {
 
 export interface DownloadDeps {
   alignmentEnabled: boolean;
+  // The user's TTS voice — threaded onto the cached audio + align URLs (non-default
+  // only) so an offline copy matches the voice the reader plays online.
+  voice?: string;
   fetch: (url: string, init?: RequestInit) => Promise<Response>;
   cacheHas: (url: string) => Promise<boolean>;
   cachePut: (url: string, res: Response) => Promise<void>;
@@ -60,15 +63,19 @@ const DEFAULT_ALIGN_DELAY_MS = 2500;
 // then the payload).
 export function planDownload(
   snippet: ReaderSnippet,
-  opts: { alignmentEnabled: boolean },
+  opts: { alignmentEnabled: boolean; voice?: string },
 ): DownloadItem[] {
   const props = readerPropsFromSnippet(snippet);
-  const tracks = segmentTracks(snippet.id, snippet.title, props.segments);
+  const tracks = segmentTracks(snippet.id, snippet.title, props.segments, opts.voice);
   const items: DownloadItem[] = [];
   tracks.forEach((t, seg) => items.push({ kind: "audio", url: t.url, seg }));
   if (opts.alignmentEnabled) {
     props.segments.forEach((_, seg) =>
-      items.push({ kind: "align", url: withBase(`/api/snippets/${snippet.id}/align?seg=${seg}`), seg }),
+      items.push({
+        kind: "align",
+        url: withBase(`/api/snippets/${snippet.id}/align?seg=${seg}`) + voiceParam(opts.voice),
+        seg,
+      }),
     );
   }
   items.push({ kind: "snippet", url: withBase(`/api/snippets/${snippet.id}`) });
@@ -97,6 +104,7 @@ async function mapPool<T>(
 export async function runDownload(snippet: ReaderSnippet, deps: DownloadDeps): Promise<DownloadResult> {
   const {
     alignmentEnabled,
+    voice,
     fetch,
     cacheHas,
     cachePut,
@@ -108,7 +116,7 @@ export async function runDownload(snippet: ReaderSnippet, deps: DownloadDeps): P
     signal,
   } = deps;
 
-  const items = planDownload(snippet, { alignmentEnabled });
+  const items = planDownload(snippet, { alignmentEnabled, voice });
   const total = items.length;
   let done = 0;
   const cached = { audio: 0, align: 0, snippet: 0 };

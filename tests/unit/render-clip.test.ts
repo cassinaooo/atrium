@@ -56,6 +56,20 @@ describe("renderClip", () => {
   it("is deterministic", () => {
     expect(renderClip(snippet, 0)).toEqual(renderClip(snippet, 0));
   });
+
+  it("defaults to the default voice, and folds a non-default voice into the clipKey", () => {
+    const dflt = renderClip(snippet, 0)!;
+    // No voice arg == default voice.
+    expect(dflt.clipKey).toBe(audioCacheKey(dflt.spoken, DEFAULT_VOICE, TTS_MODEL));
+
+    const flare = renderClip(snippet, 0, "Flare")!;
+    expect(flare.clipKey).toBe(audioCacheKey(flare.spoken, "Flare", TTS_MODEL));
+    // Same text, different voice ⇒ a DIFFERENT cache key (so each voice caches
+    // separately + the align/marker routes key off the same voice-specific clip).
+    expect(flare.spoken).toBe(dflt.spoken);
+    expect(flare.clipKey).not.toBe(dflt.clipKey);
+    expect(flare.alignKey).not.toBe(dflt.alignKey);
+  });
 });
 
 describe("renderClips", () => {

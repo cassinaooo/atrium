@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getSnippet } from "@/lib/snippets-db";
-import { streamSpeechFmp4, synthesizeSpeech, DEFAULT_VOICE, TTS_MODEL, type StreamMarks } from "@/lib/tts";
+import { streamSpeechFmp4, synthesizeSpeech, TTS_MODEL, type StreamMarks } from "@/lib/tts";
+import { resolveVoice } from "@/lib/tts-config";
 import { audioCacheKey, getCachedAudio, putCachedAudio, spokenTextForSnippet } from "@/lib/audio-cache";
 import { bufferedAudioResponse, wantsBufferedAudio, streamAudioHeaders } from "@/lib/tts-http";
 import { TTS_SAMPLE_RATE } from "@/lib/fmp4";
@@ -48,13 +49,18 @@ export const GET = withLogging(async (req, ctx) => {
   // reading-markdown.ts). Otherwise speak the whole snippet (override-aware).
   // ?seg=N → speak paragraph N via renderClip (the single identity source shared with
   // the /align route + marker stream); otherwise speak the whole snippet.
+  // The user's chosen voice rides the URL as ?voice (client-supplied, validated
+  // against the allowlist → falls back to the default for absent/unknown). It
+  // folds into the audio cache key + synthesis so each voice caches separately.
+  const voice = resolveVoice(new URL(req.url).searchParams.get("voice"));
+
   const segParam = new URL(req.url).searchParams.get("seg");
   let text: string;
   let segIndex: number | null = null;
   let segOffsets: number[] = [];
   let segClipKey: string | null = null;
   if (segParam !== null) {
-    const clip = renderClip(snippet, Number(segParam));
+    const clip = renderClip(snippet, Number(segParam), voice);
     if (!clip) {
       return NextResponse.json({ error: "No such segment" }, { status: 400 });
     }
@@ -73,7 +79,7 @@ export const GET = withLogging(async (req, ctx) => {
 
   try {
     // Per-seg: the clipKey renderClip already derived. Whole-snippet: derive it here.
-    const key = segClipKey ?? audioCacheKey(text, DEFAULT_VOICE, TTS_MODEL);
+    const key = segClipKey ?? audioCacheKey(text, voice, TTS_MODEL);
 
     // Eager-warm forced alignment for this paragraph: once the audio exists, fire
     // a non-blocking align request so a cold synth warms alignment too (spec §3e)
@@ -95,7 +101,7 @@ export const GET = withLogging(async (req, ctx) => {
     const tCacheGet = performance.now();
     if (cached) {
       logger.info("snippet.tts", {
-        id, chars: text.length, bytes: cached.length, voice: DEFAULT_VOICE,
+        id, chars: text.length, bytes: cached.length, voice,
         cached: true, streamed: false,
         ms_db: Math.round(tDb - tAuth),
         ms_cache_get: Math.round(tCacheGet - tText),
@@ -111,10 +117,10 @@ export const GET = withLogging(async (req, ctx) => {
     // a chunked stream, so synthesize the WHOLE clip buffered, cache it, serve
     // it Range-aware.
     if (wantsBufferedAudio(req)) {
-      const audio = await synthesizeSpeech(text, { voice: DEFAULT_VOICE });
+      const audio = await synthesizeSpeech(text, { voice });
       await putCachedAudio(key, audio);
       logger.info("snippet.tts", {
-        id, chars: text.length, bytes: audio.length, voice: DEFAULT_VOICE,
+        id, chars: text.length, bytes: audio.length, voice,
         cached: false, streamed: false, buffered: true,
         ms_db: Math.round(tDb - tAuth), ms_total: Math.round(performance.now() - t0),
       });
@@ -139,14 +145,14 @@ export const GET = withLogging(async (req, ctx) => {
           sentence_offsets: segOffsets,
           snippet_id: id,
           seg: segIndex,
-          voice: DEFAULT_VOICE,
+          voice,
           model: TTS_MODEL,
         },
         {
           onComplete: async (audio) => {
             await putCachedAudio(key, audio); // within the stream lifecycle -> lands before freeze
             logger.info("snippet.tts", {
-              id, chars: text.length, bytes: audio.length, voice: DEFAULT_VOICE,
+              id, chars: text.length, bytes: audio.length, voice,
               cached: false, streamed: true, relay: true,
               ms_db: Math.round(tDb - tAuth),
               ms_total: Math.round(performance.now() - t0),
@@ -184,7 +190,7 @@ export const GET = withLogging(async (req, ctx) => {
         : null;
     const marks: StreamMarks = {};
     const stream = await streamSpeechFmp4(text, {
-      voice: DEFAULT_VOICE,
+      voice,
       marks,
       onPcm: alignTee?.onPcm,
       onComplete: async (audio) => {
@@ -198,7 +204,7 @@ export const GET = withLogging(async (req, ctx) => {
         // and a failed stream is recovered by the read-through's 204 -> batch path.
         if (!alignTee) warmAlign();
         logger.info("snippet.tts", {
-          id, chars: text.length, bytes: audio.length, voice: DEFAULT_VOICE,
+          id, chars: text.length, bytes: audio.length, voice,
           cached: false, streamed: true,
           ms_db: Math.round(tDb - tAuth),
           ms_cache_get: Math.round(tCacheGet - tText),
