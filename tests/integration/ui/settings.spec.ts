@@ -13,6 +13,13 @@ async function setName(uid: string, name: string) {
 test.describe("Settings", () => {
   test.beforeEach(async ({ uid }) => {
     await setName(uid, "Test User");
+    // Start each test from the default voice, and (crucially) reset AFTER so a
+    // voice change here doesn't leak to later specs sharing this worker's user
+    // (their app would then load a non-default voice + `&voice=` audio URLs).
+    await supaPatch("users", `id=eq.${uid}`, { tts_voice: "Orion" });
+  });
+  test.afterEach(async ({ uid }) => {
+    await supaPatch("users", `id=eq.${uid}`, { tts_voice: "Orion" });
   });
 
   test("Settings is reachable from the bottom nav (no avatar menu needed)", async ({ page }) => {
