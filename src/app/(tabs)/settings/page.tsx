@@ -5,6 +5,7 @@ import ProfileSettings from "@/components/ProfileSettings";
 import TextToSpeechSettings from "@/components/TextToSpeechSettings";
 import NotificationSettings from "@/components/NotificationSettings";
 import FeatureSettings from "@/components/FeatureSettings";
+import AccessibilitySettings from "@/components/AccessibilitySettings";
 import DisplaySettings from "@/components/DisplaySettings";
 import MCPSettings from "@/components/MCPSettings";
 import InstallSettings from "@/components/InstallSettings";
@@ -54,6 +55,13 @@ export default async function SettingsPage() {
       </div>
       <section data-testid="settings-section-display" className="setting-card">
         <DisplaySettings />
+      </section>
+
+      <div className="label" style={{ margin: "22px 4px 8px" }}>
+        Accessibility
+      </div>
+      <section data-testid="settings-section-accessibility" className="setting-card">
+        <AccessibilitySettings />
       </section>
 
       <div className="label" style={{ margin: "22px 4px 8px" }}>
