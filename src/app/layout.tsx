@@ -81,6 +81,19 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
+// Best-effort read of the signed-in user's TTS voice. Returns null (→ default) for
+// a signed-out user OR when the DB can't be reached — the latter happens when
+// `next build` prerenders the static /_not-found page through this layout with no
+// DATABASE_URL. Never throw here: it would fail the whole build / every render.
+async function loadUserVoice(userId: string | undefined): Promise<string | null> {
+  if (!userId) return null;
+  try {
+    return await getUserVoice(userId);
+  } catch {
+    return null;
+  }
+}
+
 export default async function RootLayout({
   children,
 }: {
@@ -91,8 +104,12 @@ export default async function RootLayout({
   const session = await auth();
   // The user's synced TTS voice, seeded into the client so audio URLs (reader,
   // alignment, offline) request the right voice. A lean single-column read;
-  // resolveVoice defaults unknown/absent to DEFAULT_VOICE.
-  const voice = resolveVoice(session?.user?.id ? await getUserVoice(session.user.id) : null);
+  // resolveVoice defaults unknown/absent to DEFAULT_VOICE. Wrapped so a DB that's
+  // unreachable while `next build` statically prerenders /_not-found through this
+  // layout (no DATABASE_URL at build, esp. with DISABLE_AUTH stubbing a session)
+  // degrades to the default instead of failing the build — voice is a preference,
+  // not load-bearing.
+  const voice = resolveVoice(await loadUserVoice(session?.user?.id));
   return (
     <html lang="en" className={`${inter.variable} ${sourceSerif.variable} h-full overflow-x-hidden`}>
       <body className="h-full antialiased overflow-x-hidden">
