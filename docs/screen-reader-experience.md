@@ -217,9 +217,13 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   (`PlayerStateAnnouncer`), 2s leading-edge throttle. "paused" is never spoken.
 - An inter-paragraph HOLD (~1.5s of encoded silence appended into the gapless
   stream — never a pause, which would kill background audio) gives every
-  boundary a beat the cursor-follow tick is spoken into, for ALL users (SR
-  presence isn't detectable; the beat is cheap for sighted listeners). The
-  announcement boundary (TRACK_CHANGED) fires at pad START — keyed on the
+  boundary a beat the cursor-follow tick is spoken into. It is **opt-in**, gated
+  behind the Settings → ACCESSIBILITY **"Screen reader gaps"** toggle (on-device
+  / localStorage, `src/lib/sr-gaps-flag.ts`, **default OFF**): PlayerProvider
+  creates the engine with a `holdUrl` only when the flag is on, and flips it live
+  via `engine.setHold()` on the flag-changed/`storage` events (no reload). With
+  the flag OFF (the default) no pad is appended and paragraph boundaries have no
+  gap. The announcement boundary (TRACK_CHANGED) fires at pad START — keyed on the
   known next-clip boundary minus the pad's fixed length, so it holds even for
   clips that streamed in without X-Audio-Duration (round 8: the header-gated
   version degraded to pad-END for cold misses, putting the tick on top of the
@@ -242,7 +246,9 @@ The model above was superseded for the PASSAGE screen by a focus-driven design
   resume at the **paragraph start** (Continue drops sentence-level resume), so
   every start lands on a clip boundary. Cancelled by a superseding start, an
   in-place pause/toggle, or leaving the passage. Sighted users pay the ~1s too
-  (SR presence isn't detectable), matching the hold's "cheap beat for everyone".
+  (SR presence isn't detectable) — it's a cheap beat, and unlike the opt-in
+  inter-paragraph hold this lead-in is NOT gated behind the "Screen reader gaps"
+  toggle (it fires on every user-triggered start regardless).
 
 ### The formatting recital — mechanism found, from the TalkBack source (round 14)
 
