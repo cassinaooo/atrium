@@ -123,12 +123,15 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
     await expect(page.getByTestId("seg-0")).toHaveAttribute("data-active", "true");
 
     // Duration must be known before a seek can land (the trustworthy-length point).
-    // Wait until the player has a per-clip duration (≥1 timeupdate), then PAUSE so
-    // the seeked position is frozen for a deterministic assertion (the seek itself
-    // works regardless of play state).
+    // Wait until the player has a per-clip duration (≥1 timeupdate) AND playback has
+    // actually started (!a.paused), then PAUSE so the seeked position is frozen for a
+    // deterministic assertion (the seek itself works regardless of play state). The
+    // !a.paused guard matters because the SR lead-in beat (#201, ~1s) resumes the
+    // element on its own; freezing on duration alone races that timer, which then
+    // resumes playback after our pause and drifts currentTime out of the tapped window.
     await page.waitForFunction(() => {
       const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
-      return !!a && Number.isFinite(a.duration) && a.duration > 0;
+      return !!a && Number.isFinite(a.duration) && a.duration > 0 && !a.paused;
     });
     await page.waitForTimeout(400); // let a couple of timeupdates set the player duration
     await page.evaluate(() =>
