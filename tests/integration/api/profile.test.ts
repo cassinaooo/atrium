@@ -1,14 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
-vi.mock("@/lib/db", () => ({ getUserProfile: vi.fn(), updateUserName: vi.fn() }));
+vi.mock("@/lib/db", () => ({ getUserProfile: vi.fn(), updateUserName: vi.fn(), updateUserVoice: vi.fn() }));
 vi.mock("@/lib/rate-limit", () => ({ rateLimit: vi.fn().mockReturnValue(true) }));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }));
 
 import { auth } from "@/auth";
-import { getUserProfile, updateUserName } from "@/lib/db";
+import { getUserProfile, updateUserName, updateUserVoice } from "@/lib/db";
 import { rateLimit } from "@/lib/rate-limit";
 import { GET as rawGET, PATCH as rawPATCH } from "@/app/api/profile/route";
 
@@ -20,7 +20,7 @@ const GET = (req: Request) => rawGET(req, CTX);
 const PATCH = (req: Request) => rawPATCH(req, CTX);
 
 const MOCK_SESSION = { user: { id: "google-uid-abc" } };
-const PROFILE = { id: "u1", google_id: "google-uid-abc", email: "a@b.com", name: "Alice", avatar_url: null };
+const PROFILE = { id: "u1", google_id: "google-uid-abc", email: "a@b.com", name: "Alice", avatar_url: null, tts_voice: "Orion" };
 
 function patchReq(body: unknown): Request {
   return new Request("http://localhost:3000/api/profile", {
@@ -35,6 +35,7 @@ beforeEach(() => {
   vi.mocked(auth).mockResolvedValue(MOCK_SESSION as never);
   vi.mocked(getUserProfile).mockResolvedValue(PROFILE as never);
   vi.mocked(updateUserName).mockResolvedValue(undefined);
+  vi.mocked(updateUserVoice).mockResolvedValue(undefined);
 });
 
 describe("GET /api/profile", () => {
@@ -65,9 +66,32 @@ describe("PATCH /api/profile", () => {
     expect(updateUserName).not.toHaveBeenCalled();
   });
 
-  it("400 when name is missing", async () => {
+  it("400 when nothing to update (neither name nor voice)", async () => {
     const res = await PATCH(patchReq({}));
     expect(res.status).toBe(400);
+    expect(updateUserName).not.toHaveBeenCalled();
+    expect(updateUserVoice).not.toHaveBeenCalled();
+  });
+
+  it("persists an allowlisted voice (server-side, no name required)", async () => {
+    const res = await PATCH(patchReq({ voice: "Flare" }));
+    expect(res.status).toBe(200);
+    expect(updateUserVoice).toHaveBeenCalledWith("google-uid-abc", "Flare");
+    expect(updateUserName).not.toHaveBeenCalled();
+    expect(await res.json()).toMatchObject({ ok: true, voice: "Flare" });
+  });
+
+  it("400 on an unknown voice (and does not write) — allowlist only", async () => {
+    const res = await PATCH(patchReq({ voice: "Glow" }));
+    expect(res.status).toBe(400);
+    expect(updateUserVoice).not.toHaveBeenCalled();
+  });
+
+  it("can update name and voice together", async () => {
+    const res = await PATCH(patchReq({ name: "Bob", voice: "Orion" }));
+    expect(res.status).toBe(200);
+    expect(updateUserName).toHaveBeenCalledWith("google-uid-abc", "Bob");
+    expect(updateUserVoice).toHaveBeenCalledWith("google-uid-abc", "Orion");
   });
 
   it("401 when unauthenticated", async () => {

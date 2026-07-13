@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent, breadcrumb, captureError } from "@/lib/telemetry";
 import { ALIGNER_VERSION, type Alignment, type AlignedSentence } from "@/lib/alignment";
+import { DEFAULT_VOICE } from "@/lib/tts-config";
 
 // A Phase-2 streaming alignment_ready row: besides the Phase-1 nudge fields it may carry
 // a CUMULATIVE per-sentence timing array (real for finalized sentences, null for pending)
@@ -114,6 +115,7 @@ export function useAlignment({
   segments,
   streamSegments,
   enabled,
+  voice,
 }: {
   snippetId: string;
   /** Segments to keep aligned (active + warm-ahead + pending-seek target), deduped.
@@ -125,6 +127,10 @@ export function useAlignment({
    *  connection per prefetch). Subset of `segments`. */
   streamSegments: number[];
   enabled: boolean;
+  /** The user's TTS voice. Threaded onto the /align + /clip/markers URLs (only when
+   *  non-default) so alignment keys off the SAME clip the audio route synthesized —
+   *  otherwise a non-default voice would align against the wrong (default) clip. */
+  voice?: string;
 }): {
   alignments: Record<number, Alignment>;
   // Segments whose CANONICAL alignment object has landed (a 200 from /align). The
@@ -155,13 +161,18 @@ export function useAlignment({
     snippetIdRef.current = snippetId;
   }, [snippetId]);
 
+  // `&voice=` suffix, non-default only (mirrors snippet-audio.voiceParam) — kept in a
+  // ref so the stable fetch callbacks always read the current voice.
+  const voiceQueryRef = useRef("");
+  voiceQueryRef.current = voice && voice !== DEFAULT_VOICE ? `&voice=${encodeURIComponent(voice)}` : "";
+
   const requestSeg = useCallback(function run(seg: number, attempt = 0): void {
     if (got.current.has(seg)) return;
     breadcrumb("alignment", "fetch", { seg, attempt });
     const t0 = performance.now();
     void (async () => {
       try {
-        const res = await apiFetch(`/api/snippets/${snippetIdRef.current}/align?seg=${seg}`);
+        const res = await apiFetch(`/api/snippets/${snippetIdRef.current}/align?seg=${seg}${voiceQueryRef.current}`);
         const ms = Math.round(performance.now() - t0);
         if (res.status === 200) {
           const a = (await res.json()) as Alignment;
@@ -246,7 +257,7 @@ export function useAlignment({
       trackEvent("align.stream_status", { seg, status: "open", reopen });
       void (async () => {
         try {
-          const res = await apiFetch(`/api/snippets/${snippetIdRef.current}/clip/markers?seg=${seg}`, {
+          const res = await apiFetch(`/api/snippets/${snippetIdRef.current}/clip/markers?seg=${seg}${voiceQueryRef.current}`, {
             signal: ctrl.signal,
           });
           if (!res.ok || !res.body) return;

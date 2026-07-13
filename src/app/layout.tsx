@@ -5,6 +5,7 @@ import { PlayerProvider } from "@/context/PlayerProvider";
 import { ShareProvider } from "@/context/ShareProvider";
 import { ConfirmProvider } from "@/context/ConfirmProvider";
 import { ReaderProvider } from "@/context/ReaderProvider";
+import { VoiceProvider } from "@/context/VoiceProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
 import PostHogIdentifier from "@/components/PostHogIdentifier";
 import { auth } from "@/auth";
@@ -94,13 +95,15 @@ export default async function RootLayout({
             when offline instead of covering it. Renders nothing while online. */}
         <OfflineBanner />
         <ConfirmProvider>
-          <PlayerProvider>
-            <ShareProvider>
-              {/* ReaderProvider owns the instant passage overlay — it wraps the app so
-                  a card on any tab can open a passage with no server round-trip. */}
-              <ReaderProvider>{children}</ReaderProvider>
-            </ShareProvider>
-          </PlayerProvider>
+          <VoiceProvider>
+            <PlayerProvider>
+              <ShareProvider>
+                {/* ReaderProvider owns the instant passage overlay — it wraps the app so
+                    a card on any tab can open a passage with no server round-trip. */}
+                <ReaderProvider>{children}</ReaderProvider>
+              </ShareProvider>
+            </PlayerProvider>
+          </VoiceProvider>
         </ConfirmProvider>
         {/* Keeps the service worker's "downloaded snippets" manifest in sync so it
             serves only downloaded passages offline. No-op without a SW. */}

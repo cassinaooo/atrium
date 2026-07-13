@@ -1,5 +1,13 @@
 import { describe, it, expect } from "vitest";
-import { snippetAudioUrl, snippetToTrack, segmentTracks, passageOwnsTrack } from "@/lib/snippet-audio";
+import {
+  snippetAudioUrl,
+  snippetToTrack,
+  segmentTracks,
+  sharedSnippetAudioUrl,
+  voiceParam,
+  passageOwnsTrack,
+} from "@/lib/snippet-audio";
+import { DEFAULT_VOICE } from "@/lib/tts-config";
 
 describe("passageOwnsTrack", () => {
   it("matches the passage's own paragraph queue", () => {
@@ -50,5 +58,38 @@ describe("snippetToTrack", () => {
 
   it("falls back to 'Untitled snippet' when title is empty", () => {
     expect(snippetToTrack({ id: "id1", title: "", audioVersion: "v" }).title).toBe("Untitled snippet");
+  });
+});
+
+describe("voice in TTS URLs", () => {
+  it("appends nothing for the default voice — default-voice URLs stay byte-identical", () => {
+    expect(voiceParam(DEFAULT_VOICE)).toBe("");
+    expect(voiceParam(undefined)).toBe("");
+    // The audio URL for a default-voice reader is exactly as before this feature.
+    expect(snippetAudioUrl("abc", "v1", { seg: 2, voice: DEFAULT_VOICE })).toBe(
+      "/api/snippets/abc/tts?v=v1&seg=2",
+    );
+  });
+
+  it("appends &voice=<voice> only for a non-default voice", () => {
+    expect(voiceParam("Flare")).toBe("&voice=Flare");
+    expect(snippetAudioUrl("abc", "v1", { seg: 2, voice: "Flare" })).toBe(
+      "/api/snippets/abc/tts?v=v1&seg=2&voice=Flare",
+    );
+    // Whole-snippet (no seg) too.
+    expect(snippetAudioUrl("abc", "v1", { voice: "Flare" })).toBe(
+      "/api/snippets/abc/tts?v=v1&voice=Flare",
+    );
+  });
+
+  it("threads the voice through a paragraph queue", () => {
+    const tracks = segmentTracks("s", "T", [{ audioVersion: "v0" }, { audioVersion: "v1" }], "Flare");
+    expect(tracks[0].url).toBe("/api/snippets/s/tts?v=v0&seg=0&voice=Flare");
+    expect(tracks[1].url).toBe("/api/snippets/s/tts?v=v1&seg=1&voice=Flare");
+  });
+
+  it("threads the voice through the shared-snippet URL", () => {
+    expect(sharedSnippetAudioUrl("sh1", "v9")).toBe("/api/shares/sh1/tts?v=v9");
+    expect(sharedSnippetAudioUrl("sh1", "v9", "Flare")).toBe("/api/shares/sh1/tts?v=v9&voice=Flare");
   });
 });

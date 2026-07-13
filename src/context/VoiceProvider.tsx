@@ -1,0 +1,56 @@
+"use client";
+
+import React, { createContext, useContext, useEffect, useState } from "react";
+import { apiFetch } from "@/lib/api-fetch";
+import { DEFAULT_VOICE, isTtsVoice, type TtsVoice } from "@/lib/tts-config";
+
+// The signed-in user's chosen TTS voice, made available WHERE audio URLs are built —
+// the reader/player + alignment + offline download. It's the synced source of truth
+// (the `users.tts_voice` column); `setVoice` lets a Settings save reflect on THIS
+// device immediately (before the DB round-trips to other devices).
+//
+// Sourced CLIENT-side (a one-time GET /api/profile on mount) rather than seeded from
+// the server — deliberately, so the root layout does NOT do a blocking DB read on
+// every page render (that added SSR latency to every route). Until the fetch
+// resolves it's the default voice; the reader is opened by a tap well after mount,
+// so the value is settled by the time it's needed. The value threads into TTS
+// request URLs as `?voice=` (only when non-default — see snippet-audio).
+interface VoiceContextValue {
+  voice: TtsVoice;
+  setVoice: (voice: TtsVoice) => void;
+}
+
+const VoiceContext = createContext<VoiceContextValue | null>(null);
+
+export function VoiceProvider({ children }: { children: React.ReactNode }) {
+  const [voice, setVoice] = useState<TtsVoice>(DEFAULT_VOICE);
+
+  // Hydrate the real voice once. VoiceProvider lives in the root layout, which stays
+  // mounted across client navigations, so this runs once per full page load — not per
+  // route change. Best-effort: any failure just leaves the default.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await apiFetch("/api/profile");
+        if (!res.ok) return;
+        const { profile } = await res.json();
+        if (!cancelled && isTtsVoice(profile?.tts_voice)) setVoice(profile.tts_voice);
+      } catch {
+        /* leave the default */
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return <VoiceContext.Provider value={{ voice, setVoice }}>{children}</VoiceContext.Provider>;
+}
+
+// Read the current voice. Falls back to the default (a no-op setter) when rendered
+// OUTSIDE the provider — so components/hooks that build audio URLs stay usable in
+// isolation (unit tests, storybook) without wiring the provider.
+export function useVoice(): VoiceContextValue {
+  return useContext(VoiceContext) ?? { voice: DEFAULT_VOICE, setVoice: () => {} };
+}

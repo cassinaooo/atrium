@@ -8,6 +8,7 @@ import { openOfflineCache, clearSnippetFromCache } from "@/lib/offline-cache";
 import { isDownloaded, saveDownload, clearDownload } from "@/lib/offline-state";
 import { postManifestToSW } from "@/lib/offline-manifest";
 import { trackEvent, captureError } from "@/lib/telemetry";
+import { useVoice } from "@/context/VoiceProvider";
 
 export type OfflineStatus = "idle" | "downloading" | "available" | "error";
 
@@ -28,6 +29,7 @@ export interface OfflineDownload {
 // pure runDownload orchestrator; this is just the React + real-I/O shell.
 export function useOfflineDownload(snippet: ReaderSnippet): OfflineDownload {
   const id = snippet.id;
+  const { voice } = useVoice();
   // The passage's current content fingerprint — a download is "available" only
   // while this still matches what was downloaded (an edit/refine bumps it).
   const audioVersion = readerPropsFromSnippet(snippet).audioVersion;
@@ -76,6 +78,7 @@ export function useOfflineDownload(snippet: ReaderSnippet): OfflineDownload {
         try {
           const res = await runDownload(snippet, {
             alignmentEnabled: isAlignmentEnabled(),
+            voice,
             fetch: (url, init) => fetch(url, init),
             cacheHas: async (url) => (await cache.match(url)) !== undefined,
             cachePut: (url, r) => cache.put(url, r),
@@ -101,7 +104,7 @@ export function useOfflineDownload(snippet: ReaderSnippet): OfflineDownload {
           setStatus("error");
         }
     })();
-  }, [snippet, id, audioVersion]);
+  }, [snippet, id, audioVersion, voice]);
 
   const cancel = useCallback(() => {
     abortRef.current?.abort();

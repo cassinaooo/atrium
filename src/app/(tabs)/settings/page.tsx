@@ -2,12 +2,14 @@ import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { getUserProfile } from "@/lib/db";
 import ProfileSettings from "@/components/ProfileSettings";
+import TextToSpeechSettings from "@/components/TextToSpeechSettings";
 import NotificationSettings from "@/components/NotificationSettings";
 import FeatureSettings from "@/components/FeatureSettings";
 import DisplaySettings from "@/components/DisplaySettings";
 import MCPSettings from "@/components/MCPSettings";
 import InstallSettings from "@/components/InstallSettings";
 import { signOutAction } from "@/app/actions/auth-actions";
+import { resolveVoice } from "@/lib/tts-config";
 
 // Settings is now a primary bottom-nav tab (the shell — masthead + bottom nav —
 // comes from `(tabs)/layout`). Page title sits left (`.rule-flourish`); the
@@ -19,6 +21,7 @@ export default async function SettingsPage() {
   const profile = session.user.id ? await getUserProfile(session.user.id) : null;
   const name = profile?.name ?? session.user.name ?? "";
   const email = profile?.email ?? session.user.email ?? "";
+  const voice = resolveVoice(profile?.tts_voice);
 
   return (
     <>
@@ -30,6 +33,13 @@ export default async function SettingsPage() {
         <div className="setting-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
           <ProfileSettings initialName={name} email={email} />
         </div>
+      </section>
+
+      <div className="label" style={{ margin: "22px 4px 8px" }}>
+        Text to speech
+      </div>
+      <section data-testid="settings-section-tts" className="setting-card">
+        <TextToSpeechSettings initialVoice={voice} />
       </section>
 
       <div className="label" style={{ margin: "22px 4px 8px" }}>

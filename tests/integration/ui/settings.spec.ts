@@ -1,4 +1,4 @@
-import { test, expect, supaPatch } from "./_fixtures";
+import { test, expect, supaPatch, supaGet } from "./_fixtures";
 
 // Per-worker isolation (see _fixtures.ts): each test mutates its OWN worker user, so
 // the profile-name flow is collision-free. The fixture wipes items/snippets but not
@@ -13,6 +13,13 @@ async function setName(uid: string, name: string) {
 test.describe("Settings", () => {
   test.beforeEach(async ({ uid }) => {
     await setName(uid, "Test User");
+    // Start each test from the default voice, and (crucially) reset AFTER so a
+    // voice change here doesn't leak to later specs sharing this worker's user
+    // (their app would then load a non-default voice + `&voice=` audio URLs).
+    await supaPatch("users", `id=eq.${uid}`, { tts_voice: "Orion" });
+  });
+  test.afterEach(async ({ uid }) => {
+    await supaPatch("users", `id=eq.${uid}`, { tts_voice: "Orion" });
   });
 
   test("Settings is reachable from the bottom nav (no avatar menu needed)", async ({ page }) => {
@@ -44,6 +51,48 @@ test.describe("Settings", () => {
     // Survives a reload.
     await page.reload();
     await expect(page.locator('[data-testid="profile-name-input"]')).toHaveValue("Roberta Jones");
+  });
+
+  test("Text to speech section offers the Male/Orion + Female/Flare voices", async ({ page }) => {
+    await page.goto("/app/settings");
+    const section = page.getByTestId("settings-section-tts");
+    await expect(section).toBeVisible();
+    await expect(section.getByTestId("tts-voice-Orion")).toBeVisible();
+    await expect(section.getByTestId("tts-voice-Flare")).toBeVisible();
+    await expect(section.getByText("Male", { exact: true })).toBeVisible();
+    await expect(section.getByText("Female", { exact: true })).toBeVisible();
+    await expect(section.getByText("Orion", { exact: true })).toBeVisible();
+    await expect(section.getByText("Flare", { exact: true })).toBeVisible();
+  });
+
+  test("selecting a voice persists server-side (survives a reload / another session)", async ({ page, uid }) => {
+    // Reset THIS worker's voice to the default first (isolation: a prior run may have set it).
+    await supaPatch("users", `id=eq.${uid}`, { tts_voice: "Orion" });
+
+    await page.goto("/app/settings");
+    const orion = page.getByTestId("tts-voice-Orion");
+    const flare = page.getByTestId("tts-voice-Flare");
+    await expect(orion).toHaveAttribute("aria-checked", "true"); // default
+    await expect(flare).toHaveAttribute("aria-checked", "false");
+
+    const saved = page.waitForResponse(
+      (r) => r.url().endsWith("/app/api/profile") && r.request().method() === "PATCH" && r.ok(),
+      { timeout: 10_000 }
+    );
+    await flare.click();
+    await saved;
+    await expect(page.getByTestId("tts-saved")).toBeVisible({ timeout: 4_000 });
+    await expect(flare).toHaveAttribute("aria-checked", "true");
+
+    // Server-side: the users row now holds the new voice (this is what syncs across devices).
+    const rows = await supaGet<{ tts_voice: string }>("users", `id=eq.${uid}&select=tts_voice`);
+    expect(rows[0]?.tts_voice).toBe("Flare");
+
+    // Survives a reload — the section is server-rendered from the DB row, so a fresh
+    // load (≈ a different device/session) shows Flare selected.
+    await page.reload();
+    await expect(page.getByTestId("tts-voice-Flare")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("tts-voice-Orion")).toHaveAttribute("aria-checked", "false");
   });
 
   test("Sign off lives in Settings, as the last item", async ({ page }) => {
