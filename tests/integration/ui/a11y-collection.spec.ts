@@ -3,7 +3,7 @@ import { test, expect, supaInsert } from "./_fixtures";
 // Accessibility of the Collection home, encoding the feedback from the TalkBack
 // UX walkthrough (see PR description for per-item video timestamps):
 //   - Each card is ONE atomic screen-reader stop (not a pile of separate stops:
-//     the ¶ glyph, the title link, the "Listen" chip, and the "More actions"
+//     the thumbnail glyph, the title link, the "Listen" chip, and the "More actions"
 //     button were each focusable). [video 03:04–06:31]
 //   - The card's accessible NAME is a clean readout — "Passage: {title}.
 //     {N} minute listen." — instead of TalkBack reading the decorative glyph
@@ -51,7 +51,7 @@ test.describe("Collection accessibility", () => {
     const card = page.getByTestId("snippet-card");
     await expect(card).toBeVisible({ timeout: 20_000 });
 
-    // The ¶ thumbnail glyph is decorative — visible, but not announced.
+    // The speaker thumbnail glyph is decorative — visible, but not announced.
     const glyph = card.locator(".thumb-glyph");
     await expect(glyph).toBeVisible();
     await expect(glyph).toHaveAttribute("aria-hidden", "true");

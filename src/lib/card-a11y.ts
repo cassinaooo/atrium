@@ -15,7 +15,7 @@ export function hostOf(url: string | null): string | null {
 
 // The single string a screen reader speaks for a WHOLE card. The Collection card
 // is one atomic focus stop, so this accessible name replaces TalkBack descending
-// into the styled children and reading the decorative ¶ glyph ("paragraph mark"),
+// into the styled children and reading the decorative thumbnail glyph,
 // the inline formatting ("21 pixels color brown"), and the separate Listen / More
 // actions controls as their own stops (the a11y UX walkthrough, 01:18–06:36).
 //
