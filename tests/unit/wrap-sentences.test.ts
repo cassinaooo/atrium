@@ -109,6 +109,45 @@ describe("wrapSentencesByCounts", () => {
     expect(probe.textContent?.replace(/[▪¶]/g, "")).toBe(s.join(" "));
   });
 
+  it("markers: inline formatting inside a sentence gets NO ▪ (only true sentence boundaries)", () => {
+    // A <strong> run splits one sentence across three text nodes → three spans with
+    // the SAME data-sentence index. Markers must key off the sentence PARTITION
+    // (index changes), not span adjacency — else squares appear mid-sentence at
+    // every formatting boundary.
+    const plain1 = `Alpha beta <strong>gamma</strong> delta ${pad} ${pad}.`;
+    const flat1 = `Alpha beta gamma delta ${pad} ${pad}.`;
+    const s2 = S("Second sentence");
+    const { html } = wrapSentencesHtml(`<p>${plain1} ${s2}</p>`, [wc(flat1), wc(s2)], { markers: true });
+    const probe = document.createElement("div");
+    probe.innerHTML = html;
+    // Exactly ONE interior ▪ (the real boundary before sentence 2) + one ¶.
+    expect([...probe.querySelectorAll(".reader-mark")].map((m) => m.textContent)).toEqual(["▪", "¶"]);
+    // And that ▪ sits before sentence 1's first span, not inside sentence 0.
+    const mark = probe.querySelector(".reader-mark")!;
+    const next = mark.nextElementSibling;
+    expect(next?.getAttribute("data-sentence")).toBe("1");
+  });
+
+  it("markers: the onboarding sample — bold 'can' mid-sentence produces no squares", () => {
+    // The literal repro from the default passage: squares appeared around **can**.
+    const html0 =
+      "The audio helps you stay focused when you <strong>can</strong> be on your screen. " +
+      "The playing sentence is automatically highlighted so you can follow the reader along at all times.";
+    const s0 = "The audio helps you stay focused when you can be on your screen.";
+    const s1 = "The playing sentence is automatically highlighted so you can follow the reader along at all times.";
+    const { html } = wrapSentencesHtml(`<p>${html0}</p>`, [wc(s0), wc(s1)], { markers: true });
+    const probe = document.createElement("div");
+    probe.innerHTML = html;
+    const marks = [...probe.querySelectorAll(".reader-mark")].map((m) => m.textContent);
+    // One true sentence boundary → one ▪; one paragraph end → one ¶. No squares
+    // around the bold run.
+    expect(marks).toEqual(["▪", "¶"]);
+    // No marker directly touches the <strong> element.
+    const strong = probe.querySelector("strong")!;
+    expect(strong.previousElementSibling?.classList.contains("reader-mark") ?? false).toBe(false);
+    expect(strong.nextElementSibling?.classList.contains("reader-mark") ?? false).toBe(false);
+  });
+
   it("markers group per block — a new paragraph's first sentence gets no leading ▪", () => {
     const s = [S("Aaa one"), S("Bbb two")];
     const { html } = wrapSentencesHtml(`<p>${s[0]}</p><p>${s[1]}</p>`, s.map(wc), { markers: true });
