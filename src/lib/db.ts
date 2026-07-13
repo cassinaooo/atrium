@@ -72,17 +72,6 @@ export async function updateUserVoice(googleId: string, voice: string): Promise<
   logger.info("db.update_user_voice", { voice });
 }
 
-// Just the user's TTS voice — a lean read for the root layout, which seeds the
-// client VoiceProvider on every page load. Returns null for an unknown user; the
-// caller resolves that (and any bad value) to DEFAULT_VOICE via resolveVoice().
-export async function getUserVoice(googleId: string): Promise<string | null> {
-  const row = await queryOne<{ tts_voice: string }>(
-    `select tts_voice from users where google_id = $1`,
-    [googleId]
-  );
-  return row?.tts_voice ?? null;
-}
-
 // Resolve db user id from google_id
 export async function getUserId(googleId: string): Promise<string | null> {
   const row = await queryOne<{ id: string }>(`select id from users where google_id = $1`, [googleId]);

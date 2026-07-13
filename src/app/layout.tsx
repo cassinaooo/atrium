@@ -9,8 +9,6 @@ import { VoiceProvider } from "@/context/VoiceProvider";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
 import PostHogIdentifier from "@/components/PostHogIdentifier";
 import { auth } from "@/auth";
-import { getUserVoice } from "@/lib/db";
-import { resolveVoice } from "@/lib/tts-config";
 import PushRegistrar from "@/components/PushRegistrar";
 import SkeletonPulseSync from "@/components/SkeletonPulseSync";
 import HapticsProvider from "@/components/HapticsProvider";
@@ -81,19 +79,6 @@ export const viewport: Viewport = {
   viewportFit: "cover",
 };
 
-// Best-effort read of the signed-in user's TTS voice. Returns null (→ default) for
-// a signed-out user OR when the DB can't be reached — the latter happens when
-// `next build` prerenders the static /_not-found page through this layout with no
-// DATABASE_URL. Never throw here: it would fail the whole build / every render.
-async function loadUserVoice(userId: string | undefined): Promise<string | null> {
-  if (!userId) return null;
-  try {
-    return await getUserVoice(userId);
-  } catch {
-    return null;
-  }
-}
-
 export default async function RootLayout({
   children,
 }: {
@@ -102,14 +87,6 @@ export default async function RootLayout({
   // Read the session here so PostHog can identify the user by their internal
   // (non-PII) id. auth() is request-cached; the app is largely dynamic already.
   const session = await auth();
-  // The user's synced TTS voice, seeded into the client so audio URLs (reader,
-  // alignment, offline) request the right voice. A lean single-column read;
-  // resolveVoice defaults unknown/absent to DEFAULT_VOICE. Wrapped so a DB that's
-  // unreachable while `next build` statically prerenders /_not-found through this
-  // layout (no DATABASE_URL at build, esp. with DISABLE_AUTH stubbing a session)
-  // degrades to the default instead of failing the build — voice is a preference,
-  // not load-bearing.
-  const voice = resolveVoice(await loadUserVoice(session?.user?.id));
   return (
     <html lang="en" className={`${inter.variable} ${sourceSerif.variable} h-full overflow-x-hidden`}>
       <body className="h-full antialiased overflow-x-hidden">
@@ -117,7 +94,7 @@ export default async function RootLayout({
             when offline instead of covering it. Renders nothing while online. */}
         <OfflineBanner />
         <ConfirmProvider>
-          <VoiceProvider initialVoice={voice}>
+          <VoiceProvider>
             <PlayerProvider>
               <ShareProvider>
                 {/* ReaderProvider owns the instant passage overlay — it wraps the app so
