@@ -240,8 +240,21 @@ test.describe("Passage screen — screen-reader experience", () => {
     await expect.poll(() => activeTestId(page)).toBe("seg-sr-0");
 
     // Enter on the shadow pauses…
+    // The element's `pause` EVENT is async: el.pause() flips el.paused synchronously,
+    // but the app's onPaused feedback (element 'pause' → dispatch PAUSE, PlayerProvider)
+    // runs a task later. If we press the resume Enter before that event drains, the
+    // stray PAUSE lands AFTER our PLAY intent and clobbers it — engine.play() is aborted
+    // by the interrupting pause (onPlayError) and playback sticks paused. A real user's
+    // reaction time always lets it drain; so arm a flag on the (one-shot) 'pause' event
+    // and wait for it before resuming, instead of racing the synchronous el.paused.
+    await page.evaluate(() => {
+      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement;
+      (window as unknown as { __pauseSeen?: boolean }).__pauseSeen = false;
+      a.addEventListener("pause", () => ((window as unknown as { __pauseSeen?: boolean }).__pauseSeen = true), { once: true });
+    });
     await page.keyboard.press("Enter");
     await expect.poll(() => pausedMidClip(page)).toBe(true);
+    await page.waitForFunction(() => (window as unknown as { __pauseSeen?: boolean }).__pauseSeen === true);
     // …and Enter again resumes (toggle semantics).
     await page.keyboard.press("Enter");
     await expect.poll(async () => (await audioState(page))?.paused, { timeout: 20_000 }).toBe(false);
