@@ -178,6 +178,9 @@ export type TelemetryEvent =
   | "audio.track_change"
   | "audio.request"
   | "audio.certain"
+  // The user cycled the TTS playback SPEED via the MiniPlayer control (rate = the
+  // new multiplier). A diagnostic, not a product metric — stays Sentry-only.
+  | "audio.speed"
   // Freeze diagnostics (rapid-scrub wedge investigation): audio.play_blocked = the
   // element's play() promise REJECTED (reason/name — e.g. AbortError when a pause
   // interrupted an in-flight play, the suspected desync); audio.wedge = the app
