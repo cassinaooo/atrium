@@ -1735,7 +1735,10 @@ export default function SnippetView({
     exit();
   }
 
-  const proseClass = "prose";
+  // `reader-prose` opts this passage body into the on-device font-size preference
+  // (Settings → Display → Text size). It scales font-size via `--reader-font-size`;
+  // the editor preview keeps the plain `.prose` size. Covers both render branches.
+  const proseClass = "prose reader-prose";
 
   // The reading paragraphs. Each is a MEMOIZED child (ReadingParagraph) keyed on its
   // html + active flag, so:

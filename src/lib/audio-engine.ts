@@ -88,6 +88,10 @@ export interface AudioEngine {
   goTo(index: number): boolean;
   play(): void;
   pause(): void;
+  // Set the playback rate (1 = normal) on the shared element. Applies to BOTH
+  // strategies (it's a native element property, not MSE-specific). Persisted via
+  // `defaultPlaybackRate` too, so it survives the `load()` each clip triggers.
+  setPlaybackRate(rate: number): void;
   seek(seconds: number): void;
   // The element's CURRENT per-clip playback time (s). Lets a seek caller read where
   // playback ACTUALLY landed (vs the intended target) — e.g. to detect a clamp when
@@ -239,6 +243,9 @@ class Engine implements AudioEngine {
   // fed only by onTime) freeze while the audio plays on. Polling el.currentTime keeps
   // the UI live regardless. Runs only while playing.
   private timePollId: ReturnType<typeof setInterval> | null = null;
+  // The user's chosen playback rate (1 = normal), re-asserted on every clip load
+  // (a load() resets the element's playbackRate to its defaultPlaybackRate).
+  private rate = 1;
 
   constructor(gapless: boolean, holdUrl: string | null = null, holdSeconds = 1.536) {
     this.gapless = gapless;
@@ -469,6 +476,7 @@ class Engine implements AudioEngine {
     this.teardownSource();
     this.el.src = this.resolveUrl(track.url);
     this.el.load();
+    this.applyRate(); // load() reset playbackRate → default; re-assert the choice
   }
 
   // --- Gapless strategy: one MediaSource + one 'sequence'-mode SourceBuffer,
@@ -495,6 +503,7 @@ class Engine implements AudioEngine {
     this.objectUrl = URL.createObjectURL(ms);
     el.src = this.objectUrl;
     el.load();
+    this.applyRate(); // load() reset playbackRate → default; re-assert the choice
 
     const abort = new AbortController();
     this.fetchAbort = abort;
@@ -812,6 +821,25 @@ class Engine implements AudioEngine {
 
   pause(): void {
     this.el?.pause();
+  }
+
+  setPlaybackRate(rate: number): void {
+    this.rate = rate;
+    this.applyRate();
+  }
+
+  // Re-assert the stored rate on the element. Sets `defaultPlaybackRate` too so it
+  // survives the `load()` every clip transition triggers (spec resets
+  // `playbackRate` to `defaultPlaybackRate` on load) — otherwise a new paragraph
+  // would silently drop back to 1×. Called from setPlaybackRate + each clip load.
+  private applyRate(): void {
+    if (!this.el) return;
+    try {
+      this.el.defaultPlaybackRate = this.rate;
+      this.el.playbackRate = this.rate;
+    } catch {
+      /* a browser may throw on an out-of-range rate — never break playback */
+    }
   }
 
   seek(seconds: number): void {
