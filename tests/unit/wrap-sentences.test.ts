@@ -124,7 +124,7 @@ describe("wrapSentencesByCounts", () => {
     expect([...probe.querySelectorAll(".reader-mark")].map((m) => m.textContent)).toEqual(["▪", "¶"]);
     // And that ▪ sits before sentence 1's first span, not inside sentence 0.
     const mark = probe.querySelector(".reader-mark")!;
-    let next = mark.nextElementSibling;
+    const next = mark.nextElementSibling;
     expect(next?.getAttribute("data-sentence")).toBe("1");
   });
 
