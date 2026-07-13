@@ -145,9 +145,13 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
     // Freeze on seg-0 so it stays the active segment (the ~0.5s silence clip would
     // otherwise advance to seg-1, making IT active and legitimately refining).
+    // WAIT for playback to actually start (!a.paused) — not just for the duration to
+    // be known: after the SR lead-in beat (#201, ~1s) the element resumes on its own,
+    // so freezing on duration alone races that timer, which then plays the clip out
+    // and advances to seg-1. Once the lead-in has fired it won't resume us again.
     await page.waitForFunction(() => {
       const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
-      return !!a && Number.isFinite(a.duration) && a.duration > 0;
+      return !!a && Number.isFinite(a.duration) && a.duration > 0 && !a.paused;
     });
     await page.evaluate(() => {
       const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement;

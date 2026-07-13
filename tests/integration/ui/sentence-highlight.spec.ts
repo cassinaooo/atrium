@@ -52,9 +52,13 @@ test.describe("Spoken-sentence highlight", () => {
     // The active SENTENCE is driven by per-paragraph playback progress. Drive it
     // deterministically by seeking the (paused) audio element instead of relying
     // on the short fixture's wall-clock timing.
+    // WAIT for playback to actually start (!a.paused) before the seek-driven asserts:
+    // the SR lead-in beat (#201, ~1s) resumes the element on its own, and if it fires
+    // during a later paused window it advances the active sentence off the one we seeked
+    // to. Once it has fired it won't resume us again, so our pauses stay frozen.
     await page.waitForFunction(() => {
       const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
-      return !!a && Number.isFinite(a.duration) && a.duration > 0;
+      return !!a && Number.isFinite(a.duration) && a.duration > 0 && !a.paused;
     });
     const seekTo = async (frac: number) =>
       page.evaluate((f) => {
