@@ -1086,4 +1086,34 @@ describe("audio-engine — inter-paragraph HOLD (encoded-silence pads)", () => {
     await flush();
     expect(lastMS!.sourceBuffers[0].appended).toEqual([50, 50, 50]);
   });
+
+  // The Settings → ACCESSIBILITY "Screen reader gaps" toggle drives the hold at
+  // runtime via setHold() (the PlayerProvider flips it on the flag-changed event),
+  // so a mid-session toggle takes effect without a reload.
+  it("setHold(null) turns the gap OFF at runtime — no silence injected", async () => {
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine({ holdUrl: HOLD_URL, holdSeconds: 1.0 });
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    await flush(); // hold asset resolved at mount
+    engine.setHold(null); // user turned the toggle OFF
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+    expect(lastMS!.sourceBuffers[0].appended).toEqual([50, 50, 50]);
+  });
+
+  it("setHold(url) turns the gap ON at runtime — pad injected between clips", async () => {
+    const el = fakeAudio();
+    const cb = callbacks();
+    const engine = createAudioEngine(); // starts with pads OFF (the default)
+    engine.attach(el as unknown as HTMLAudioElement, cb);
+    await flush();
+    engine.setHold(HOLD_URL); // user turned the toggle ON
+    await flush(); // hold asset resolves
+    engine.setQueue(Q, 0);
+    lastMS!._open();
+    await flush();
+    expect(lastMS!.sourceBuffers[0].appended).toEqual([50, 100, 50, 100, 50]);
+  });
 });
