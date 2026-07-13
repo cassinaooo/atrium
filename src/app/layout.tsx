@@ -14,6 +14,7 @@ import HapticsProvider from "@/components/HapticsProvider";
 import VersionWatch from "@/components/VersionWatch";
 import OfflineBanner from "@/components/OfflineBanner";
 import OfflineManifestSync from "@/components/OfflineManifestSync";
+import ReaderFontApplier from "@/components/ReaderFontApplier";
 
 // ATRIUM type system: Inter (precise grotesque) for UI + headings, Source Serif 4
 // (warm reading serif) for the reading body — a gallery's sans/serif contrast.
@@ -117,6 +118,10 @@ export default async function RootLayout({
             loading.tsx → client-list skeleton handoff doesn't restart (flash)
             the animation on remount. */}
         <SkeletonPulseSync />
+        {/* Applies the on-device reading-view font size (Settings → Display) onto
+            the document root as `--reader-font-size`, and keeps it in sync when the
+            control changes it. No-op for the default size (CSS fallback matches). */}
+        <ReaderFontApplier />
         {/* Client-freshness: reload an open/returning client onto a new deploy
             (handles the bfcache / long-lived-PWA staleness the no-op SW can't).
             No-op in dev / tokenless builds. */}
