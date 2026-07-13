@@ -66,7 +66,6 @@ Test "Refine" and check what happens to the table below:
 | 2026 | 58.2                |
 
 You can always go back to the original markdown text at any time by clicking on "Revert to original".
-![The Revert to original button highlighted in the refined Passage screen](/app/onboarding/revert.png)
 
 
 We think this covers everything you need to know to enjoy the app. If you want to learn more about what Atrium is able to do and why it works the way it does, continue listening. Otherwise, we think you should **try to add your favorite blog post to the app and give it a spin!**
