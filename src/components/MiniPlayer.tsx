@@ -9,7 +9,14 @@ import { passageOwnsTrack } from "@/lib/snippet-audio";
 import { trackEvent } from "@/lib/telemetry";
 import { haptic } from "@/lib/haptics";
 import { logSeek, seekInfo } from "@/lib/seek-debug";
-import { Play, Pause, Prev, Next } from "./atrium-icons";
+import { Play, Pause } from "./atrium-icons";
+
+// Render a playback rate as its player-control label: "1×", "1.25×", "1.5×",
+// "2×", "3×". Trailing-zero-free (Number formatting) so 1.5 is "1.5×", not
+// "1.50×".
+function fmtRate(rate: number): string {
+  return `${rate}×`;
+}
 
 function fmt(s: number): string {
   if (!Number.isFinite(s) || s < 0) return "0:00";
@@ -27,12 +34,13 @@ function readingPassageId(pathname: string): string | null {
 }
 
 // Docked waveform player (`.mini`). Pinned flush to the viewport bottom so a
-// collapsing mobile toolbar can't clip it. Round accent play/pause, title + sub,
-// prev/next, and a waveform seek bar (played = solid ink, unplayed = faded ink,
-// bronze seeker). Mounted by PlayerProvider; renders nothing until a queue is
-// active AND we're on the reading screen.
+// collapsing mobile toolbar can't clip it. Round accent play/pause on the left,
+// title + sub taking the middle, a same-size playback-SPEED circle on the right
+// (cycles 1×…3×), and a waveform seek bar below (played = solid ink, unplayed =
+// faded ink, bronze seeker). Mounted by PlayerProvider; renders nothing until a
+// queue is active AND we're on the reading screen.
 export default function MiniPlayer() {
-  const { state, toggle, play, pause, fade, next, prev, canNext, canPrev, seekUi, setSeekUi, scrubCommit, clipTime } = usePlayer();
+  const { state, toggle, play, pause, fade, playbackRate, cyclePlaybackSpeed, seekUi, setSeekUi, scrubCommit, clipTime } = usePlayer();
   const [drag, setDrag] = useState<number | null>(null);
   const pathname = usePathname();
 
@@ -407,11 +415,18 @@ export default function MiniPlayer() {
           </div>
         </div>
 
-        <button type="button" className="mini-step" onClick={prev} disabled={!canPrev} aria-label="Previous" tabIndex={-1}>
-          <Prev />
-        </button>
-        <button type="button" className="mini-step" onClick={next} disabled={!canNext} aria-label="Next" tabIndex={-1}>
-          <Next />
+        {/* Speed control: a circle the exact size of the play button, on the far
+            right (title/count take the reclaimed space of the old prev/next
+            arrows). Tapping cycles 1× → 1.25× → 1.5× → 2× → 3× and wraps. */}
+        <button
+          type="button"
+          data-testid="mini-speed"
+          onClick={cyclePlaybackSpeed}
+          aria-label={`Playback speed ${fmtRate(playbackRate)}`}
+          tabIndex={-1}
+          className="mini-speed"
+        >
+          {fmtRate(playbackRate)}
         </button>
       </div>
 

@@ -18,6 +18,7 @@ import {
 } from "@/lib/media-session";
 import MiniPlayer from "@/components/MiniPlayer";
 import { withBase } from "@/lib/base-path";
+import { getPlaybackSpeed, setPlaybackSpeed, nextSpeed } from "@/lib/playback-speed";
 import PlayerStateAnnouncer from "@/components/PlayerStateAnnouncer";
 import { captureError, breadcrumb, trackEvent } from "@/lib/telemetry";
 
@@ -39,6 +40,12 @@ interface PlayerContextValue {
   toggle: () => void;
   play: () => void;
   pause: () => void;
+  // The current TTS playback speed (1 = normal). Persisted on-device.
+  playbackRate: number;
+  // Advance to the next speed in the cycle (1 → 1.25 → 1.5 → 2 → 3 → 1),
+  // applying it to the engine and persisting it. Drives the MiniPlayer's speed
+  // button.
+  cyclePlaybackSpeed: () => void;
   next: () => void;
   prev: () => void;
   goTo: (index: number) => void;
@@ -135,6 +142,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // React bails out of a re-render when the value is unchanged, so setting true
   // again after the first pause is a no-op.
   const armFirstPause = useCallback(() => setHasPausedOnce(true), []);
+  // On-device playback speed, hydrated from localStorage via a lazy initializer
+  // (nested in a fn so it reads once, on mount — dodging the setState-in-effect
+  // lint rule). Safe against a hydration mismatch: `playbackRate` only reaches the
+  // DOM through the MiniPlayer's speed label, and the MiniPlayer renders nothing
+  // until a queue is active (well after mount), so SSR's default value is never in
+  // the compared markup. getPlaybackSpeed returns the default under SSR (no
+  // localStorage). The apply effect below pushes it into the engine after attach.
+  const [playbackRate, setPlaybackRateState] = useState<number>(() => getPlaybackSpeed());
   // Mirror the latest committed isPlaying into a ref (in a commit-phase effect,
   // not during render) so the load effects below can decide whether to auto-play
   // on a track/queue change without depending on isPlaying — which would re-fire
@@ -301,6 +316,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Push the chosen rate into the engine whenever it changes (and once on mount,
+  // after the attach effect above has created the engine). The engine re-asserts
+  // this on every clip load, so new paragraphs keep the rate.
+  useEffect(() => {
+    engineRef.current?.setPlaybackRate(playbackRate);
+  }, [playbackRate]);
+
   const current = state.tracks[state.currentIndex];
   const currentUrl = current?.url;
   const nextUrl = state.tracks[state.currentIndex + 1]?.url ?? null;
@@ -379,8 +401,8 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // Keep the lock-screen scrubber in sync (guarded on finite duration inside).
   useEffect(() => {
     if (typeof navigator === "undefined") return;
-    setMediaSessionPositionState(navigator, { duration: state.duration, position: state.currentTime });
-  }, [state.currentTime, state.duration]);
+    setMediaSessionPositionState(navigator, { duration: state.duration, position: state.currentTime, playbackRate });
+  }, [state.currentTime, state.duration, playbackRate]);
 
   // FREEZE DIAGNOSTIC (no recovery yet): an ALWAYS-ON detector of intent↔element
   // desync (the earlier isPlaying-gated version missed the wedge — after the freeze
@@ -485,6 +507,13 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     },
     play: () => dispatch({ type: "PLAY" }),
     pause: () => dispatch({ type: "PAUSE" }),
+    playbackRate,
+    cyclePlaybackSpeed: () => {
+      const rate = nextSpeed(playbackRate);
+      trackEvent("audio.speed", { rate });
+      setPlaybackRateState(rate); // the apply effect pushes it to the engine
+      setPlaybackSpeed(rate); // persist on-device
+    },
     next: () => dispatch({ type: "NEXT" }),
     prev: () => dispatch({ type: "PREV" }),
     goTo: (index) => dispatch({ type: "GO_TO", index }),
