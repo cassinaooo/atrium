@@ -40,16 +40,13 @@ The **player** below lets you quickly seek to a sentence inside a paragraph. Thi
 To get a passage in, **press the "+" button on the home screen and paste your text in**. If the app can determine the formatting and structure of the content, it will convert it to a simplified format that's convenient for reading, known as Markdown, and let you make changes before saving.
 ![The + button highlighted on the home screen](/app/onboarding/home.png)
 
-If you use **AI assistants** in your day-to-day, you can also use our native connector to ask them to upload passages for you. For visually impaired users especially, this makes it very easy to pull content from anywhere on your phone or computer into Atrium for a nice and accessible reading experience. **The app works with Claude, Gemini, ChatGPT and many other AI agents through the MCP protocol.**
-
-
-Connect with \`https://atriumreader.com/app/api/agents/v1/mcp\`. After login and authorization from your agent app of choice, you're good to go. Check the Settings page for detailed integration instructions.
+If you use **AI assistants** in your day-to-day, you can also use our native connector to ask them to upload passages for you. For visually impaired users especially, this makes it very easy to pull content from anywhere on your phone or computer into Atrium for a nice and accessible reading experience. **The app works with Claude, Gemini, ChatGPT and many other AI agents through the MCP protocol.** Check the Settings page for detailed integration instructions.
 
 We support installing Atrium as a home screen app on your phone. On Android, this will also enable you to import passages by using the native share-to-app feature. More details on the Settings page.
 
 ## Editing and Refining Passages
 
-At any point, you can go back to **edit a saved Passage**. Our rich text editor has many shortcuts designed for editing Passages, such as "jump to the last paragraph" or "expand selection to the end of the next sentence".
+At any point, you can go back to **edit a saved passage**. Our rich text editor has many shortcuts designed for editing passages, such as "jump to the last paragraph" or "expand selection to the end of the next sentence".
 ![The passage editor's shortcut dock highlighted](/app/onboarding/editor.png)
 
 Try editing this passage to remove this paragraph by clicking on the pencil icon at the top of the page.
@@ -58,7 +55,7 @@ Try editing this passage to remove this paragraph by clicking on the pencil icon
 
 Sometimes the text you paste in can be garbled, due to the original text coming from a web page that mixes interactable elements with content, or from a malformed PDF file. Your text can also contain tables, code snippets or other elements that are difficult to listen to verbatim.
 
-At the top of the passage screen you will find a "Refine" button. The app will invoke an LLM with an optimized prompt and **convert these sections into text that's nice to listen to by interpreting hard-to-read sections**. It will preserve the existing prose at all times. If you're not happy with the refined text, use custom instructions to add your preferences to it!
+At the top of the Passage screen you will find a "Refine" button. The app will invoke an LLM with an optimized prompt and **convert these sections into text that's nice to listen to by interpreting hard-to-read sections**. It will preserve the existing prose at all times. If you're not happy with the refined text, use custom instructions to add your preferences to it!
 ![The Refine button highlighted at the top of the Passage screen](/app/onboarding/refine.png)
 
 Test "Refine" and check what happens to the table below:
@@ -76,7 +73,7 @@ We think this covers everything you need to know to enjoy the app. If you want t
 
 ## [proud] We hope you like it!
 
-Thank you for trying the app! Atrium has many other useful features available, such as sharing a Passage with friends. Use it to show Atrium to them!
+Thank you for trying the app! Atrium has many other useful features available, such as sharing a passage with friends. Use it to show Atrium to them!
 
 Other nice things Atrium does:
 
