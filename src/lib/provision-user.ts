@@ -1,5 +1,7 @@
-import { execute } from "./pg";
+import { queryOne } from "./pg";
 import { claimPendingShares } from "./shares-db";
+import { createSnippet } from "./snippets-db";
+import { DEFAULT_PASSAGE } from "./default-passage";
 import { logger } from "./logger";
 
 export interface ProvisionUserInput {
@@ -15,19 +17,40 @@ export interface ProvisionUserInput {
 // can be unit-tested without pulling in NextAuth. Returns whether sign-in
 // should proceed.
 export async function provisionUser(input: ProvisionUserInput): Promise<boolean> {
+  let isNewUser = false;
   try {
-    await execute(
+    // `xmax = 0` is true only for a freshly INSERTed row (an updated row carries
+    // the id of the transaction that touched it) — so it distinguishes a
+    // brand-new user's first sign-in from a returning login without a second
+    // query. We seed the default passage only for the former.
+    const row = await queryOne<{ inserted: boolean }>(
       `insert into users (google_id, email, name, avatar_url)
        values ($1, $2, $3, $4)
        on conflict (google_id) do update set
          email = excluded.email,
          name = excluded.name,
-         avatar_url = excluded.avatar_url`,
+         avatar_url = excluded.avatar_url
+       returning (xmax = 0) as inserted`,
       [input.googleId, input.email, input.name ?? null, input.image ?? null]
     );
+    isNewUser = row?.inserted ?? false;
   } catch (error) {
     logger.error("auth.upsert_failed", { code: (error as { code?: string })?.code });
     return false;
+  }
+
+  // Seed the onboarding passage into a brand-new user's Collection so their
+  // first home screen isn't blank. Only on first sign-in (the INSERT branch),
+  // so a user who later deletes it never has it re-added. Best-effort: a seed
+  // failure must never block sign-in.
+  if (isNewUser) {
+    try {
+      await createSnippet(input.googleId, DEFAULT_PASSAGE);
+    } catch (err) {
+      logger.error("auth.seed_default_failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   // Best-effort: a claim failure must never block sign-in.

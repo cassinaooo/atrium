@@ -28,6 +28,7 @@ describe("buildRefinePrompt", () => {
     expect(p).toMatch(/UUID/i); // opaque identifiers
     expect(p).toMatch(/table of contents/i); // TOC collapse
     expect(p).toMatch(/formatting/i); // formatting repair
+    expect(p).toMatch(/Table:/); // table → "Table: Shows …" description
   });
 
   it("embeds the snippet markdown", () => {
