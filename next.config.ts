@@ -114,6 +114,18 @@ const nextConfig: NextConfig = {
           permanent: false,
         }),
       ),
+      // Clean canonical URLs for the legal documents. The pages live in the app
+      // (/app/privacy, /app/terms), but the bare apex paths are what we hand to
+      // Google's OAuth consent screen and link from the landing homepage, so
+      // atriumreader.com/privacy and /terms must resolve. Redirect them into the
+      // app (permanent — these are the stable public URLs). Guarded by
+      // tests/unit/legal.test.ts.
+      ...["/privacy", "/terms"].map((source) => ({
+        source,
+        destination: `${BASE_PATH}${source}`,
+        basePath: false as const,
+        permanent: true,
+      })),
     ];
   },
   async rewrites() {

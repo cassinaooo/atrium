@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { signIn } from "@/auth";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
@@ -73,6 +74,25 @@ export default async function LoginPage({
             Continue with Google
           </button>
         </form>
+        {/* Legal consent, surfaced at the point of sign-in. Google's OAuth
+            verification requires a reachable, linked Privacy Policy; we link the
+            Terms of Service alongside it. Both are app routes (Next prefixes the
+            /app basePath). */}
+        <p
+          className="login-legal"
+          style={{
+            maxWidth: 320,
+            marginTop: 22,
+            fontSize: 12.5,
+            lineHeight: 1.6,
+            color: "var(--ink-soft)",
+            textAlign: "center",
+          }}
+        >
+          By continuing, you agree to our{" "}
+          <Link href="/terms">Terms of Service</Link> and{" "}
+          <Link href="/privacy">Privacy Policy</Link>.
+        </p>
       </div>
     </div>
   );
