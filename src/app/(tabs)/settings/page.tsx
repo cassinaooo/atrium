@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { getUserProfile } from "@/lib/db";
@@ -92,6 +93,17 @@ export default async function SettingsPage() {
         <div className="setting-row">
           <span style={{ flex: 1, fontSize: 14, color: "var(--ink-soft)" }}>Atrium</span>
           <span style={{ fontSize: 13, color: "var(--muted)" }}>v1</span>
+        </div>
+        {/* Legal documents, always reachable from within the app. */}
+        <div className="setting-row">
+          <Link href="/privacy" className="setting-link">
+            Privacy Policy
+          </Link>
+        </div>
+        <div className="setting-row">
+          <Link href="/terms" className="setting-link">
+            Terms of Service
+          </Link>
         </div>
       </section>
 

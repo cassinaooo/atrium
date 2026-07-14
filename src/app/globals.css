@@ -1227,6 +1227,16 @@ textarea.field {
 .setting-row + .setting-row {
   border-top: 1px solid var(--rule-soft);
 }
+/* Legal-document links in Settings → About. */
+.setting-link {
+  flex: 1;
+  font-size: 14px;
+  color: var(--ink-soft);
+  text-decoration: none;
+}
+.setting-link:hover {
+  text-decoration: underline;
+}
 /* Full-width "Sign off" action at the bottom of Settings (replaces the removed
    top-bar avatar menu). Fills its setting-card; danger-toned, left-aligned. */
 .setting-signout {
@@ -1591,4 +1601,12 @@ html.is-offline .reader-overlay .masthead {
   font-family: var(--font-display);
   font-weight: 600;
   color: var(--ink);
+}
+
+/* Sign-in consent line (login screen). Underlined so the Privacy/Terms links
+   read as links against the calm login layout. */
+.login-legal a {
+  color: var(--ink-soft);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
