@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import SnippetView from "./SnippetView";
 import { readerPropsFromSnippet, type ReaderSnippet } from "@/lib/reader-props";
 import { apiFetch } from "@/lib/api-fetch";
+import { startReadingSession, endReadingSession } from "@/lib/reading-session";
 
 // Bridges a snippet the client already holds (the home card hands its full row to the
 // overlay; the deep-link route server-fetches it once) to SnippetView, computing the
@@ -28,6 +29,15 @@ export default function SnippetReader({
   freshen?: boolean;
 }) {
   const [snippet, setSnippet] = useState<ReaderSnippet>(initial);
+
+  // Listening-engagement session (listened-minutes vs page-minutes + the
+  // sample.listened funnel step) — one per mounted passage, both surfaces.
+  // PlayerProvider feeds it the audio ground truth; see reading-session.ts.
+  const origin = snippet.origin;
+  useEffect(() => {
+    startReadingSession({ snippetId: initial.id, sample: origin === "sample" });
+    return () => endReadingSession(initial.id);
+  }, [initial.id, origin]);
 
   const { renderedHtml, audioVersion, segments } = useMemo(
     () => readerPropsFromSnippet(snippet),

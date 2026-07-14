@@ -246,6 +246,22 @@ export type TelemetryEvent =
   //   reading.completed — the audio queue reached its end (tracks = clips played)
   | "reader.opened"
   | "reading.completed"
+  // Listening-engagement PRODUCT events (see src/lib/reading-session.ts) —
+  // routed to PostHog. Props are ids/durations/flags only, NO passage text.
+  //   sample.opened       — the reader opened on the seeded SAMPLE passage
+  //                         (snippets.origin = 'sample'); once per reader session.
+  //   sample.listened     — audio of the sample passage actually started playing;
+  //                         fired once per reader session. THE conversion-funnel
+  //                         step (sample.opened → sample.listened = open-to-listen).
+  //   reading.engagement  — per-passage engagement DELTAS since the previous
+  //                         flush: listened_ms (wall-clock with this passage's
+  //                         audio audibly playing, background included) vs
+  //                         page_visible_ms (reader open AND tab visible), with
+  //                         reason = close|hidden|heartbeat|pagehide. Deltas
+  //                         reset on each emit, so PostHog sum() is exact.
+  | "sample.opened"
+  | "sample.listened"
+  | "reading.engagement"
   // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
   | "app.launched"
   | "app.installed"
@@ -289,6 +305,9 @@ const PRODUCT_ANALYTICS_EVENTS: ReadonlySet<TelemetryEvent> = new Set<TelemetryE
   "reader.opened",
   "snippet.played",
   "reading.completed",
+  "sample.opened",
+  "sample.listened",
+  "reading.engagement",
   "snippet.refined",
   // Growth loop (sharing) — sender side; recipient side is server-captured
   "share.sent",
