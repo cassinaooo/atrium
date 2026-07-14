@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { activeSentence } from "@/lib/sentence-split";
-import { easeStep, effectiveDuration } from "@/lib/smooth-follow";
+import { easeStep, effectiveDuration, readingScrollAnchor } from "@/lib/smooth-follow";
 
 // Drives spoken-SENTENCE highlighting + a NUDGE-TO-TOP follow scroll over the
 // paragraph blocks rendered by SnippetView. The sentence <span data-sentence=k>
@@ -19,8 +19,6 @@ import { easeStep, effectiveDuration } from "@/lib/smooth-follow";
 // where the view CURRENTLY is, so engaging never jumps.
 
 const TAU_MS = 200; // nudge easing time constant (smaller = snappier)
-// Keep the spoken line at least this far below the sticky top bar so it's visible.
-const TOP_MARGIN_PX = 8;
 // After any user pointer/scroll/key action, leave the scroll alone for this long
 // before re-engaging the auto-nudge (so a tap/scroll isn't immediately undone).
 const USER_IDLE_MS = 2000;
@@ -35,6 +33,10 @@ const SEEK_TAU_MS = 100;
 // Cap how far we extrapolate time past the last `timeupdate` (~4Hz) so a streaming
 // stall can't race the sentence estimate to the paragraph end and snap back.
 const MAX_EXTRAPOLATION_S = 1;
+// A scroll event this soon after one of OUR writes is our own in-flight animation, not
+// an external scroll — comfortably longer than a frame so a fast nudge (writing every
+// ~16ms) is never misread as external. (Well under a human's re-scroll reaction time.)
+const OWN_SCROLL_SETTLE_MS = 120;
 
 interface Options {
   bodyRef: RefObject<HTMLElement | null>;
@@ -103,6 +105,11 @@ type Scroller = {
   // The last position WE wrote (null before the first write) — lets the scroll
   // listener tell our own writes from an EXTERNAL scroll (TalkBack show-on-screen).
   lastWrite(): number | null;
+  // When (perf clock) we last wrote — so the scroll listener can recognise our OWN
+  // in-flight animation by recency, not only by position (a fast nudge jumps >24px
+  // per frame and the async scroll event lags our latest write, so the position
+  // check alone misreads it as an external scroll).
+  lastWriteAt(): number;
 };
 
 export function useSpokenScroll({
@@ -182,7 +189,13 @@ export function useSpokenScroll({
       const s = scroller;
       if (!s) return;
       const w = s.lastWrite();
-      if (w != null && Math.abs(s.get() - w) <= 24) return; // our own write
+      // Our own write — by settled position OR by recency. A nudge writes every frame,
+      // so any scroll event fired DURING our animation is within a couple of frames of a
+      // write; only when we've been quiet (no recent write) is a scroll genuinely external
+      // (TalkBack show-on-screen). The recency guard is what stops a fast tap-jump's own
+      // easing from being misread as external and freezing the scroll mid-screen.
+      if (w != null && Math.abs(s.get() - w) <= 24) return;
+      if (now() - s.lastWriteAt() < OWN_SCROLL_SETTLE_MS) return;
       userAt = now() + (EXTERNAL_SCROLL_IDLE_MS - USER_IDLE_MS); // extend the quiet window
       nudgingKey = null;
     };
@@ -271,6 +284,16 @@ export function useSpokenScroll({
         lastFrame = t;
         return;
       }
+
+      // A tap / sentence-seek / scrubber-release (an `ov` override) is a deliberate
+      // JUMP, not a content scroll: FORGET any user-idle suspension its own pointerdown
+      // just armed. Without this, the moment the override clears (its audio lands and
+      // playback advances the estimate a sentence on), the guard below still sees the
+      // tap's fresh `userAt` and FREEZES the follow-scroll for USER_IDLE_MS — the view
+      // stops halfway down the screen while the highlight walks away from the anchor.
+      // Clearing it here (past the staged/seeking early-returns, so a genuine content
+      // scroll still suspends) lets the follow keep tracking playback right after a tap.
+      if (ov) userAt = -Infinity;
 
       // User in control — leave the scroll completely alone, and keep `eased`
       // synced to where they are so the next nudge starts from there (no jump).
@@ -387,15 +410,18 @@ function sentenceEl(body: HTMLElement, segment: number, index: number): HTMLElem
   );
 }
 
-// Where the nudged sentence sits: at the TOP of the reading area, just below the
-// sticky top bar (so it's always fully in view, never tucked behind the bar).
+// Where the nudged sentence sits: at the TOP of the reading area, clear of the sticky
+// top bar — below the masthead BOX (`topInset`), its fade gradient, and a small
+// breathing gap (readingScrollAnchor). Anchoring to the box alone tucked the line's top
+// ~1px under the fade; clearing the fade too keeps it fully readable.
 function anchorOffset(scroller: Scroller): number {
-  return scroller.topInset() + TOP_MARGIN_PX;
+  return readingScrollAnchor(scroller.topInset());
 }
 
 // The sticky top bar (.masthead) overlays the scroll area; its bottom edge —
 // relative to the scroll area's top origin — is how far down the first visible row
-// actually starts. 0 when there's no bar.
+// actually starts. 0 when there's no bar. Its fade gradient (`.masthead::after`) is
+// added on top in anchorOffset (readingScrollAnchor).
 function mastheadInset(originTop: number): number {
   if (typeof document === "undefined") return 0;
   const m = document.querySelector(".masthead");
@@ -413,17 +439,20 @@ function makeScroller(from: HTMLElement): Scroller {
     el = el.parentElement;
   }
   let wrote: number | null = null;
+  let wroteAt = -Infinity;
   if (!el) {
     return {
       get: () => window.scrollY,
       set: (v) => {
         wrote = v;
+        wroteAt = now();
         window.scrollTo(0, v);
       },
       viewport: () => window.innerHeight,
       topOf: (node) => node.getBoundingClientRect().top + window.scrollY,
       topInset: () => mastheadInset(0),
       lastWrite: () => wrote,
+      lastWriteAt: () => wroteAt,
     };
   }
   const container = el;
@@ -431,6 +460,7 @@ function makeScroller(from: HTMLElement): Scroller {
     get: () => container.scrollTop,
     set: (v) => {
       wrote = v;
+      wroteAt = now();
       container.scrollTop = v;
     },
     viewport: () => container.clientHeight,
@@ -438,5 +468,6 @@ function makeScroller(from: HTMLElement): Scroller {
       node.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop,
     topInset: () => mastheadInset(container.getBoundingClientRect().top),
     lastWrite: () => wrote,
+    lastWriteAt: () => wroteAt,
   };
 }
