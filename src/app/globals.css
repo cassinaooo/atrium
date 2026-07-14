@@ -1530,3 +1530,65 @@ html.is-offline .reader-overlay .masthead {
   color: var(--ink-soft);
   display: inline-block;
 }
+
+/* ── Legal documents (Privacy Policy / Terms of Service) ──────────────────────
+   Public, standalone pages (outside the (tabs) shell): a light masthead + a warm
+   `.prose` body constrained to a comfortable reading measure. See
+   src/components/LegalDocument.tsx. */
+.legal {
+  min-height: 100dvh;
+  background: var(--paper);
+}
+.legal-head {
+  border-bottom: 1px solid var(--rule);
+  padding: 14px 22px;
+}
+.legal-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  text-decoration: none;
+  color: var(--ink);
+}
+.legal-home .wordmark {
+  font-size: 18px;
+  letter-spacing: 0.06em;
+}
+.legal-body {
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 28px 22px 96px;
+}
+.legal-meta {
+  color: var(--muted);
+  font-size: 0.85em;
+  margin-top: 0.4em;
+}
+.legal-rule {
+  border: none;
+  border-top: 1px solid var(--rule);
+  margin: 2.4em 0 1.2em;
+}
+.legal-foot {
+  font-size: 0.9em;
+  color: var(--ink-soft);
+}
+/* Subprocessor table in the Privacy Policy. */
+.legal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9em;
+  margin-top: 1.1em;
+}
+.legal-table th,
+.legal-table td {
+  text-align: left;
+  vertical-align: top;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--rule);
+}
+.legal-table th {
+  font-family: var(--font-display);
+  font-weight: 600;
+  color: var(--ink);
+}
