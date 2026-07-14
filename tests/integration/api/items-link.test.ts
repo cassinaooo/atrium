@@ -48,6 +48,7 @@ const MOCK_ITEM: Item = {
   collection_position: -1,
   is_read: false,
   archival_status: "active",
+  origin: "user" as const,
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
 };
@@ -92,6 +93,11 @@ describe("POST /api/items/link", () => {
       is_read: false,
       archival_status: "active",
     });
+  });
+
+  it("never forwards a client-supplied origin (server-set only — 'agent' is minted by the MCP path)", async () => {
+    await POST(makeRequest({ url: "https://example.com", origin: "agent" }), CTX);
+    expect(vi.mocked(createItem).mock.calls[0][1].origin).toBeUndefined();
   });
 
   it("returns 401 when the user is not authenticated", async () => {

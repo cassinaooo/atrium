@@ -48,6 +48,14 @@ describe("savePassage", () => {
     );
     expect(createSnippet).not.toHaveBeenCalled();
   });
+
+  it("threads a caller-supplied origin into the snippet, defaulting to none (→ db 'user')", async () => {
+    await savePassage("g", { text: "body" }, "agent");
+    expect(vi.mocked(createSnippet).mock.calls[0][1].origin).toBe("agent");
+
+    await savePassage("g", { text: "body" });
+    expect(vi.mocked(createSnippet).mock.calls[1][1].origin).toBeUndefined();
+  });
 });
 
 describe("saveLink", () => {
@@ -79,6 +87,15 @@ describe("saveLink", () => {
     expect(item.title).toBe("news.example.org");
     expect(item.favicon_url).toBe("https://news.example.org/favicon.ico");
     expect(item.excerpt).toBe("");
+  });
+
+  it("threads a caller-supplied origin into the item, defaulting to none (→ db 'user')", async () => {
+    vi.mocked(fetchPageMeta).mockResolvedValue(null as never);
+    await saveLink("g", { url: "https://ex.com/a" }, "agent");
+    expect(vi.mocked(createItem).mock.calls[0][1].origin).toBe("agent");
+
+    await saveLink("g", { url: "https://ex.com/b" });
+    expect(vi.mocked(createItem).mock.calls[1][1].origin).toBeUndefined();
   });
 
   it("propagates the SSRF guard rejection and never writes", async () => {

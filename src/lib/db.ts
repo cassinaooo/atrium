@@ -4,6 +4,10 @@ import { logger } from "./logger";
 
 export type ArchivalStatus = "active" | "archived" | "deleted";
 
+// Where a link came from (analytics only): 'agent' marks MCP-connector saves
+// (save-content.ts); everything saved in-app or via an accepted share is 'user'.
+export type ItemOrigin = "user" | "agent";
+
 export interface Item {
   id: string;
   user_id: string;
@@ -25,6 +29,7 @@ export interface Item {
   collection_position: number | null;
   is_read: boolean;
   archival_status: ArchivalStatus;
+  origin: ItemOrigin;
   created_at: string;
   updated_at: string;
 }
@@ -101,8 +106,11 @@ export async function createItem(
   // e.g. accepting a shared link, whose payload predates favicons — keep working.
   // collection_position is omitted entirely: the DB default (-epoch(now())) drops
   // every new row at the top of the merged Collection without a write here.
-  item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at" | "favicon_url" | "collection_position"> & {
+  // origin is optional (defaults to 'user') and server-set only — routes must
+  // never forward a client-supplied origin.
+  item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at" | "favicon_url" | "collection_position" | "origin"> & {
     favicon_url?: string | null;
+    origin?: ItemOrigin;
   }
 ): Promise<Item> {
   const start = Date.now();
@@ -112,8 +120,8 @@ export async function createItem(
   try {
     const created = await queryOne<Item>(
       `insert into items
-         (user_id, type, title, url, cover_url, favicon_url, excerpt, content_html, position, is_read, archival_status)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         (user_id, type, title, url, cover_url, favicon_url, excerpt, content_html, position, is_read, archival_status, origin)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        returning *`,
       [
         userId,
@@ -127,6 +135,7 @@ export async function createItem(
         item.position,
         item.is_read,
         item.archival_status,
+        item.origin ?? "user",
       ]
     );
     logger.info("db.create_item", { type: item.type, ms: Date.now() - start });
