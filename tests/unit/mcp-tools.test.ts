@@ -28,11 +28,16 @@ describe("runSavePassage", () => {
       title: "My Note",
       source_url: "https://ex.com",
     });
-    expect(savePassage).toHaveBeenCalledWith("google-abc", {
-      text: "hello",
-      title: "My Note",
-      sourceUrl: "https://ex.com",
-    });
+    // Third arg 'agent': connector saves are origin-tagged for analytics.
+    expect(savePassage).toHaveBeenCalledWith(
+      "google-abc",
+      {
+        text: "hello",
+        title: "My Note",
+        sourceUrl: "https://ex.com",
+      },
+      "agent"
+    );
     expect(res.isError).toBeFalsy();
     expect(res.content[0].text).toContain("My Note");
   });
@@ -63,10 +68,14 @@ describe("runSaveLink", () => {
   it("saves a link scoped to the caller and confirms with the title", async () => {
     vi.mocked(saveLink).mockResolvedValue({ id: "i1", title: "Article" } as never);
     const res = await runSaveLink("google-x", { url: "https://ex.com/a" });
-    expect(saveLink).toHaveBeenCalledWith("google-x", {
-      url: "https://ex.com/a",
-      title: undefined,
-    });
+    expect(saveLink).toHaveBeenCalledWith(
+      "google-x",
+      {
+        url: "https://ex.com/a",
+        title: undefined,
+      },
+      "agent" // connector saves are origin-tagged for analytics
+    );
     expect(res.isError).toBeFalsy();
     expect(res.content[0].text).toContain("Article");
   });
