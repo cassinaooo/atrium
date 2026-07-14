@@ -92,7 +92,9 @@ test.describe("Pre-permission explainer — moved off Home to the Inbox", () => 
   test("shows once on the Inbox with the verbatim copy + Allow/Deny, then never again", async ({
     page,
     context,
+    uid, // clean slate: the empty-inbox assertions below need the per-test wipe
   }) => {
+    void uid;
     await context.addInitScript(stubNotifications("default"));
     await page.goto("/app/shared");
 
@@ -242,7 +244,14 @@ test.describe("Inbox — second, share-gated surface", () => {
   test("does NOT show the second surface in the Inbox when no share has been received", async ({
     page,
     context,
+    // Clean slate is the uid fixture's contract: without requesting it, the share
+    // inserted by the sibling test above leaks into this worker's inbox when both
+    // are scheduled on the same worker — the leaked share then satisfies the
+    // second-surface gate AND replaces shared-empty (latent flake, surfaced when
+    // adding specs reshuffled the fullyParallel worker distribution).
+    uid,
   }) => {
+    void uid;
     await context.addInitScript(`localStorage.setItem("notif.explainer.inbox.seen", "1");`);
     await context.addInitScript(stubNotifications("denied"));
 
