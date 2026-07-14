@@ -10,6 +10,7 @@ import AccessibilitySettings from "@/components/AccessibilitySettings";
 import DisplaySettings from "@/components/DisplaySettings";
 import MCPSettings from "@/components/MCPSettings";
 import InstallSettings from "@/components/InstallSettings";
+import DeleteAccountButton from "@/components/DeleteAccountButton";
 import { signOutAction } from "@/app/actions/auth-actions";
 import { resolveVoice } from "@/lib/tts-config";
 
@@ -123,6 +124,9 @@ export default async function SettingsPage() {
             Sign off
           </button>
         </form>
+        {/* Self-serve account deletion (the deletion right stated in the Privacy
+            Policy). Confirm-gated + irreversible; signs the user out on success. */}
+        <DeleteAccountButton />
       </section>
     </>
   );

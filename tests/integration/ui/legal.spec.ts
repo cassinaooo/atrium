@@ -14,9 +14,10 @@ test.describe("legal documents", () => {
   test("Privacy Policy is reachable and grounded in the real system", async ({ page }) => {
     await page.goto("/app/privacy");
     await expect(page.getByRole("heading", { name: /Privacy Policy/i })).toBeVisible();
-    // Contact + LGPD framing + the real subprocessors.
-    await expect(page.getByText("privacy@atriumreader.com")).toBeVisible();
-    await expect(page.getByText(/LGPD/)).toBeVisible();
+    // Contact + LGPD framing + the real subprocessors. `.first()` — several of
+    // these appear more than once in the document (strict mode otherwise fails).
+    await expect(page.getByText("privacy@atriumreader.com").first()).toBeVisible();
+    await expect(page.getByText(/LGPD/).first()).toBeVisible();
     await expect(page.getByText(/Google/).first()).toBeVisible();
     await expect(page.getByText(/PostHog/).first()).toBeVisible();
     await expect(page.getByText(/Sentry/).first()).toBeVisible();
@@ -49,10 +50,14 @@ test.describe("Settings surfaces the legal documents and account deletion", () =
     // Cancel here — we must NOT delete this worker's shared seed user (later specs
     // in this worker depend on it). Real deletion is covered by the mocked API test.
     await del.click();
-    const dialog = page.getByRole("dialog");
+    // The shared confirm modal is an alertdialog (see ConfirmDialog).
+    const dialog = page.getByTestId("confirm-dialog");
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByText(/permanent|cannot be undone|delete/i).first()).toBeVisible();
-    await dialog.getByRole("button", { name: /cancel/i }).click();
+    await expect(dialog).toHaveAttribute("role", "alertdialog");
+    await expect(
+      dialog.getByText(/permanent|cannot be undone|delete/i).first(),
+    ).toBeVisible();
+    await dialog.getByTestId("confirm-dialog-cancel").click();
     await expect(dialog).toBeHidden();
   });
 });

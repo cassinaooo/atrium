@@ -19,12 +19,12 @@ export default function LegalDocument({
   return (
     <div className="legal">
       <header className="legal-head">
-        {/* Front door. Plain anchor so it targets the apex landing, not /app/. */}
-        <a href="/" className="legal-home" aria-label="Atrium home">
+        {/* Back to the app home (Next prefixes the /app basePath). */}
+        <Link href="/" className="legal-home" aria-label="Atrium home">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/app/atrium-mark.svg" alt="" width={28} height={28} />
           <span className="wordmark">Atrium</span>
-        </a>
+        </Link>
       </header>
       <main className="prose legal-body">
         <h1>{title}</h1>
