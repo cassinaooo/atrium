@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { getUserProfile } from "@/lib/db";
@@ -9,6 +10,7 @@ import AccessibilitySettings from "@/components/AccessibilitySettings";
 import DisplaySettings from "@/components/DisplaySettings";
 import MCPSettings from "@/components/MCPSettings";
 import InstallSettings from "@/components/InstallSettings";
+import DeleteAccountButton from "@/components/DeleteAccountButton";
 import { signOutAction } from "@/app/actions/auth-actions";
 import { resolveVoice } from "@/lib/tts-config";
 
@@ -93,6 +95,17 @@ export default async function SettingsPage() {
           <span style={{ flex: 1, fontSize: 14, color: "var(--ink-soft)" }}>Atrium</span>
           <span style={{ fontSize: 13, color: "var(--muted)" }}>v1</span>
         </div>
+        {/* Legal documents, always reachable from within the app. */}
+        <div className="setting-row">
+          <Link href="/privacy" className="setting-link">
+            Privacy Policy
+          </Link>
+        </div>
+        <div className="setting-row">
+          <Link href="/terms" className="setting-link">
+            Terms of Service
+          </Link>
+        </div>
       </section>
 
       {/* Sign off — the LAST item. Moved here from the (now removed) top-bar avatar
@@ -111,6 +124,9 @@ export default async function SettingsPage() {
             Sign off
           </button>
         </form>
+        {/* Self-serve account deletion (the deletion right stated in the Privacy
+            Policy). Confirm-gated + irreversible; signs the user out on success. */}
+        <DeleteAccountButton />
       </section>
     </>
   );
