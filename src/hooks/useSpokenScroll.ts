@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { activeSentence } from "@/lib/sentence-split";
-import { easeStep, effectiveDuration } from "@/lib/smooth-follow";
+import { easeStep, effectiveDuration, readingScrollAnchor } from "@/lib/smooth-follow";
 
 // Drives spoken-SENTENCE highlighting + a NUDGE-TO-TOP follow scroll over the
 // paragraph blocks rendered by SnippetView. The sentence <span data-sentence=k>
@@ -19,8 +19,6 @@ import { easeStep, effectiveDuration } from "@/lib/smooth-follow";
 // where the view CURRENTLY is, so engaging never jumps.
 
 const TAU_MS = 200; // nudge easing time constant (smaller = snappier)
-// Keep the spoken line at least this far below the sticky top bar so it's visible.
-const TOP_MARGIN_PX = 8;
 // After any user pointer/scroll/key action, leave the scroll alone for this long
 // before re-engaging the auto-nudge (so a tap/scroll isn't immediately undone).
 const USER_IDLE_MS = 2000;
@@ -387,15 +385,18 @@ function sentenceEl(body: HTMLElement, segment: number, index: number): HTMLElem
   );
 }
 
-// Where the nudged sentence sits: at the TOP of the reading area, just below the
-// sticky top bar (so it's always fully in view, never tucked behind the bar).
+// Where the nudged sentence sits: at the TOP of the reading area, clear of the sticky
+// top bar — below the masthead BOX (`topInset`), its fade gradient, and a small
+// breathing gap (readingScrollAnchor). Anchoring to the box alone tucked the line's top
+// ~1px under the fade; clearing the fade too keeps it fully readable.
 function anchorOffset(scroller: Scroller): number {
-  return scroller.topInset() + TOP_MARGIN_PX;
+  return readingScrollAnchor(scroller.topInset());
 }
 
 // The sticky top bar (.masthead) overlays the scroll area; its bottom edge —
 // relative to the scroll area's top origin — is how far down the first visible row
-// actually starts. 0 when there's no bar.
+// actually starts. 0 when there's no bar. Its fade gradient (`.masthead::after`) is
+// added on top in anchorOffset (readingScrollAnchor).
 function mastheadInset(originTop: number): number {
   if (typeof document === "undefined") return 0;
   const m = document.querySelector(".masthead");

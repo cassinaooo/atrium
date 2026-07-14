@@ -38,6 +38,24 @@ export function effectiveDuration(realDuration: number, weights: number[]): numb
   return chars > 0 ? chars / CHARS_PER_SEC : 0;
 }
 
+// The reading-view masthead (`.masthead`) paints a soft fade BELOW its box — a
+// `::after` gradient this tall (paper → transparent) that eases the boundary into the
+// content (both share `--paper`). MIRRORS the `.masthead::after` height in globals.css;
+// the two are tied together by tests/unit/masthead-clearance.test.ts so a CSS retune
+// forces a matching retune here. The auto-scroll anchor must clear the WHOLE bar — box
+// AND fade — or the gradient overlaps the top of the highlighted line.
+export const MASTHEAD_GRADIENT_PX = 9;
+// Breathing room left between the bottom of the masthead fade and the top of the
+// auto-scrolled highlighted sentence, so it always sits fully clear of the gradient.
+export const MASTHEAD_CLEARANCE_PX = 5;
+
+// Where to anchor the auto-scrolled sentence, as a distance from the top of the scroll
+// viewport: below the masthead BOX bottom (`boxInset`, measured live so safe-area /
+// offline-banner offsets are already folded in), then past its fade and the clearance gap.
+export function readingScrollAnchor(boxInset: number): number {
+  return boxInset + MASTHEAD_GRADIENT_PX + MASTHEAD_CLEARANCE_PX;
+}
+
 // Frame-rate-independent exponential approach toward `target`. `tauMs` is the
 // time constant: larger = lazier/smoother, smaller = snappier. dt<=0 is a no-op;
 // tau<=0 snaps (used for prefers-reduced-motion).
