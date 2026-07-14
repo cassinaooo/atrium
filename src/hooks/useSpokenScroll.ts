@@ -33,6 +33,10 @@ const SEEK_TAU_MS = 100;
 // Cap how far we extrapolate time past the last `timeupdate` (~4Hz) so a streaming
 // stall can't race the sentence estimate to the paragraph end and snap back.
 const MAX_EXTRAPOLATION_S = 1;
+// A scroll event this soon after one of OUR writes is our own in-flight animation, not
+// an external scroll — comfortably longer than a frame so a fast nudge (writing every
+// ~16ms) is never misread as external. (Well under a human's re-scroll reaction time.)
+const OWN_SCROLL_SETTLE_MS = 120;
 
 interface Options {
   bodyRef: RefObject<HTMLElement | null>;
@@ -101,6 +105,11 @@ type Scroller = {
   // The last position WE wrote (null before the first write) — lets the scroll
   // listener tell our own writes from an EXTERNAL scroll (TalkBack show-on-screen).
   lastWrite(): number | null;
+  // When (perf clock) we last wrote — so the scroll listener can recognise our OWN
+  // in-flight animation by recency, not only by position (a fast nudge jumps >24px
+  // per frame and the async scroll event lags our latest write, so the position
+  // check alone misreads it as an external scroll).
+  lastWriteAt(): number;
 };
 
 export function useSpokenScroll({
@@ -180,7 +189,13 @@ export function useSpokenScroll({
       const s = scroller;
       if (!s) return;
       const w = s.lastWrite();
-      if (w != null && Math.abs(s.get() - w) <= 24) return; // our own write
+      // Our own write — by settled position OR by recency. A nudge writes every frame,
+      // so any scroll event fired DURING our animation is within a couple of frames of a
+      // write; only when we've been quiet (no recent write) is a scroll genuinely external
+      // (TalkBack show-on-screen). The recency guard is what stops a fast tap-jump's own
+      // easing from being misread as external and freezing the scroll mid-screen.
+      if (w != null && Math.abs(s.get() - w) <= 24) return;
+      if (now() - s.lastWriteAt() < OWN_SCROLL_SETTLE_MS) return;
       userAt = now() + (EXTERNAL_SCROLL_IDLE_MS - USER_IDLE_MS); // extend the quiet window
       nudgingKey = null;
     };
@@ -269,6 +284,16 @@ export function useSpokenScroll({
         lastFrame = t;
         return;
       }
+
+      // A tap / sentence-seek / scrubber-release (an `ov` override) is a deliberate
+      // JUMP, not a content scroll: FORGET any user-idle suspension its own pointerdown
+      // just armed. Without this, the moment the override clears (its audio lands and
+      // playback advances the estimate a sentence on), the guard below still sees the
+      // tap's fresh `userAt` and FREEZES the follow-scroll for USER_IDLE_MS — the view
+      // stops halfway down the screen while the highlight walks away from the anchor.
+      // Clearing it here (past the staged/seeking early-returns, so a genuine content
+      // scroll still suspends) lets the follow keep tracking playback right after a tap.
+      if (ov) userAt = -Infinity;
 
       // User in control — leave the scroll completely alone, and keep `eased`
       // synced to where they are so the next nudge starts from there (no jump).
@@ -414,17 +439,20 @@ function makeScroller(from: HTMLElement): Scroller {
     el = el.parentElement;
   }
   let wrote: number | null = null;
+  let wroteAt = -Infinity;
   if (!el) {
     return {
       get: () => window.scrollY,
       set: (v) => {
         wrote = v;
+        wroteAt = now();
         window.scrollTo(0, v);
       },
       viewport: () => window.innerHeight,
       topOf: (node) => node.getBoundingClientRect().top + window.scrollY,
       topInset: () => mastheadInset(0),
       lastWrite: () => wrote,
+      lastWriteAt: () => wroteAt,
     };
   }
   const container = el;
@@ -432,6 +460,7 @@ function makeScroller(from: HTMLElement): Scroller {
     get: () => container.scrollTop,
     set: (v) => {
       wrote = v;
+      wroteAt = now();
       container.scrollTop = v;
     },
     viewport: () => container.clientHeight,
@@ -439,5 +468,6 @@ function makeScroller(from: HTMLElement): Scroller {
       node.getBoundingClientRect().top - container.getBoundingClientRect().top + container.scrollTop,
     topInset: () => mastheadInset(container.getBoundingClientRect().top),
     lastWrite: () => wrote,
+    lastWriteAt: () => wroteAt,
   };
 }

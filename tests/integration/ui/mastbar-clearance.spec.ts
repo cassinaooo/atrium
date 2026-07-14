@@ -94,4 +94,76 @@ test.describe("Mastbar auto-scroll clearance", () => {
     // it clears the fade by ~5px (snap-to-anchor, so no easing slack).
     expect(minClearance).toBeGreaterThanOrEqual(CLEARANCE_PX - 0.5);
   });
+
+  test("a tap-to-seek scrolls all the way to the anchor (doesn't freeze mid-screen)", async ({
+    page,
+    uid,
+  }) => {
+    // Two bugs stopped the tap-scroll halfway down the screen: (1) the tap's OWN
+    // pointerdown armed the user-idle suspension, and (2) the override's fast easing
+    // scroll (a big cross-screen jump moves >24px/frame) was misread by the scroll
+    // listener as an EXTERNAL scroll, arming the multi-second external-scroll freeze.
+    // Real motion (NOT reduced) exercises the easing path where (2) bites. We tap a
+    // sentence that is ALREADY visible — a real user doesn't pre-scroll, and a
+    // programmatic scroll-into-view would itself (correctly) arm the external suspension.
+    const para = (n: number) =>
+      `Paragraph number ${n} opens here with a long and clearly separated first sentence that runs well past the short chunk floor so it stays a chunk of its own. ` +
+      `It then carries on with a second substantial sentence about the windswept cliff, the patient beam, and the weary ships passing the jagged rocks in the dark below.`;
+    const id = await insert(uid, {
+      title: "Tap tracking",
+      body_markdown: Array.from({ length: 10 }, (_, i) => para(i + 1)).join("\n\n"),
+      position: 1,
+    });
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
+    });
+
+    await page.goto(`/app/snippets/${id}`);
+    await expect(page.getByTestId("seg-3")).toBeVisible({ timeout: 20_000 });
+    const p3 = page.locator('[data-testid="seg-3"] [data-sentence]');
+    await expect.poll(() => p3.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
+
+    await page.getByTestId("snippet-play").click();
+    await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+    await page.waitForFunction(() => {
+      const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+      return !!a && Number.isFinite(a.duration) && a.duration > 0 && !a.paused;
+    });
+
+    // Tap the first sentence of paragraph 3 — visible near the bottom of the viewport,
+    // so seeking it is a big upward scroll to the anchor (the jump that triggered the bug).
+    const target = p3.nth(0);
+    await expect(target).toBeInViewport();
+    await target.click({ delay: 40 });
+    await expect(page.getByTestId("seg-3")).toHaveAttribute("data-active", "true", { timeout: 15_000 });
+
+    const clearance = () =>
+      page.evaluate(() => {
+        const mast = document.querySelector(".masthead");
+        const act = document.querySelector('[data-active-sentence="true"]');
+        if (!mast || !act) return null;
+        const afterH = parseFloat(getComputedStyle(mast, "::after").height) || 0;
+        const gradientBottom = mast.getBoundingClientRect().bottom + afterH;
+        return act.getBoundingClientRect().top - gradientBottom;
+      });
+
+    // The scroll must make real progress toward the anchor in the first ~0.5s. This is
+    // the window the bug FREEZES: the highlighted sentence stays stranded mid-screen
+    // (clearance ≈ +260px) while the suspension holds; the fix eases it smoothly down
+    // (clearance well under +150px by 0.5s). Take the closest-to-anchor point reached.
+    let earlyMin = Infinity;
+    for (let i = 0; i < 16; i++) {
+      const c = await clearance();
+      if (c != null) earlyMin = Math.min(earlyMin, c);
+      await page.waitForTimeout(30);
+    }
+    expect(earlyMin, "tap-scroll froze mid-screen instead of easing to the anchor").toBeLessThan(150);
+
+    // …and it comes to rest AT the anchor, clearing the fade (not over- or under-shot).
+    await page.waitForTimeout(1200);
+    const settled = await clearance();
+    expect(settled).not.toBeNull();
+    expect(settled!).toBeGreaterThanOrEqual(CLEARANCE_PX - 6);
+    expect(settled!).toBeLessThan(CLEARANCE_PX + 15);
+  });
 });
