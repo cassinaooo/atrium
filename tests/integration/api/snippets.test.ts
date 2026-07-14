@@ -100,6 +100,12 @@ describe("POST /api/snippets", () => {
     expect(arg.title).toBe("Custom");
   });
 
+  it("never forwards a client-supplied origin (server-set only — 'sample' is minted by the seed)", async () => {
+    await POST(req({ body_markdown: "hello", origin: "sample" }), CTX);
+    const arg = vi.mocked(createSnippet).mock.calls[0][1];
+    expect(arg.origin).toBeUndefined();
+  });
+
   it("preserves raw_html as the immutable archive", async () => {
     await POST(
       req({ body_markdown: "**hi**", raw_html: "<p><strong>hi</strong></p>" }),

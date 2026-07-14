@@ -13,6 +13,10 @@ describe("DEFAULT_PASSAGE", () => {
     expect(DEFAULT_PASSAGE.body_markdown.trim().length).toBeGreaterThan(0);
   });
 
+  it("is marked as the sample passage (origin drives the sample.listened funnel)", () => {
+    expect(DEFAULT_PASSAGE.origin).toBe("sample");
+  });
+
   it("has no unfilled {…} author placeholders", () => {
     expect(DEFAULT_PASSAGE.body_markdown).not.toMatch(/\{[^}]*(screencap|screen cap|editor)[^}]*\}/i);
   });

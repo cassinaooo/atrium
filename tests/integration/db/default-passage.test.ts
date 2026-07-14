@@ -17,7 +17,7 @@ loadEnv({ path: ".env.test", override: true });
 
 import { query, execute } from "@/lib/pg";
 import { provisionUser } from "@/lib/provision-user";
-import { getSnippets, deleteSnippet } from "@/lib/snippets-db";
+import { getSnippets, deleteSnippet, createSnippet } from "@/lib/snippets-db";
 import { DEFAULT_PASSAGE } from "@/lib/default-passage";
 
 const DB_URL = process.env.DATABASE_URL ?? "";
@@ -54,6 +54,16 @@ d("default passage seeding (provisionUser)", () => {
     expect(snippets[0].title).toBe(DEFAULT_PASSAGE.title);
     expect(snippets[0].body_markdown).toBe(DEFAULT_PASSAGE.body_markdown);
     expect(snippets[0].archival_status).toBe("active");
+    // The seed marks the row as the SAMPLE passage — what the sample-listening
+    // conversion funnel keys on (snippets.origin, default 'user').
+    expect(snippets[0].origin).toBe("sample");
+  });
+
+  it("defaults origin to 'user' for ordinary snippets", async () => {
+    const g = await newUser("origin-default");
+    await provisionUser({ googleId: g, email: `${g}@test.com`, name: "New", image: null });
+    const own = await createSnippet(g, { title: "Mine", body_markdown: "my own words" });
+    expect(own.origin).toBe("user");
   });
 
   it("does not duplicate the passage on a returning sign-in", async () => {
