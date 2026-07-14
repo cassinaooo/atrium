@@ -1,7 +1,12 @@
-import { query, queryOne, execute, buildSet } from "./pg";
+import { query, queryOne, execute, buildSet, withTransaction } from "./pg";
+import { createServiceClient } from "./supabase";
 import { logger } from "./logger";
 
 export type ArchivalStatus = "active" | "archived" | "deleted";
+
+// Where a link came from (analytics only): 'agent' marks MCP-connector saves
+// (save-content.ts); everything saved in-app or via an accepted share is 'user'.
+export type ItemOrigin = "user" | "agent";
 
 export interface Item {
   id: string;
@@ -24,6 +29,7 @@ export interface Item {
   collection_position: number | null;
   is_read: boolean;
   archival_status: ArchivalStatus;
+  origin: ItemOrigin;
   created_at: string;
   updated_at: string;
 }
@@ -100,8 +106,11 @@ export async function createItem(
   // e.g. accepting a shared link, whose payload predates favicons — keep working.
   // collection_position is omitted entirely: the DB default (-epoch(now())) drops
   // every new row at the top of the merged Collection without a write here.
-  item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at" | "favicon_url" | "collection_position"> & {
+  // origin is optional (defaults to 'user') and server-set only — routes must
+  // never forward a client-supplied origin.
+  item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at" | "favicon_url" | "collection_position" | "origin"> & {
     favicon_url?: string | null;
+    origin?: ItemOrigin;
   }
 ): Promise<Item> {
   const start = Date.now();
@@ -111,8 +120,8 @@ export async function createItem(
   try {
     const created = await queryOne<Item>(
       `insert into items
-         (user_id, type, title, url, cover_url, favicon_url, excerpt, content_html, position, is_read, archival_status)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         (user_id, type, title, url, cover_url, favicon_url, excerpt, content_html, position, is_read, archival_status, origin)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
        returning *`,
       [
         userId,
@@ -126,6 +135,7 @@ export async function createItem(
         item.position,
         item.is_read,
         item.archival_status,
+        item.origin ?? "user",
       ]
     );
     logger.info("db.create_item", { type: item.type, ms: Date.now() - start });
@@ -217,4 +227,60 @@ export async function getTopPosition(googleId: string): Promise<number> {
     [googleId]
   );
   return row ? row.position - 1 : 0;
+}
+
+// ── Account deletion ─────────────────────────────────────────────────────────
+// Best-effort purge of a user's uploaded files. Storage lives outside Postgres,
+// so it can't join the DB transaction; a failure here is logged, not fatal (the
+// users-row delete is the source of truth for "account gone"). Files are stored
+// flat under `reader-files/<userId>/…` (the RLS folder-per-user layout).
+async function purgeUserFiles(userId: string): Promise<void> {
+  try {
+    const db = createServiceClient();
+    const { data, error } = await db.storage.from("reader-files").list(userId);
+    if (error || !data || data.length === 0) return;
+    const paths = data.map((f) => `${userId}/${f.name}`);
+    const { error: rmErr } = await db.storage.from("reader-files").remove(paths);
+    if (rmErr) logger.warn("account.file_purge_failed", { error: rmErr.message });
+  } catch (err) {
+    logger.warn("account.file_purge_failed", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+  }
+}
+
+// Permanently delete a user's account and all their personal data. Backs
+// Settings → Account → Delete account (DELETE /api/account) and the self-serve
+// deletion right stated in the Privacy Policy.
+//
+//   1. Resolve the internal id + email (idempotent: a missing user is a no-op).
+//   2. Best-effort purge of their uploaded files.
+//   3. In one transaction: delete PENDING shares addressed to their email (these
+//      carry the email but have no recipient_user_id yet, so the FK cascade below
+//      wouldn't reach them), then delete the users row. ON DELETE CASCADE clears
+//      items, snippets, snippet_drafts, shares (sent + received), push
+//      subscriptions, alignment_ready rows and OAuth tokens.
+//
+// Generated TTS audio (snippet-audio) is intentionally NOT purged: it is
+// content-addressed (keyed by the text, not the user) and shared across users, so
+// it is not personal data and deleting it would evict other users' cached audio.
+export async function deleteAccount(googleId: string): Promise<void> {
+  const user = await queryOne<{ id: string; email: string }>(
+    `select id, email from users where google_id = $1`,
+    [googleId]
+  );
+  if (!user) return;
+
+  await purgeUserFiles(user.id);
+
+  await withTransaction(async (client) => {
+    await client.query(
+      `delete from shares
+        where lower(recipient_email) = lower($1) and recipient_user_id is null`,
+      [user.email]
+    );
+    await client.query(`delete from users where id = $1`, [user.id]);
+  });
+
+  logger.info("account.deleted", { userId: user.id });
 }

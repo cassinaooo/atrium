@@ -4,10 +4,11 @@ import { logger } from "./logger";
 
 export type ArchivalStatus = "active" | "archived" | "deleted";
 
-// Where a snippet came from. 'sample' marks the onboarding passage seeded on
-// first sign-in (provision-user.ts) — the sample-listening funnel keys on it.
-// Everything else (authored, pasted, share-accepted) is 'user'.
-export type SnippetOrigin = "user" | "sample";
+// Where a snippet came from (analytics only). 'sample' marks the onboarding
+// passage seeded on first sign-in (provision-user.ts) — the sample-listening
+// funnel keys on it; 'agent' marks MCP-connector saves (save-content.ts).
+// Everything authored/pasted/share-accepted is 'user'.
+export type SnippetOrigin = "user" | "sample" | "agent";
 
 export interface Snippet {
   id: string;
@@ -62,8 +63,9 @@ export type NewSnippet = {
   refine_prompt_version?: string | null;
   raw_html?: string | null;
   source_url?: string | null;
-  // Server-set only (the seed passes 'sample'); the snippets POST route must
-  // never forward a client-supplied origin. Omitted = 'user'.
+  // Server-set only (the seed passes 'sample', the MCP save path 'agent'); the
+  // snippets POST route must never forward a client-supplied origin. Omitted =
+  // 'user'.
   origin?: SnippetOrigin;
 };
 

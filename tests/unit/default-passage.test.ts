@@ -13,7 +13,7 @@ describe("DEFAULT_PASSAGE", () => {
     expect(DEFAULT_PASSAGE.body_markdown.trim().length).toBeGreaterThan(0);
   });
 
-  it("is marked as the sample passage (origin drives the sample.listened funnel)", () => {
+  it("is marked as the sample passage (origin drives the sample-listening funnel)", () => {
     expect(DEFAULT_PASSAGE.origin).toBe("sample");
   });
 

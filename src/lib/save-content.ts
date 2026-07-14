@@ -3,8 +3,8 @@
 // the passage/link write logic here means the connector and the app can never
 // drift on validation, SSRF guarding, title fallback, or positioning.
 
-import { createSnippet, type Snippet } from "@/lib/snippets-db";
-import { createItem, getTopPosition, type Item } from "@/lib/db";
+import { createSnippet, type Snippet, type SnippetOrigin } from "@/lib/snippets-db";
+import { createItem, getTopPosition, type Item, type ItemOrigin } from "@/lib/db";
 import { fetchPageMeta } from "@/lib/fetch-meta";
 import { validatePublicUrl } from "@/lib/validate-url";
 import { suggestTitleFromBody } from "@/lib/snippet-stats";
@@ -25,9 +25,13 @@ export interface SavePassageInput {
 }
 
 // Save a markdown passage as a snippet (the production-ready save path).
+// `origin` is a SEPARATE argument (never part of the client-parsed input) so a
+// caller can't smuggle it in a request body: the MCP tools pass 'agent', the
+// HTTP route passes nothing (→ 'user').
 export async function savePassage(
   googleId: string,
-  input: SavePassageInput
+  input: SavePassageInput,
+  origin?: SnippetOrigin
 ): Promise<Snippet> {
   // Tolerate raw JSON callers (the HTTP route) passing non-strings.
   const body = (typeof input.text === "string" ? input.text : "").trim();
@@ -49,6 +53,7 @@ export async function savePassage(
     title,
     body_markdown: body,
     source_url: sourceUrl,
+    origin,
   });
 }
 
@@ -61,7 +66,9 @@ export interface SaveLinkInput {
 // server-side metadata fetch (5 s cap), favicon fallback.
 export async function saveLink(
   googleId: string,
-  input: SaveLinkInput
+  input: SaveLinkInput,
+  // Server-set only, like savePassage's — the MCP tools pass 'agent'.
+  origin?: ItemOrigin
 ): Promise<Item> {
   const url = (typeof input.url === "string" ? input.url : "").trim();
   if (!url) throw new SaveContentError("Missing url");
@@ -96,5 +103,6 @@ export async function saveLink(
     position,
     is_read: false,
     archival_status: "active",
+    origin,
   });
 }
