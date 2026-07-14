@@ -117,8 +117,13 @@ The mock pages the demo records against live at
    - `https://atriumreader.com/` serves the landing (rewrite) when logged out.
    - `https://atriumreader.com/` redirects to `/app` with a session cookie.
    - `https://atriumreader.com/app` is the app; sign-in round-trips (the
-     `/api/auth` → `/app/api/auth` 308 bridge means **no Google-console or
-     AUTH_REDIRECT_PROXY_URL change** — verify a real login once).
+     `/api/auth` → `/app/api/auth` 308 bridge means the landing move itself
+     needed **no Google-console or AUTH_REDIRECT_PROXY_URL change** — verify a
+     real login once). NOTE: a later change re-points `AUTH_REDIRECT_PROXY_URL`
+     at `https://atriumreader.com/api/auth` so the Google sign-in screen shows
+     the brand domain, not the Vercel deploy domain — that one DOES require
+     registering the new redirect URI in the console first. See
+     [oauth-branding.md](./oauth-branding.md).
    - An installed PWA from before the move still opens (start_url `/` →
      cookie redirect → `/app`), and after one launch its old root-scope SW is
      unregistered (chrome://serviceworker-internals shows only the /app scope).
