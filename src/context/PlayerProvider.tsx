@@ -22,6 +22,7 @@ import { getPlaybackSpeed, setPlaybackSpeed, nextSpeed } from "@/lib/playback-sp
 import { getSrGapsEnabled, SR_GAPS_FLAG_CHANGED_EVENT } from "@/lib/sr-gaps-flag";
 import PlayerStateAnnouncer from "@/components/PlayerStateAnnouncer";
 import { captureError, breadcrumb, trackEvent } from "@/lib/telemetry";
+import { noteListenStart, noteListenStop } from "@/lib/reading-session";
 
 // The inter-paragraph HOLD asset (encoded silence). withBase() applies the app's
 // basePath so the raw fetch inside the engine resolves under /app.
@@ -242,6 +243,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         dispatch({ type: "TIME", currentTime, duration, durationFinal, cached }),
       onBuffered: (buffered) => dispatch({ type: "BUFFERED", buffered }),
       onEnded: () => {
+        noteListenStop(); // reading-session: listened-time stopwatch closes with the audio
         trackEvent("audio.ended", { ...audioCtx() });
         // Queue COMPLETION (a headline TTS metric): onEnded fires once at whole-queue
         // end on the gapless path, and per-clip on native — so it's a completion only
@@ -253,10 +255,14 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
         dispatch({ type: "ENDED" });
       },
       onPlaying: () => {
+        // reading-session: audio audibly started — the ground truth behind
+        // listened_ms and the once-per-session sample.listened funnel event.
+        noteListenStart(liveRef.current.tracks[engineIndexRef.current]?.groupId);
         trackEvent("audio.play", { ...audioCtx() });
         dispatch({ type: "PLAY" });
       },
       onPaused: () => {
+        noteListenStop();
         trackEvent("audio.pause", { ...audioCtx() });
         dispatch({ type: "PAUSE" });
       },
@@ -287,6 +293,7 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       // funnels here. Capture with the strategy + MediaError code so an iOS
       // background underrun arrives with enough context to act on.
       onError: (err) => {
+        noteListenStop(); // whatever was playing isn't audible anymore
         const strategy = engine.gapless ? "gapless" : "native";
         const code = audioRef.current?.error?.code ?? null;
         captureError(err, { context: "audio-engine", strategy, mediaErrorCode: code });
