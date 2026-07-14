@@ -44,6 +44,7 @@ describe("trackEvent → PostHog fan-out", () => {
   it("forwards the listening-engagement events (sample funnel + minutes)", () => {
     const ph = mockAnalytics();
     setAnalyticsClient(ph);
+    trackEvent("sample.opened", { snippet_id: "s-1" });
     trackEvent("sample.listened", { snippet_id: "s-1" });
     trackEvent("reading.engagement", {
       snippet_id: "s-1",
@@ -52,6 +53,7 @@ describe("trackEvent → PostHog fan-out", () => {
       page_visible_ms: 30_000,
       reason: "heartbeat",
     });
+    expect(ph.capture).toHaveBeenCalledWith("sample.opened", { snippet_id: "s-1" });
     expect(ph.capture).toHaveBeenCalledWith("sample.listened", { snippet_id: "s-1" });
     expect(ph.capture).toHaveBeenCalledWith(
       "reading.engagement",
@@ -131,6 +133,7 @@ describe("isProductAnalyticsEvent — the allowlist", () => {
       "snippet.refined",
       "reader.opened",
       "reading.completed",
+      "sample.opened",
       "sample.listened",
       "reading.engagement",
       "share.sent",

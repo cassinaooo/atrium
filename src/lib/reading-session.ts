@@ -28,9 +28,11 @@
 //   pagehide  — the page itself is going away
 // Zero-delta flushes are skipped, so idle transitions emit nothing.
 //
-// `sample.listened` — the sample-passage conversion-funnel step — fires ONCE
-// per session, at the first moment sample audio actually starts (engine ground
-// truth, not tap intent).
+// `sample.opened` fires when a sample-passage session starts (the reader is on
+// screen); `sample.listened` — the conversion-funnel step — fires ONCE per
+// session, at the first moment sample audio actually starts (engine ground
+// truth, not tap intent). Together: sample.opened → sample.listened is the
+// open-to-listen conversion.
 //
 // Everything here must be safe during SSR and must never throw into the app;
 // all entry points no-op without a window/session.
@@ -147,6 +149,9 @@ export function startReadingSession(opts: { snippetId: string; sample: boolean }
   };
   document.addEventListener("visibilitychange", onVisibilityChange);
   window.addEventListener("pagehide", onPageHide);
+  if (opts.sample) {
+    trackEvent("sample.opened", { snippet_id: opts.snippetId });
+  }
 }
 
 /** End the session for `snippetId` (reader unmounted). A stale id — cleanup

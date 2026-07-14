@@ -38,6 +38,9 @@ function engagements() {
 function sampleListens() {
   return ph.capture.mock.calls.filter((c) => c[0] === "sample.listened").map((c) => c[1]);
 }
+function sampleOpens() {
+  return ph.capture.mock.calls.filter((c) => c[0] === "sample.opened").map((c) => c[1]);
+}
 
 let visibility: DocumentVisibilityState = "visible";
 function setVisibility(next: DocumentVisibilityState) {
@@ -206,6 +209,21 @@ describe("reading-session — sample.listened funnel step", () => {
     endReadingSession("s-2");
 
     expect(sampleListens()).toEqual([]);
+  });
+
+  it("fires sample.opened when a sample session starts — once per session, again on a reopen", () => {
+    startReadingSession({ snippetId: "s-1", sample: true });
+    endReadingSession("s-1");
+    startReadingSession({ snippetId: "s-1", sample: true }); // reopened later = a new session
+    endReadingSession("s-1");
+
+    expect(sampleOpens()).toEqual([{ snippet_id: "s-1" }, { snippet_id: "s-1" }]);
+  });
+
+  it("does not fire sample.opened for a non-sample passage", () => {
+    startReadingSession({ snippetId: "s-1", sample: false });
+    endReadingSession("s-1");
+    expect(sampleOpens()).toEqual([]);
   });
 
   it("tags reading.engagement with sample=true for the sample passage", () => {
