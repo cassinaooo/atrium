@@ -42,6 +42,21 @@ describe("legal document facts (owner decisions, 2026-07-14)", () => {
       expect(names.join(" ")).toContain(vendor);
     }
   });
+
+  it("states, per provider, whether it can identify the user", () => {
+    // Owner-required: be explicit about what data is anonymous from the provider's
+    // point of view. Every subprocessor must answer the question.
+    for (const s of SUBPROCESSORS) {
+      expect(s.identifies.trim().length).toBeGreaterThan(0);
+    }
+    // PostHog (analytics) is the ONE that receives data anonymous from its POV;
+    // it must be marked non-identifying, and it must be the only such row.
+    const nonIdentifying = SUBPROCESSORS.filter((s) => /^no\b/i.test(s.identifies.trim()));
+    expect(nonIdentifying.map((s) => s.name)).toEqual(["PostHog"]);
+    expect(SUBPROCESSORS.find((s) => s.name.includes("PostHog"))!.identifies).toMatch(
+      /anonymous/i,
+    );
+  });
 });
 
 describe("legal documents are reachable at stable canonical URLs", () => {

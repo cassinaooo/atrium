@@ -122,12 +122,20 @@ export default function PrivacyPolicyPage() {
         based in the United States, so using Atrium involves transferring data
         internationally.
       </p>
+      <p>
+        The last column is deliberate: it says whether each provider can identify
+        you from what it receives. <strong>Only our analytics provider (PostHog)
+        receives data that is anonymous from its point of view</strong> — a random
+        identifier with none of your name, email or content. The others necessarily
+        handle data that can identify you in order to do their job.
+      </p>
       <table className="legal-table">
         <thead>
           <tr>
             <th>Provider</th>
             <th>Purpose</th>
             <th>Data</th>
+            <th>Can it identify you?</th>
           </tr>
         </thead>
         <tbody>
@@ -136,6 +144,7 @@ export default function PrivacyPolicyPage() {
               <td>{s.name}</td>
               <td>{s.purpose}</td>
               <td>{s.data}</td>
+              <td>{s.identifies}</td>
             </tr>
           ))}
         </tbody>
@@ -196,8 +205,8 @@ export default function PrivacyPolicyPage() {
       <h2>Changes to this policy</h2>
       <p>
         We may update this policy as the app evolves. When we do, we will change
-        the effective date at the top. Significant changes will be made
-        reasonably prominent.
+        the effective date at the top, and we will notify you by email in advance
+        of any significant change.
       </p>
 
       <h2>Contact</h2>

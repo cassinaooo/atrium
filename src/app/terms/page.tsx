@@ -81,8 +81,7 @@ export default function TermsOfServicePage() {
       <p>
         To the maximum extent permitted by law, Atrium and its operator are not
         liable for any indirect, incidental or consequential damages, or for loss
-        of data, arising from your use of the app. The service is provided free of
-        charge.
+        of data, arising from your use of the app.
       </p>
 
       <h2>Ending your use</h2>
@@ -95,8 +94,9 @@ export default function TermsOfServicePage() {
       <h2>Changes to these terms</h2>
       <p>
         We may update these terms as the app evolves. When we do, we will change the
-        effective date at the top. Continuing to use Atrium after a change means you
-        accept the updated terms.
+        effective date at the top, and we will notify you by email in advance of any
+        significant change. Continuing to use Atrium after a change takes effect means
+        you accept the updated terms.
       </p>
 
       <h2>Governing law</h2>
