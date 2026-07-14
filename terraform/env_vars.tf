@@ -2,7 +2,19 @@ locals {
   project_id   = vercel_project.reader_app.id
   team_id      = var.vercel_team_id
   prod_preview = toset(["production", "preview"])
-  proxy_url    = "https://reader-app-six-tau.vercel.app/api/auth"
+  # OAuth redirect proxy (NextAuth AUTH_REDIRECT_PROXY_URL). Google builds the
+  # redirect_uri from this and renders its registrable domain as "to continue to
+  # <X>" on the account-chooser / consent screen. Point it at the OWNED brand
+  # domain so users see `atriumreader.com`, NOT the throwaway *.vercel.app deploy
+  # domain that used to leak into the sign-in UI ("to continue to <deploy>"). The
+  # next.config.ts `/api/:path*` 308 bridge routes the callback on the apex into
+  # /app/api/auth/*, so this host is fully serviceable.
+  #
+  # ⚠ COUPLED with the Google Cloud Console: this exact URI + `/callback/google`
+  # (https://atriumreader.com/api/auth/callback/google) MUST be registered as an
+  # Authorized redirect URI on the OAuth client BEFORE this value deploys, or
+  # every sign-in fails with redirect_uri_mismatch. See docs/oauth-branding.md.
+  proxy_url = "https://atriumreader.com/api/auth"
 }
 
 # ── Shared secrets (production + preview) ────────────────────────────────────
