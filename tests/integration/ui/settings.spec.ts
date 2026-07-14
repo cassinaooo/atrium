@@ -95,14 +95,18 @@ test.describe("Settings", () => {
     await expect(page.getByTestId("tts-voice-Orion")).toHaveAttribute("aria-checked", "false");
   });
 
-  test("Sign off lives in Settings, as the last item", async ({ page }) => {
+  test("Sign off and Delete account are the terminal Account actions", async ({ page }) => {
     await page.goto("/app/settings");
     const signOut = page.getByTestId("settings-signout");
     await expect(signOut).toBeVisible();
     await expect(signOut).toHaveAccessibleName(/sign off/i);
 
-    // It's the last actionable control on the page (bottom of the settings list).
+    // The Account actions close the settings list: Sign off, then Delete account
+    // as the very last control — the most destructive action, danger-zone-last
+    // convention. See DeleteAccountButton + the Privacy Policy's deletion right.
     const controls = page.locator("main button, main [role=button]");
-    await expect(controls.last()).toHaveAttribute("data-testid", "settings-signout");
+    const count = await controls.count();
+    await expect(controls.last()).toHaveAttribute("data-testid", "settings-delete-account");
+    await expect(controls.nth(count - 2)).toHaveAttribute("data-testid", "settings-signout");
   });
 });
