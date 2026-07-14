@@ -22,6 +22,9 @@ import type { NewSnippet } from "./snippets-db";
 // (tests/unit/default-passage.test.ts) fails if a referenced asset is missing.
 // ─────────────────────────────────────────────────────────────────────────────
 export const DEFAULT_PASSAGE: NewSnippet = {
+  // 'sample' marks the seeded row so analytics can tell the onboarding passage
+  // apart (the sample-listening conversion funnel).
+  origin: "sample",
   title: "How to use the app",
   body_markdown: `Welcome to Atrium 👋! This app is designed to amplify your reading experience by seamlessly integrating text and audio, letting you have the best of both worlds without skipping a beat.
 

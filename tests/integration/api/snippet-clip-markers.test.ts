@@ -30,6 +30,7 @@ const SNIPPET: Snippet = {
   body_markdown: "First paragraph that is long enough to speak.\n\nSecond paragraph also long enough to speak aloud.",
   speech_text: null, refined_markdown: null, refined_at: null, refine_prompt_version: null,
   raw_html: null, source_url: null, position: 0, collection_position: 0,
+  origin: "user" as const,
   archival_status: "active", created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
 };
 const ALIGNMENT: Alignment = {

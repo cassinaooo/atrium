@@ -33,6 +33,7 @@ const MOCK_SNIPPET: Snippet = {
   position: -1,
   collection_position: -1,
   archival_status: "active",
+  origin: "user" as const,
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
 };
@@ -98,6 +99,12 @@ describe("POST /api/snippets", () => {
     await POST(req({ title: "Custom", body_markdown: "first line" }), CTX);
     const arg = vi.mocked(createSnippet).mock.calls[0][1];
     expect(arg.title).toBe("Custom");
+  });
+
+  it("never forwards a client-supplied origin (server-set only — 'sample'/'agent' are minted server-side)", async () => {
+    await POST(req({ body_markdown: "hello", origin: "sample" }), CTX);
+    const arg = vi.mocked(createSnippet).mock.calls[0][1];
+    expect(arg.origin).toBeUndefined();
   });
 
   it("preserves raw_html as the immutable archive", async () => {
