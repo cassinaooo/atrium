@@ -38,6 +38,7 @@ const MOCK_SNIPPET: Snippet = {
   position: 0,
   collection_position: 0,
   archival_status: "active",
+  origin: "user" as const,
   created_at: new Date().toISOString(),
   updated_at: new Date().toISOString(),
 };

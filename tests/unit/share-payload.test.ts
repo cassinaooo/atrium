@@ -42,6 +42,7 @@ const SNIPPET: Snippet = {
   position: -1,
   collection_position: -1,
   archival_status: "active",
+  origin: "user" as const,
   created_at: "2026-01-01T00:00:00.000Z",
   updated_at: "2026-01-01T00:00:00.000Z",
 };

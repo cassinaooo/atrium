@@ -4,6 +4,11 @@ import { logger } from "./logger";
 
 export type ArchivalStatus = "active" | "archived" | "deleted";
 
+// Where a snippet came from. 'sample' marks the onboarding passage seeded on
+// first sign-in (provision-user.ts) — the sample-listening funnel keys on it.
+// Everything else (authored, pasted, share-accepted) is 'user'.
+export type SnippetOrigin = "user" | "sample";
+
 export interface Snippet {
   id: string;
   user_id: string;
@@ -27,6 +32,7 @@ export interface Snippet {
   // one list); see the matching field on Item and src/lib/collection.ts.
   collection_position: number | null;
   archival_status: ArchivalStatus;
+  origin: SnippetOrigin;
   created_at: string;
   updated_at: string;
   // Attached by GET /api/snippets (not a DB column): content hash of the spoken
@@ -56,6 +62,9 @@ export type NewSnippet = {
   refine_prompt_version?: string | null;
   raw_html?: string | null;
   source_url?: string | null;
+  // Server-set only (the seed passes 'sample'); the snippets POST route must
+  // never forward a client-supplied origin. Omitted = 'user'.
+  origin?: SnippetOrigin;
 };
 
 export async function getSnippets(googleId: string): Promise<Snippet[]> {
@@ -134,8 +143,8 @@ export async function createSnippet(
     const created = await queryOne<Snippet>(
       `insert into snippets
          (user_id, title, body_markdown, speech_text, refined_markdown, refined_at,
-          refine_prompt_version, raw_html, source_url, position, archival_status)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active')
+          refine_prompt_version, raw_html, source_url, position, archival_status, origin)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', $11)
        returning *`,
       [
         userId,
@@ -148,6 +157,7 @@ export async function createSnippet(
         snippet.raw_html ?? null,
         snippet.source_url ?? null,
         position,
+        snippet.origin ?? "user",
       ]
     );
     logger.info("db.create_snippet", { ms: Date.now() - start });
