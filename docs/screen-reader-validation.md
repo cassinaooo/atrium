@@ -3,7 +3,7 @@
 A REAL screen-reader session against the production build (basePath `/app`),
 run with **Orca** (AT-SPI, the same accessibility tree semantics TalkBack and
 VoiceOver consume) on Chromium with `--force-renderer-accessibility`. Audio of
-the session ships on the landing page (`landing/media/screenreader-demo.m4a`).
+the session ships on the landing page (`landing/media/screenreader-demo.mp4`).
 Reproduction: `docs/landing-page-deploy.md` + the transcript below is from
 Orca's own debug log (`--debug-file`, `SPEECH OUTPUT` lines).
 
