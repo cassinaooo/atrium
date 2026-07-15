@@ -286,14 +286,19 @@ resource "vercel_project_environment_variable" "posthog_host" {
   target     = local.prod_preview
 }
 
-# ── Stripe billing (production=live keys, preview/development=sandbox keys) ───
+# ── Stripe billing (production=live keys, preview=sandbox keys) ──────────────
 # Same "value chosen by target" pattern as PostHog: two records per key — one for
-# production (live), one for preview+development (sandbox) — so no code branch
-# picks the mode; the app just reads STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET /
+# production (live), one for preview (sandbox) — so no code branch picks the mode;
+# the app just reads STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET /
 # NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY. All gated on var.enable_stripe (default off →
 # plan stays green until the operator bootstrap is done; see variables.tf).
+#
+# NOTE: the sandbox target is `preview` ONLY — Vercel REJECTS a `sensitive` env var
+# whose target includes `development` (BAD_REQUEST), and STRIPE_SECRET_KEY /
+# STRIPE_WEBHOOK_SECRET are sensitive. `development` (Vercel's `vercel dev` env) is
+# unused here anyway — local dev reads .env.local — so preview-only is correct.
 locals {
-  preview_dev = toset(["preview", "development"])
+  sandbox_targets = toset(["preview"])
 }
 
 resource "vercel_project_environment_variable" "stripe_secret_key_prod" {
@@ -311,7 +316,7 @@ resource "vercel_project_environment_variable" "stripe_secret_key_sandbox" {
   team_id    = local.team_id
   key        = "STRIPE_SECRET_KEY"
   value      = data.google_secret_manager_secret_version.stripe_sandbox_secret_key[0].secret_data
-  target     = local.preview_dev
+  target     = local.sandbox_targets
   sensitive  = true
 }
 
@@ -330,7 +335,7 @@ resource "vercel_project_environment_variable" "stripe_webhook_secret_sandbox" {
   team_id    = local.team_id
   key        = "STRIPE_WEBHOOK_SECRET"
   value      = data.google_secret_manager_secret_version.stripe_sandbox_webhook_secret[0].secret_data
-  target     = local.preview_dev
+  target     = local.sandbox_targets
   sensitive  = true
 }
 
@@ -350,5 +355,5 @@ resource "vercel_project_environment_variable" "stripe_publishable_key_sandbox" 
   team_id    = local.team_id
   key        = "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY"
   value      = data.google_secret_manager_secret_version.stripe_sandbox_publishable_key[0].secret_data
-  target     = local.preview_dev
+  target     = local.sandbox_targets
 }
