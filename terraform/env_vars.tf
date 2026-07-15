@@ -285,3 +285,70 @@ resource "vercel_project_environment_variable" "posthog_host" {
   value      = var.posthog_host
   target     = local.prod_preview
 }
+
+# ── Stripe billing (production=live keys, preview/development=sandbox keys) ───
+# Same "value chosen by target" pattern as PostHog: two records per key — one for
+# production (live), one for preview+development (sandbox) — so no code branch
+# picks the mode; the app just reads STRIPE_SECRET_KEY / STRIPE_WEBHOOK_SECRET /
+# NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY. All gated on var.enable_stripe (default off →
+# plan stays green until the operator bootstrap is done; see variables.tf).
+locals {
+  preview_dev = toset(["preview", "development"])
+}
+
+resource "vercel_project_environment_variable" "stripe_secret_key_prod" {
+  count      = var.enable_stripe ? 1 : 0
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "STRIPE_SECRET_KEY"
+  value      = data.google_secret_manager_secret_version.stripe_prod_secret_key[0].secret_data
+  target     = toset(["production"])
+  sensitive  = true
+}
+resource "vercel_project_environment_variable" "stripe_secret_key_sandbox" {
+  count      = var.enable_stripe ? 1 : 0
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "STRIPE_SECRET_KEY"
+  value      = data.google_secret_manager_secret_version.stripe_sandbox_secret_key[0].secret_data
+  target     = local.preview_dev
+  sensitive  = true
+}
+
+resource "vercel_project_environment_variable" "stripe_webhook_secret_prod" {
+  count      = var.enable_stripe ? 1 : 0
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "STRIPE_WEBHOOK_SECRET"
+  value      = data.google_secret_manager_secret_version.stripe_prod_webhook_secret[0].secret_data
+  target     = toset(["production"])
+  sensitive  = true
+}
+resource "vercel_project_environment_variable" "stripe_webhook_secret_sandbox" {
+  count      = var.enable_stripe ? 1 : 0
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "STRIPE_WEBHOOK_SECRET"
+  value      = data.google_secret_manager_secret_version.stripe_sandbox_webhook_secret[0].secret_data
+  target     = local.preview_dev
+  sensitive  = true
+}
+
+# Publishable key is PUBLIC (safe to inline into the client bundle), so NEXT_PUBLIC_
+# + not marked sensitive — mirrors the public PostHog token.
+resource "vercel_project_environment_variable" "stripe_publishable_key_prod" {
+  count      = var.enable_stripe ? 1 : 0
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY"
+  value      = data.google_secret_manager_secret_version.stripe_prod_publishable_key[0].secret_data
+  target     = toset(["production"])
+}
+resource "vercel_project_environment_variable" "stripe_publishable_key_sandbox" {
+  count      = var.enable_stripe ? 1 : 0
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY"
+  value      = data.google_secret_manager_secret_version.stripe_sandbox_publishable_key[0].secret_data
+  target     = local.preview_dev
+}
