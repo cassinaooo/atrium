@@ -75,6 +75,20 @@ variable "enable_push" {
   default     = false
 }
 
+# Stripe billing. Bootstrap: the four keys already live in Secret Manager
+# (STRIPE_PROD_* / STRIPE_SANDBOX_* publishable+secret) with the terraform CI SA
+# granted secretAccessor. Before flipping this on, the operator ALSO creates the
+# two webhook signing secrets (STRIPE_PROD_WEBHOOK_SECRET /
+# STRIPE_SANDBOX_WEBHOOK_SECRET) when setting up the Stripe webhook endpoints.
+# Then set `TF_VAR_enable_stripe=true` in the Terraform workflow to wire them into
+# Vercel (production→live keys, preview/development→sandbox keys). Until then the
+# app no-ops billing (no keys → the Stripe client is inert).
+variable "enable_stripe" {
+  description = "Wire Stripe env vars from Secret Manager (prod=live, preview/dev=sandbox)"
+  type        = bool
+  default     = false
+}
+
 # (The Realtime alignment delivery path — var.enable_realtime_alignment +
 # SUPABASE_JWT_SECRET — was retired in PR5: the same-origin marker stream replaced
 # Supabase Realtime, so the browser no longer mints a JWT. Any SM SUPABASE_JWT_SECRET
