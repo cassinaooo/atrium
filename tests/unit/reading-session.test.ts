@@ -1,5 +1,9 @@
 // @vitest-environment jsdom
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+// The engagement milestone also fires a best-effort server beacon (POST
+// /api/engagement) — mock it so tests don't hit the network and can assert it.
+vi.mock("@/lib/api-fetch", () => ({ apiFetch: vi.fn(() => Promise.resolve(new Response("{}"))) }));
+import { apiFetch } from "@/lib/api-fetch";
 import { setAnalyticsClient, setSentryClient } from "@/lib/telemetry";
 import {
   startReadingSession,
@@ -293,6 +297,8 @@ describe("reading-session — user.engaged (>2 min listening in one session)", (
       expect.objectContaining({ snippet_id: "s-1" })
     );
     expect(engagedEvents()[0].listened_ms as number).toBeGreaterThanOrEqual(120_000);
+    // The server engagement beacon fired once (stamps first_engagement_at).
+    expect(apiFetch).toHaveBeenCalledWith("/api/engagement", { method: "POST" });
   });
 
   it("does NOT fire below the 2-min threshold", () => {

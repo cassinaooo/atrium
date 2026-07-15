@@ -190,28 +190,36 @@ passage text or PII. Distinct id is the internal user UUID.
 | `settings.changed` | **NEW** — a settings value changed | `setting` (voice\|display\|gaps\|links) — notification prefs keep their dedicated `notif.settings.saved` |
 
 ### Payment lifecycle (Phase 2 — funnel through acquired → regular)
+
+**Client** (`trackEvent`, in the allowlist):
 | Event | When | Key props |
 |-------|------|-----------|
-| `subscription.demo_ended` | demo → free downgrade detected | — |
-| `payment.acquired` | card added / trial started (→ acquired) | `trial_ends_at` |
-| `trial.ended` | trial_ends_at reached without payment | — |
-| `payment.regular` | first / continued successful payment (→ regular) | — |
-| `payment.failure` | a payment failed (→ failure) | — |
-| `payment.unsubscribed` | subscription canceled (→ unsubscribed) | — |
+| `subscription.demo_ended` | demo → free downgrade detected at a session start | — |
 | `subscription.paywall_shown` | demo-ended / trial-ended popup shown | `kind` (demo\|trial), `trigger` (session\|play\|refine) |
-| `subscription.checkout_started` | user tapped Subscribe | `kind` |
+| `subscription.checkout_started` | user tapped Subscribe (→ Stripe Checkout) | `kind` |
 
-`payment.*` and `subscription.*` server-authoritative transitions (webhook-driven)
-are emitted via `telemetry-server.ts` (posthog-node), keyed on the recipient user id,
-so an ad-blocker can't drop them.
+**Server** (`telemetry-server.ts` / posthog-node, keyed on the user's `google_id` — the
+same distinct id the client identifies with — so the transitions join the client funnel
+on one person; ad-blocker-proof). Emitted from the Stripe webhook on a real status change:
+| Event | Transition |
+|-------|-----------|
+| `payment.acquired` | → acquired (trial started; Stripe `trialing`) |
+| `payment.regular` | → regular (first/continued payment; `active`) |
+| `payment.failure` | → failure (`past_due`/`unpaid`) |
+| `payment.unsubscribed` | → unsubscribed (`canceled`) |
+
+Each carries `from` (the previous payment_status). "Trial ended without payment" is
+observable as `payment.acquired → payment.regular` (paid) or `→ payment.failure` (failed),
+so there's no separate `trial.ended` event.
 
 ---
 
 ## 6. Building the dashboards
 
 **Acquisition/monetization funnel** (Insights → Funnel):
-`app.launched` → `listen.started` → `user.engaged` → `subscription.paywall_shown` →
-`subscription.checkout_started` → `payment.acquired` → `payment.regular`.
+`app.launched` → `listen.started` → `user.engaged` → `subscription.demo_ended` →
+`subscription.paywall_shown` → `subscription.checkout_started` → `payment.acquired` →
+`payment.regular`.
 
 **Activation funnel** (new-user):
 `app.launched` → (`snippet.saved` OR `link.saved`) → `listen.started` → `user.engaged`.
@@ -244,5 +252,27 @@ Keys are already in GCP Secret Manager / GH Actions as `STRIPE_PROD_PUBLISHABLE_
 `STRIPE_PROD_SECRET_KEY` (production) and `STRIPE_SANDBOX_PUBLISHABLE_KEY`,
 `STRIPE_SANDBOX_SECRET_KEY` (preview/dev). Terraform maps each pair to the matching
 Vercel environment (same SM-sourced pattern as the other secrets).
-</content>
-</invoke>
+
+### Webhook routing
+
+The webhook route is `POST /app/api/stripe/webhook` (basePath `/app`; Stripe must
+POST the `/app`-prefixed URL directly — the apex 308-redirects and Stripe doesn't
+follow redirects). Two delivery targets:
+
+1. **CI automated E2E → the runner's localhost** (`.github/workflows/stripe-webhook-e2e.yml`).
+   `stripe listen --forward-to http://localhost:3000/app/api/stripe/webhook` runs
+   inside the job (no Vercel protection wall, no persistent process), drives a real
+   trial subscription, and asserts the webhook moved `payment_status` to `acquired`.
+   The forwarder's own `whsec` (from `stripe listen --print-secret`) is the server's
+   `STRIPE_WEBHOOK_SECRET` for the run. **Gated** on repo var `STRIPE_E2E_ENABLED` +
+   `secrets.STRIPE_SANDBOX_SECRET_KEY` (skips otherwise, never blocks a PR).
+
+2. **Manual preview testing → a stable endpoint.** Per-branch preview URLs are
+   unstable AND behind Vercel deployment protection, and a registered per-branch
+   endpoint would need its `whsec` to match the preview's build-time
+   `STRIPE_WEBHOOK_SECRET` (impossible without a redeploy) — so per-branch live
+   delivery isn't practical. Instead a **single stable sandbox endpoint** at
+   `https://preview.atriumreader.com/app/api/stripe/webhook` (dashboard-registered)
+   signs with `STRIPE_SANDBOX_WEBHOOK_SECRET` (the SM value already wired to preview).
+   **Operator step:** point `preview.atriumreader.com` at a reachable preview (public
+   or protection-bypassed) so Stripe can deliver to it.

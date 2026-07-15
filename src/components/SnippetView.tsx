@@ -7,6 +7,7 @@ import type { Snippet } from "@/lib/snippets-db";
 import { usePlayer } from "@/context/PlayerProvider";
 import { useShare } from "@/context/ShareProvider";
 import { useConfirm } from "@/context/ConfirmProvider";
+import { useSubscription } from "@/context/SubscriptionProvider";
 import { useOfflineDownload } from "@/hooks/useOfflineDownload";
 import { snippetAudioUrl, segmentTracks, previewSegmentTrack, passageOwnsTrack } from "@/lib/snippet-audio";
 import { useVoice } from "@/context/VoiceProvider";
@@ -296,6 +297,9 @@ export default function SnippetView({
     usePlayer();
   const { openShare } = useShare();
   const confirm = useConfirm();
+  // Subscription gate — `free` has no TTS/refine. requireAccess shows the paywall
+  // (and returns false) instead of starting playback / a refine.
+  const { requireAccess } = useSubscription();
   // The user's chosen TTS voice (synced, server-seeded). Threaded into the audio
   // URLs so playback synthesizes/caches in that voice; only added to the URL when
   // non-default (see snippet-audio.voiceParam), so default-voice URLs are unchanged.
@@ -974,6 +978,7 @@ export default function SnippetView({
   }
 
   function play() {
+    if (!requireAccess("play")) return; // free tier → paywall, no playback
     if (tracks.length) startWithLeadIn(0);
     else {
       playSnippet({
@@ -989,6 +994,7 @@ export default function SnippetView({
   // (owner's call: paragraph-level resume), with the SR lead-in beat so a screen
   // reader announces the paragraph before the narration begins.
   function continuePlayback() {
+    if (!requireAccess("play")) return; // free tier → paywall, no playback
     if (!lastMark) return play();
     setPrimePending(null); // we're taking over — drop any pending staged positioning
     startWithLeadIn(lastMark.seg);
@@ -997,6 +1003,7 @@ export default function SnippetView({
   // Restart from the top: forget the resume point and play from clip 0, with the
   // lead-in beat (startWithLeadIn reliably repositions to the clip start).
   function restartFromTop() {
+    if (!requireAccess("play")) return; // free tier → paywall, no playback
     clearLastSentence(snippet.id);
     setLastMark(null);
     setPrimePending(null);
@@ -1570,6 +1577,7 @@ export default function SnippetView({
   // ----- Refine actions ----------------------------------------------------
 
   async function runRefine() {
+    if (!requireAccess("refine")) return; // free tier → paywall, no refine
     // A refinement makes the current passage's audio queue obsolete — stop + dismiss
     // the player and forget the resume point so nothing resumes at a stale position.
     resetPlaybackForContentChange();

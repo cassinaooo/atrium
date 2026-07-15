@@ -6,6 +6,8 @@ import { ShareProvider } from "@/context/ShareProvider";
 import { ConfirmProvider } from "@/context/ConfirmProvider";
 import { ReaderProvider } from "@/context/ReaderProvider";
 import { VoiceProvider } from "@/context/VoiceProvider";
+import { SubscriptionProvider } from "@/context/SubscriptionProvider";
+import { getUserSubscription } from "@/lib/subscription-access";
 import WebVitalsReporter from "@/components/WebVitalsReporter";
 import PostHogIdentifier from "@/components/PostHogIdentifier";
 import { auth } from "@/auth";
@@ -88,6 +90,12 @@ export default async function RootLayout({
   // Read the session here so PostHog can identify the user by their internal
   // (non-PII) id. auth() is request-cached; the app is largely dynamic already.
   const session = await auth();
+  // Server-derive the subscription tier so the first client render already knows
+  // whether to gate audio/refine (no flash). Defaults to demo for a signed-out /
+  // lookup-miss render — the generous side.
+  const subscription = session?.user?.id
+    ? await getUserSubscription(session.user.id)
+    : { tier: "demo" as const };
   return (
     <html lang="en" className={`${inter.variable} ${sourceSerif.variable} h-full overflow-x-hidden`}>
       <body className="h-full antialiased overflow-x-hidden">
@@ -96,13 +104,15 @@ export default async function RootLayout({
         <OfflineBanner />
         <ConfirmProvider>
           <VoiceProvider>
-            <PlayerProvider>
-              <ShareProvider>
+            <SubscriptionProvider initial={subscription}>
+              <PlayerProvider>
+                <ShareProvider>
                 {/* ReaderProvider owns the instant passage overlay — it wraps the app so
                     a card on any tab can open a passage with no server round-trip. */}
                 <ReaderProvider>{children}</ReaderProvider>
-              </ShareProvider>
-            </PlayerProvider>
+                </ShareProvider>
+              </PlayerProvider>
+            </SubscriptionProvider>
           </VoiceProvider>
         </ConfirmProvider>
         {/* Keeps the service worker's "downloaded snippets" manifest in sync so it

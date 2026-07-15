@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getUserProfile } from "@/lib/db";
 import ProfileSettings from "@/components/ProfileSettings";
 import TextToSpeechSettings from "@/components/TextToSpeechSettings";
+import SubscriptionSettings from "@/components/SubscriptionSettings";
 import NotificationSettings from "@/components/NotificationSettings";
 import FeatureSettings from "@/components/FeatureSettings";
 import AccessibilitySettings from "@/components/AccessibilitySettings";
@@ -36,6 +37,13 @@ export default async function SettingsPage() {
         <div className="setting-row" style={{ flexDirection: "column", alignItems: "stretch", gap: 10 }}>
           <ProfileSettings initialName={name} email={email} />
         </div>
+      </section>
+
+      <div className="label" style={{ margin: "22px 4px 8px" }}>
+        Subscription
+      </div>
+      <section data-testid="settings-section-subscription" className="setting-card">
+        <SubscriptionSettings />
       </section>
 
       <div className="label" style={{ margin: "22px 4px 8px" }}>
