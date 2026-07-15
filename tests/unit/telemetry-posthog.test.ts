@@ -188,3 +188,47 @@ describe("isProductAnalyticsEvent — the allowlist", () => {
     }
   });
 });
+
+// Boot-time buffering — the lazy-loaded Sentry/PostHog clients register AFTER
+// registerLifecycle() fires app.launched, so without buffering that funnel-entry
+// event is dropped by BOTH vendors (verified missing in prod). trackEvent now
+// buffers pre-registration events and each set*Client replays them.
+function mockSentry() {
+  return { captureException: vi.fn(), addBreadcrumb: vi.fn(), logger: { info: vi.fn() } };
+}
+
+describe("boot-time event buffering (fixes the dropped app.launched)", () => {
+  it("replays a pre-registration event to Sentry when the client lands", () => {
+    setSentryClient(null); // boot: SDK not loaded yet
+    trackEvent("app.launched", { standalone: false });
+    const s = mockSentry();
+    setSentryClient(s);
+    expect(s.logger.info).toHaveBeenCalledWith("app.launched", { standalone: false });
+    expect(s.addBreadcrumb).toHaveBeenCalled();
+  });
+
+  it("replays a pre-registration allowlisted event to PostHog when the client lands", () => {
+    setAnalyticsClient(null);
+    trackEvent("app.launched"); // allowlisted
+    const ph = mockAnalytics();
+    setAnalyticsClient(ph);
+    expect(ph.capture).toHaveBeenCalledWith("app.launched", {});
+  });
+
+  it("does NOT replay a diagnostic (non-allowlisted) event to PostHog", () => {
+    setAnalyticsClient(null);
+    trackEvent("audio.wedge", { seg: 1 }); // buffered for Sentry only
+    const ph = mockAnalytics();
+    setAnalyticsClient(ph);
+    expect(ph.capture).not.toHaveBeenCalled();
+  });
+
+  it("clearing the client discards the buffer (no stale replay on the next register)", () => {
+    setSentryClient(null);
+    trackEvent("app.launched");
+    setSentryClient(null); // clear again → drop the buffered event
+    const s = mockSentry();
+    setSentryClient(s);
+    expect(s.logger.info).not.toHaveBeenCalled();
+  });
+});
