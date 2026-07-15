@@ -1,0 +1,92 @@
+// Server-ONLY Stripe client seam. Never import from a client bundle (pulls the
+// stripe SDK + the secret key). Inert when STRIPE_SECRET_KEY is absent (local /
+// pre-bootstrap / the Playwright build) so the app builds and runs with billing
+// simply switched off — every helper returns null / no-ops, exactly like push.ts.
+import "server-only";
+import Stripe from "stripe";
+import { productForKey } from "./stripe-config";
+
+let cached: Stripe | null | undefined;
+
+/** The shared Stripe client, or null when no secret key is configured (billing off). */
+export function getStripe(): Stripe | null {
+  if (cached !== undefined) return cached;
+  const key = process.env.STRIPE_SECRET_KEY;
+  cached = key ? new Stripe(key) : null;
+  return cached;
+}
+
+// The recurring price is discovered from the env's product (a price already exists
+// on it) and memoised — we never hard-code a price id, so a dashboard price change
+// is picked up on the next cold start.
+let cachedPriceId: string | null | undefined;
+
+/** The active recurring price id for the env's product, or null if none/unusable. */
+export async function getPriceId(stripe: Stripe): Promise<string | null> {
+  if (cachedPriceId !== undefined) return cachedPriceId;
+  const product = productForKey(process.env.STRIPE_SECRET_KEY);
+  if (!product) return (cachedPriceId = null);
+  const prices = await stripe.prices.list({ product, active: true, limit: 1 });
+  return (cachedPriceId = prices.data[0]?.id ?? null);
+}
+
+/** Get-or-create the Stripe Customer for a user, so its id can be stored BEFORE
+ *  checkout (webhooks then resolve the user by it). */
+export async function ensureCustomer(
+  stripe: Stripe,
+  opts: { existingId: string | null; email: string; googleId: string }
+): Promise<string> {
+  if (opts.existingId) return opts.existingId;
+  const customer = await stripe.customers.create({
+    email: opts.email,
+    metadata: { google_id: opts.googleId },
+  });
+  return customer.id;
+}
+
+/** Create a subscription Checkout Session with the free trial (trial anchored to
+ *  card-add = now + trial_duration_days). Returns the hosted redirect URL. */
+export async function createCheckoutSession(
+  stripe: Stripe,
+  opts: {
+    customerId: string;
+    priceId: string;
+    trialDays: number;
+    googleId: string;
+    successUrl: string;
+    cancelUrl: string;
+  }
+): Promise<string | null> {
+  const session = await stripe.checkout.sessions.create({
+    mode: "subscription",
+    customer: opts.customerId,
+    line_items: [{ price: opts.priceId, quantity: 1 }],
+    subscription_data: { trial_period_days: opts.trialDays },
+    client_reference_id: opts.googleId,
+    success_url: opts.successUrl,
+    cancel_url: opts.cancelUrl,
+  });
+  return session.url;
+}
+
+/** Cancel a subscription. `immediate` (a non-paying trial cancel) ends it now;
+ *  otherwise (a paying customer) cancel at period end so access lasts the cycle. */
+export async function cancelSubscription(
+  stripe: Stripe,
+  subscriptionId: string,
+  immediate: boolean
+): Promise<void> {
+  if (immediate) {
+    await stripe.subscriptions.cancel(subscriptionId);
+  } else {
+    await stripe.subscriptions.update(subscriptionId, { cancel_at_period_end: true });
+  }
+}
+
+/** Verify + parse a webhook payload against the signing secret. Throws on a bad
+ *  signature (the route returns 400). */
+export function constructWebhookEvent(stripe: Stripe, payload: string | Buffer, signature: string): Stripe.Event {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET;
+  if (!secret) throw new Error("STRIPE_WEBHOOK_SECRET is not set");
+  return stripe.webhooks.constructEvent(payload, signature, secret);
+}
