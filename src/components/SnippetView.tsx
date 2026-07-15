@@ -1718,6 +1718,7 @@ export default function SnippetView({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ archival_status: "archived" }),
     });
+    trackEvent("content.archived", { kind: "snippet" });
     notifySnippetRemoved(snippet.id); // drop it from the still-mounted home list (overlay)
     exit();
   }
@@ -1731,6 +1732,7 @@ export default function SnippetView({
     if (!ok) return;
     setBusy(true);
     await apiFetch(`/api/snippets/${snippet.id}`, { method: "DELETE" });
+    trackEvent("content.deleted", { kind: "snippet" });
     notifySnippetRemoved(snippet.id); // drop it from the still-mounted home list (overlay)
     exit();
   }

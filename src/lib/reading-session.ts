@@ -42,6 +42,11 @@ export type EngagementFlushReason = "close" | "hidden" | "heartbeat" | "pagehide
 
 const HEARTBEAT_MS = 60_000;
 
+// "engaged = at least one session with more than 2 min of listening time" — the
+// per-passage-session threshold that promotes a user to the `engaged` segment
+// (sample passage excluded). See docs/customer-journey.md.
+const ENGAGED_MS = 120_000;
+
 interface Session {
   snippetId: string;
   sample: boolean;
@@ -52,6 +57,12 @@ interface Session {
   listenStart: number | null;
   visibleStart: number | null;
   sampleListenedEmitted: boolean;
+  // The "listen" meaningful action — emitted once per session at first audio.
+  listenStartedEmitted: boolean;
+  // CUMULATIVE listening this session (never reset on flush, unlike listenedMs) —
+  // drives the >2 min `user.engaged` milestone, which fires at most once.
+  listenedTotalMs: number;
+  engagedEmitted: boolean;
   heartbeat: ReturnType<typeof setInterval> | null;
 }
 
@@ -65,13 +76,27 @@ function pageVisible(): boolean {
   return typeof document !== "undefined" && document.visibilityState === "visible";
 }
 
+// Promote to the `engaged` segment once this (non-sample) session has accumulated
+// >2 min of listening. Fires at most once per session. The sample onboarding
+// passage is excluded by definition.
+function maybeEmitEngaged(s: Session): void {
+  if (s.sample || s.engagedEmitted) return;
+  if (s.listenedTotalMs >= ENGAGED_MS) {
+    s.engagedEmitted = true;
+    trackEvent("user.engaged", { snippet_id: s.snippetId, listened_ms: Math.round(s.listenedTotalMs) });
+  }
+}
+
 // Fold any open intervals into the accrued counters, re-anchoring the starts —
 // so a flush mid-listen keeps the stopwatch running without double counting.
 function settle(s: Session): void {
   const t = now();
   if (s.listenStart != null) {
-    s.listenedMs += t - s.listenStart;
+    const d = t - s.listenStart;
+    s.listenedMs += d;
+    s.listenedTotalMs += d;
     s.listenStart = t;
+    maybeEmitEngaged(s);
   }
   if (s.visibleStart != null) {
     s.visibleMs += t - s.visibleStart;
@@ -145,6 +170,9 @@ export function startReadingSession(opts: { snippetId: string; sample: boolean }
     listenStart: null,
     visibleStart: pageVisible() ? now() : null,
     sampleListenedEmitted: false,
+    listenStartedEmitted: false,
+    listenedTotalMs: 0,
+    engagedEmitted: false,
     heartbeat: null,
   };
   document.addEventListener("visibilitychange", onVisibilityChange);
@@ -169,6 +197,11 @@ export function noteListenStart(groupId: string | undefined): void {
   const s = session;
   if (!s || groupId !== s.snippetId) return;
   if (s.listenStart == null) s.listenStart = now();
+  // THE "listen" meaningful action — first ground-truth audio of this session.
+  if (!s.listenStartedEmitted) {
+    s.listenStartedEmitted = true;
+    trackEvent("listen.started", { snippet_id: s.snippetId, sample: s.sample });
+  }
   if (s.sample && !s.sampleListenedEmitted) {
     s.sampleListenedEmitted = true;
     trackEvent("sample.listened", { snippet_id: s.snippetId });
@@ -186,8 +219,11 @@ export function noteListenStop(): void {
   const s = session;
   if (!s) return;
   if (s.listenStart != null) {
-    s.listenedMs += now() - s.listenStart;
+    const d = now() - s.listenStart;
+    s.listenedMs += d;
+    s.listenedTotalMs += d;
     s.listenStart = null;
+    maybeEmitEngaged(s);
   }
   stopHeartbeat(s);
 }

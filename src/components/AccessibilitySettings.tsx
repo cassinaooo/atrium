@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Toggle from "./Toggle";
 import { getSrGapsEnabled, setSrGapsEnabled } from "@/lib/sr-gaps-flag";
+import { trackEvent } from "@/lib/telemetry";
 
 // The ACCESSIBILITY section of Settings. Today it holds one on-device flag —
 // "Screen reader gaps" — that gates the small silent gap the TTS player injects
@@ -27,6 +28,7 @@ export default function AccessibilitySettings() {
   function toggle(next: boolean) {
     setSrGapsEnabledState(next);
     setSrGapsEnabled(next);
+    trackEvent("settings.changed", { setting: "gaps" });
   }
 
   return (

@@ -93,6 +93,7 @@ export function ItemsProvider({
     if (!ok) return;
     setItems((prev) => prev.filter((i) => i.id !== id));
     await apiFetch(`/api/items/${id}`, { method: "DELETE" });
+    trackEvent("content.deleted", { kind: "link" });
   }, [confirm]);
 
   const archiveItem = useCallback(async (id: string) => {
@@ -102,6 +103,7 @@ export function ItemsProvider({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ archival_status: "archived" }),
     });
+    trackEvent("content.archived", { kind: "link" });
   }, []);
 
   const unarchiveItem = useCallback(async (id: string) => {
@@ -164,6 +166,7 @@ export function ItemsProvider({
             .map((i) => (i.id === id ? { ...i, position } : i))
             .sort((a, b) => a.position - b.position)
         );
+        trackEvent("content.reordered", { kind: "link" });
       } catch {
         // Rollback on error
         setItems(snapshot);
@@ -190,6 +193,7 @@ export function ItemsProvider({
         setItems((prev) =>
           prev.map((i) => (i.id === id ? { ...i, collection_position } : i))
         );
+        trackEvent("content.reordered", { kind: "link" });
       } catch {
         setItems(snapshot);
       }
