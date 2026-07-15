@@ -227,5 +227,22 @@ three payment cohorts are person-property filters.
 
 See [`project-posthog-analytics`](../ (memory)) conventions: the allowlist Set in
 `src/lib/telemetry.ts` is the single gate that promotes an event to PostHog.
+
+---
+
+## 7. Stripe products (Phase 2)
+
+The subscription uses a per-environment Stripe product (a price already exists on each;
+read the price id off the product via the Stripe API rather than hard-coding it):
+
+| Environment | Stripe mode | Product id |
+|-------------|-------------|------------|
+| production | live | `prod_Ut5onHe4y7A1xL` |
+| preview / development | sandbox | `prod_Ut6jJmExjPSQ4j` |
+
+Keys are already in GCP Secret Manager / GH Actions as `STRIPE_PROD_PUBLISHABLE_KEY`,
+`STRIPE_PROD_SECRET_KEY` (production) and `STRIPE_SANDBOX_PUBLISHABLE_KEY`,
+`STRIPE_SANDBOX_SECRET_KEY` (preview/dev). Terraform maps each pair to the matching
+Vercel environment (same SM-sourced pattern as the other secrets).
 </content>
 </invoke>
