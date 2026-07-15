@@ -49,6 +49,11 @@ jobs:
       # Flips the gate in variables.tf so plan/apply wires the DATABASE_URL
       # Vercel env var consumed by src/lib/pg.ts.
       TF_VAR_enable_direct_pg: "true"
+      # Stripe enabled now that the six STRIPE_* secrets exist in Secret
+      # Manager (TF CI SA has secretAccessor + viewer on all of them). Flips
+      # the gate in variables.tf so plan/apply wires the Stripe Vercel env
+      # vars: production→live keys, preview/development→sandbox keys.
+      TF_VAR_enable_stripe: "true"
       # (TF_VAR_enable_realtime_alignment removed in PR5 — the var + SUPABASE_JWT_SECRET
       # wiring were retired when the marker stream replaced Supabase Realtime.)
       # Aligner bootstrapped (operator hand-applied the privileged resources).
