@@ -119,6 +119,45 @@ data "google_secret_manager_secret_version" "mcp_auth_secret" {
   project = var.gcp_project_id
 }
 
+# Stripe billing (feature/payments). The four keys already live in Secret Manager
+# (STRIPE_PROD_* live keys, STRIPE_SANDBOX_* test keys) and the terraform CI SA has
+# secretAccessor. The webhook signing secrets are OPERATOR-created when the Stripe
+# webhook endpoints are set up (one per mode) — see docs/customer-journey.md. All
+# gated by `count` on var.enable_stripe so `plan` stays green until the flag flips
+# (mirrors var.enable_push). prod → production Vercel env; sandbox → preview/dev.
+data "google_secret_manager_secret_version" "stripe_prod_secret_key" {
+  count   = var.enable_stripe ? 1 : 0
+  secret  = "STRIPE_PROD_SECRET_KEY"
+  project = var.gcp_project_id
+}
+data "google_secret_manager_secret_version" "stripe_prod_publishable_key" {
+  count   = var.enable_stripe ? 1 : 0
+  secret  = "STRIPE_PROD_PUBLISHABLE_KEY"
+  project = var.gcp_project_id
+}
+data "google_secret_manager_secret_version" "stripe_sandbox_secret_key" {
+  count   = var.enable_stripe ? 1 : 0
+  secret  = "STRIPE_SANDBOX_SECRET_KEY"
+  project = var.gcp_project_id
+}
+data "google_secret_manager_secret_version" "stripe_sandbox_publishable_key" {
+  count   = var.enable_stripe ? 1 : 0
+  secret  = "STRIPE_SANDBOX_PUBLISHABLE_KEY"
+  project = var.gcp_project_id
+}
+# Webhook signing secrets — created by the operator alongside the Stripe webhook
+# endpoints (distinct per mode). Flipping enable_stripe requires these to exist.
+data "google_secret_manager_secret_version" "stripe_prod_webhook_secret" {
+  count   = var.enable_stripe ? 1 : 0
+  secret  = "STRIPE_PROD_WEBHOOK_SECRET"
+  project = var.gcp_project_id
+}
+data "google_secret_manager_secret_version" "stripe_sandbox_webhook_secret" {
+  count   = var.enable_stripe ? 1 : 0
+  secret  = "STRIPE_SANDBOX_WEBHOOK_SECRET"
+  project = var.gcp_project_id
+}
+
 # Import existing project: terraform import vercel_project.reader_app <vercel-team-id>/<vercel-project-id>
 resource "vercel_project" "reader_app" {
   name      = "reader-app"
