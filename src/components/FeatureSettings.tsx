@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Toggle from "./Toggle";
 import { getLinksEnabled, setLinksEnabled } from "@/lib/links-flag";
+import { trackEvent } from "@/lib/telemetry";
 
 // The FEATURES section of Settings. Today it holds one on-device flag — "Links" —
 // that gates the link-saving box on the home screen (the feature isn't ready for
@@ -27,6 +28,7 @@ export default function FeatureSettings() {
   function toggle(next: boolean) {
     setLinksEnabledState(next);
     setLinksEnabled(next);
+    trackEvent("settings.changed", { setting: "links" });
   }
 
   return (

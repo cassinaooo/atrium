@@ -10,6 +10,7 @@ import {
   DEFAULT_READER_FONT_SIZE,
   type ReaderFontSize,
 } from "@/lib/reader-font";
+import { trackEvent } from "@/lib/telemetry";
 
 // The DISPLAY section of Settings. Today it holds one on-device control — the
 // reading-view font size — that scales the passage content (the `.prose` body).
@@ -32,8 +33,10 @@ export default function DisplaySettings() {
   }, []);
 
   function choose(next: ReaderFontSize) {
+    if (next === size) return;
     setSize(next);
     setReaderFontSize(next);
+    trackEvent("settings.changed", { setting: "display" });
   }
 
   return (

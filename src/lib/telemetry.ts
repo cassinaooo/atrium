@@ -262,6 +262,22 @@ export type TelemetryEvent =
   | "sample.opened"
   | "sample.listened"
   | "reading.engagement"
+  // Customer-journey segment events (see docs/customer-journey.md). NO passage text.
+  //   listen.started — THE "listen" meaningful action: engine ground-truth `playing`
+  //                    for a passage (once per reading session; `sample` flags the
+  //                    onboarding passage). Drives the cold→interested cohort.
+  //   user.engaged   — a NON-sample reading session crossed 2 min of listening (once
+  //                    per session); `listened_ms` is the cumulative session listen.
+  //                    Drives the "engaged" cohort + the demo→free 24h timer.
+  | "listen.started"
+  | "user.engaged"
+  // Other "user activity" (persisted-state changes) — instrumented for full journey
+  // visibility; NOT part of the meaningful-action cohorts. `kind` = link|snippet.
+  //   content.deleted / content.archived / content.reordered / settings.changed
+  | "content.deleted"
+  | "content.archived"
+  | "content.reordered"
+  | "settings.changed"
   // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
   | "app.launched"
   | "app.installed"
@@ -308,7 +324,14 @@ const PRODUCT_ANALYTICS_EVENTS: ReadonlySet<TelemetryEvent> = new Set<TelemetryE
   "sample.opened",
   "sample.listened",
   "reading.engagement",
+  "listen.started",
+  "user.engaged",
   "snippet.refined",
+  // Other user activity (full-journey visibility)
+  "content.deleted",
+  "content.archived",
+  "content.reordered",
+  "settings.changed",
   // Growth loop (sharing) — sender side; recipient side is server-captured
   "share.sent",
   "share.accepted",
