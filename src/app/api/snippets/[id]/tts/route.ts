@@ -9,6 +9,8 @@ import { TTS_SAMPLE_RATE } from "@/lib/fmp4";
 import { renderClip } from "@/lib/render-clip";
 import { requestAlign, startAlignStream, prewarmAligner, relaySynthFmp4 } from "@/lib/aligner-client";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
+import { getUserSubscription } from "@/lib/subscription-access";
+import { canUseAudio } from "@/lib/subscription";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
 
@@ -35,6 +37,13 @@ export const GET = withLogging(async (req, ctx) => {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   const tAuth = performance.now();
+
+  // Tier gate (defense-in-depth; the client also hides the player for `free`).
+  // `free` is the only tier without TTS — so a cached/downloaded clip can't be
+  // replayed by a lapsed user hitting the route directly.
+  if (!canUseAudio(await getUserSubscription(session.user.id))) {
+    return NextResponse.json({ error: "Subscription required" }, { status: 403 });
+  }
 
   const { id } = await ctx!.params!;
   const snippet = await getSnippet(session.user.id, id);
