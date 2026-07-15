@@ -37,6 +37,7 @@
 // Everything here must be safe during SSR and must never throw into the app;
 // all entry points no-op without a window/session.
 import { trackEvent } from "./telemetry";
+import { apiFetch } from "./api-fetch";
 
 export type EngagementFlushReason = "close" | "hidden" | "heartbeat" | "pagehide";
 
@@ -84,6 +85,9 @@ function maybeEmitEngaged(s: Session): void {
   if (s.listenedTotalMs >= ENGAGED_MS) {
     s.engagedEmitted = true;
     trackEvent("user.engaged", { snippet_id: s.snippetId, listened_ms: Math.round(s.listenedTotalMs) });
+    // Server beacon: stamp first_engagement_at (anchors the demo→free 24h timer).
+    // Best-effort + idempotent server-side — a failure must never break playback.
+    apiFetch("/api/engagement", { method: "POST" }).catch(() => {});
   }
 }
 

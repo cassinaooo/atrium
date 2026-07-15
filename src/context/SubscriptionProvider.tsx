@@ -88,7 +88,9 @@ export function SubscriptionProvider({
 
     if (!sessionAlreadyShown()) {
       markSessionShown();
-      show(kind, "session");
+      // Defer the modal-open out of the effect's synchronous body (avoids the
+      // set-state-in-effect cascade; the popup is a session-start side effect).
+      queueMicrotask(() => show(kind, "session"));
     }
   }, [state, show]);
 

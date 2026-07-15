@@ -1,6 +1,6 @@
 // Server-side subscription resolution: read the primitives + derive the tier, in
 // one place, so every gate (TTS route, refine route, SSR) agrees with the client.
-import "server-only";
+// Server-only (pulls src/lib/pg.ts) — never import from a client bundle.
 import { getSubscription } from "./subscription-db";
 import { deriveSubscription, type SubscriptionState } from "./subscription";
 

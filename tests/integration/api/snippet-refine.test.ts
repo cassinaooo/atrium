@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import type { Snippet } from "@/lib/snippets-db";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/subscription-access", () => ({ getUserSubscription: vi.fn().mockResolvedValue({ tier: "demo" }) }));
 vi.mock("@/lib/snippets-db", () => ({
   getSnippet: vi.fn(),
   updateSnippet: vi.fn(),
@@ -15,6 +16,7 @@ vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 
 import * as Sentry from "@sentry/nextjs";
 import { auth } from "@/auth";
+import { getUserSubscription } from "@/lib/subscription-access";
 import { getSnippet, updateSnippet } from "@/lib/snippets-db";
 import { streamRefineMarkdown } from "@/lib/refine";
 import { REFINE_PROMPT_VERSION } from "@/lib/refine-prompt";
@@ -214,5 +216,21 @@ describe("PATCH /api/snippets/[id] — refined_markdown lifecycle", () => {
     expect(res.status).toBe(200);
     const sent = vi.mocked(updateSnippet).mock.calls[0][2];
     expect("refined_markdown" in sent).toBe(false);
+  });
+});
+
+describe("refine — subscription gating", () => {
+  it("403s a free-tier user before touching the snippet or the LLM", async () => {
+    vi.mocked(auth).mockResolvedValue(MOCK_SESSION as never);
+    vi.mocked(getUserSubscription).mockResolvedValueOnce({ tier: "free", freeReason: "trial-ended" });
+    const req = new Request("http://localhost:3000/api/snippets/x/refine", {
+      method: "POST",
+      body: JSON.stringify({}),
+      headers: { "Content-Type": "application/json" },
+    });
+    const res = await refinePOST(req, { params: Promise.resolve({ id: "x" }) } as never);
+    expect(res.status).toBe(403);
+    expect(getSnippet).not.toHaveBeenCalled();
+    expect(streamRefineMarkdown).not.toHaveBeenCalled();
   });
 });

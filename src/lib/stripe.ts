@@ -2,7 +2,7 @@
 // stripe SDK + the secret key). Inert when STRIPE_SECRET_KEY is absent (local /
 // pre-bootstrap / the Playwright build) so the app builds and runs with billing
 // simply switched off — every helper returns null / no-ops, exactly like push.ts.
-import "server-only";
+// Server-only (pulls the stripe SDK + secret key) — never import from a client bundle.
 import Stripe from "stripe";
 import { productForKey } from "./stripe-config";
 
