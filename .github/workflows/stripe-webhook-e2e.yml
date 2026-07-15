@@ -1,0 +1,140 @@
+name: Stripe webhook E2E
+
+# Routes SANDBOX Stripe webhooks to the app running ON THE CI RUNNER via
+# `stripe listen --forward` (set up + torn down within this job), then drives a
+# real subscription lifecycle and asserts the webhook drove payment_status. This is
+# the CI-LOCAL webhook target: the runner's own localhost server, so there's no
+# Vercel deployment-protection wall and no persistent forwarder to manage — the
+# forwarder lives exactly as long as the job.
+#
+# GATED: only runs when repo var STRIPE_E2E_ENABLED == 'true' AND the sandbox
+# secret key is present, so the default repo (and forks) skip it — it never blocks
+# a PR. Enable it once secrets.STRIPE_SANDBOX_SECRET_KEY is configured.
+
+on:
+  pull_request:
+    paths:
+      - "src/app/api/stripe/**"
+      - "src/app/api/subscription/**"
+      - "src/lib/stripe*.ts"
+      - "src/lib/subscription*.ts"
+      - ".github/workflows/stripe-webhook-e2e.yml"
+
+concurrency:
+  group: stripe-e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  webhook-e2e:
+    name: Route sandbox webhooks → localhost, assert lifecycle
+    # Repo var flips this on once the sandbox secret is wired (mirrors the gating
+    # pattern of ALIGNER_DEPLOY_ENABLED). Off → the job is skipped, PR stays green.
+    if: vars.STRIPE_E2E_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    env:
+      STRIPE_CLI_VERSION: "1.21.8"
+      STRIPE_SANDBOX_SECRET_KEY: ${{ secrets.STRIPE_SANDBOX_SECRET_KEY }}
+      # sandbox product (test mode) — the price is read off it at runtime.
+      STRIPE_PRODUCT: prod_Ut6jJmExjPSQ4j
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+      - name: Install dependencies
+        run: npm ci
+
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.107.0
+      - name: Start Supabase (applies migrations incl. the subscription columns)
+        run: supabase start
+
+      - name: Install the Stripe CLI (pinned tarball)
+        run: |
+          set -euo pipefail
+          curl -fsSL "https://github.com/stripe/stripe-cli/releases/download/v${STRIPE_CLI_VERSION}/stripe_${STRIPE_CLI_VERSION}_linux_x86_64.tar.gz" \
+            | tar -xz stripe
+          sudo mv stripe /usr/local/bin/stripe
+          stripe version
+
+      - name: Build the app (sandbox Stripe keys)
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          export NEXT_PUBLIC_SUPABASE_URL="${API_URL:-http://127.0.0.1:54321}"
+          export NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY="$ANON_KEY"
+          export SUPABASE_SECRET_KEY="$SERVICE_ROLE_KEY"
+          npm run build
+        env:
+          NEXT_PUBLIC_SENTRY_DISABLED: "1"
+          AUTH_SECRET: test-secret-must-be-at-least-32-characters-pad
+          AUTH_GOOGLE_ID: dummy-google-client-id
+          AUTH_GOOGLE_SECRET: dummy-google-client-secret
+          DISABLE_AUTH: "true"
+
+      - name: Route webhooks + assert the subscription lifecycle
+        run: |
+          set -euo pipefail
+          eval "$(supabase status -o env)"
+          export DATABASE_URL="$DB_URL"
+          export NEXT_PUBLIC_SUPABASE_URL="${API_URL:-http://127.0.0.1:54321}"
+          export SUPABASE_SECRET_KEY="$SERVICE_ROLE_KEY"
+          export STRIPE_SECRET_KEY="$STRIPE_SANDBOX_SECRET_KEY"
+          # The forwarder signs with the CLI's OWN webhook secret — the server must
+          # verify against the same one, so read it BEFORE starting the server.
+          export STRIPE_WEBHOOK_SECRET="$(stripe listen --api-key "$STRIPE_SANDBOX_SECRET_KEY" --print-secret)"
+          export DISABLE_AUTH=true
+          export AUTH_SECRET=test-secret-must-be-at-least-32-characters-pad
+          export AUTH_GOOGLE_ID=dummy-google-client-id
+          export AUTH_GOOGLE_SECRET=dummy-google-client-secret
+          export MCP_AUTH_SECRET=test-mcp-auth-secret-at-least-32-characters-pad
+
+          # 1) App server on :3000 (reads the env above at runtime).
+          npm run start > /tmp/app.log 2>&1 &
+          APP_PID=$!
+          echo "APP_PID=$APP_PID" >> "$GITHUB_ENV"
+          for i in $(seq 1 60); do
+            curl -fsS "http://localhost:3000/app/api/version" >/dev/null 2>&1 && break
+            sleep 2
+          done
+
+          # 2) Forward sandbox events to the LOCAL webhook route (background).
+          stripe listen --api-key "$STRIPE_SANDBOX_SECRET_KEY" \
+            --forward-to "http://localhost:3000/app/api/stripe/webhook" \
+            > /tmp/stripe-listen.log 2>&1 &
+          LISTEN_PID=$!
+          echo "LISTEN_PID=$LISTEN_PID" >> "$GITHUB_ENV"
+          sleep 4 # let the websocket connect
+
+          # 3) Create a customer, LINK it to the seeded test-user, and start a trial
+          #    subscription — Stripe then fires customer.subscription.created, which
+          #    the forwarder delivers to the webhook.
+          CUS="$(stripe customers create --api-key "$STRIPE_SANDBOX_SECRET_KEY" -d "email=test@test.com" | jq -r '.id')"
+          echo "customer=$CUS"
+          supabase db query "update users set stripe_customer_id='$CUS' where google_id='test-user'"
+          PRICE="$(stripe prices list --api-key "$STRIPE_SANDBOX_SECRET_KEY" -d "product=$STRIPE_PRODUCT" -d "active=true" | jq -r '.data[0].id')"
+          test -n "$PRICE" && test "$PRICE" != "null" || { echo "::error::no active price on $STRIPE_PRODUCT"; exit 1; }
+          stripe subscriptions create --api-key "$STRIPE_SANDBOX_SECRET_KEY" \
+            -d "customer=$CUS" -d "items[0][price]=$PRICE" -d "trial_period_days=14" >/dev/null
+
+          # 4) Poll the status route until the webhook has driven payment_status to
+          #    'acquired' (trialing). DISABLE_AUTH resolves the route to test-user.
+          for i in $(seq 1 30); do
+            STATUS="$(curl -fsS "http://localhost:3000/app/api/subscription" | jq -r '.paymentStatus')"
+            echo "attempt $i: paymentStatus=$STATUS"
+            if [ "$STATUS" = "acquired" ]; then echo "✓ webhook drove payment_status=acquired"; exit 0; fi
+            sleep 2
+          done
+          echo "::error::webhook did not drive payment_status to 'acquired' in time"
+          echo "---- stripe listen ----"; cat /tmp/stripe-listen.log || true
+          echo "---- app ----"; tail -50 /tmp/app.log || true
+          exit 1
+
+      - name: Tear down the forwarder + server
+        if: always()
+        run: |
+          [ -n "${LISTEN_PID:-}" ] && kill "${LISTEN_PID}" 2>/dev/null || true
+          [ -n "${APP_PID:-}" ] && kill "${APP_PID}" 2>/dev/null || true
+          true

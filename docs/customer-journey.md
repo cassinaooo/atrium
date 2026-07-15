@@ -252,5 +252,29 @@ Keys are already in GCP Secret Manager / GH Actions as `STRIPE_PROD_PUBLISHABLE_
 `STRIPE_PROD_SECRET_KEY` (production) and `STRIPE_SANDBOX_PUBLISHABLE_KEY`,
 `STRIPE_SANDBOX_SECRET_KEY` (preview/dev). Terraform maps each pair to the matching
 Vercel environment (same SM-sourced pattern as the other secrets).
+
+### Webhook routing
+
+The webhook route is `POST /app/api/stripe/webhook` (basePath `/app`; Stripe must
+POST the `/app`-prefixed URL directly — the apex 308-redirects and Stripe doesn't
+follow redirects). Two delivery targets:
+
+1. **CI automated E2E → the runner's localhost** (`.github/workflows/stripe-webhook-e2e.yml`).
+   `stripe listen --forward-to http://localhost:3000/app/api/stripe/webhook` runs
+   inside the job (no Vercel protection wall, no persistent process), drives a real
+   trial subscription, and asserts the webhook moved `payment_status` to `acquired`.
+   The forwarder's own `whsec` (from `stripe listen --print-secret`) is the server's
+   `STRIPE_WEBHOOK_SECRET` for the run. **Gated** on repo var `STRIPE_E2E_ENABLED` +
+   `secrets.STRIPE_SANDBOX_SECRET_KEY` (skips otherwise, never blocks a PR).
+
+2. **Manual preview testing → a stable endpoint.** Per-branch preview URLs are
+   unstable AND behind Vercel deployment protection, and a registered per-branch
+   endpoint would need its `whsec` to match the preview's build-time
+   `STRIPE_WEBHOOK_SECRET` (impossible without a redeploy) — so per-branch live
+   delivery isn't practical. Instead a **single stable sandbox endpoint** at
+   `https://preview.atriumreader.com/app/api/stripe/webhook` (dashboard-registered)
+   signs with `STRIPE_SANDBOX_WEBHOOK_SECRET` (the SM value already wired to preview).
+   **Operator step:** point `preview.atriumreader.com` at a reachable preview (public
+   or protection-bypassed) so Stripe can deliver to it.
 </content>
 </invoke>
