@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
+import { trackEvent } from "@/lib/telemetry";
 import { useVoice } from "@/context/VoiceProvider";
 import { VOICE_OPTIONS, type TtsVoice } from "@/lib/tts-config";
 
@@ -36,6 +37,7 @@ export default function TextToSpeechSettings({ initialVoice }: { initialVoice: T
       });
       if (!res.ok) throw new Error("save failed");
       setSaved(true);
+      trackEvent("settings.changed", { setting: "voice" });
     } catch {
       setSelected(prev); // revert
       setVoice(prev);

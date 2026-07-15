@@ -187,7 +187,7 @@ passage text or PII. Distinct id is the internal user UUID.
 | `content.deleted` | **NEW** — a link/snippet is deleted | `kind` (link\|snippet) |
 | `content.archived` | **NEW** — a link/snippet is archived | `kind` |
 | `content.reordered` | **NEW** — collection/snippet reorder persisted | `kind` |
-| `settings.changed` | **NEW** — a settings value changed | `setting` (voice\|display\|gaps\|links\|notifications\|…) |
+| `settings.changed` | **NEW** — a settings value changed | `setting` (voice\|display\|gaps\|links) — notification prefs keep their dedicated `notif.settings.saved` |
 
 ### Payment lifecycle (Phase 2 — funnel through acquired → regular)
 | Event | When | Key props |

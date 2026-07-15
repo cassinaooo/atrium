@@ -61,6 +61,23 @@ describe("trackEvent → PostHog fan-out", () => {
     );
   });
 
+  it("forwards the journey/segment events (listen, engagement milestone, activity)", () => {
+    const ph = mockAnalytics();
+    setAnalyticsClient(ph);
+    trackEvent("listen.started", { snippet_id: "s-1", sample: false });
+    trackEvent("user.engaged", { snippet_id: "s-1", listened_ms: 120_000 });
+    trackEvent("content.deleted", { kind: "snippet" });
+    trackEvent("content.archived", { kind: "link" });
+    trackEvent("content.reordered", { kind: "snippet" });
+    trackEvent("settings.changed", { setting: "voice" });
+    expect(ph.capture).toHaveBeenCalledWith("listen.started", { snippet_id: "s-1", sample: false });
+    expect(ph.capture).toHaveBeenCalledWith("user.engaged", { snippet_id: "s-1", listened_ms: 120_000 });
+    expect(ph.capture).toHaveBeenCalledWith("content.deleted", { kind: "snippet" });
+    expect(ph.capture).toHaveBeenCalledWith("content.archived", { kind: "link" });
+    expect(ph.capture).toHaveBeenCalledWith("content.reordered", { kind: "snippet" });
+    expect(ph.capture).toHaveBeenCalledWith("settings.changed", { setting: "voice" });
+  });
+
   it("does NOT forward engineering-diagnostic events (keeps product analytics clean)", () => {
     const ph = mockAnalytics();
     setAnalyticsClient(ph);
@@ -136,6 +153,12 @@ describe("isProductAnalyticsEvent — the allowlist", () => {
       "sample.opened",
       "sample.listened",
       "reading.engagement",
+      "listen.started",
+      "user.engaged",
+      "content.deleted",
+      "content.archived",
+      "content.reordered",
+      "settings.changed",
       "share.sent",
       "share.accepted",
       "share.rejected",
