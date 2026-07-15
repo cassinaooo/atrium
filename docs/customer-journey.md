@@ -267,12 +267,33 @@ follow redirects). Two delivery targets:
    `STRIPE_WEBHOOK_SECRET` for the run. **Gated** on repo var `STRIPE_E2E_ENABLED` +
    `secrets.STRIPE_SANDBOX_SECRET_KEY` (skips otherwise, never blocks a PR).
 
-2. **Manual preview testing → a stable endpoint.** Per-branch preview URLs are
-   unstable AND behind Vercel deployment protection, and a registered per-branch
-   endpoint would need its `whsec` to match the preview's build-time
-   `STRIPE_WEBHOOK_SECRET` (impossible without a redeploy) — so per-branch live
-   delivery isn't practical. Instead a **single stable sandbox endpoint** at
-   `https://preview.atriumreader.com/app/api/stripe/webhook` (dashboard-registered)
-   signs with `STRIPE_SANDBOX_WEBHOOK_SECRET` (the SM value already wired to preview).
-   **Operator step:** point `preview.atriumreader.com` at a reachable preview (public
-   or protection-bypassed) so Stripe can deliver to it.
+2. **Preview E2E → a fan-out relay.** Per-branch preview URLs are unstable AND behind
+   Vercel deployment protection, and a per-branch Stripe endpoint can't work — each
+   endpoint has its OWN signing secret, which can't match a preview's build-time
+   `STRIPE_WEBHOOK_SECRET`. So **one stable sandbox Stripe endpoint** points at a
+   **relay** (Supabase Edge Function `supabase/functions/stripe-webhook-relay`) that
+   verifies the signature then forwards the **raw body + original `Stripe-Signature`**
+   to every live preview — unchanged, so the signature still validates everywhere
+   (all previews share that one endpoint's secret = `STRIPE_SANDBOX_WEBHOOK_SECRET`).
+   - Previews self-register in `stripe_webhook_targets(url, expires_at)`
+     (`stripe-preview-register.yml`, on push): their deterministic alias with the
+     Vercel protection-bypass baked into the URL, TTL 14d; PR-close deletes it (dead
+     previews also age out via the TTL). The relay only forwards to unexpired rows.
+   - Fan-out is safe: previews share the prod DB (the `test@test.com` DISABLE_AUTH
+     account), the handler is idempotent by `stripe_customer_id`, and unknown-customer
+     events are ignored (`applySubscriptionPatch` → null). So test-mode Stripe data
+     lands on the prod DB's test account — expected.
+   - **Dispatch** from the Stripe test dashboard (Send test webhook) or the CLI
+     (`stripe trigger …`) against the sandbox endpoint → relay → all live previews.
+
+   **Operator steps** to turn it on:
+   1. Deploy the relay (auto on merge via `functions-deploy.yml`) + set its secret:
+      `supabase secrets set STRIPE_SANDBOX_WEBHOOK_SECRET=whsec_… --project-ref <ref>`.
+   2. In the Stripe **test** dashboard, point the sandbox endpoint at the relay URL
+      (`https://<ref>.functions.supabase.co/stripe-webhook-relay`) and subscribe the
+      subscription events (`customer.subscription.*`, `invoice.paid`,
+      `invoice.payment_failed`, `checkout.session.completed`) — the current sandbox
+      endpoint only has an `invoice.*` subset. Its signing secret must equal the
+      `STRIPE_SANDBOX_WEBHOOK_SECRET` set in step 1.
+   3. Add GH secret `VERCEL_PROTECTION_BYPASS` (the Vercel project's automation-bypass
+      token) and flip repo var `STRIPE_PREVIEW_RELAY_ENABLED=true`.

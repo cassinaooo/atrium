@@ -1,0 +1,62 @@
+name: Stripe preview webhook target
+
+# Registers each preview as a fan-out target for the Stripe-webhook RELAY
+# (supabase/functions/stripe-webhook-relay): on a preview push, upsert this branch's
+# deterministic alias (with the Vercel protection-bypass baked in) into
+# stripe_webhook_targets with a 14-day TTL; on PR close, delete it. Dead previews
+# also age out on their own via the TTL, so the delete is just tidiness.
+#
+# GATED on repo var STRIPE_PREVIEW_RELAY_ENABLED so it's inert until the operator has:
+#   - created the SM/table + deployed the relay,
+#   - added GH secret VERCEL_PROTECTION_BYPASS (the project's automation-bypass token),
+#   - repointed the sandbox Stripe endpoint at the relay + added the subscription events.
+
+on:
+  push:
+    branches-ignore: [main]
+  pull_request:
+    types: [closed]
+
+jobs:
+  register:
+    if: github.event_name == 'push' && vars.STRIPE_PREVIEW_RELAY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Upsert this preview as a webhook target
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          BYPASS: ${{ secrets.VERCEL_PROTECTION_BYPASS }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          test -n "${BYPASS:-}" || { echo "::warning::VERCEL_PROTECTION_BYPASS unset — skipping"; exit 0; }
+          # Deterministic alias — MUST match preview-deploy.yml's slug logic.
+          SLUG="$(printf '%s' "$REF_NAME" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-' | sed -E 's/-+/-/g; s/^-//; s/-$//')"
+          LABEL="reader-app-${SLUG}"; LABEL="${LABEL:0:63}"; LABEL="${LABEL%-}"
+          URL="https://${LABEL}.vercel.app/app/api/stripe/webhook?x-vercel-protection-bypass=${BYPASS}"
+          SQL="insert into stripe_webhook_targets (url, expires_at) values (\$\$${URL}\$\$, now() + interval '14 days') on conflict (url) do update set expires_at = excluded.expires_at;"
+          jq -nc --arg q "$SQL" '{query: $q}' \
+            | curl -sf -X POST "https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}/database/query" \
+                -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" -H "Content-Type: application/json" --data @- >/dev/null
+          echo "Registered ${LABEL}.vercel.app (TTL 14d)"
+
+  deregister:
+    if: github.event_name == 'pull_request' && vars.STRIPE_PREVIEW_RELAY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete this branch's webhook target(s)
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          set -euo pipefail
+          SLUG="$(printf '%s' "$HEAD_REF" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-' | sed -E 's/-+/-/g; s/^-//; s/-$//')"
+          LABEL="reader-app-${SLUG}"; LABEL="${LABEL:0:63}"; LABEL="${LABEL%-}"
+          # Match by alias prefix — the stored url carries the (variable) bypass token.
+          SQL="delete from stripe_webhook_targets where url like \$\$https://${LABEL}.vercel.app/%\$\$;"
+          jq -nc --arg q "$SQL" '{query: $q}' \
+            | curl -sf -X POST "https://api.supabase.com/v1/projects/${SUPABASE_PROJECT_REF}/database/query" \
+                -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" -H "Content-Type: application/json" --data @- >/dev/null || true
+          echo "Deregistered ${LABEL}.vercel.app"

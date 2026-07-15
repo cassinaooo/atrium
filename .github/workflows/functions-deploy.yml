@@ -1,0 +1,30 @@
+name: Deploy edge functions
+
+# Deploy Supabase Edge Functions to the prod project when they change on main.
+# Today: the preview Stripe-webhook relay (supabase/functions/stripe-webhook-relay).
+# Deploying is harmless even before the Stripe endpoint is repointed at it — the
+# relay just sits idle until traffic + registered targets arrive.
+#
+# The function's own secret (STRIPE_SANDBOX_WEBHOOK_SECRET) is an OPERATOR step:
+#   supabase secrets set STRIPE_SANDBOX_WEBHOOK_SECRET=whsec_... --project-ref <ref>
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "supabase/functions/**"
+      - ".github/workflows/functions-deploy.yml"
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: 2.107.0
+      - name: Deploy the stripe-webhook-relay function
+        run: supabase functions deploy stripe-webhook-relay --project-ref "$SUPABASE_PROJECT_REF"
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}

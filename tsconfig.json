@@ -30,5 +30,5 @@
     ".next/dev/types/**/*.ts",
     "**/*.mts"
   ],
-  "exclude": ["node_modules", "services", "prototypes", ".design-sync", ".ds-sync", "ds-bundle"]
+  "exclude": ["node_modules", "services", "supabase/functions", "prototypes", ".design-sync", ".ds-sync", "ds-bundle"]
 }
