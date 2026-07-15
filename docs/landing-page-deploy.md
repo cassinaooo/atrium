@@ -18,6 +18,9 @@ atriumreader.com          DNS/domain: attached to the reader-app Vercel project
 ├── /media/*, /robots.txt, → rewrite to atrium-landing       (landing assets)
 │   /analytics.js            (each landing asset must be listed — the apex is
 │                             served by reader-app, so only proxied paths resolve)
+│                             EXCEPTION: the demo VIDEOS do not use these proxied
+│                             paths — index.html points <source> at the landing
+│                             origin directly (see the video-delivery gotcha below)
 │
 ├── /app/**               the Next.js app itself (basePath "/app")
 │     · /app/api/**       all API routes
@@ -165,3 +168,18 @@ The mock pages the demo records against live at
   setting `/app/api/auth` 400s every auth endpoint (launch-day sign-in
   outage, hotfix PR #184). `pages.error` is browser-facing → `/app/login`.
 - The SW shell cache bumped to `reader-shell-v2` (old caches keyed `/`).
+- **Never stream range-requested media through the apex proxy rewrite.** The
+  app project's edge cache in front of `/media/:path*` does not key on the
+  `Range` header and stores a `206 Partial Content` response as the whole
+  resource (verified on prod: a `Range: bytes=0-1023` probe followed by a plain
+  GET returned `200` + `x-vercel-cache: HIT` + `content-length: 1024`). A video
+  pause/resume issues `Range: bytes=N-`, so the first paused playthrough
+  poisoned the bare URL for EVERY visitor for `max-age` (a week): resume broke
+  AND the video wouldn't load after refresh. Fix: `landing/index.html` points
+  video `<source>` at the landing origin absolutely (its native static serving
+  handles Range correctly), the landing CSP `media-src` grants that origin, and
+  `/media/*` carries `CDN-Cache-Control: no-store` so no shared Vercel cache
+  ever stores the (still-proxied) posters/VTT/fonts. Guarded by
+  `tests/unit/landing-media-delivery.test.ts`. Preview caveat: landing preview
+  deploys reference the PRODUCTION landing origin's videos, so a brand-new
+  video only plays on previews after it has deployed to the landing prod.
