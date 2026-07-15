@@ -380,6 +380,13 @@ deno_version = 2
 # [edge_runtime.secrets]
 # secret_key = "env(SECRET_VALUE)"
 
+[functions.stripe-webhook-relay]
+# The preview Stripe-webhook relay. Stripe posts here with NO Supabase JWT, so
+# verify_jwt MUST be off — the function authenticates via the Stripe SIGNATURE
+# (STRIPE_SANDBOX_WEBHOOK_SECRET) instead. See supabase/functions/stripe-webhook-relay.
+enabled = true
+verify_jwt = false
+
 [analytics]
 enabled = false
 port = 54327
