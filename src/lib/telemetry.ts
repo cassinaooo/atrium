@@ -45,23 +45,74 @@ let analytics: AnalyticsClient | null = null;
 // load (identify called before setAnalyticsClient) is applied the moment it lands.
 let pendingDistinctId: string | null = null;
 
+// Boot-time events fired BEFORE a vendor client is registered would otherwise be
+// dropped — most importantly `app.launched`, which `registerLifecycle()` emits
+// synchronously at module load while Sentry/PostHog are still being lazily
+// import()'d. So trackEvent buffers such events per-vendor and each set*Client()
+// replays them on register. Bounded so a client that never lands can't grow it
+// without limit. (Same "remember-and-replay" idea as pendingDistinctId.)
+type PendingEvent = { event: TelemetryEvent; data: TelemetryProps };
+const MAX_PENDING = 50;
+let pendingSentry: PendingEvent[] = [];
+let pendingAnalytics: PendingEvent[] = [];
+
+function emitToSentry(c: TelemetryClient, event: TelemetryEvent, data: TelemetryProps): void {
+  try {
+    c.logger.info(event, data);
+  } catch {
+    /* telemetry must never break the app */
+  }
+  try {
+    c.addBreadcrumb({ category: "event", message: event, data, level: "info" });
+  } catch {
+    /* ignore */
+  }
+}
+
+function emitToAnalytics(a: AnalyticsClient, event: TelemetryEvent, data: TelemetryProps): void {
+  try {
+    a.capture(event, data);
+  } catch {
+    /* telemetry must never break the app */
+  }
+}
+
 /** Register (or clear) the telemetry vendor client. Called once by
- *  instrumentation-client.ts after it lazily loads + inits Sentry. */
+ *  instrumentation-client.ts after it lazily loads + inits Sentry. Replays any
+ *  events buffered before the SDK finished loading (clearing = discard them). */
 export function setSentryClient(c: TelemetryClient | null): void {
   client = c;
+  if (!c) {
+    pendingSentry = [];
+    return;
+  }
+  if (pendingSentry.length) {
+    const queued = pendingSentry;
+    pendingSentry = [];
+    for (const p of queued) emitToSentry(c, p.event, p.data);
+  }
 }
 
 /** Register (or clear) the product-analytics client. Called once by
  *  instrumentation-client.ts after it lazily loads + inits PostHog. Applies any
- *  identify() that arrived before the SDK finished loading. */
+ *  identify() AND replays any allowlisted events buffered before the SDK loaded. */
 export function setAnalyticsClient(c: AnalyticsClient | null): void {
   analytics = c;
-  if (c && pendingDistinctId) {
+  if (!c) {
+    pendingAnalytics = [];
+    return;
+  }
+  if (pendingDistinctId) {
     try {
       c.identify(pendingDistinctId);
     } catch {
       /* telemetry must never break the app */
     }
+  }
+  if (pendingAnalytics.length) {
+    const queued = pendingAnalytics;
+    pendingAnalytics = [];
+    for (const p of queued) emitToAnalytics(c, p.event, p.data);
   }
 }
 
@@ -364,29 +415,18 @@ export function isProductAnalyticsEvent(event: TelemetryEvent): boolean {
  *  Allowlisted product events additionally fan out to PostHog (funnels/retention). */
 export function trackEvent(event: TelemetryEvent, props?: TelemetryProps): void {
   const data = props ?? {};
+  const onClient = typeof window !== "undefined";
+  // Sentry: emit now, or buffer (client only) to replay when the SDK registers —
+  // so a boot event like app.launched isn't lost to the lazy-load race.
   const c = active();
-  if (c) {
-    try {
-      c.logger.info(event, data);
-    } catch {
-      /* telemetry must never break the app */
-    }
-    try {
-      c.addBreadcrumb({ category: "event", message: event, data, level: "info" });
-    } catch {
-      /* ignore */
-    }
-  }
+  if (c) emitToSentry(c, event, data);
+  else if (onClient && pendingSentry.length < MAX_PENDING) pendingSentry.push({ event, data });
+
   // Product-analytics fan-out — independent of Sentry (either vendor may be off).
   if (PRODUCT_ANALYTICS_EVENTS.has(event)) {
     const a = activeAnalytics();
-    if (a) {
-      try {
-        a.capture(event, data);
-      } catch {
-        /* telemetry must never break the app */
-      }
-    }
+    if (a) emitToAnalytics(a, event, data);
+    else if (onClient && pendingAnalytics.length < MAX_PENDING) pendingAnalytics.push({ event, data });
   }
 }
 
