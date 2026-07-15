@@ -41,6 +41,12 @@ function sampleListens() {
 function sampleOpens() {
   return ph.capture.mock.calls.filter((c) => c[0] === "sample.opened").map((c) => c[1]);
 }
+function listenStarts() {
+  return ph.capture.mock.calls.filter((c) => c[0] === "listen.started").map((c) => c[1]);
+}
+function engagedEvents() {
+  return ph.capture.mock.calls.filter((c) => c[0] === "user.engaged").map((c) => c[1]);
+}
 
 let visibility: DocumentVisibilityState = "visible";
 function setVisibility(next: DocumentVisibilityState) {
@@ -231,5 +237,103 @@ describe("reading-session — sample.listened funnel step", () => {
     vi.advanceTimersByTime(1_000);
     endReadingSession("s-1");
     expect(engagements()).toEqual([expect.objectContaining({ sample: true })]);
+  });
+});
+
+describe("reading-session — listen.started (the 'listen' meaningful action)", () => {
+  it("fires once per session at the first audio start, tagged with the sample flag", () => {
+    startReadingSession({ snippetId: "s-1", sample: false });
+    noteListenStart("s-1");
+    vi.advanceTimersByTime(1_000);
+    noteListenStop();
+    noteListenStart("s-1"); // resume — must NOT re-fire within the same session
+    noteListenStop();
+    endReadingSession("s-1");
+
+    expect(listenStarts()).toEqual([{ snippet_id: "s-1", sample: false }]);
+  });
+
+  it("fires for the sample passage too (listening to the sample is still a 'listen')", () => {
+    startReadingSession({ snippetId: "s-1", sample: true });
+    noteListenStart("s-1");
+    noteListenStop();
+    endReadingSession("s-1");
+
+    expect(listenStarts()).toEqual([{ snippet_id: "s-1", sample: true }]);
+  });
+
+  it("does not fire before audio actually starts, nor for a foreign passage's audio", () => {
+    startReadingSession({ snippetId: "s-1", sample: false });
+    noteListenStart("other-snippet"); // another passage's clip
+    endReadingSession("s-1");
+    expect(listenStarts()).toEqual([]);
+  });
+
+  it("fires again for a brand-new session on the same passage", () => {
+    startReadingSession({ snippetId: "s-1", sample: false });
+    noteListenStart("s-1");
+    endReadingSession("s-1");
+    startReadingSession({ snippetId: "s-1", sample: false });
+    noteListenStart("s-1");
+    endReadingSession("s-1");
+    expect(listenStarts()).toHaveLength(2);
+  });
+});
+
+describe("reading-session — user.engaged (>2 min listening in one session)", () => {
+  it("fires once when a non-sample session crosses 2 min of listening", () => {
+    startReadingSession({ snippetId: "s-1", sample: false });
+    noteListenStart("s-1");
+    vi.advanceTimersByTime(200_000); // 3m20s of continuous listening (heartbeats settle en route)
+    noteListenStop();
+    endReadingSession("s-1");
+
+    expect(engagedEvents()).toHaveLength(1);
+    expect(engagedEvents()[0]).toEqual(
+      expect.objectContaining({ snippet_id: "s-1" })
+    );
+    expect(engagedEvents()[0].listened_ms as number).toBeGreaterThanOrEqual(120_000);
+  });
+
+  it("does NOT fire below the 2-min threshold", () => {
+    startReadingSession({ snippetId: "s-1", sample: false });
+    noteListenStart("s-1");
+    vi.advanceTimersByTime(119_000);
+    noteListenStop();
+    endReadingSession("s-1");
+    expect(engagedEvents()).toEqual([]);
+  });
+
+  it("counts background (hidden) listening toward the 2-min threshold", () => {
+    startReadingSession({ snippetId: "s-1", sample: false });
+    noteListenStart("s-1");
+    vi.advanceTimersByTime(30_000);
+    setVisibility("hidden"); // locked screen — listening continues in background
+    vi.advanceTimersByTime(100_000);
+    setVisibility("visible");
+    noteListenStop();
+    endReadingSession("s-1");
+    expect(engagedEvents()).toHaveLength(1);
+  });
+
+  it("never fires for the sample onboarding passage", () => {
+    startReadingSession({ snippetId: "s-1", sample: true });
+    noteListenStart("s-1");
+    vi.advanceTimersByTime(300_000);
+    noteListenStop();
+    endReadingSession("s-1");
+    expect(engagedEvents()).toEqual([]);
+  });
+
+  it("fires at most once per session even across pause/resume", () => {
+    startReadingSession({ snippetId: "s-1", sample: false });
+    noteListenStart("s-1");
+    vi.advanceTimersByTime(130_000);
+    noteListenStop();
+    noteListenStart("s-1");
+    vi.advanceTimersByTime(130_000);
+    noteListenStop();
+    endReadingSession("s-1");
+    expect(engagedEvents()).toHaveLength(1);
   });
 });

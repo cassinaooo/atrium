@@ -9,6 +9,7 @@ import React, {
 } from "react";
 import type { Snippet } from "@/lib/snippets-db";
 import { apiFetch } from "@/lib/api-fetch";
+import { trackEvent } from "@/lib/telemetry";
 import { between } from "@/lib/positions";
 import { useConfirm } from "@/context/ConfirmProvider";
 import { onSnippetRemoved } from "@/lib/snippet-events";
@@ -99,10 +100,14 @@ export function SnippetsProvider({
     if (!ok) return;
     setSnippets((prev) => prev.filter((s) => s.id !== id));
     await apiFetch(`/api/snippets/${id}`, { method: "DELETE" });
+    trackEvent("content.deleted", { kind: "snippet" });
   }, [confirm]);
 
   const archiveSnippet = useCallback(
-    (id: string) => patchStatus(id, "archived"),
+    async (id: string) => {
+      await patchStatus(id, "archived");
+      trackEvent("content.archived", { kind: "snippet" });
+    },
     [patchStatus]
   );
   const unarchiveSnippet = useCallback(
@@ -140,6 +145,7 @@ export function SnippetsProvider({
             .map((s) => (s.id === id ? { ...s, position } : s))
             .sort((a, b) => a.position - b.position)
         );
+        trackEvent("content.reordered", { kind: "snippet" });
       } catch {
         setSnippets(snapshot);
       }
@@ -165,6 +171,7 @@ export function SnippetsProvider({
         setSnippets((prev) =>
           prev.map((s) => (s.id === id ? { ...s, collection_position } : s))
         );
+        trackEvent("content.reordered", { kind: "snippet" });
       } catch {
         setSnippets(snapshot);
       }
