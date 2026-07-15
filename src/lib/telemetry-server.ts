@@ -17,7 +17,17 @@ import { logger } from "@/lib/logger";
 // Server-authoritative product events. Kept a tiny closed union so a typo can't
 // invent an event. Both carry the RECIPIENT's internal (non-PII) user id as the
 // distinct id, so the recipient's timeline shows the incoming share + its push.
-export type ServerAnalyticsEvent = "share.received" | "push.sent";
+export type ServerAnalyticsEvent =
+  | "share.received"
+  | "push.sent"
+  // Payment-status TRANSITIONS, emitted from the Stripe webhook (server is the only
+  // place that learns them, and an ad-blocker can't drop a server event). Keyed on
+  // the user's google_id — the SAME distinct id the client identifies with — so the
+  // acquired→regular funnel joins the client-side subscription.* funnel on one person.
+  | "payment.acquired"
+  | "payment.regular"
+  | "payment.failure"
+  | "payment.unsubscribed";
 
 export type ServerAnalyticsProps = Record<string, string | number | boolean | null>;
 

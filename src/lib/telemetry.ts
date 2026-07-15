@@ -329,6 +329,17 @@ export type TelemetryEvent =
   | "content.archived"
   | "content.reordered"
   | "settings.changed"
+  // Subscription / paywall funnel (client side). The server-authoritative payment
+  // TRANSITIONS (acquired→regular etc.) are emitted from telemetry-server.ts so an
+  // ad-blocker can't drop them; these are the UI-side funnel steps. NO PII.
+  //   subscription.demo_ended     — the demo→free downgrade was detected at a
+  //                                 session start (24h past first engagement).
+  //   subscription.paywall_shown  — a demo-ended / trial-ended popup was shown;
+  //                                 props: kind (demo|trial), trigger (session|play|refine).
+  //   subscription.checkout_started — the user tapped Subscribe (→ Stripe Checkout).
+  | "subscription.demo_ended"
+  | "subscription.paywall_shown"
+  | "subscription.checkout_started"
   // App lifecycle + connectivity (instrumentation-client / lifecycle.ts).
   | "app.launched"
   | "app.installed"
@@ -383,6 +394,10 @@ const PRODUCT_ANALYTICS_EVENTS: ReadonlySet<TelemetryEvent> = new Set<TelemetryE
   "content.archived",
   "content.reordered",
   "settings.changed",
+  // Subscription / paywall funnel
+  "subscription.demo_ended",
+  "subscription.paywall_shown",
+  "subscription.checkout_started",
   // Growth loop (sharing) — sender side; recipient side is server-captured
   "share.sent",
   "share.accepted",

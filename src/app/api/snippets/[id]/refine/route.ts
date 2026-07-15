@@ -4,6 +4,8 @@ import { auth } from "@/auth";
 import { getSnippet, updateSnippet } from "@/lib/snippets-db";
 import { streamRefineMarkdown } from "@/lib/refine";
 import { REFINE_PROMPT_VERSION, cleanupRefined } from "@/lib/refine-prompt";
+import { getUserSubscription } from "@/lib/subscription-access";
+import { canRefine } from "@/lib/subscription";
 import { logger } from "@/lib/logger";
 import { withLogging } from "@/lib/with-logging";
 
@@ -26,6 +28,11 @@ export const POST = withLogging(async (req, ctx) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Tier gate — Refine is off for `free` (client also hides the button).
+  if (!canRefine(await getUserSubscription(session.user.id))) {
+    return NextResponse.json({ error: "Subscription required" }, { status: 403 });
   }
 
   const { id } = await ctx!.params!;
