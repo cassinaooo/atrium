@@ -190,28 +190,36 @@ passage text or PII. Distinct id is the internal user UUID.
 | `settings.changed` | **NEW** — a settings value changed | `setting` (voice\|display\|gaps\|links) — notification prefs keep their dedicated `notif.settings.saved` |
 
 ### Payment lifecycle (Phase 2 — funnel through acquired → regular)
+
+**Client** (`trackEvent`, in the allowlist):
 | Event | When | Key props |
 |-------|------|-----------|
-| `subscription.demo_ended` | demo → free downgrade detected | — |
-| `payment.acquired` | card added / trial started (→ acquired) | `trial_ends_at` |
-| `trial.ended` | trial_ends_at reached without payment | — |
-| `payment.regular` | first / continued successful payment (→ regular) | — |
-| `payment.failure` | a payment failed (→ failure) | — |
-| `payment.unsubscribed` | subscription canceled (→ unsubscribed) | — |
+| `subscription.demo_ended` | demo → free downgrade detected at a session start | — |
 | `subscription.paywall_shown` | demo-ended / trial-ended popup shown | `kind` (demo\|trial), `trigger` (session\|play\|refine) |
-| `subscription.checkout_started` | user tapped Subscribe | `kind` |
+| `subscription.checkout_started` | user tapped Subscribe (→ Stripe Checkout) | `kind` |
 
-`payment.*` and `subscription.*` server-authoritative transitions (webhook-driven)
-are emitted via `telemetry-server.ts` (posthog-node), keyed on the recipient user id,
-so an ad-blocker can't drop them.
+**Server** (`telemetry-server.ts` / posthog-node, keyed on the user's `google_id` — the
+same distinct id the client identifies with — so the transitions join the client funnel
+on one person; ad-blocker-proof). Emitted from the Stripe webhook on a real status change:
+| Event | Transition |
+|-------|-----------|
+| `payment.acquired` | → acquired (trial started; Stripe `trialing`) |
+| `payment.regular` | → regular (first/continued payment; `active`) |
+| `payment.failure` | → failure (`past_due`/`unpaid`) |
+| `payment.unsubscribed` | → unsubscribed (`canceled`) |
+
+Each carries `from` (the previous payment_status). "Trial ended without payment" is
+observable as `payment.acquired → payment.regular` (paid) or `→ payment.failure` (failed),
+so there's no separate `trial.ended` event.
 
 ---
 
 ## 6. Building the dashboards
 
 **Acquisition/monetization funnel** (Insights → Funnel):
-`app.launched` → `listen.started` → `user.engaged` → `subscription.paywall_shown` →
-`subscription.checkout_started` → `payment.acquired` → `payment.regular`.
+`app.launched` → `listen.started` → `user.engaged` → `subscription.demo_ended` →
+`subscription.paywall_shown` → `subscription.checkout_started` → `payment.acquired` →
+`payment.regular`.
 
 **Activation funnel** (new-user):
 `app.launched` → (`snippet.saved` OR `link.saved`) → `listen.started` → `user.engaged`.
