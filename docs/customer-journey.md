@@ -276,5 +276,3 @@ follow redirects). Two delivery targets:
    signs with `STRIPE_SANDBOX_WEBHOOK_SECRET` (the SM value already wired to preview).
    **Operator step:** point `preview.atriumreader.com` at a reachable preview (public
    or protection-bypassed) so Stripe can deliver to it.
-</content>
-</invoke>
