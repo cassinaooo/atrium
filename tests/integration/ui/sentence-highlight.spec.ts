@@ -33,7 +33,7 @@ test.describe("Spoken-sentence highlight", () => {
       position: 1,
     });
 
-    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 

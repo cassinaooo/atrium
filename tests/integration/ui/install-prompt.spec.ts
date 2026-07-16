@@ -28,7 +28,7 @@ declare global {
 const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
 
 async function stubTts(page: import("@playwright/test").Page) {
-  await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
+  await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
     await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
   });
 }

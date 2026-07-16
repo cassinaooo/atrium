@@ -26,7 +26,7 @@ test.describe("Top bar + loading states (PR3)", () => {
   });
 
   test("the snippet screen shows a back button that returns to the list", async ({ page }) => {
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     const card = page.getByTestId("snippet-card-link").first();
     await expect(card).toBeVisible({ timeout: 20_000 });
     await card.click();

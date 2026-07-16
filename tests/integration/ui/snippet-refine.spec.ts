@@ -56,7 +56,7 @@ test("refine streams into the STANDARD reader (sentence spans + tap-to-play), pr
   });
   // The snippet route should NOT be hit for audio while streaming (text isn't
   // saved) — but if anything falls back to it, serve audio so we never hang.
-  await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
+  await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
     await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
   });
 

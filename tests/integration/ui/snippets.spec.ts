@@ -63,7 +63,7 @@ test.describe("Snippets", () => {
   });
 
   test("create a snippet via the editor, then see it in the list and viewer", async ({ page }) => {
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     await page.getByTestId("new-snippet-fab").click();
     // Dev server lazy-compiles /passages/new on first hit — wait on the editor.
     await expect(page.getByTestId("snippet-body-input")).toBeVisible({ timeout: 20_000 });
@@ -81,7 +81,7 @@ test.describe("Snippets", () => {
     await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/);
 
     // And appears as a card in the list.
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     const card = page.getByTestId("snippet-card").first();
     await expect(card).toContainText("My first snippet");
     await expect(card).toContainText("min listen");

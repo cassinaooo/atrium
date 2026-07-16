@@ -41,7 +41,7 @@ test.describe("Mastbar auto-scroll clearance", () => {
       position: 1,
     });
 
-    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
@@ -114,7 +114,7 @@ test.describe("Mastbar auto-scroll clearance", () => {
       body_markdown: Array.from({ length: 10 }, (_, i) => para(i + 1)).join("\n\n"),
       position: 1,
     });
-    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 

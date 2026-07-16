@@ -41,7 +41,7 @@ test.describe("Sharing — send flow (3-dots menu)", () => {
   });
 
   test("menu → Share → confirm shows the recipient name → share creates a row", async ({ page, uid }) => {
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     const card = page.locator('[data-testid="snippet-card"]').first();
     await expect(card).toBeVisible({ timeout: 10_000 });
 
@@ -73,7 +73,7 @@ test.describe("Sharing — send flow (3-dots menu)", () => {
   });
 
   test("menu → Share → unknown email shows the pending message (no error)", async ({ page }) => {
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     const card = page.locator('[data-testid="snippet-card"]').first();
     await expect(card).toBeVisible({ timeout: 10_000 });
 
@@ -197,7 +197,7 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
     await done;
 
     // It now appears in the user's Snippets tab.
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     await expect(
       page.locator('[data-testid="snippet-card"]', { hasText: "Gift Snippet" })
     ).toBeVisible({ timeout: 10_000 });
@@ -225,7 +225,7 @@ test.describe("Sharing — recent recipients + skip-confirm (PR5)", () => {
   });
 
   test("the share sheet shows recent recipients; tapping one shares directly (skips confirm)", async ({ page, uid }) => {
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     const card = page.locator('[data-testid="snippet-card"]').first();
     await expect(card).toBeVisible({ timeout: 20_000 });
     await openShareMenu(card);
@@ -254,7 +254,7 @@ test.describe("Sharing — recent recipients + skip-confirm (PR5)", () => {
   });
 
   test("the confirm step shows the recipient's avatar", async ({ page }) => {
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     const card = page.locator('[data-testid="snippet-card"]').first();
     await expect(card).toBeVisible({ timeout: 20_000 });
     await openShareMenu(card);
@@ -287,7 +287,7 @@ test.describe("Sharing — self-share + accept dedupe + refined propagation", ()
     ]);
 
     // Send it to YOURSELF through the real share sheet — no guard blocks it.
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     const card = page.locator('[data-testid="snippet-card"]').first();
     await expect(card).toBeVisible({ timeout: 10_000 });
     await openShareMenu(card);

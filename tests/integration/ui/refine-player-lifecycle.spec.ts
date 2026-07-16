@@ -27,7 +27,7 @@ function audioPaused(page: import("@playwright/test").Page) {
 
 test("leaving the passage hard-stops its audio (no orphaned playback)", async ({ page, uid }) => {
   const id = await seed(uid);
-  await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
+  await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
     await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
   });
 
@@ -45,7 +45,7 @@ test("leaving the passage hard-stops its audio (no orphaned playback)", async ({
 
 test("starting a refine resets the player (stale content stops playing)", async ({ page, uid }) => {
   const id = await seed(uid);
-  await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
+  await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
     await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
   });
   // Hold the refine stream open so we observe the reset (not a promote).

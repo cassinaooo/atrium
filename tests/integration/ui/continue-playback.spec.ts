@@ -22,7 +22,7 @@ const LIGHTHOUSE = [
 ].join(" ");
 
 async function stubTts(page: import("@playwright/test").Page) {
-  await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
+  await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
     await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
   });
 }
@@ -127,7 +127,7 @@ test.describe("Continue from last sentence played", () => {
     // LONG fixture so playback is observable through the SR lead-in beat (the 0.5s
     // clip would end before we could watch Continue resume from the paragraph start).
     const LONG = fs.readFileSync(path.resolve(__dirname, "fixtures/silence-20s.m4a"));
-    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: LONG });
     });
 
@@ -190,7 +190,7 @@ test.describe("Continue from last sentence played", () => {
     // Long fixture so the clip stays PLAYING once it starts (a 0.5s clip would END
     // and false-read paused=true).
     const LONG = fs.readFileSync(path.resolve(__dirname, "fixtures/silence-20s.m4a"));
-    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: LONG });
     });
     await page.goto(`/app/passages/${id}`);
@@ -224,7 +224,7 @@ test.describe("Continue from last sentence played", () => {
     // finally failed three times in a row. A 20s clip makes the observation
     // window effectively unbounded without touching the assertion.
     const LONG = fs.readFileSync(path.resolve(__dirname, "fixtures/silence-20s.m4a"));
-    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: LONG });
     });
 
@@ -265,7 +265,7 @@ test.describe("Continue from last sentence played", () => {
     // COLD synth: delay the audio so the clip's length isn't known for a while. The
     // staged paragraph becomes the active segment immediately (on prime), so the
     // suppression must engage at prime time — NOT only once durationFinal lands.
-    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
       await new Promise((res) => setTimeout(res, 2500));
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });

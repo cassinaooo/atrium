@@ -34,13 +34,13 @@ test.describe("Audio queue player", () => {
     ]);
 
     // Stub every /tts request with the fixture audio — never hit Vertex.
-    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (route) => {
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (route) => {
       await route.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: AUDIO });
     });
 
     // Open via the list (client-side) so history has /snippets for the back
     // button + persistence check later.
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     await page.getByTestId("snippet-card-link").first().click();
     await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/, { timeout: 20_000 });
     const play = page.getByTestId("snippet-play");
@@ -79,7 +79,7 @@ test.describe("Audio queue player", () => {
     // than assume the write beat our navigation.
     await page.getByTestId("seg-1").click({ delay: 40 });
     await expect(page.getByTestId("mini-status")).toContainText("2/2");
-    const sid = page.url().match(/snippets\/([0-9a-f-]+)/)![1];
+    const sid = page.url().match(/passages\/([0-9a-f-]+)/)![1];
     await expect
       .poll(
         () =>

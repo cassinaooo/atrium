@@ -37,7 +37,7 @@ test.describe("Edge padding / safe-area for interactive controls", () => {
   });
 
   test("the snippet Play button clears the right screen edge", async ({ page, viewport }) => {
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     await page.getByTestId("snippet-card-link").first().click();
     await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/, { timeout: 30_000 });
 
@@ -50,7 +50,7 @@ test.describe("Edge padding / safe-area for interactive controls", () => {
   });
 
   test("the MiniPlayer play button clears the left screen edge (rounded corner)", async ({ page }) => {
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     await page.getByTestId("snippet-card-link").first().click();
     await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/, { timeout: 30_000 });
 

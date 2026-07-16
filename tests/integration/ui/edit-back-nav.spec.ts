@@ -27,7 +27,7 @@ test.describe("Back navigation from detail screens", () => {
     const id = await seedSnippet(uid);
 
     // Real flow: list → snippet view → edit, so history mirrors the user's.
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     await page.getByText("Back Nav Snippet").click();
     await expect(page).toHaveURL(new RegExp(`/passages/${id}$`), {
       timeout: 20_000,
@@ -59,7 +59,7 @@ test.describe("Back navigation from detail screens", () => {
   });
 
   test("new-snippet screen has a back affordance", async ({ page }) => {
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     await page.goto("/app/passages/new");
     await expect(page.getByTestId("snippet-body-input")).toBeVisible({
       timeout: 20_000,
