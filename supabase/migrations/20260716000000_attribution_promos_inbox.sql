@@ -75,6 +75,15 @@ create index if not exists users_signup_promo on users (signup_promo_id);
 alter table shares add column if not exists short_id text;
 create unique index if not exists shares_short_id on shares (short_id);
 
+-- A received share materializes as a real recipient-owned row (archival_status
+-- 'inbox'); these link the share to that row so accept/dismiss/deep-link
+-- resolve it (item_type says which one is set).
+alter table shares
+  add column if not exists inbox_snippet_id uuid references snippets(id) on delete set null,
+  add column if not exists inbox_item_id uuid references items(id) on delete set null;
+create index if not exists shares_inbox_snippet on shares (inbox_snippet_id);
+create index if not exists shares_inbox_item on shares (inbox_item_id);
+
 alter table snippets
   add column if not exists short_id text,
   add column if not exists shared_by_user_id uuid references users(id) on delete set null,
