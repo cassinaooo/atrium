@@ -28,6 +28,7 @@ async function openShareMenu(card: Locator) {
 // Inbox cards expose accept ("To collection") + dismiss (✕) as INLINE buttons
 // (the Atrium redesign), not a 3-dots menu — so a card action is a direct click.
 async function cardMenu(card: Locator, itemTestId: string) {
+  await card.getByTestId("card-menu-button").click();
   await card.getByTestId(itemTestId).click();
 }
 
@@ -117,40 +118,55 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
 
   test("received cards show the 'from {first name}' attribution", async ({ page }) => {
     await page.goto("/app/inbox");
-    const cards = page.locator('[data-testid="shared-card"]');
+    const cards = page.locator('[data-testid="snippet-card"], [data-testid="item-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
     await expect(cards).toHaveCount(2);
-    // Attribution shows only the first token of the name, in the card meta line.
-    await expect(page.locator('[data-testid="shared-by"]').first()).toHaveText("from Alice");
+    // Attribution shows only the first token of the name, in the card meta line
+    // — INSTEAD of the listening time / host on the Inbox.
+    await expect(cards.first().getByText("from Alice", { exact: true })).toBeVisible();
+    await expect(cards.first().getByText(/min listen/)).toHaveCount(0);
   });
 
-  test("shared cards have no in-tab play button (accept first, then listen)", async ({ page }) => {
+  test("tapping an inbox passage opens the reading view with Save/Dismiss actions", async ({ page }) => {
     await page.goto("/app/inbox");
-    const snippetCard = page.locator('[data-testid="shared-card"]', { hasText: "Gift Snippet" });
+    const snippetCard = page.locator('[data-testid="snippet-card"]', { hasText: "Gift Snippet" });
     await expect(snippetCard).toBeVisible({ timeout: 10_000 });
 
-    // The Play affordance was dropped — neither snippet nor link shares carry one.
-    await expect(page.locator('[data-testid="shared-play"]')).toHaveCount(0);
+    await snippetCard.getByTestId("snippet-card-link").click();
+    await expect(page.getByTestId("snippet-rendered")).toBeVisible({ timeout: 10_000 });
+    // Inbox variant: Save replaces Refine; the trash icon is Dismiss; no
+    // Share/Edit/Download/Archive on a copy that isn't saved yet.
+    await expect(page.getByTestId("snippet-save")).toBeVisible();
+    await expect(page.getByTestId("snippet-refine")).toHaveCount(0);
+    await expect(page.getByTestId("snippet-share")).toHaveCount(0);
+    await expect(page.getByTestId("snippet-edit-button")).toHaveCount(0);
+    await expect(page.getByTestId("snippet-download")).toHaveCount(0);
+    await expect(page.getByTestId("snippet-archive")).toHaveCount(0);
+    await expect(page.getByTestId("snippet-delete")).toHaveAttribute("aria-label", "Dismiss passage");
+    // The sender attribution rides on the reading view's meta line too.
+    await expect(page.getByTestId("passage-shared-by")).toHaveText("from Alice");
   });
 
   test("received cards use the Atrium Inbox chrome (no type badge, inline accept + dismiss)", async ({ page }) => {
     await page.goto("/app/inbox");
-    const card = page.locator('[data-testid="shared-card"]').first();
+    const card = page.locator('[data-testid="snippet-card"], [data-testid="item-card"]').first();
     await expect(card).toBeVisible({ timeout: 10_000 });
 
     // No type-tag badges anywhere on the Inbox (parity with the other lists).
     for (const badge of ["Link", "Snippet"]) {
       await expect(page.getByText(badge, { exact: true })).toHaveCount(0);
     }
-    // Inbox actions are inline on the card: a bronze "To collection" (accept) and
-    // an icon-only ✕ Dismiss (reject), not a 3-dots menu.
-    await expect(card.getByTestId("card-menu-accept")).toBeVisible();
-    await expect(card.getByTestId("card-menu-reject")).toBeVisible();
+    // Inbox actions live in the standard ⋯ card menu: Save + Dismiss only.
+    await card.getByTestId("card-menu-button").click();
+    await expect(card.getByTestId("card-menu-accept")).toHaveText(/Save/);
+    await expect(card.getByTestId("card-menu-reject")).toHaveText(/Dismiss/);
+    await expect(card.getByTestId("card-menu-share")).toHaveCount(0);
+    await page.keyboard.press("Escape");
   });
 
   test("the ⋯ menu → Remove asks for confirmation; Cancel keeps the share", async ({ page }) => {
     await page.goto("/app/inbox");
-    const cards = page.locator('[data-testid="shared-card"]');
+    const cards = page.locator('[data-testid="snippet-card"], [data-testid="item-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
     const before = await cards.count();
 
@@ -166,7 +182,7 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
 
   test("the ⋯ menu → Remove → Confirm rejects (removes from my account)", async ({ page }) => {
     await page.goto("/app/inbox");
-    const cards = page.locator('[data-testid="shared-card"]');
+    const cards = page.locator('[data-testid="snippet-card"], [data-testid="item-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
     const before = await cards.count();
 
@@ -184,11 +200,11 @@ test.describe("Shared with me — tab + accept/reject routing", () => {
     // The fixture already starts this worker with an empty snippets list, so the
     // materialized copy is unambiguous.
     await page.goto("/app/inbox");
-    const cards = page.locator('[data-testid="shared-card"]');
+    const cards = page.locator('[data-testid="snippet-card"], [data-testid="item-card"]');
     await expect(cards.first()).toBeVisible({ timeout: 10_000 });
 
     // Accept the snippet share (find the card containing the snippet title).
-    const snippetCard = page.locator('[data-testid="shared-card"]', { hasText: "Gift Snippet" });
+    const snippetCard = page.locator('[data-testid="snippet-card"], [data-testid="item-card"]', { hasText: "Gift Snippet" });
     const done = page.waitForResponse(
       (r) => r.url().includes("/app/api/shares/") && r.request().method() === "PATCH" && r.ok(),
       { timeout: 10_000 }
@@ -309,7 +325,7 @@ test.describe("Sharing — self-share + accept dedupe + refined propagation", ()
 
     // It lands in your OWN "Shared with me" tab.
     await page.goto("/app/inbox");
-    const sharedCard = page.locator('[data-testid="shared-card"]', { hasText: "Self Share" });
+    const sharedCard = page.locator('[data-testid="snippet-card"], [data-testid="item-card"]', { hasText: "Self Share" });
     await expect(sharedCard).toBeVisible({ timeout: 10_000 });
 
     // Accept while the original is still in the list -> NO duplicate.
@@ -351,7 +367,7 @@ test.describe("Sharing — self-share + accept dedupe + refined propagation", ()
     await page.request.delete(`/app/api/snippets/${orig.id}`);
 
     await page.goto("/app/inbox");
-    const second = page.locator('[data-testid="shared-card"]', { hasText: "Self Share" });
+    const second = page.locator('[data-testid="snippet-card"], [data-testid="item-card"]', { hasText: "Self Share" });
     await expect(second).toBeVisible({ timeout: 10_000 });
     const accepted2 = page.waitForResponse(
       (r) => r.url().includes("/app/api/shares/") && r.request().method() === "PATCH" && r.ok(),

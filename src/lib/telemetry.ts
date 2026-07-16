@@ -163,6 +163,10 @@ export type TelemetryEvent =
   | "share.sent"
   | "share.accepted"
   | "share.rejected"
+  // /i/<short> deep-link outcomes: opened by the recipient, or denied (not the
+  // recipient / unknown / dismissed — the visitor saw "Passage not found").
+  | "share.link_opened"
+  | "share.link_denied"
   // Notification opt-in funnel (pre-permission explainer + settings).
   | "notif.explainer.shown"
   | "notif.explainer.allowed"
@@ -402,6 +406,8 @@ const PRODUCT_ANALYTICS_EVENTS: ReadonlySet<TelemetryEvent> = new Set<TelemetryE
   "share.sent",
   "share.accepted",
   "share.rejected",
+  "share.link_opened",
+  "share.link_denied",
   // Feature adoption
   "offline.download.start",
   "offline.download.done",

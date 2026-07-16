@@ -1,15 +1,16 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useItems } from "@/context/ItemsContext";
-import { useSnippets } from "@/context/SnippetsContext";
+import { useItemsMaybe } from "@/context/ItemsContext";
+import { useSnippetsMaybe } from "@/context/SnippetsContext";
 import { useShare } from "@/context/ShareProvider";
 import { useReader } from "@/context/ReaderProvider";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import type { CollectionEntry } from "@/lib/collection";
 import { cardAccessibleName, hostOf } from "@/lib/card-a11y";
+import { firstName } from "@/lib/display-name";
 import CardActionsMenu, { type CardAction } from "./CardActionsMenu";
-import { Play, Speaker, Link, Restore, Trash } from "./atrium-icons";
+import { Play, Speaker, Link, Restore, Trash, Plus, X } from "./atrium-icons";
 
 function safeHref(url: string | null): string | null {
   if (!url) return null;
@@ -21,25 +22,32 @@ function safeHref(url: string | null): string | null {
   }
 }
 
-// One row of the merged Collection. An "Article" (link) opens its URL externally
-// and has no play-ring (links have no in-app reader/TTS); a "Passage" (snippet)
-// opens the in-app reading view and gets a play-ring → autoplay. Tag + thumb/
-// glyph tell the two apart. Optimistic archive/restore animates the row out
-// (.exit) before the context drops it; delete is gated by the confirm dialog.
+// One row of the merged Collection / Archive / Inbox — the SAME card
+// everywhere, only the menu actions and the meta line vary by variant. An
+// "Article" (link) opens its URL externally and has no play-ring (links have no
+// in-app reader/TTS); a "Passage" (snippet) opens the in-app reading view and
+// gets a play-ring → autoplay. Optimistic archive/restore animates the row out
+// (.exit) before the context drops it; delete/dismiss are confirm-gated.
+// Inbox rows are materialized share copies: their actions come via
+// `inboxActions` (the Items/Snippets providers aren't mounted on that tab —
+// hence the null-safe context hooks) and their meta is "from {sender}".
 export default function CollectionRow({
   entry,
   variant = "active",
+  inboxActions,
 }: {
   entry: CollectionEntry;
-  variant?: "active" | "archived";
+  variant?: "active" | "archived" | "inbox";
+  inboxActions?: { onSave: () => void; onDismiss: () => void };
 }) {
-  const items = useItems();
-  const snippets = useSnippets();
+  const items = useItemsMaybe();
+  const snippets = useSnippetsMaybe();
   const { openShare } = useShare();
   const { openReader } = useReader();
   const [leaving, setLeaving] = useState(false);
   const [faviconFailed, setFaviconFailed] = useState(false);
   const archived = variant === "archived";
+  const inbox = variant === "inbox";
 
   // Tap opens the row; a hold-then-drag (dnd-kit reorder) must NOT also open it.
   const movedRef = useRef(false);
@@ -56,27 +64,43 @@ export default function CollectionRow({
   };
 
   function onArchive() {
-    if (isArticle) animateOut(() => items.archiveItem(entry.id));
-    else animateOut(() => snippets.archiveSnippet(entry.id));
+    if (isArticle) animateOut(() => items?.archiveItem(entry.id));
+    else animateOut(() => snippets?.archiveSnippet(entry.id));
   }
   function onRestore() {
-    if (isArticle) animateOut(() => items.unarchiveItem(entry.id));
-    else animateOut(() => snippets.unarchiveSnippet(entry.id));
+    if (isArticle) animateOut(() => items?.unarchiveItem(entry.id));
+    else animateOut(() => snippets?.unarchiveSnippet(entry.id));
   }
   function onDelete() {
     // removeItem/removeSnippet open the confirm dialog themselves.
-    if (isArticle) items.removeItem(entry.id);
-    else snippets.removeSnippet(entry.id);
+    if (isArticle) items?.removeItem(entry.id);
+    else snippets?.removeSnippet(entry.id);
   }
   function onShareCard() {
     openShare({ type: isArticle ? "link" : "snippet", id: entry.id, title });
   }
 
-  // Archived rows: Restore (testid card-menu-archive, as before) + Delete; active
-  // rows use the default Share / Archive / Delete trio.
+  // Archived rows: To Collection (testid card-menu-archive, as before) + Delete;
+  // inbox rows: Save / Dismiss (dismiss is confirm-gated upstream); active rows
+  // use the default Share / Archive / Delete trio.
   const archivedActions: CardAction[] = [
-    { label: "Restore", testid: "card-menu-archive", onClick: onRestore, icon: <Restore /> },
+    { label: "To Collection", testid: "card-menu-archive", onClick: onRestore, icon: <Restore /> },
     { label: "Delete", testid: "card-menu-delete", onClick: onDelete, danger: true, icon: <Trash /> },
+  ];
+  const inboxMenuActions: CardAction[] = [
+    {
+      label: "Save",
+      testid: "card-menu-accept",
+      onClick: () => animateOut(() => inboxActions?.onSave()),
+      icon: <Plus />,
+    },
+    {
+      label: "Dismiss",
+      testid: "card-menu-reject",
+      onClick: () => inboxActions?.onDismiss(),
+      danger: true,
+      icon: <X />,
+    },
   ];
 
   function handleClick() {
@@ -95,13 +119,22 @@ export default function CollectionRow({
     }
   }
 
-  // Meta line: ARTICLE · host  |  PASSAGE · ~N min listen
+  // Meta line: ARTICLE · host  |  PASSAGE · ~N min listen. A shared row shows
+  // its sender — INSTEAD of the time/host on the Inbox ("from Ana"), APPENDED
+  // elsewhere ("4 min listen · from Ana").
+  const sharedBy = isArticle ? entry.item.shared_by_name : entry.snippet.shared_by_name;
+  const from = sharedBy ? `from ${firstName(sharedBy)}` : null;
   let meta: string | null;
-  if (isArticle) {
-    meta = hostOf(entry.item.url);
+  if (inbox) {
+    meta = from;
   } else {
-    const minutes = listenMinutes(countWords(entry.snippet.body_markdown));
-    meta = `${minutes} min listen`;
+    if (isArticle) {
+      meta = hostOf(entry.item.url);
+    } else {
+      const minutes = listenMinutes(countWords(entry.snippet.body_markdown));
+      meta = `${minutes} min listen`;
+    }
+    if (from) meta = meta ? `${meta} · ${from}` : from;
   }
 
   const favicon = isArticle ? entry.item.favicon_url : null;
@@ -193,7 +226,9 @@ export default function CollectionRow({
             <Play />
           </a>
         )}
-        {archived ? (
+        {inbox ? (
+          <CardActionsMenu actions={inboxMenuActions} />
+        ) : archived ? (
           <CardActionsMenu actions={archivedActions} />
         ) : (
           <CardActionsMenu

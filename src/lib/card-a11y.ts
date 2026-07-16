@@ -1,5 +1,6 @@
 import { countWords, listenMinutes } from "./snippet-stats";
 import type { CollectionEntry } from "./collection";
+import { firstName } from "./display-name";
 
 // A display host for a URL (leading www. stripped), or null if it can't be
 // parsed. Shared by the card's visible meta line and its accessible name so the
@@ -23,12 +24,17 @@ export function hostOf(url: string | null): string | null {
 // name must NOT bake in the gesture. Mirrors the readout the tester asked for:
 // "Passage: {title}. {N} minute listen." / "Article: {title}. {host}."
 export function cardAccessibleName(entry: CollectionEntry): string {
+  // Shared rows carry sender attribution ("From Ana.") wherever they live —
+  // Inbox, Collection or Archive.
+  const from = (name: string | null | undefined) =>
+    name ? ` From ${firstName(name)}.` : "";
   if (entry.kind === "article") {
     const title = entry.item.title || "Untitled article";
     const host = hostOf(entry.item.url);
-    return host ? `Article: ${title}. ${host}.` : `Article: ${title}.`;
+    const base = host ? `Article: ${title}. ${host}.` : `Article: ${title}.`;
+    return base + from(entry.item.shared_by_name);
   }
   const title = entry.snippet.title || "Untitled passage";
   const minutes = listenMinutes(countWords(entry.snippet.body_markdown));
-  return `Passage: ${title}. ${minutes} minute listen.`;
+  return `Passage: ${title}. ${minutes} minute listen.` + from(entry.snippet.shared_by_name);
 }

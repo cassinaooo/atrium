@@ -3,7 +3,9 @@ import { getUserId, topCollectionPosition } from "./db";
 import { logger } from "./logger";
 import { mintShortId, isUuid } from "./short-id";
 
-export type ArchivalStatus = "active" | "archived" | "deleted";
+// 'inbox' = a received share's materialized row, server-set only — it lives in
+// the recipient's Inbox until saved ('active') or dismissed ('deleted').
+export type ArchivalStatus = "active" | "archived" | "deleted" | "inbox";
 
 // Where a snippet came from (analytics only). 'sample' marks the onboarding
 // passage seeded on first sign-in (provision-user.ts) — the sample-listening
@@ -38,6 +40,10 @@ export interface Snippet {
   // Short public id for shareable URLs (/p/<short>). Minted at create; the
   // migration backfilled older rows, so null only in pre-migration test seeds.
   short_id: string | null;
+  // Sender attribution when this row arrived via a share ("from {name}" on
+  // cards/reading view). Survives acceptance; null for self-saved rows.
+  shared_by_user_id: string | null;
+  shared_by_name: string | null;
   created_at: string;
   updated_at: string;
   // Attached by GET /api/snippets (not a DB column): content hash of the spoken

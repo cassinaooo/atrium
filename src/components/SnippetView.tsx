@@ -40,7 +40,8 @@ import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import { paragraphLabel, labelTier, leadInMs, isRealPointer, type LabelTier, type PointerDownRec } from "@/lib/sr-reading";
-import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore, Download } from "./atrium-icons";
+import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore, Download, Plus } from "./atrium-icons";
+import { firstName } from "@/lib/display-name";
 import {
   loadLastSentence,
   saveLastSentence,
@@ -272,6 +273,11 @@ export default function SnippetView({
   const contentRefresh = onContentRefresh ?? (() => router.refresh());
   const [busy, setBusy] = useState(false);
   const title = snippet.title || "Untitled passage";
+  // The row's archival_status IS the screen variant: an 'inbox' row (a
+  // materialized share copy) Saves/Dismisses; an 'archived' row offers
+  // "To Collection"; 'active' gets the full action set.
+  const isInbox = snippet.archival_status === "inbox";
+  const isArchived = snippet.archival_status === "archived";
 
   // ----- Resume "continue where you left off" ------------------------------
   // The last sentence we ACTUALLY played audio for, persisted per snippet
@@ -1745,6 +1751,62 @@ export default function SnippetView({
     exit();
   }
 
+  // Inbox variant (a materialized share copy, archival_status 'inbox'): Save
+  // moves it into the Collection and the screen re-renders as a normal
+  // Collection passage; Dismiss (confirm-gated) discards the copy and leaves.
+  async function saveToCollection() {
+    setBusy(true);
+    try {
+      const res = await apiFetch(`/api/inbox/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "snippet", id: snippet.id, action: "save" }),
+      });
+      if (res.ok) {
+        trackEvent("share.accepted");
+        notifySnippetRemoved(snippet.id); // drop it from the still-mounted Inbox list
+        await contentRefresh(); // now archival_status 'active' → normal actions
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function dismissFromInbox() {
+    const ok = await confirm({
+      title: "Dismiss this share?",
+      message: "It will be removed from your inbox. The sender isn't affected.",
+      confirmLabel: "Dismiss",
+    });
+    if (!ok) return;
+    setBusy(true);
+    await apiFetch(`/api/inbox/action`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "snippet", id: snippet.id, action: "dismiss" }),
+    });
+    trackEvent("share.rejected");
+    notifySnippetRemoved(snippet.id);
+    exit();
+  }
+
+  // Archived variant: "To Collection" restores to the top of the active list
+  // (the PATCH route's unarchive path handles the position) and the screen
+  // re-renders as a normal Collection passage.
+  async function toCollection() {
+    setBusy(true);
+    try {
+      const res = await apiFetch(`/api/snippets/${snippet.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ archival_status: "active" }),
+      });
+      if (res.ok) await contentRefresh();
+    } finally {
+      setBusy(false);
+    }
+  }
+
   // `reader-prose` opts this passage body into the on-device font-size preference
   // (Settings → Display → Text size). It scales font-size via `--reader-font-size`;
   // the editor preview keeps the plain `.prose` size. Covers both render branches.
@@ -1831,6 +1893,12 @@ export default function SnippetView({
       <div className="read-meta" aria-hidden="true">
         <Clock />
         <span>{minutes} min listen</span>
+        {snippet.shared_by_name && (
+          <>
+            <span className="dot" />
+            <span data-testid="passage-shared-by">from {firstName(snippet.shared_by_name)}</span>
+          </>
+        )}
         {offline.available && (
           <>
             <span className="dot" />
@@ -1887,31 +1955,63 @@ export default function SnippetView({
           {isThisPlaying ? <Pause /> : <Play />}
           {isThisPlaying ? "Pause" : canResume ? "Continue" : "Listen"}
         </button>
-        {!refining && phase !== "panel" && !downloading && (
+        {isInbox ? (
+          // Inbox: Save replaces Refine (the copy is read-only until it's yours).
           <button
             type="button"
-            onClick={() =>
-              void (async () => {
-                if (!(await confirmBustIfDownloaded("refine"))) return;
-                setIterate(false);
-                setRefineError(null);
-                setPhase("panel");
-              })()
-            }
-            data-testid="snippet-refine"
-            aria-label="Refine for listening"
+            onClick={saveToCollection}
+            disabled={busy}
+            data-testid="snippet-save"
+            aria-label="Save to collection"
             className="btn btn-ghost btn-lg"
           >
-            <Sparkle /> Refine
+            <Plus /> Save
           </button>
+        ) : isArchived ? (
+          // Archived: To Collection replaces Refine (restore-to-top).
+          <button
+            type="button"
+            onClick={toCollection}
+            disabled={busy}
+            data-testid="snippet-to-collection"
+            aria-label="Move to collection"
+            className="btn btn-ghost btn-lg"
+          >
+            <Restore /> To Collection
+          </button>
+        ) : (
+          !refining &&
+          phase !== "panel" &&
+          !downloading && (
+            <button
+              type="button"
+              onClick={() =>
+                void (async () => {
+                  if (!(await confirmBustIfDownloaded("refine"))) return;
+                  setIterate(false);
+                  setRefineError(null);
+                  setPhase("panel");
+                })()
+              }
+              data-testid="snippet-refine"
+              aria-label="Refine for listening"
+              className="btn btn-ghost btn-lg"
+            >
+              <Sparkle /> Refine
+            </button>
+          )
         )}
       </div>
 
-      {/* Secondary actions (download / edit / share / archive / delete). The
-          download icon sits LEFT of Edit and disappears once available offline.
-          Downloading and refining are mutually exclusive. */}
+      {/* Secondary actions. The variants differ ONLY here + the ghost button
+          above (owner's spec): inbox = the trash icon is Dismiss and nothing
+          else (no Share/Edit/Download/Archive on a copy you haven't saved);
+          archived = no Archive icon (it's already archived — Restore lives on
+          the To Collection button); active = the full download / edit / share /
+          archive / delete row. Download sits LEFT of Edit and disappears once
+          available offline; downloading and refining are mutually exclusive. */}
       <div style={{ display: "flex", gap: 2, marginBottom: 4 }}>
-        {!offline.available && !downloading && !refining && phase !== "panel" && (
+        {!isInbox && !offline.available && !downloading && !refining && phase !== "panel" && (
           <button
             type="button"
             onClick={offline.start}
@@ -1923,52 +2023,58 @@ export default function SnippetView({
             <Download />
           </button>
         )}
-        <Link
-          href={`/passages/${snippet.id}/edit`}
-          onClick={(e) => {
-            if (!offline.available) return; // normal navigation
-            e.preventDefault();
-            void (async () => {
-              if (await confirmBustIfDownloaded("edit")) {
-                router.push(`/passages/${snippet.id}/edit`);
-              }
-            })();
-          }}
-          data-testid="snippet-edit-button"
-          aria-label="Edit passage"
-          title="Edit"
-          className="icon-btn"
-        >
-          <Pencil />
-        </Link>
+        {!isInbox && (
+          <Link
+            href={`/passages/${snippet.id}/edit`}
+            onClick={(e) => {
+              if (!offline.available) return; // normal navigation
+              e.preventDefault();
+              void (async () => {
+                if (await confirmBustIfDownloaded("edit")) {
+                  router.push(`/passages/${snippet.id}/edit`);
+                }
+              })();
+            }}
+            data-testid="snippet-edit-button"
+            aria-label="Edit passage"
+            title="Edit"
+            className="icon-btn"
+          >
+            <Pencil />
+          </Link>
+        )}
+        {!isInbox && (
+          <button
+            type="button"
+            onClick={() => openShare({ type: "snippet", id: snippet.id, title })}
+            data-testid="snippet-share"
+            aria-label="Share passage"
+            title="Share"
+            className="icon-btn"
+          >
+            <Share />
+          </button>
+        )}
+        {!isInbox && !isArchived && (
+          <button
+            type="button"
+            onClick={archive}
+            disabled={busy}
+            data-testid="snippet-archive"
+            aria-label="Archive passage"
+            title="Archive"
+            className="icon-btn"
+          >
+            <ArchiveDown />
+          </button>
+        )}
         <button
           type="button"
-          onClick={() => openShare({ type: "snippet", id: snippet.id, title })}
-          data-testid="snippet-share"
-          aria-label="Share passage"
-          title="Share"
-          className="icon-btn"
-        >
-          <Share />
-        </button>
-        <button
-          type="button"
-          onClick={archive}
-          disabled={busy}
-          data-testid="snippet-archive"
-          aria-label="Archive passage"
-          title="Archive"
-          className="icon-btn"
-        >
-          <ArchiveDown />
-        </button>
-        <button
-          type="button"
-          onClick={remove}
+          onClick={isInbox ? dismissFromInbox : remove}
           disabled={busy}
           data-testid="snippet-delete"
-          aria-label="Delete passage"
-          title="Delete"
+          aria-label={isInbox ? "Dismiss passage" : "Delete passage"}
+          title={isInbox ? "Dismiss" : "Delete"}
           className="icon-btn"
           style={{ color: "var(--danger)" }}
         >

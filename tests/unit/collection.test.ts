@@ -22,6 +22,8 @@ function item(id: string, over: Partial<Item> = {}): Item {
     updated_at: "2026-01-01T00:00:00.000Z",
     collection_position: null,
     short_id: null,
+  shared_by_user_id: null,
+  shared_by_name: null,
     ...over,
   };
 }
@@ -45,6 +47,8 @@ function snippet(id: string, over: Partial<Snippet> = {}): Snippet {
     updated_at: "2026-01-01T00:00:00.000Z",
     collection_position: null,
     short_id: null,
+  shared_by_user_id: null,
+  shared_by_name: null,
     ...over,
   };
 }

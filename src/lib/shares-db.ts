@@ -1,6 +1,6 @@
 import { query, queryOne, execute } from "./pg";
-import { getUserId, getTopPosition, createItem, type Item } from "./db";
-import { createSnippet, type Snippet } from "./snippets-db";
+import { getUserId, type Item } from "./db";
+import { type Snippet } from "./snippets-db";
 import { logger } from "./logger";
 import { mintShortId } from "./short-id";
 import {
@@ -27,6 +27,11 @@ export interface Share {
   // Short public id for the share deep link (/i/<short>). Minted at create;
   // older rows were backfilled by the migration.
   short_id: string | null;
+  // The materialized inbox row (a real recipient-owned snippet/item with
+  // archival_status 'inbox') this share produced — item_type says which one is
+  // set. Null for pending shares and legacy received rows (materialized lazily).
+  inbox_snippet_id: string | null;
+  inbox_item_id: string | null;
   created_at: string;
   updated_at: string;
   // Attached by GET /api/shares for snippet shares (not a DB column): the
@@ -166,12 +171,26 @@ export async function createShare(
   const status: ShareStatus = recipient ? "received" : "pending";
 
   try {
-    await execute(
+    const created = await queryOne<Share>(
       `insert into shares
          (sender_user_id, sender_name, recipient_email, recipient_user_id, item_type, payload, status, short_id)
-       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+       values ($1, $2, $3, $4, $5, $6, $7, $8)
+       returning *`,
       [senderId, senderName, recipientEmail, recipient?.id ?? null, input.itemType, payload, status, mintShortId()]
     );
+    // A share landing in an existing account materializes its inbox row right
+    // away (real recipient-owned row, archival_status 'inbox') — the Inbox tab
+    // and the /i/<short> deep link render from it. Pending shares materialize
+    // at claim-on-signup instead. Best-effort: the tab lazily self-heals.
+    if (created && status === "received") {
+      try {
+        await materializeShare(created);
+      } catch (err) {
+        logger.error("db.materialize_share_failed", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
   } catch (error) {
     logger.error("db.create_share_failed", { error: error instanceof Error ? error.message : String(error), ms: Date.now() - start });
     throw error;
@@ -216,18 +235,118 @@ export async function getShareForRecipient(
   );
 }
 
-// Swipe-left: materialize a received share into the recipient's own library
-// (snippet -> Snippets, link -> Links) and mark the share accepted. The copy is
-// a normal owned row; for snippets the verbatim body/speech/refined text means
-// the TTS cache hits the sender's audio. DEDUPED: if an identical item is
-// already in the recipient's active library (same body_markdown for snippets,
-// same url for links — e.g. a share-to-self, or the same share sent twice),
-// accepting is a NO-OP insert-wise; the share is still marked accepted.
-// Returns null if the share isn't claimable.
+// ————— Inbox = real rows —————
+// A received share MATERIALIZES immediately as a recipient-owned snippet/item
+// row with archival_status 'inbox' + shared_by_* sender attribution, so the
+// Inbox renders the exact same card/passage components as the Collection and
+// the passage is deep-linkable/playable before saving. The copy is verbatim
+// (body/speech/refined text), so snippet TTS hits the sender's cached audio.
+// Save = flip the row to 'active' at the top of the Collection (share ->
+// accepted); Dismiss = soft-delete the row (share -> rejected). The shares
+// table stays the pending/claim record and holds the /i/<short> deep-link id.
+
+// Materialize a received share's inbox row and link it on the share. Assumes
+// share.recipient_user_id is set. Idempotent via the inbox_* linkage.
+async function materializeShare(share: Share): Promise<string | null> {
+  if (share.item_type === "snippet" && share.inbox_snippet_id) return share.inbox_snippet_id;
+  if (share.item_type === "link" && share.inbox_item_id) return share.inbox_item_id;
+  if (!share.recipient_user_id) return null;
+
+  if (share.item_type === "snippet") {
+    const p = share.payload as SnippetPayload;
+    const row = await queryOne<{ id: string }>(
+      `insert into snippets
+         (user_id, title, body_markdown, speech_text, refined_markdown, refined_at,
+          refine_prompt_version, raw_html, source_url, position, archival_status,
+          origin, short_id, shared_by_user_id, shared_by_name)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, 'inbox', 'user', $10, $11, $12)
+       returning id`,
+      [
+        share.recipient_user_id,
+        p.title || "Shared passage",
+        p.body_markdown,
+        p.speech_text ?? null,
+        p.refined_markdown ?? null,
+        p.refined_markdown ? new Date().toISOString() : null,
+        p.refined_markdown ? p.refine_prompt_version ?? null : null,
+        p.raw_html ?? null,
+        p.source_url ?? null,
+        mintShortId(),
+        share.sender_user_id,
+        share.sender_name,
+      ]
+    );
+    await execute(`update shares set inbox_snippet_id = $2 where id = $1`, [share.id, row!.id]);
+    return row!.id;
+  }
+
+  const p = share.payload as LinkPayload;
+  const row = await queryOne<{ id: string }>(
+    `insert into items
+       (user_id, type, title, url, cover_url, excerpt, content_html, position,
+        is_read, archival_status, origin, short_id, shared_by_user_id, shared_by_name)
+     values ($1, 'link', $2, $3, $4, $5, $6, 0, false, 'inbox', 'user', $7, $8, $9)
+     returning id`,
+    [
+      share.recipient_user_id,
+      p.title || "Shared article",
+      p.url ?? null,
+      p.cover_url ?? null,
+      p.excerpt ?? null,
+      p.content_html ?? null,
+      mintShortId(),
+      share.sender_user_id,
+      share.sender_name,
+    ]
+  );
+  await execute(`update shares set inbox_item_id = $2 where id = $1`, [share.id, row!.id]);
+  return row!.id;
+}
+
+export interface InboxEntry {
+  shareId: string;
+  shareShortId: string | null;
+  kind: "passage" | "article";
+  snippet?: Snippet;
+  item?: Item;
+}
+
+// The Inbox tab: every received share's materialized row (legacy received
+// shares — from before materialize-at-receive — are materialized here, lazily
+// and idempotently). Most-recent first.
+export async function getInboxEntries(googleId: string): Promise<InboxEntry[]> {
+  const shares = await getReceivedShares(googleId);
+  const entries: InboxEntry[] = [];
+  for (const share of shares) {
+    const rowId =
+      share.item_type === "snippet"
+        ? share.inbox_snippet_id ?? (await materializeShare(share))
+        : share.inbox_item_id ?? (await materializeShare(share));
+    if (!rowId) continue;
+    if (share.item_type === "snippet") {
+      const snippet = await queryOne<Snippet>(
+        `select * from snippets where id = $1 and archival_status = 'inbox'`,
+        [rowId]
+      );
+      if (snippet) entries.push({ shareId: share.id, shareShortId: share.short_id, kind: "passage", snippet });
+    } else {
+      const item = await queryOne<Item>(
+        `select * from items where id = $1 and archival_status = 'inbox'`,
+        [rowId]
+      );
+      if (item) entries.push({ shareId: share.id, shareShortId: share.short_id, kind: "article", item });
+    }
+  }
+  return entries;
+}
+
+// Save: flip the inbox row into the recipient's Collection — top of the list,
+// like a freshly-saved row (position = min-1, collection_position mirrors the
+// DB default for a new row) — and mark the share accepted.
 export async function acceptShare(
   googleId: string,
   shareId: string
-): Promise<{ itemType: ShareItemType; deduped: boolean } | null> {
+): Promise<{ itemType: ShareItemType; rowId: string } | null> {
   const userId = await getUserId(googleId);
   if (!userId) return null;
 
@@ -237,60 +356,59 @@ export async function acceptShare(
   );
   if (!share) return null;
 
-  const s = share;
-  let deduped = false;
-  if (s.item_type === "link") {
-    const p = s.payload as LinkPayload;
+  const rowId = await materializeShare(share);
+  if (!rowId) return null;
+
+  // DEDUPE (kept from the pre-materialization model): if an identical row is
+  // already ACTIVE in the recipient's collection (same body for snippets, same
+  // url for links — a share-to-self, or the same share sent twice), saving
+  // discards the copy instead of duplicating it; the share is still accepted.
+  let existingId: string | null = null;
+  if (share.item_type === "snippet") {
+    const p = share.payload as SnippetPayload;
+    const existing = await queryOne<{ id: string }>(
+      `select id from snippets where user_id = $1 and body_markdown = $2
+        and archival_status = 'active' and id <> $3 limit 1`,
+      [userId, p.body_markdown, rowId]
+    );
+    existingId = existing?.id ?? null;
+  } else {
+    const p = share.payload as LinkPayload;
     if (p.url) {
       const existing = await queryOne<{ id: string }>(
-        `select id from items where user_id = $1 and url = $2 and archival_status = 'active' limit 1`,
-        [userId, p.url]
+        `select id from items where user_id = $1 and url = $2
+          and archival_status = 'active' and id <> $3 limit 1`,
+        [userId, p.url, rowId]
       );
-      deduped = !!existing;
-    }
-    if (!deduped) {
-      const position = await getTopPosition(googleId);
-      await createItem(googleId, {
-        type: "link",
-        title: p.title || "Shared link",
-        url: p.url,
-        cover_url: p.cover_url,
-        excerpt: p.excerpt,
-        content_html: p.content_html,
-        position,
-        is_read: false,
-        archival_status: "active",
-      });
-    }
-  } else {
-    const p = s.payload as SnippetPayload;
-    // Content equality on the canonical body — titles can drift (auto-suggest,
-    // edits) but the body IS the snippet.
-    const existing = await queryOne<{ id: string }>(
-      `select id from snippets where user_id = $1 and body_markdown = $2 and archival_status = 'active' limit 1`,
-      [userId, p.body_markdown]
-    );
-    deduped = !!existing;
-    if (!deduped) {
-      await createSnippet(googleId, {
-        title: p.title || "Shared passage",
-        body_markdown: p.body_markdown,
-        speech_text: p.speech_text,
-        refined_markdown: p.refined_markdown ?? null,
-        refine_prompt_version: p.refine_prompt_version ?? null,
-        raw_html: p.raw_html,
-        source_url: p.source_url,
-      });
+      existingId = existing?.id ?? null;
     }
   }
 
+  const table = share.item_type === "snippet" ? "snippets" : "items";
+  if (existingId) {
+    await execute(
+      `update ${table} set archival_status = 'deleted', updated_at = now()
+        where id = $1 and user_id = $2`,
+      [rowId, userId]
+    );
+  } else {
+    await execute(
+      `update ${table} set
+         archival_status = 'active',
+         position = (select coalesce(min(position), 1) - 1 from ${table} where user_id = $2 and archival_status = 'active'),
+         collection_position = -extract(epoch from now()),
+         updated_at = now()
+       where id = $1 and user_id = $2`,
+      [rowId, userId]
+    );
+  }
   await execute(
     `update shares set status = 'accepted' where id = $1 and recipient_user_id = $2`,
     [shareId, userId]
   );
 
-  logger.info("db.accept_share", { item_type: s.item_type, deduped });
-  return { itemType: s.item_type, deduped };
+  logger.info("db.accept_share", { item_type: share.item_type, deduped: !!existingId });
+  return { itemType: share.item_type, rowId: existingId ?? rowId };
 }
 
 // Swipe-right: drop a received share from the recipient's account. The sender's
@@ -299,14 +417,77 @@ export async function rejectShare(googleId: string, shareId: string): Promise<bo
   const userId = await getUserId(googleId);
   if (!userId) return false;
 
-  const rejected =
-    (await execute(
-      `update shares set status = 'rejected'
-        where id = $1 and recipient_user_id = $2 and status = 'received'`,
-      [shareId, userId]
-    )) > 0;
-  if (rejected) logger.info("db.reject_share", {});
-  return rejected;
+  const share = await queryOne<Share>(
+    `select * from shares where id = $1 and recipient_user_id = $2 and status = 'received'`,
+    [shareId, userId]
+  );
+  if (!share) return false;
+
+  // Soft-delete the materialized inbox row (if any — a legacy received share
+  // dismissed before the tab ever materialized it has none).
+  const rowId = share.item_type === "snippet" ? share.inbox_snippet_id : share.inbox_item_id;
+  if (rowId) {
+    const table = share.item_type === "snippet" ? "snippets" : "items";
+    await execute(
+      `update ${table} set archival_status = 'deleted', updated_at = now()
+        where id = $1 and user_id = $2 and archival_status = 'inbox'`,
+      [rowId, userId]
+    );
+  }
+
+  await execute(
+    `update shares set status = 'rejected' where id = $1 and recipient_user_id = $2`,
+    [shareId, userId]
+  );
+  logger.info("db.reject_share", {});
+  return true;
+}
+
+// Resolve an inbox ROW back to its share (the passage screen's Save/Dismiss
+// know the row they're rendering, not the share). Recipient-scoped.
+export async function shareIdForInboxRow(
+  googleId: string,
+  kind: "snippet" | "link",
+  rowId: string
+): Promise<string | null> {
+  const col = kind === "snippet" ? "inbox_snippet_id" : "inbox_item_id";
+  const row = await queryOne<{ id: string }>(
+    `select sh.id from shares sh
+       join users u on u.id = sh.recipient_user_id
+      where sh.${col} = $1 and u.google_id = $2 and sh.status = 'received'`,
+    [rowId, googleId]
+  );
+  return row?.id ?? null;
+}
+
+// /i/<short> deep link: recipient-only. Returns the passage/article row to
+// open when this signed-in user is the recipient (materializing if needed —
+// an already-accepted share resolves to its saved row so old links keep
+// working); 'not-recipient' when the share exists but is addressed to someone
+// else (the caller shows "Passage not found" — we don't leak existence).
+export async function resolveShareShortId(
+  googleId: string,
+  shortId: string
+): Promise<
+  | { ok: true; kind: ShareItemType; rowId: string }
+  | { ok: false; reason: "not-found" | "not-recipient" | "dismissed" }
+> {
+  const share = await queryOne<Share & { recipient_google_id: string | null }>(
+    `select sh.*, u.google_id as recipient_google_id
+       from shares sh
+       left join users u on u.id = sh.recipient_user_id
+      where sh.short_id = $1`,
+    [shortId]
+  );
+  if (!share) return { ok: false, reason: "not-found" };
+  if (share.recipient_google_id !== googleId) return { ok: false, reason: "not-recipient" };
+  if (share.status === "rejected") return { ok: false, reason: "dismissed" };
+
+  const rowId =
+    share.item_type === "snippet" ? share.inbox_snippet_id : share.inbox_item_id;
+  const resolved = rowId ?? (await materializeShare(share));
+  if (!resolved) return { ok: false, reason: "not-found" };
+  return { ok: true, kind: share.item_type, rowId: resolved };
 }
 
 // Claim-on-signup: attach any pending shares for this email to the now-known
@@ -318,13 +499,25 @@ export async function claimPendingShares(googleId: string, email: string): Promi
   if (!userId) return 0;
 
   try {
-    const count = await execute(
+    const claimed = await query<Share>(
       `update shares set recipient_user_id = $1, status = 'received'
-        where recipient_email = $2 and recipient_user_id is null`,
+        where recipient_email = $2 and recipient_user_id is null
+        returning *`,
       [userId, normalizeEmail(email)]
     );
-    if (count > 0) logger.info("db.claim_pending_shares", { count });
-    return count;
+    // Materialize each claimed share's inbox row (best-effort — the Inbox tab
+    // lazily self-heals any that fail here).
+    for (const share of claimed) {
+      try {
+        await materializeShare(share);
+      } catch (err) {
+        logger.error("db.materialize_share_failed", {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      }
+    }
+    if (claimed.length > 0) logger.info("db.claim_pending_shares", { count: claimed.length });
+    return claimed.length;
   } catch (error) {
     logger.error("db.claim_pending_shares_failed", { error: error instanceof Error ? error.message : String(error) });
     return 0;

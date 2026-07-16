@@ -3,7 +3,9 @@ import { createServiceClient } from "./supabase";
 import { logger } from "./logger";
 import { mintShortId } from "./short-id";
 
-export type ArchivalStatus = "active" | "archived" | "deleted";
+// 'inbox' = a received share's materialized row, server-set only — it lives in
+// the recipient's Inbox until saved ('active') or dismissed ('deleted').
+export type ArchivalStatus = "active" | "archived" | "deleted" | "inbox";
 
 // Where a link came from (analytics only): 'agent' marks MCP-connector saves
 // (save-content.ts); everything saved in-app or via an accepted share is 'user'.
@@ -34,6 +36,10 @@ export interface Item {
   // Short public id for shareable URLs. Minted at create; the migration
   // backfilled older rows, so null only in pre-migration test seeds.
   short_id: string | null;
+  // Sender attribution when this row arrived via a share ("from {name}" on
+  // cards/reading view). Survives acceptance; null for self-saved rows.
+  shared_by_user_id: string | null;
+  shared_by_name: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -112,7 +118,7 @@ export async function createItem(
   // every new row at the top of the merged Collection without a write here.
   // origin is optional (defaults to 'user') and server-set only — routes must
   // never forward a client-supplied origin.
-  item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at" | "favicon_url" | "collection_position" | "origin" | "short_id"> & {
+  item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at" | "favicon_url" | "collection_position" | "origin" | "short_id" | "shared_by_user_id" | "shared_by_name"> & {
     favicon_url?: string | null;
     origin?: ItemOrigin;
   }

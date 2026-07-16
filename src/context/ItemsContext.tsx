@@ -215,3 +215,10 @@ export function useItems() {
   if (!ctx) throw new Error("useItems must be used within ItemsProvider");
   return ctx;
 }
+
+// Null-safe variant for components that render both inside and OUTSIDE the
+// provider (CollectionRow on the Inbox tab has neither Items nor Snippets
+// provider — its actions come from the inbox context instead).
+export function useItemsMaybe() {
+  return useContext(ItemsContext);
+}
