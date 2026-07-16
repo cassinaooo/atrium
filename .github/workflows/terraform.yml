@@ -27,8 +27,10 @@ jobs:
 
     env:
       TF_VAR_vercel_api_token: ${{ secrets.VERCEL_TOKEN }}
-      # Cloudflare DNS for the production domain (atriumreader.com) — see domains.tf.
-      TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_OPERATOR_TOKEN }}
+      # Cloudflare DNS/zones for all domains — see domains.tf. Scoped CI token
+      # (account token "claude-ci": Zone+DNS read/write, all zones); the broad
+      # claude-operator token no longer exists in GH Actions.
+      TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_CI_TOKEN }}
       TF_VAR_auth_secret: ${{ secrets.AUTH_SECRET }}
       TF_VAR_auth_google_id: ${{ secrets.AUTH_GOOGLE_ID }}
       TF_VAR_auth_google_secret: ${{ secrets.AUTH_GOOGLE_SECRET }}
