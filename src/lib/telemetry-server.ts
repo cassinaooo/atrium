@@ -27,7 +27,12 @@ export type ServerAnalyticsEvent =
   | "payment.acquired"
   | "payment.regular"
   | "payment.failure"
-  | "payment.unsubscribed";
+  | "payment.unsubscribed"
+  // Marketing attribution (utm_*/ref/code links): persisted at first sign-in
+  // (user.attributed) or merely logged for a returning user (attribution.touch).
+  // Server-side because it fires inside the OAuth callback — no client runs.
+  | "user.attributed"
+  | "attribution.touch";
 
 export type ServerAnalyticsProps = Record<string, string | number | boolean | null>;
 
@@ -56,12 +61,22 @@ function getClient(): PostHog | null {
 export async function captureServer(
   distinctId: string,
   event: ServerAnalyticsEvent,
-  properties?: ServerAnalyticsProps
+  properties?: ServerAnalyticsProps,
+  /** Optional PostHog person props ($set) to attach to the same capture. */
+  setPersonProps?: ServerAnalyticsProps
 ): Promise<void> {
   const client = getClient();
   if (!client || !distinctId) return;
   try {
-    client.capture({ distinctId, event, properties: { ...properties, source: "server" } });
+    client.capture({
+      distinctId,
+      event,
+      properties: {
+        ...properties,
+        source: "server",
+        ...(setPersonProps ? { $set: setPersonProps } : {}),
+      },
+    });
     // Guarantee egress on serverless: the function may freeze the instant the handler
     // resolves, dropping a queued-but-unsent event otherwise.
     await client.flush();

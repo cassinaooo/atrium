@@ -12,6 +12,34 @@
 // Privacy: NO autocapture, NO session recording, respects Do-Not-Track, and only builds
 // a person profile once the app identifies the user (identified_only). The landing has
 // no user content, so the only custom event is the CTA click.
+// Attribution passthrough: utm_* / ref / code params on a landing visit must
+// reach the app — the app's proxy only sees /app requests, so the CTA links
+// carry them across. Runs on every host (unlike the analytics below): the
+// attribution cookie is captured app-side per environment. Deferred script ⇒
+// the DOM is parsed when this runs.
+(function () {
+  try {
+    var params = new URLSearchParams(location.search);
+    var keep = new URLSearchParams();
+    ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "ref", "code"].forEach(
+      function (k) {
+        var v = params.get(k);
+        if (v) keep.set(k, v);
+      }
+    );
+    if (!keep.toString()) return;
+    document.querySelectorAll('a[href^="/app"]').forEach(function (a) {
+      var url = new URL(a.getAttribute("href"), location.origin);
+      keep.forEach(function (v, k) {
+        url.searchParams.set(k, v);
+      });
+      a.setAttribute("href", url.pathname + url.search);
+    });
+  } catch (e) {
+    // Attribution is best-effort; never break the landing page.
+  }
+})();
+
 (function () {
   // Only the real prod domain sends — keeps preview/localhost out of the prod project.
   if (location.hostname !== "atriumreader.com") return;
