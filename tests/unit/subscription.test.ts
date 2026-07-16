@@ -107,3 +107,31 @@ describe("feature gating — free is the only tier without audio/refine", () => 
     expect(canRefine({ tier: "free", freeReason: "demo-expired" })).toBe(false);
   });
 });
+
+describe("deriveSubscription — promo demo-duration override (engagement-anchored)", () => {
+  // A promo's demo_duration_days replaces the default 24h window, still
+  // anchored to the FIRST ENGAGEMENT (owner ruling): a "30-day demo" promo
+  // keeps full features for 30 days of real use, not 30 days from signup.
+  it("keeps demo for N days past first engagement when the override is set", () => {
+    const s = primitives({ first_engagement_at: new Date(T0).toISOString(), demo_duration_days: 30 });
+    expect(deriveSubscription(s, T0 + 29 * 24 * HOUR)).toEqual({ tier: "demo" });
+    expect(deriveSubscription(s, T0 + 30 * 24 * HOUR)).toEqual({
+      tier: "free",
+      freeReason: "demo-expired",
+    });
+  });
+
+  it("null/absent override keeps the default 24h window", () => {
+    const s = primitives({ first_engagement_at: new Date(T0).toISOString(), demo_duration_days: null });
+    expect(deriveSubscription(s, T0 + DEMO_WINDOW_MS - 1)).toEqual({ tier: "demo" });
+    expect(deriveSubscription(s, T0 + DEMO_WINDOW_MS)).toEqual({
+      tier: "free",
+      freeReason: "demo-expired",
+    });
+  });
+
+  it("a never-engaging user stays in demo regardless of the override", () => {
+    const s = primitives({ demo_duration_days: 30 });
+    expect(deriveSubscription(s, T0 + 365 * 24 * HOUR)).toEqual({ tier: "demo" });
+  });
+});
