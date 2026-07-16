@@ -66,6 +66,13 @@ jobs:
       # securityReviewer (getIamPolicy) to refresh these read-only.
       TF_VAR_enable_aligner: "true"
       TF_VAR_aligner_ci_service_account: "terraform@<gcp-project>.iam.gserviceaccount.com"
+      # Real-auth preview: THIS branch's preview runs real Google OAuth
+      # (branch-scoped DISABLE_AUTH=false override — see env_vars.tf). Sign in
+      # with the designated test account (test-account@example.com), never a
+      # personal one: previews share the PROD DB, so the signed-in user's REAL
+      # row is what preview code reads/writes. Set to "" to return the branch
+      # to the stubbed test user; redeploy the branch's preview after flipping.
+      TF_VAR_real_auth_preview_branch: "feat/inbox-unification"
 
     steps:
       - uses: actions/checkout@v4
