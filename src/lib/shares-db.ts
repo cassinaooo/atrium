@@ -220,21 +220,6 @@ export async function getReceivedShares(googleId: string): Promise<Share[]> {
   );
 }
 
-// Load a single share addressed to this recipient (any status). Used by the
-// in-tab audio route so a recipient can play a shared snippet BEFORE accepting
-// it. Scoped to the recipient so you can only play shares sent to you.
-export async function getShareForRecipient(
-  googleId: string,
-  shareId: string
-): Promise<Share | null> {
-  return queryOne<Share>(
-    `select sh.* from shares sh
-       join users u on u.id = sh.recipient_user_id
-      where sh.id = $1 and u.google_id = $2`,
-    [shareId, googleId]
-  );
-}
-
 // ————— Inbox = real rows —————
 // A received share MATERIALIZES immediately as a recipient-owned snippet/item
 // row with archival_status 'inbox' + shared_by_* sender attribution, so the
