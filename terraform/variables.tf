@@ -11,7 +11,7 @@ variable "vercel_team_id" {
 }
 
 variable "cloudflare_api_token" {
-  description = "Cloudflare API token with Zone:DNS:Edit on the atriumreader.com zone (GH secret CLOUDFLARE_OPERATOR_TOKEN)"
+  description = "Cloudflare API token with Zone+DNS read/write on all zones (GH secret CLOUDFLARE_CI_TOKEN, account token 'claude-ci')"
   type        = string
   sensitive   = true
 }
@@ -20,6 +20,12 @@ variable "cloudflare_zone_id" {
   description = "Cloudflare zone ID for atriumreader.com"
   type        = string
   default     = "cc42682ed36fd885717ce8dd583759a8"
+}
+
+variable "cloudflare_account_id" {
+  description = "Cloudflare account that owns all zones"
+  type        = string
+  default     = "489d0964416563359b6bb80caf4f2028"
 }
 
 variable "gcp_project_id" {
