@@ -31,7 +31,7 @@ test.describe("Top bar + loading states (PR3)", () => {
     await expect(card).toBeVisible({ timeout: 20_000 });
     await card.click();
 
-    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/, { timeout: 20_000 });
     const back = page.getByTestId("back-button");
     await expect(back).toBeVisible();
 

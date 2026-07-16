@@ -91,18 +91,18 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
     // Control alignment delivery: 204 (miss) until we flip it ON.
     const ready = { on: false };
     let segCount = 4;
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/align\?/, async (r) => {
+    await page.route(/\/api\/passages\/[0-9a-f-]+\/align\?/, async (r) => {
       if (ready.on) {
         await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(fullAlignment(segCount)) });
       } else {
         await r.fulfill({ status: 204, body: "" });
       }
     });
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => sentenceCount(page, 0), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
     segCount = await sentenceCount(page, 0);
@@ -125,7 +125,7 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
     const id = await insert(uid, { title: "Two", body_markdown: TWO_PARTS, position: 1 });
 
     // Segment 0 aligns immediately; segment 1 stays a miss (pending).
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/align\?/, async (r) => {
+    await page.route(/\/api\/passages\/[0-9a-f-]+\/align\?/, async (r) => {
       const seg = Number(new URL(r.request().url()).searchParams.get("seg"));
       if (seg === 0) {
         await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(fullAlignment(3)) });
@@ -133,11 +133,11 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
         await r.fulfill({ status: 204, body: "" });
       }
     });
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await expect(page.getByTestId("seg-1")).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => sentenceCount(page, 1), { timeout: 15_000 }).toBeGreaterThanOrEqual(3);
 
@@ -178,18 +178,18 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
     const id = await insert(uid, { title: "Lighthouse", body_markdown: LIGHTHOUSE, position: 1 });
     const ready = { on: false };
     let segCount = 4;
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/align\?/, async (r) => {
+    await page.route(/\/api\/passages\/[0-9a-f-]+\/align\?/, async (r) => {
       if (ready.on) {
         await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(fullAlignment(segCount)) });
       } else {
         await r.fulfill({ status: 204, body: "" });
       }
     });
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => sentenceCount(page, 0), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
     segCount = await sentenceCount(page, 0);
@@ -252,21 +252,21 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
     const id = await insert(uid, { title: "Lighthouse", body_markdown: LIGHTHOUSE, position: 1 });
     const ready = { on: false };
     let segCount = 4;
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/align\?/, async (r) => {
+    await page.route(/\/api\/passages\/[0-9a-f-]+\/align\?/, async (r) => {
       if (ready.on) {
         await r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(fullAlignment(segCount)) });
       } else {
         await r.fulfill({ status: 204, body: "" });
       }
     });
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
     const markerCount = () => page.locator('[data-testid="scrub"] .scrub-marker').count();
     const durText = () => page.locator('[data-testid="mini-player"] .time span').last().textContent();
 
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     await expect.poll(() => sentenceCount(page, 0), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
     segCount = await sentenceCount(page, 0);

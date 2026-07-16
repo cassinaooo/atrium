@@ -113,7 +113,7 @@ test.describe("Passage content scales with the Display setting", () => {
     await page.getByTestId("font-size-xlarge").click();
 
     // Deep-link straight to the passage (cold route) — the applier sets the var on boot.
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     const body = page.getByTestId("snippet-rendered");
     await expect(body).toBeVisible({ timeout: 20_000 });
     expect(await body.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeCloseTo(20, 0);

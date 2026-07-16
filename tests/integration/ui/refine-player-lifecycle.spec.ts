@@ -27,11 +27,11 @@ function audioPaused(page: import("@playwright/test").Page) {
 
 test("leaving the passage hard-stops its audio (no orphaned playback)", async ({ page, uid }) => {
   const id = await seed(uid);
-  await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+  await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
     await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
   });
 
-  await page.goto(`/app/snippets/${id}`);
+  await page.goto(`/app/passages/${id}`);
   await page.getByTestId("snippet-play").click();
   await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
   await expect.poll(() => audioPaused(page)).toBe(false); // actually playing
@@ -45,7 +45,7 @@ test("leaving the passage hard-stops its audio (no orphaned playback)", async ({
 
 test("starting a refine resets the player (stale content stops playing)", async ({ page, uid }) => {
   const id = await seed(uid);
-  await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+  await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
     await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
   });
   // Hold the refine stream open so we observe the reset (not a promote).
@@ -54,7 +54,7 @@ test("starting a refine resets the player (stale content stops playing)", async 
     await route.fulfill({ status: 200, contentType: "application/octet-stream", headers: { "x-refine-prompt-version": "v2" }, body: BODY });
   });
 
-  await page.goto(`/app/snippets/${id}`);
+  await page.goto(`/app/passages/${id}`);
   await page.getByTestId("snippet-play").click();
   await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
   await expect.poll(() => audioPaused(page)).toBe(false);

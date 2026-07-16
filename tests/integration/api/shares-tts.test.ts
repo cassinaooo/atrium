@@ -37,6 +37,7 @@ const SESSION = { user: { id: "google-uid-abc" } };
 const FAKE_AUDIO = Buffer.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70]);
 
 const SNIPPET_SHARE: Share = {
+  short_id: null,
   id: ID,
   sender_user_id: "s1",
   sender_name: "Alice",

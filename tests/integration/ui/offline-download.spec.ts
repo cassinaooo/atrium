@@ -50,13 +50,13 @@ test.describe("Offline download", () => {
     // Stub TTS at the CONTEXT level so the service worker's own network fetch (on a
     // cache miss, during the download) is intercepted too — not just page fetches.
     // Keep stable references so the stub can be removed before the offline phase.
-    const ttsPattern = /\/api\/snippets\/[0-9a-f-]+\/tts/;
+    const ttsPattern = /\/api\/passages\/[0-9a-f-]+\/tts/;
     const ttsStub = (r: import("@playwright/test").Route) =>
       r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     await context.route(ttsPattern, ttsStub);
 
     // ---- ONLINE: open the passage and download it ----
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await page.evaluate(() => navigator.serviceWorker.ready);
     // The SW claims clients on activate; wait until it actually controls this page,
     // otherwise its fetch handler won't serve the cache.
@@ -97,7 +97,7 @@ test.describe("Offline download", () => {
     // emulation — a cache MISS would still reach the server. The download stub above
     // proved context.route DOES intercept the SW's fetch, so an abort here guarantees
     // a miss fails. setOffline stays on too, for navigator.onLine (the banner) + realism.
-    await context.route(/\/api\/snippets\//, (r) => r.abort());
+    await context.route(/\/api\/passages\//, (r) => r.abort());
     await context.setOffline(true);
 
     // The global offline banner appears.

@@ -48,7 +48,7 @@ export default function CollectionRow({
   const isArticle = entry.kind === "article";
   const title =
     (isArticle ? entry.item.title : entry.snippet.title) ||
-    (isArticle ? "Untitled link" : "Untitled passage");
+    (isArticle ? "Untitled article" : "Untitled passage");
 
   const animateOut = (fn: () => void) => {
     setLeaving(true);
@@ -89,7 +89,7 @@ export default function CollectionRow({
       if (href) window.open(href, "_blank", "noopener,noreferrer");
     } else {
       // Open the reading view INSTANTLY from the snippet the list already holds — no
-      // router.push, no server round-trip. The URL still becomes /snippets/[id]
+      // router.push, no server round-trip. The URL still becomes /passages/[id]
       // (ReaderProvider history.pushState) so back/deep-link/share behave.
       openReader(entry.snippet);
     }
@@ -171,10 +171,10 @@ export default function CollectionRow({
         {!isArticle && !archived && (
           // A real link to the passage (deep-linkable, cmd/middle-click opens the route
           // fallback in a new tab) whose left-click is intercepted to open the reading
-          // view as an INSTANT overlay — progressive enhancement over the /snippets/[id]
+          // view as an INSTANT overlay — progressive enhancement over the /passages/[id]
           // route. aria-label "Listen" keeps it the passage's play affordance.
           <a
-            href={`/snippets/${entry.id}`}
+            href={`/passages/${entry.id}`}
             className="play-chip"
             aria-label="Listen"
             // Pointer-only affordance: hidden from the a11y tree AND tab order so

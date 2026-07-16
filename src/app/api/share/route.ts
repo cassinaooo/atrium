@@ -52,7 +52,7 @@ export const POST = withLogging(async (req) => {
       raw_html: null, // share-target text has no HTML flavour
       source_url: shared.snippet.sourceUrl,
     });
-    return seeOther(`/snippets/new?draft=${draftId}`, req);
+    return seeOther(`/passages/new?draft=${draftId}`, req);
   }
 
   // --- URL branch: Reading List add-link flow. Uses fetchPageMeta (regex, no

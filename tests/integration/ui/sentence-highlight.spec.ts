@@ -33,11 +33,11 @@ test.describe("Spoken-sentence highlight", () => {
       position: 1,
     });
 
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
 
     // The paragraph is split into per-sentence spans (client-side, post-hydration).

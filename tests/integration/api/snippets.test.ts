@@ -20,6 +20,7 @@ import { GET, POST } from "@/app/api/snippets/route";
 const MOCK_SESSION = { user: { id: "google-uid-abc", email: "test@example.com" } };
 
 const MOCK_SNIPPET: Snippet = {
+  short_id: null,
   id: "550e8400-e29b-41d4-a716-446655440000",
   user_id: "user-uuid-123",
   title: "Hello world",

@@ -23,7 +23,7 @@ export default function SharedCard({ share }: Props) {
 
   const isSnippet = share.item_type === "snippet";
   const payload = share.payload as { title?: string };
-  const title = payload.title || (isSnippet ? "Untitled passage" : "Shared link");
+  const title = payload.title || (isSnippet ? "Untitled passage" : "Shared article");
 
   function accept() {
     setLeaving(true);

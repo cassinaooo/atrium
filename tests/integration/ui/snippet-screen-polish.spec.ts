@@ -17,7 +17,7 @@ test.describe("Snippet screen polish (PR4)", () => {
   });
 
   test("no type badge; Listen (accent) + Refine primary, Edit an icon below the title", async ({ page }) => {
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     const title = page.locator("h1", { hasText: "Polish Test Snippet" });
     await expect(title).toBeVisible({ timeout: 20_000 });
 
@@ -41,7 +41,7 @@ test.describe("Snippet screen polish (PR4)", () => {
   });
 
   test("no Markdown/Raw-HTML view tabs in the viewer", async ({ page }) => {
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await expect(page.getByTestId("snippet-rendered")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("view-markdown")).toHaveCount(0);
     await expect(page.getByTestId("view-html")).toHaveCount(0);

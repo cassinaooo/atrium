@@ -271,7 +271,7 @@ export default function SnippetView({
   const exit = onExit ?? (() => router.push("/"));
   const contentRefresh = onContentRefresh ?? (() => router.refresh());
   const [busy, setBusy] = useState(false);
-  const title = snippet.title || "Untitled snippet";
+  const title = snippet.title || "Untitled passage";
 
   // ----- Resume "continue where you left off" ------------------------------
   // The last sentence we ACTUALLY played audio for, persisted per snippet
@@ -1733,8 +1733,8 @@ export default function SnippetView({
 
   async function remove() {
     const ok = await confirm({
-      title: "Delete this snippet?",
-      message: "This permanently removes it from your list and can't be undone.",
+      title: "Delete this passage?",
+      message: "This permanently removes it from your collection and can't be undone.",
       confirmLabel: "Delete",
     });
     if (!ok) return;
@@ -1924,18 +1924,18 @@ export default function SnippetView({
           </button>
         )}
         <Link
-          href={`/snippets/${snippet.id}/edit`}
+          href={`/passages/${snippet.id}/edit`}
           onClick={(e) => {
             if (!offline.available) return; // normal navigation
             e.preventDefault();
             void (async () => {
               if (await confirmBustIfDownloaded("edit")) {
-                router.push(`/snippets/${snippet.id}/edit`);
+                router.push(`/passages/${snippet.id}/edit`);
               }
             })();
           }}
           data-testid="snippet-edit-button"
-          aria-label="Edit snippet"
+          aria-label="Edit passage"
           title="Edit"
           className="icon-btn"
         >
@@ -1945,7 +1945,7 @@ export default function SnippetView({
           type="button"
           onClick={() => openShare({ type: "snippet", id: snippet.id, title })}
           data-testid="snippet-share"
-          aria-label="Share snippet"
+          aria-label="Share passage"
           title="Share"
           className="icon-btn"
         >
@@ -1956,7 +1956,7 @@ export default function SnippetView({
           onClick={archive}
           disabled={busy}
           data-testid="snippet-archive"
-          aria-label="Archive snippet"
+          aria-label="Archive passage"
           title="Archive"
           className="icon-btn"
         >
@@ -1967,7 +1967,7 @@ export default function SnippetView({
           onClick={remove}
           disabled={busy}
           data-testid="snippet-delete"
-          aria-label="Delete snippet"
+          aria-label="Delete passage"
           title="Delete"
           className="icon-btn"
           style={{ color: "var(--danger)" }}

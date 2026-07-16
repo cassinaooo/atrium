@@ -41,11 +41,11 @@ test.describe("Mastbar auto-scroll clearance", () => {
       position: 1,
     });
 
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     await expect
       .poll(() => page.locator('[data-testid="seg-0"] [data-sentence]').count(), {
@@ -114,11 +114,11 @@ test.describe("Mastbar auto-scroll clearance", () => {
       body_markdown: Array.from({ length: 10 }, (_, i) => para(i + 1)).join("\n\n"),
       position: 1,
     });
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await expect(page.getByTestId("seg-3")).toBeVisible({ timeout: 20_000 });
     const p3 = page.locator('[data-testid="seg-3"] [data-sentence]');
     await expect.poll(() => p3.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(1);

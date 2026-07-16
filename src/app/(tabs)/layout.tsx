@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 // renders once and stays stable instead of remounting/re-fetching on every tab
 // switch. The per-tab page only swaps the content inside `.content`.
 //
-// Detail screens (`/snippets/[id]`, `/snippets/new`, …) live OUTSIDE this group
+// Detail screens (`/passages/[id]`, `/passages/new`, …) live OUTSIDE this group
 // so they render their own `<AppHeader back />` with no bottom nav.
 export default async function TabsLayout({
   children,

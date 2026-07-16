@@ -24,7 +24,7 @@ export function hostOf(url: string | null): string | null {
 // "Passage: {title}. {N} minute listen." / "Article: {title}. {host}."
 export function cardAccessibleName(entry: CollectionEntry): string {
   if (entry.kind === "article") {
-    const title = entry.item.title || "Untitled link";
+    const title = entry.item.title || "Untitled article";
     const host = hostOf(entry.item.url);
     return host ? `Article: ${title}. ${host}.` : `Article: ${title}.`;
   }

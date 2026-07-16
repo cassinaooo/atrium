@@ -49,7 +49,7 @@ async function seed(uid: string): Promise<string> {
 type P = import("@playwright/test").Page;
 
 async function openPassage(page: P) {
-  await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+  await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
     // X-Audio-Duration mirrors prod (the engine's pad remap + trustworthy-length
     // logic key on it). silence-20s.m4a = 40 fragments × 0.512s.
     await r.fulfill({
@@ -207,7 +207,7 @@ test.describe("Passage screen — screen-reader experience", () => {
     await supaInsert("snippets", [
       { user_id: uid, title: "Three Parts", body_markdown: THREE, position: 1, collection_position: 1 },
     ]);
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: AUDIO });
     });
     await page.goto("/app");

@@ -10,19 +10,19 @@ import { trackEvent } from "@/lib/telemetry";
 // Owns the instant reading OVERLAY. Lives in the root layout (like ShareProvider) so any
 // card on any tab can open a passage with ZERO navigation: `openReader(snippet)` renders
 // the reader from the snippet the list already holds — no router.push, no RSC round-trip,
-// no server render. The URL still becomes `/snippets/[id]` (native history.pushState, which
+// no server render. The URL still becomes `/passages/[id]` (native history.pushState, which
 // Next 16's App Router adopts so usePathname tracks it) so deep-link, share and back behave;
 // a cold load of that URL falls to the real route (the server-rendered fallback).
 //
 // Because the overlay uses NATIVE pushState (not router.push), Next never route-renders the
 // passage — home stays in the route slot beneath the overlay. One pathname effect keeps the
 // two in sync:
-//   • openReader  → pushState `/snippets/[id]` (replaceState if one's already open: one
+//   • openReader  → pushState `/passages/[id]` (replaceState if one's already open: one
 //                   history entry per reader session, so a single Back exits the reader).
-//   • move AWAY   → Back to home, or a forward push to /snippets/[id]/edit → close.
+//   • move AWAY   → Back to home, or a forward push to /passages/[id]/edit → close.
 //   • move BACK   → onto a passage URL we still hold (Back from /edit) → REOPEN + refetch,
 //                   so the reader returns (fresh, in case the edit changed it) instead of
-//                   bare home showing under a stale /snippets/[id] URL.
+//                   bare home showing under a stale /passages/[id] URL.
 //   • closeReader → pop our entry so the URL returns to where the reader was opened from.
 // On the installed iOS PWA (the primary target) there's no browser chrome, so the in-app ‹
 // (→ closeReader) is the only back path; the same effect also covers Android/desktop Back.
@@ -39,7 +39,7 @@ const ReaderContext = createContext<ReaderContextValue | null>(null);
 // against `pathname` must use the bare spelling or the effect below closes
 // the overlay the moment it opens.
 function readerPath(id: string): string {
-  return `/snippets/${id}`;
+  return `/passages/${id}`;
 }
 function readerUrl(id: string): string {
   return withBase(readerPath(id));

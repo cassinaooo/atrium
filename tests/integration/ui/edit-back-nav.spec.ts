@@ -29,7 +29,7 @@ test.describe("Back navigation from detail screens", () => {
     // Real flow: list → snippet view → edit, so history mirrors the user's.
     await page.goto("/app/snippets");
     await page.getByText("Back Nav Snippet").click();
-    await expect(page).toHaveURL(new RegExp(`/snippets/${id}$`), {
+    await expect(page).toHaveURL(new RegExp(`/passages/${id}$`), {
       timeout: 20_000,
     });
 
@@ -39,7 +39,7 @@ test.describe("Back navigation from detail screens", () => {
     // Enter edit mode via the pencil. (Generous timeout: in dev the edit route
     // compiles on first hit — a known cold-compile delay, not the bug.)
     await page.getByTestId("snippet-edit-button").click();
-    await expect(page).toHaveURL(new RegExp(`/snippets/${id}/edit$`), {
+    await expect(page).toHaveURL(new RegExp(`/passages/${id}/edit$`), {
       timeout: 20_000,
     });
     await expect(page.getByTestId("snippet-body-input")).toBeVisible();
@@ -49,7 +49,7 @@ test.describe("Back navigation from detail screens", () => {
 
     // And it must actually navigate back to the snippet view.
     await page.getByTestId("back-button").click();
-    await expect(page).toHaveURL(new RegExp(`/snippets/${id}$`), {
+    await expect(page).toHaveURL(new RegExp(`/passages/${id}$`), {
       timeout: 20_000,
     });
 
@@ -60,7 +60,7 @@ test.describe("Back navigation from detail screens", () => {
 
   test("new-snippet screen has a back affordance", async ({ page }) => {
     await page.goto("/app/snippets");
-    await page.goto("/app/snippets/new");
+    await page.goto("/app/passages/new");
     await expect(page.getByTestId("snippet-body-input")).toBeVisible({
       timeout: 20_000,
     });

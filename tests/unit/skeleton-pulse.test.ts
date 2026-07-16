@@ -11,7 +11,7 @@ import { resolve } from "node:path";
 // toward invisibility (same class of regression guard as csp-telemetry).
 const CSS = readFileSync(resolve(__dirname, "../../src/app/globals.css"), "utf8");
 const SKELETONS = readFileSync(resolve(__dirname, "../../src/components/skeletons.tsx"), "utf8");
-const SNIPPET_LOADING = readFileSync(resolve(__dirname, "../../src/app/snippets/[id]/loading.tsx"), "utf8");
+const SNIPPET_LOADING = readFileSync(resolve(__dirname, "../../src/app/passages/[id]/loading.tsx"), "utf8");
 
 // Tailwind's stock animate-pulse, for reference: opacity 1 <-> 0.5 over 2s.
 const STOCK_MIN_OPACITY = 0.5;

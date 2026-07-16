@@ -35,7 +35,7 @@
       });
       a.setAttribute("href", url.pathname + url.search);
     });
-  } catch (e) {
+  } catch {
     // Attribution is best-effort; never break the landing page.
   }
 })();

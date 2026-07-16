@@ -39,7 +39,7 @@ test.describe("Edge padding / safe-area for interactive controls", () => {
   test("the snippet Play button clears the right screen edge", async ({ page, viewport }) => {
     await page.goto("/app/snippets");
     await page.getByTestId("snippet-card-link").first().click();
-    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/, { timeout: 30_000 });
 
     const play = page.getByTestId("snippet-play");
     await expect(play).toBeVisible({ timeout: 20_000 });
@@ -52,7 +52,7 @@ test.describe("Edge padding / safe-area for interactive controls", () => {
   test("the MiniPlayer play button clears the left screen edge (rounded corner)", async ({ page }) => {
     await page.goto("/app/snippets");
     await page.getByTestId("snippet-card-link").first().click();
-    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 30_000 });
+    await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/, { timeout: 30_000 });
 
     // Enqueue playback so the MiniPlayer mounts (no real audio needed).
     await page.getByTestId("snippet-play").click();

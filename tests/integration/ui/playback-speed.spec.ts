@@ -17,12 +17,12 @@ const longPara = (lead: string) =>
 // Open the seeded passage and start playback → the docked player with the speed
 // control is on screen. Returns the passage id (for the persistence reopen).
 async function openAndPlay(page: import("@playwright/test").Page): Promise<string> {
-  await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (route) => {
+  await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (route) => {
     await route.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: AUDIO });
   });
   await page.goto("/app/snippets");
   await page.getByTestId("snippet-card-link").first().click();
-  await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 20_000 });
+  await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/, { timeout: 20_000 });
   await page.getByTestId("snippet-play").click();
   await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
   return page.url().match(/snippets\/([0-9a-f-]+)/)![1];

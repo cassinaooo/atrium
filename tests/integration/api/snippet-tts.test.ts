@@ -58,6 +58,7 @@ const MOCK_SESSION = { user: { id: "google-uid-abc" } };
 const ID = "550e8400-e29b-41d4-a716-446655440000";
 
 const MOCK_SNIPPET: Snippet = {
+  short_id: null,
   id: ID,
   user_id: "user-uuid-123",
   title: "T",

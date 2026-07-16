@@ -34,7 +34,7 @@ test.describe("Audio queue player", () => {
     ]);
 
     // Stub every /tts request with the fixture audio — never hit Vertex.
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (route) => {
+    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (route) => {
       await route.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: AUDIO });
     });
 
@@ -42,7 +42,7 @@ test.describe("Audio queue player", () => {
     // button + persistence check later.
     await page.goto("/app/snippets");
     await page.getByTestId("snippet-card-link").first().click();
-    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/, { timeout: 20_000 });
     const play = page.getByTestId("snippet-play");
     await expect(play).toBeVisible({ timeout: 20_000 });
     await play.click();
@@ -109,7 +109,7 @@ test.describe("Audio queue player", () => {
     // the same 20s the other mini-player visibility checks use.
     await page.getByTestId("tab-active").click();
     await page.getByTestId("snippet-card-link").first().click();
-    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/, { timeout: 20_000 });
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("mini-status")).toContainText("Queue Test");
   });

@@ -48,10 +48,10 @@ test.describe("Background-audio continuity", () => {
     const [snip] = await seed(uid, [
       { user_id: uid, title: "Two Para Snippet", body_markdown: `${longPara("First paragraph.")}\n\n${longPara("Second paragraph.")}`, position: 1 },
     ]);
-    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (route) => {
+    await page.route(/\/api\/passages\/[0-9a-f-]+\/tts/, async (route) => {
       await route.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
-    await page.goto(`/app/snippets/${snip.id}`);
+    await page.goto(`/app/passages/${snip.id}`);
     const play = page.getByTestId("snippet-play");
     await expect(play).toBeVisible({ timeout: 20_000 });
     await instrumentAudio(page);

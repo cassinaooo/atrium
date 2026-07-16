@@ -86,8 +86,8 @@ export function ItemsProvider({
 
   const removeItem = useCallback(async (id: string) => {
     const ok = await confirm({
-      title: "Delete this link?",
-      message: "This permanently removes it from your list and can't be undone.",
+      title: "Delete this article?",
+      message: "This permanently removes it from your collection and can't be undone.",
       confirmLabel: "Delete",
     });
     if (!ok) return;

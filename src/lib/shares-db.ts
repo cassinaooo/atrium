@@ -2,6 +2,7 @@ import { query, queryOne, execute } from "./pg";
 import { getUserId, getTopPosition, createItem, type Item } from "./db";
 import { createSnippet, type Snippet } from "./snippets-db";
 import { logger } from "./logger";
+import { mintShortId } from "./short-id";
 import {
   buildLinkPayload,
   buildSnippetPayload,
@@ -23,6 +24,9 @@ export interface Share {
   item_type: ShareItemType;
   payload: SharePayload;
   status: ShareStatus;
+  // Short public id for the share deep link (/i/<short>). Minted at create;
+  // older rows were backfilled by the migration.
+  short_id: string | null;
   created_at: string;
   updated_at: string;
   // Attached by GET /api/shares for snippet shares (not a DB column): the
@@ -164,9 +168,9 @@ export async function createShare(
   try {
     await execute(
       `insert into shares
-         (sender_user_id, sender_name, recipient_email, recipient_user_id, item_type, payload, status)
-       values ($1, $2, $3, $4, $5, $6, $7)`,
-      [senderId, senderName, recipientEmail, recipient?.id ?? null, input.itemType, payload, status]
+         (sender_user_id, sender_name, recipient_email, recipient_user_id, item_type, payload, status, short_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8)`,
+      [senderId, senderName, recipientEmail, recipient?.id ?? null, input.itemType, payload, status, mintShortId()]
     );
   } catch (error) {
     logger.error("db.create_share_failed", { error: error instanceof Error ? error.message : String(error), ms: Date.now() - start });
@@ -269,7 +273,7 @@ export async function acceptShare(
     deduped = !!existing;
     if (!deduped) {
       await createSnippet(googleId, {
-        title: p.title || "Shared snippet",
+        title: p.title || "Shared passage",
         body_markdown: p.body_markdown,
         speech_text: p.speech_text,
         refined_markdown: p.refined_markdown ?? null,

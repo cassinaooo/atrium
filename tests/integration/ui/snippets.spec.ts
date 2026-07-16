@@ -65,7 +65,7 @@ test.describe("Snippets", () => {
   test("create a snippet via the editor, then see it in the list and viewer", async ({ page }) => {
     await page.goto("/app/snippets");
     await page.getByTestId("new-snippet-fab").click();
-    // Dev server lazy-compiles /snippets/new on first hit — wait on the editor.
+    // Dev server lazy-compiles /passages/new on first hit — wait on the editor.
     await expect(page.getByTestId("snippet-body-input")).toBeVisible({ timeout: 20_000 });
 
     await page.getByTestId("snippet-body-input").fill("My first snippet\n\nWith a second paragraph.");
@@ -78,7 +78,7 @@ test.describe("Snippets", () => {
     await expect(page.getByTestId("snippet-rendered")).toContainText("With a second paragraph.", {
       timeout: 20_000,
     });
-    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/);
+    await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/);
 
     // And appears as a card in the list.
     await page.goto("/app/snippets");
@@ -98,7 +98,7 @@ test.describe("Snippets", () => {
       },
     ])) as { id: string }[];
 
-    await page.goto(`/app/snippets/${snip.id}`);
+    await page.goto(`/app/passages/${snip.id}`);
 
     // Rendered: real HTML element.
     await expect(page.locator('[data-testid="snippet-rendered"] strong')).toHaveText("bold", {
@@ -124,7 +124,7 @@ test.describe("Snippets", () => {
       },
     ])) as { id: string }[];
 
-    await page.goto(`/app/snippets/${snip.id}`);
+    await page.goto(`/app/passages/${snip.id}`);
     const rendered = page.getByTestId("snippet-rendered");
     await expect(rendered).toContainText("Beta", { timeout: 20_000 });
 
@@ -138,7 +138,7 @@ test.describe("Snippets", () => {
   });
 
   test("pasting rich HTML is converted to markdown and keeps the raw HTML archive", async ({ page, uid }) => {
-    await page.goto("/app/snippets/new");
+    await page.goto("/app/passages/new");
     const body = page.getByTestId("snippet-body-input");
     await body.click();
 
@@ -156,7 +156,7 @@ test.describe("Snippets", () => {
     await page.getByTestId("snippet-save").click();
     // Wait on the viewer loading (cold dev compile of the POST + view route).
     await expect(page.getByTestId("snippet-rendered")).toBeVisible({ timeout: 20_000 });
-    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/);
+    await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/);
 
     // The raw HTML archive survived the round-trip. The viewer no longer
     // surfaces it (that's an editor-only representation), so verify via the DB.
@@ -168,7 +168,7 @@ test.describe("Snippets", () => {
   });
 
   test("break markers render in bronze in the backdrop and are stripped from saved content", async ({ page, uid }) => {
-    await page.goto("/app/snippets/new");
+    await page.goto("/app/passages/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.fill("One. Two.\n\nThree.");
@@ -192,7 +192,7 @@ test.describe("Snippets", () => {
   });
 
   test("backspacing a sentence marker deletes the preceding character (and the caret follows)", async ({ page }) => {
-    await page.goto("/app/snippets/new");
+    await page.goto("/app/passages/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.fill("One. Two."); // decorated: "One. ▪ Two."
@@ -209,7 +209,7 @@ test.describe("Snippets", () => {
   });
 
   test("backspacing a paragraph marker collapses the paragraph break (deletes the following whitespace)", async ({ page }) => {
-    await page.goto("/app/snippets/new");
+    await page.goto("/app/passages/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.fill("A. B.\n\nC."); // decorated: "A. ▪ B.¶\n\nC.¶"
@@ -224,7 +224,7 @@ test.describe("Snippets", () => {
   });
 
   test("the editor action dock appears when the body is engaged", async ({ page }) => {
-    await page.goto("/app/snippets/new");
+    await page.goto("/app/passages/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
 
@@ -242,7 +242,7 @@ test.describe("Snippets", () => {
   });
 
   test("dock delete-sentence removes the sentence under the caret, and undo/redo round-trips it", async ({ page }) => {
-    await page.goto("/app/snippets/new");
+    await page.goto("/app/passages/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.fill("One. Two. Three.");
@@ -262,7 +262,7 @@ test.describe("Snippets", () => {
   });
 
   test("dock cut removes the current sentence (and undo restores it)", async ({ page }) => {
-    await page.goto("/app/snippets/new");
+    await page.goto("/app/passages/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.fill("Alpha. Beta. Gamma.");
@@ -276,7 +276,7 @@ test.describe("Snippets", () => {
   });
 
   test("dock navigation moves the caret (no selection) and extends it (with a selection)", async ({ page }) => {
-    await page.goto("/app/snippets/new");
+    await page.goto("/app/passages/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.fill("One. Two. Three."); // sentence starts at 0, 5, 10
@@ -299,7 +299,7 @@ test.describe("Snippets", () => {
   });
 
   test("the Preview tab renders the markdown being edited", async ({ page }) => {
-    await page.goto("/app/snippets/new");
+    await page.goto("/app/passages/new");
     await page.getByTestId("snippet-body-input").fill("# Live Heading\n\n**bolded** preview");
 
     await page.getByTestId("format-preview").click();
@@ -316,7 +316,7 @@ test.describe("Snippets", () => {
   });
 
   test("a dock navigation jump scrolls the off-screen caret to ~25% of the viewport", async ({ page }) => {
-    await page.goto("/app/snippets/new");
+    await page.goto("/app/passages/new");
     const body = page.getByTestId("snippet-body-input");
     await expect(body).toBeVisible({ timeout: 20_000 });
     await body.click(); // engage the dock
@@ -362,9 +362,9 @@ test.describe("Snippets", () => {
       },
     ])) as { id: string }[];
 
-    await page.goto(`/app/snippets/new?draft=${draft.id}`);
+    await page.goto(`/app/passages/new?draft=${draft.id}`);
 
-    // Cold-compile of /snippets/new + the draft API under full-suite load can
+    // Cold-compile of /passages/new + the draft API under full-suite load can
     // exceed the default 5s before the prefill effect resolves. (The textarea
     // shows decorated text, so match the canonical content as a substring.)
     await expect(page.getByTestId("snippet-body-input")).toHaveValue(
@@ -386,7 +386,7 @@ test.describe("Snippets", () => {
       maxRedirects: 0,
     });
     expect(textShare.status()).toBe(303);
-    expect(textShare.headers()["location"]).toContain("/snippets/new");
+    expect(textShare.headers()["location"]).toContain("/passages/new");
 
     const emptyShare = await page.request.post("/app/api/share", {
       form: {},
@@ -400,7 +400,7 @@ test.describe("Snippets", () => {
       { user_id: uid, title: "Archive me", body_markdown: "body to archive", position: 1 },
     ])) as { id: string }[];
 
-    await page.goto(`/app/snippets/${snip.id}`);
+    await page.goto(`/app/passages/${snip.id}`);
     await expect(page.getByTestId("snippet-archive")).toBeVisible({ timeout: 20_000 });
     await page.getByTestId("snippet-archive").click();
     await expect(page).toHaveURL(/\/app$/, { timeout: 20_000 });
@@ -467,6 +467,6 @@ test.describe("Snippets", () => {
     await expect(page.getByTestId("snippet-rendered")).toContainText("Still", {
       timeout: 20_000,
     });
-    await expect(page).toHaveURL(new RegExp(`/snippets/${snip.id}$`));
+    await expect(page).toHaveURL(new RegExp(`/passages/${snip.id}$`));
   });
 });
