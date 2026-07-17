@@ -66,7 +66,7 @@ export const VENDOR = {
     "USD per vCPU-second",
     "https://cloud.google.com/run/pricing",
     "2026-07-17",
-    "us-central1 Tier 1, request-based billing",
+    "us-central1 Tier 1, request-based billing; page truncates on programmatic fetch - value cross-confirmed via secondary sources citing it (long-stable rate)",
   ),
   cloudRunUsdPerGibSec: s(
     0.0000025,
