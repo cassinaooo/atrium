@@ -31,6 +31,37 @@ describe("buildRefinePrompt", () => {
     expect(p).toMatch(/Table:/); // table → "Table: Shows …" description
   });
 
+  it("permits paragraph split/merge + punctuation adjustments for readability", () => {
+    // The owner's verbatim instruction, applied faithfully.
+    const p = buildRefinePrompt(md);
+    expect(p).toContain(
+      "Split, merge and change paragraphs punctuation as needed to facilitate reading."
+    );
+  });
+
+  it("instructs removing leaked timestamps but keeping intentional ones", () => {
+    // The owner's verbatim instruction, applied faithfully.
+    const p = buildRefinePrompt(md);
+    expect(p).toContain(
+      "Remove timestamps unless intentional as implied by the text itself"
+    );
+  });
+
+  it("no longer tells the model to preserve original paragraph boundaries (rule 9 supersedes)", () => {
+    // The old "keep paragraph boundaries as close to the original as possible"
+    // line directly contradicts the new split/merge latitude — it must be gone.
+    const p = buildRefinePrompt(md);
+    expect(p).not.toMatch(/paragraph boundaries\) as close to the original/i);
+  });
+
+  it("keeps the words-preserved guarantee even while reshaping structure", () => {
+    // "Words safe, structure free": grouping + punctuation may change, the
+    // author's actual words never do.
+    const p = buildRefinePrompt(md);
+    expect(p).toMatch(/words/i);
+    expect(p).toMatch(/preserved|never chang|unchanged/i);
+  });
+
   it("embeds the snippet markdown", () => {
     expect(buildRefinePrompt(md)).toContain("# Hello");
   });
