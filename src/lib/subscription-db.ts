@@ -13,7 +13,7 @@ export interface SubscriptionRow extends SubscriptionPrimitives {
 }
 
 const COLUMNS =
-  "google_id, payment_status, first_engagement_at, trial_ends_at, trial_duration_days, stripe_customer_id, stripe_subscription_id";
+  "google_id, payment_status, first_engagement_at, trial_ends_at, trial_duration_days, demo_duration_days, stripe_customer_id, stripe_subscription_id";
 
 /** Read the subscription primitives for a user (by google_id = session.user.id). */
 export async function getSubscription(googleId: string): Promise<SubscriptionRow | null> {

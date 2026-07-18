@@ -61,7 +61,11 @@ export async function createCheckoutSession(
     mode: "subscription",
     customer: opts.customerId,
     line_items: [{ price: opts.priceId, quantity: 1 }],
-    subscription_data: { trial_period_days: opts.trialDays },
+    // trial 0 (a no-trial promo) = charge immediately at card-add. Stripe
+    // REJECTS `trial_period_days: 0` — the field must be omitted entirely.
+    ...(opts.trialDays > 0
+      ? { subscription_data: { trial_period_days: opts.trialDays } }
+      : {}),
     client_reference_id: opts.googleId,
     success_url: opts.successUrl,
     cancel_url: opts.cancelUrl,

@@ -37,6 +37,11 @@ export interface SubscriptionPrimitives {
   payment_status: PaymentStatus;
   first_engagement_at: string | null; // ISO; set when first 2-min non-sample listen lands
   trial_ends_at: string | null; // ISO; acquired_at + trial_duration
+  // Promo override of the demo window, in DAYS (signup promos set it — see
+  // attribution-server.ts). null/absent = the default 24h window. Still
+  // anchored to the first engagement (owner ruling: a "30-day demo" promo is
+  // 30 days of real use, not 30 days from signup).
+  demo_duration_days?: number | null;
 }
 
 // The demo lasts 24h PAST the first engagement, then the user drops to free.
@@ -65,11 +70,15 @@ export function deriveSubscription(p: SubscriptionPrimitives, now: number): Subs
     case "unsubscribed":
       return { tier: "free", freeReason: "trial-ended" };
 
-    // No card yet → demo until 24h past the first engagement, then free.
+    // No card yet → demo until the window past the first engagement (24h, or a
+    // signup promo's demo_duration_days), then free.
     case "none":
     default: {
       const eng = p.first_engagement_at ? Date.parse(p.first_engagement_at) : null;
-      if (eng === null || now < eng + DEMO_WINDOW_MS) return { tier: "demo" };
+      const windowMs = p.demo_duration_days
+        ? p.demo_duration_days * 24 * 60 * 60 * 1000
+        : DEMO_WINDOW_MS;
+      if (eng === null || now < eng + windowMs) return { tier: "demo" };
       return { tier: "free", freeReason: "demo-expired" };
     }
   }
