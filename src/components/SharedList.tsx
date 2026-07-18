@@ -1,15 +1,16 @@
 "use client";
 
 import { useSharedItems } from "@/context/SharedContext";
-import SharedCard from "./SharedCard";
+import CollectionRow from "./CollectionRow";
 import { ListSkeleton } from "./skeletons";
 import InboxNotificationGate from "./InboxNotificationGate";
 
-// The Inbox: items other users sent to this account (the /shared route, kept).
-// A flat list of received cards, most-recent first (server order). Accept = "To
-// collection"; ✕ = Dismiss.
+// The Inbox (the /inbox route): shares other users sent to this account, as
+// MATERIALIZED rows rendered with the SAME CollectionRow the Collection and
+// Archive use — only the menu differs (Save / Dismiss) and the meta line shows
+// "from {sender}" instead of listening time / host.
 export default function SharedList() {
-  const { shares, loading } = useSharedItems();
+  const { entries, loading, saveEntry, dismissEntry } = useSharedItems();
 
   return (
     <>
@@ -17,10 +18,10 @@ export default function SharedList() {
           first Home render stays calm). Mounted once the Inbox has loaded — even on
           an empty inbox — so the unconditional first-visit opportunity can fire; it
           also carries the share-gated second opportunity. */}
-      {!loading && <InboxNotificationGate hasReceivedShares={shares.length > 0} />}
+      {!loading && <InboxNotificationGate hasReceivedShares={entries.length > 0} />}
       {loading ? (
         <ListSkeleton />
-      ) : shares.length === 0 ? (
+      ) : entries.length === 0 ? (
         <div className="empty" data-testid="shared-empty">
           <div className="glyph">▢</div>
           <p style={{ marginTop: 10 }}>
@@ -29,8 +30,20 @@ export default function SharedList() {
         </div>
       ) : (
         <div className="list">
-          {shares.map((s) => (
-            <SharedCard key={s.id} share={s} />
+          {entries.map((e) => (
+            <CollectionRow
+              key={e.shareId}
+              entry={
+                e.kind === "article"
+                  ? { kind: "article", id: e.item!.id, order: 0, item: e.item! }
+                  : { kind: "passage", id: e.snippet!.id, order: 0, snippet: e.snippet! }
+              }
+              variant="inbox"
+              inboxActions={{
+                onSave: () => saveEntry(e.shareId),
+                onDismiss: () => dismissEntry(e.shareId),
+              }}
+            />
           ))}
         </div>
       )}

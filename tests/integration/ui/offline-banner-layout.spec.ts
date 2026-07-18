@@ -15,7 +15,7 @@ import { test, expect, supaInsert } from "./_fixtures";
 //
 // 2. READING OVERLAY (home → passage) — the overlay is `position:fixed; inset:0`,
 //    so the in-flow banner can't push it down like it does the home/route masthead;
-//    its masthead rendered UNDER the banner at EVERY width. The cold `/snippets/[id]`
+//    its masthead rendered UNDER the banner at EVERY width. The cold `/passages/[id]`
 //    route is in normal flow, so it was fine (matches the user's "refresh works,
 //    coming from home doesn't"). Offline now drops `.reader-overlay` below the banner.
 

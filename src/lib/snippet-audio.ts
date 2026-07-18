@@ -62,7 +62,7 @@ export function snippetToTrack(
 ): QueueTrack {
   return {
     id: s.id,
-    title: s.title || "Untitled snippet",
+    title: s.title || "Untitled passage",
     url: snippetAudioUrl(s.id, s.audioVersion ?? ""),
   };
 }
@@ -78,7 +78,7 @@ export function segmentTracks(
   segments: { audioVersion: string }[],
   voice?: string
 ): QueueTrack[] {
-  const title = snippetTitle || "Untitled snippet";
+  const title = snippetTitle || "Untitled passage";
   return segments.map((seg, i) => ({
     id: `${snippetId}#${i}`,
     title,
@@ -104,7 +104,7 @@ export function previewSegmentTrack(
 ): QueueTrack {
   return {
     id: `${snippetId}#preview-${segIndex}`,
-    title: snippetTitle || "Untitled snippet",
+    title: snippetTitle || "Untitled passage",
     url: withBase(`/api/tts/preview?stream=1&v=${clipVersion(spoken)}`) + voiceParam(voice),
     groupId: snippetId,
     segmentIndex: segIndex,

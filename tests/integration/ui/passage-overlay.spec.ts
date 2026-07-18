@@ -2,7 +2,7 @@ import { test, expect, supaInsert } from "./_fixtures";
 
 // The home → passage transition is an INSTANT client overlay (ReaderProvider), not a
 // route navigation: tapping a passage renders the reading view from the snippet the home
-// list already holds — no server round-trip — while the URL still becomes /snippets/[id]
+// list already holds — no server round-trip — while the URL still becomes /passages/[id]
 // (history.pushState) so back / deep-link / share behave. Home stays mounted underneath,
 // so backing out is instant too. These lock that behaviour + the deep-link route fallback.
 async function seedPassage(uid: string) {
@@ -36,7 +36,7 @@ test.describe("Instant passage overlay", () => {
     // (Visible h1, but aria-hidden — the dialog name carries the title for AT,
     // so locate by CSS, not role. See passage-sr.spec.ts.)
     await expect(overlay.locator("h1.read-title")).toHaveText("Overlay Passage");
-    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/);
+    await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/);
 
     // Proof it's an overlay, NOT a navigation: the home Collection list is STILL mounted
     // underneath (a route change would have unmounted it).
@@ -83,7 +83,7 @@ test.describe("Instant passage overlay", () => {
     await seedPassage(uid);
     await page.goto("/app");
     await page.getByTestId("snippet-card-link").first().click();
-    await expect(page).toHaveURL(/\/snippets\//);
+    await expect(page).toHaveURL(/\/passages\//);
     await expect(page.getByTestId("reader-overlay")).toBeVisible();
 
     await page.goBack();
@@ -107,9 +107,9 @@ test.describe("Instant passage overlay", () => {
     await expect(page.getByTestId("snippet-card")).toHaveCount(0);
   });
 
-  test("a cold deep-link to /snippets/[id] still renders the reading view (route fallback)", async ({ page, uid }) => {
+  test("a cold deep-link to /passages/[id] still renders the reading view (route fallback)", async ({ page, uid }) => {
     const id = await seedPassage(uid);
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
 
     await expect(page.getByTestId("snippet-rendered")).toBeVisible({ timeout: 20_000 });
     await expect(page.locator("h1.read-title")).toHaveText("Overlay Passage");

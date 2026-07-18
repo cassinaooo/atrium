@@ -35,6 +35,9 @@ import { POST } from "@/app/api/items/link/route";
 const MOCK_SESSION = { user: { id: "google-uid-abc", email: "test@example.com" } };
 
 const MOCK_ITEM: Item = {
+  short_id: null,
+  shared_by_user_id: null,
+  shared_by_name: null,
   id: "550e8400-e29b-41d4-a716-446655440000",
   user_id: "user-uuid-123",
   type: "link",

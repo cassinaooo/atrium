@@ -105,6 +105,9 @@ test.describe("Settings", () => {
     // as the very last control — the most destructive action, danger-zone-last
     // convention. See DeleteAccountButton + the Privacy Policy's deletion right.
     const controls = page.locator("main button, main [role=button]");
+    // Sections render progressively — anchor on the LAST control being visible
+    // before snapshotting the count, or the count races the Account section.
+    await expect(page.getByTestId("settings-delete-account")).toBeVisible();
     const count = await controls.count();
     await expect(controls.last()).toHaveAttribute("data-testid", "settings-delete-account");
     await expect(controls.nth(count - 2)).toHaveAttribute("data-testid", "settings-signout");

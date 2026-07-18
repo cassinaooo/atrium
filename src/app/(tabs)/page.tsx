@@ -18,7 +18,7 @@ export default function Home() {
         <AddItemBar />
         <CollectionList />
 
-        <Link href="/snippets/new" aria-label="New passage" className="fab" data-testid="new-snippet-fab">
+        <Link href="/passages/new" aria-label="New passage" className="fab" data-testid="new-snippet-fab">
           <Plus />
         </Link>
 

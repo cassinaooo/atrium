@@ -57,13 +57,13 @@ export const POST = withLogging(async (req) => {
   }
 
   if (!bodyMarkdown.trim()) {
-    return NextResponse.json({ error: "Snippet body is empty" }, { status: 400 });
+    return NextResponse.json({ error: "Passage body is empty" }, { status: 400 });
   }
 
   const providedTitle =
     typeof body.title === "string" ? body.title.trim() : "";
   const title =
-    (providedTitle || suggestTitleFromBody(bodyMarkdown) || "Untitled snippet").slice(
+    (providedTitle || suggestTitleFromBody(bodyMarkdown) || "Untitled passage").slice(
       0,
       500
     );

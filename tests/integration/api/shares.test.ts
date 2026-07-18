@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/shares-db", () => ({
   createShare: vi.fn(),
-  getReceivedShares: vi.fn(),
+  getInboxEntries: vi.fn(),
   lookupRecipient: vi.fn(),
   getRecentRecipients: vi.fn(),
   acceptShare: vi.fn(),
@@ -19,7 +19,7 @@ import { auth } from "@/auth";
 import { sendShareNotificationToUser } from "@/lib/push";
 import {
   createShare,
-  getReceivedShares,
+  getInboxEntries,
   lookupRecipient,
   getRecentRecipients,
   acceptShare,
@@ -55,9 +55,9 @@ beforeEach(() => {
     senderName: "Ana",
     title: "The Bitter Lesson",
   });
-  vi.mocked(getReceivedShares).mockResolvedValue([]);
+  vi.mocked(getInboxEntries).mockResolvedValue([]);
   vi.mocked(lookupRecipient).mockResolvedValue({ exists: true, name: "Bob", avatarUrl: null });
-  vi.mocked(acceptShare).mockResolvedValue({ itemType: "snippet", deduped: false });
+  vi.mocked(acceptShare).mockResolvedValue({ itemType: "snippet", rowId: "row-1" });
   vi.mocked(rejectShare).mockResolvedValue(true);
 });
 
@@ -156,32 +156,16 @@ describe("POST /api/shares", () => {
 });
 
 describe("GET /api/shares", () => {
-  it("returns the recipient's received shares", async () => {
-    vi.mocked(getReceivedShares).mockResolvedValueOnce([{ id: "share-1" } as never]);
+  it("returns the recipient's inbox entries (materialized rows + share ids)", async () => {
+    vi.mocked(getInboxEntries).mockResolvedValueOnce([
+      { shareId: "share-1", shareShortId: "abc1234", kind: "passage", snippet: { id: "row-1" } } as never,
+    ]);
     const res = await listGET(new Request("http://localhost:3000/api/shares"), NO_CTX);
     expect(res.status).toBe(200);
     const json = await res.json();
-    expect(json.shares).toHaveLength(1);
-    expect(getReceivedShares).toHaveBeenCalledWith("google-uid-abc");
-  });
-
-  it("attaches a content-addressed audioVersion to snippet shares (not links)", async () => {
-    vi.mocked(getReceivedShares).mockResolvedValueOnce([
-      {
-        id: "s-snip",
-        item_type: "snippet",
-        payload: { title: "T", body_markdown: "hi", speech_text: null, raw_html: null, source_url: null },
-      } as never,
-      {
-        id: "s-link",
-        item_type: "link",
-        payload: { title: "L", url: "https://x.com", cover_url: null, excerpt: null, content_html: null },
-      } as never,
-    ]);
-    const res = await listGET(new Request("http://localhost:3000/api/shares"), NO_CTX);
-    const { shares } = await res.json();
-    expect(shares[0].audioVersion).toMatch(/^[0-9a-f]{64}$/);
-    expect(shares[1].audioVersion).toBeUndefined();
+    expect(json.entries).toHaveLength(1);
+    expect(json.entries[0]).toMatchObject({ shareId: "share-1", kind: "passage" });
+    expect(getInboxEntries).toHaveBeenCalledWith("google-uid-abc");
   });
 
   it("401 when unauthenticated", async () => {

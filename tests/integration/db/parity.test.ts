@@ -50,7 +50,6 @@ import {
 } from "@/lib/snippets-db";
 import {
   getReceivedShares,
-  getShareForRecipient,
   lookupRecipient,
   getRecentRecipients,
 } from "@/lib/shares-db";
@@ -135,7 +134,7 @@ d("direct-PG parity", () => {
       { user_id: userId, title: "Snip Del", body_markdown: "del", position: 4, archival_status: "deleted" },
     ]);
 
-    // Shares RECEIVED by this user (so getReceivedShares/getShareForRecipient see them).
+    // Shares RECEIVED by this user (so getReceivedShares sees them).
     await db.from("shares").insert([
       { sender_user_id: userId, sender_name: "Parity User", recipient_email: EMAIL, recipient_user_id: userId, item_type: "link", payload: { title: "L1", url: "https://l1" }, status: "received" },
       { sender_user_id: userId, sender_name: "Parity User", recipient_email: EMAIL, recipient_user_id: userId, item_type: "snippet", payload: { title: "S1", body_markdown: "b" }, status: "accepted" },
@@ -237,14 +236,6 @@ d("direct-PG parity", () => {
     const { data } = await createServiceClient()
       .from("shares").select("*").eq("recipient_user_id", userId).eq("status", "received").order("created_at", { ascending: false });
     expect(normalize(await getReceivedShares(GOOGLE_ID))).toEqual(normalize(data));
-  });
-
-  it("getShareForRecipient matches HTTP (any status, recipient-scoped)", async () => {
-    const { data: rows } = await createServiceClient().from("shares").select("*").eq("recipient_user_id", userId);
-    const target = (rows as { id: string }[])[0];
-    const { data } = await createServiceClient()
-      .from("shares").select("*").eq("id", target.id).eq("recipient_user_id", userId).maybeSingle();
-    expect(normalize(await getShareForRecipient(GOOGLE_ID, target.id))).toEqual(normalize(data));
   });
 
   it("lookupRecipient resolves known vs unknown email", async () => {
