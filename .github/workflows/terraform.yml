@@ -72,7 +72,7 @@ jobs:
       # personal one: previews share the PROD DB, so the signed-in user's REAL
       # row is what preview code reads/writes. Set to "" to return the branch
       # to the stubbed test user; redeploy the branch's preview after flipping.
-      TF_VAR_real_auth_preview_branch: "feat/inbox-unification"
+      TF_VAR_real_auth_preview_branch: "test/integration-pairwise"
 
     steps:
       - uses: actions/checkout@v4
