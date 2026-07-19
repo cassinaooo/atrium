@@ -20,29 +20,6 @@
     {
       "source": "/.well-known/oauth-protected-resource/app/api/agents/v1/mcp",
       "destination": "/app/api/oauth/.well-known/oauth-protected-resource"
-    },
-    {
-      "source": "/api/aligner(/.*)?",
-      "destination": {
-        "type": "service",
-        "service": "aligner"
-      }
-    },
-    {
-      "source": "/(.*)",
-      "destination": {
-        "type": "service",
-        "service": "frontend"
-      }
     }
-  ],
-  "services": {
-    "frontend": {
-      "root": ".",
-      "framework": "nextjs"
-    },
-    "aligner": {
-      "root": "services/aligner"
-    }
-  }
+  ]
 }
