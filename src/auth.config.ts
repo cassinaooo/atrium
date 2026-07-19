@@ -25,7 +25,11 @@ export const authConfig: NextAuthConfig = {
   // redirect URI stays AUTH_REDIRECT_PROXY_URL (…/api/auth); the /api/:path*
   // 308 in next.config bridges the callback onto the moved handler.
   basePath: "/api/auth",
-  providers: [Google],
+  // prompt=select_account: always show Google's account chooser instead of
+  // silently reusing the browser's default account (authuser=0). Without it a
+  // multi-account user can NEVER pick which identity signs in — discovered in
+  // pairwise testing when sign-in silently landed on the wrong account.
+  providers: [Google({ authorization: { params: { prompt: "select_account" } } })],
   callbacks: {
     async signIn({ user, account }) {
       if (account?.provider !== "google") return false;
