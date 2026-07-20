@@ -71,48 +71,13 @@ Test "Refine" and check what happens to the table below:
 You can always go back to the original markdown text at any time by clicking on "Revert to original".
 
 
-We think this covers everything you need to know to enjoy the app. If you want to learn more about what Atrium is able to do and why it works the way it does, continue listening. Otherwise, we think you should **try to add your favorite blog post to the app and give it a spin!**
-
-## [proud] We hope you like it!
-
-Thank you for trying the app! Atrium has many other useful features available, such as sharing a passage with friends. Use it to show Atrium to them!
-
-Other nice things Atrium does:
-
-* The app respects your data budget by saving previously read passages on your device. Listening to something for a second time is free and instant.
-
-* You can save a passage to listen to later. Atrium keeps working even if you're offline.
-
-* It continues from where you left off if you close the app.
-
-
-We extensively optimized it for screen readers such as TalkBack, so visually impaired users can use all the app features as well.
-
-Enjoy it!
-
-## Our beliefs:
-
-We believe that technology should *only* be used to enhance people's lives. A digital product should be thoughtfully designed from the perspective of the user and the things they want to accomplish. It should work perfectly every time, do no more than what's asked of it and get out of the way.
-
-We believe in useful, beautiful, tasteful and accessible products that respect the user's intelligence and time. We believe the right audience will find them if we market these products correctly and intently.
-
-We believe that people are willing to pay a fair price for these experiences, such that the product is sustainable and does not require the adoption of monetization strategies that conflict with user interests.
-
-We believe, lastly, that for quite some time the tech industry has deviated from these principles, to the detriment of society and of the industry itself. We hope to prove that there's a better way to build and sell computer applications.
+We think this covers everything you need to know to enjoy the app. We think you should **try to add your favorite blog post to the app and give it a spin!**
 
 ### Pricing
 
-Atrium is free to use for the first 2 weeks. After that we will charge you 4.99 USD per month for the existing features.
-
-### AI usage
-
-As all technologies, Atrium embraces AI to make the app the best it can be, for *humans*. We use modern AI to the extent that it enables us to have the best experience possible, like using the most fluid text-to-speech engine available or preparing text for reading automatically without messing with your content.
-
-In large part, Atrium is possible due to advancements in AI that enable solo developers to build sophisticated applications. We use frontier models extensively to build and test new features, while still relying on a human to actually use the app and have the final say in what we put in front of customers.
+Atrium is free to use for the first 2 weeks. After that we will charge you 9.99 USD per month for the existing features.
 
 ### Reach out
 
-For now, Atrium is the work of a solo dev. For inquiries, support and feedback, reach out to cassiano@atriumreader.com. I'd love to hear from you.
-
-If you are a builder that resonates with the above beliefs, email me so we can chat about what you're working on!`,
+For now, Atrium is the work of a solo dev. For inquiries, support and feedback, reach out to cassiano@atriumreader.com. I'd love to hear from you.`,
 };
