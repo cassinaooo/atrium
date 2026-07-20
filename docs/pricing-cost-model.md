@@ -14,6 +14,16 @@ tables drift from the code.
 
 ## TL;DR
 
+> **DECISION (2026-07-20).** Prod now runs **`gemini-2.5-pro-tts`** (PR #253, Iapetus
+> voice) — so the live cost basis is the **"optimistic rate (25 tok/s)"** scenario
+> below (~**$0.038/listened-min**, median ≈ **$11.6/mo**), *not* the 3.1 "base". Price
+> set to **USD 9.99 / BRL 14.99** per month (multi-currency Stripe price, `lookup_key`
+> `atrium_monthly`), superseding the earlier $11.99 recommendation. **Flag:** BRL 14.99
+> ≈ **USD 2.78** at ~5.4 BRL/USD — a ~72% regional discount and well below the
+> cost-to-serve; intentional Brazil-market pricing (accept low/negative BR margin), or
+> revisit if a direct-conversion (~R$54) was intended. The 300-min/mo fair-use quota
+> still bounds the heavy tail. The rest of this doc is the original 3.1-based analysis.
+
 - Marginal cost is **~$0.07 per listened minute**, ~90% of it Gemini TTS
   synthesis. Cost per user/month: **light ≈ $6.3, median ≈ $21, heavy ≈ $105**.
 - The live **$3.99/mo** price is deeply underwater for *every* persona under
@@ -162,6 +172,7 @@ Net revenue is gross price minus Stripe 2.9% + $0.30 + 0.7% Billing. Negative = 
 |---|---|---|---|---|
 | $3.99 | $3.55 | -77% | -492% | -2853% |
 | $7.99 | $7.40 | 15% | -184% | -1315% |
+| $9.99 | $9.33 | 33% | -125% | -1023% |
 | $11.99 | $11.26 | 44% | -87% | -830% |
 | $14.99 | $14.15 | 56% | -48% | -640% |
 | $19.99 | $18.97 | 67% | -11% | -452% |
@@ -176,6 +187,7 @@ Minutes of monthly listening a subscription can fund at a given gross-margin tar
 |---|---|---|---|
 | $3.99 | 15 min | 25 min | 51 min |
 | $7.99 | 31 min | 53 min | 106 min |
+| $9.99 | 40 min | 67 min | 134 min |
 | $11.99 | 48 min | 80 min | 161 min |
 | $14.99 | 61 min | 101 min | 203 min |
 | $19.99 | 81 min | 136 min | 272 min |
@@ -186,6 +198,7 @@ Minutes of monthly listening a subscription can fund at a given gross-margin tar
 |---|---|---|---|
 | $3.99 | 27 min | 46 min | 93 min |
 | $7.99 | 58 min | 97 min | 194 min |
+| $9.99 | 73 min | 122 min | 245 min |
 | $11.99 | 88 min | 147 min | 295 min |
 | $14.99 | 111 min | 185 min | 371 min |
 | $19.99 | 149 min | 249 min | 498 min |
@@ -196,6 +209,7 @@ Minutes of monthly listening a subscription can fund at a given gross-margin tar
 |---|---|---|---|
 | $3.99 | 28 min | 48 min | 96 min |
 | $7.99 | 60 min | 100 min | 201 min |
+| $9.99 | 76 min | 127 min | 254 min |
 | $11.99 | 92 min | 153 min | 306 min |
 | $14.99 | 115 min | 192 min | 385 min |
 | $19.99 | 155 min | 258 min | 517 min |
@@ -206,6 +220,7 @@ Minutes of monthly listening a subscription can fund at a given gross-margin tar
 |---|---|---|---|
 | $3.99 | 50 min | 84 min | 169 min |
 | $7.99 | 105 min | 176 min | 353 min |
+| $9.99 | 133 min | 222 min | 445 min |
 | $11.99 | 161 min | 268 min | 537 min |
 | $14.99 | 202 min | 337 min | 675 min |
 | $19.99 | 271 min | 452 min | 905 min |
