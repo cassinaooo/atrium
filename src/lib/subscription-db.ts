@@ -10,10 +10,15 @@ export interface SubscriptionRow extends SubscriptionPrimitives {
   trial_duration_days: number;
   stripe_customer_id: string | null;
   stripe_subscription_id: string | null;
+  // Period state kept fresh by the subscription webhooks (migration
+  // 20260720000000): scheduled-cancellation flag + end of the current billing
+  // period. period_ends_at NULL = never synced (pre-migration sub) or no sub.
+  cancel_at_period_end: boolean;
+  period_ends_at: string | null;
 }
 
 const COLUMNS =
-  "google_id, payment_status, first_engagement_at, trial_ends_at, trial_duration_days, demo_duration_days, stripe_customer_id, stripe_subscription_id";
+  "google_id, payment_status, first_engagement_at, trial_ends_at, trial_duration_days, demo_duration_days, stripe_customer_id, stripe_subscription_id, cancel_at_period_end, period_ends_at";
 
 /** Read the subscription primitives for a user (by google_id = session.user.id). */
 export async function getSubscription(googleId: string): Promise<SubscriptionRow | null> {
@@ -46,11 +51,20 @@ export async function applySubscriptionPatch(
      update users u
         set payment_status = $1,
             trial_ends_at = $2,
-            stripe_subscription_id = $3
+            stripe_subscription_id = $3,
+            cancel_at_period_end = $5,
+            period_ends_at = $6
        from prev
       where u.stripe_customer_id = $4
       returning u.google_id, prev.previous`,
-    [patch.payment_status, patch.trial_ends_at, patch.stripe_subscription_id, patch.stripe_customer_id]
+    [
+      patch.payment_status,
+      patch.trial_ends_at,
+      patch.stripe_subscription_id,
+      patch.stripe_customer_id,
+      patch.cancel_at_period_end,
+      patch.period_ends_at,
+    ]
   );
   if (!row) return null;
   return { googleId: row.google_id, previous: row.previous, next: patch.payment_status };

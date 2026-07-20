@@ -42,6 +42,8 @@ describe("reduceSubscriptionEvent — subscription.* → DB update", () => {
       trial_ends_at: new Date(trialEnd * 1000).toISOString(),
       stripe_subscription_id: "sub_1",
       stripe_customer_id: "cus_1",
+      cancel_at_period_end: false,
+      period_ends_at: null,
     });
   });
 
@@ -90,5 +92,40 @@ describe("subscriptionPeriodInfo", () => {
   it("degrades to nulls when neither is present", () => {
     const out = subscriptionPeriodInfo({});
     expect(out).toEqual({ cancelAtPeriodEnd: false, periodEndsAt: null });
+  });
+});
+
+describe("reduceSubscriptionEvent period state", () => {
+  it("carries cancel_at_period_end + period end into the patch", () => {
+    const out = reduceSubscriptionEvent({
+      type: "customer.subscription.updated",
+      subscription: {
+        id: "sub_1", customer: "cus_1", status: "active", trial_end: null,
+        cancel_at_period_end: true, current_period_end: 1787196785,
+      },
+    });
+    expect(out.cancel_at_period_end).toBe(true);
+    expect(out.period_ends_at).toBe(new Date(1787196785 * 1000).toISOString());
+  });
+
+  it("clears period state on subscription.deleted (no period left)", () => {
+    const out = reduceSubscriptionEvent({
+      type: "customer.subscription.deleted",
+      subscription: {
+        id: "sub_1", customer: "cus_1", status: "canceled", trial_end: null,
+        cancel_at_period_end: true, current_period_end: 1787196785,
+      },
+    });
+    expect(out.cancel_at_period_end).toBe(false);
+    expect(out.period_ends_at).toBeNull();
+  });
+
+  it("defaults to renewing/unknown when the payload omits the fields", () => {
+    const out = reduceSubscriptionEvent({
+      type: "customer.subscription.updated",
+      subscription: { id: "sub_1", customer: "cus_1", status: "active", trial_end: null },
+    });
+    expect(out.cancel_at_period_end).toBe(false);
+    expect(out.period_ends_at).toBeNull();
   });
 });

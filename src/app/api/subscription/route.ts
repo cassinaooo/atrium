@@ -13,13 +13,13 @@ export const runtime = "nodejs";
 // payment_status (so Settings can label it) + whether an active subscription can be
 // cancelled (a real Stripe sub in a live/trial/dunning state — NOT gift/none).
 //
-// When a Stripe subscription exists we ALSO read its live period state
-// (cancel_at_period_end + current_period_end) so Settings can say "Renews {date}"
-// vs "Cancellation scheduled — access until {date}" — without this, a successful
-// Unsubscribe was indistinguishable from a failed one (the row stays `regular`
-// until the period-end webhook; found in pairwise test J8). Not stored: the DB
-// keeps only the payment primitives, and Settings is the sole reader of this.
-// Best-effort: no key / a Stripe error degrades to the pre-existing shape.
+// Period state (cancelAtPeriodEnd + periodEndsAt) lets Settings say "Renews
+// {date}" vs "Cancellation scheduled — access until {date}" — without it, a
+// successful Unsubscribe was indistinguishable from a failed one (pairwise J8).
+// Read from the ROW (migration 20260720000000; the subscription webhooks keep it
+// fresh). Fallback: a sub whose period_ends_at was never synced (cancelled or
+// last-updated before the migration) gets ONE live Stripe read — best-effort,
+// degrades to the row values on any error.
 export const GET = withLogging(async () => {
   const session = await auth();
   if (!session?.user?.id) {
@@ -33,9 +33,12 @@ export const GET = withLogging(async () => {
     !!row.stripe_subscription_id &&
     (row.payment_status === "acquired" || row.payment_status === "regular" || row.payment_status === "failure");
 
-  let period: SubscriptionPeriodInfo = { cancelAtPeriodEnd: false, periodEndsAt: null };
+  let period: SubscriptionPeriodInfo = {
+    cancelAtPeriodEnd: row.cancel_at_period_end,
+    periodEndsAt: row.period_ends_at,
+  };
   const stripe = getStripe();
-  if (stripe && row.stripe_subscription_id && cancelable) {
+  if (stripe && row.stripe_subscription_id && cancelable && row.period_ends_at === null) {
     try {
       const sub = await stripe.subscriptions.retrieve(row.stripe_subscription_id);
       // Structural cast: the helper reads current_period_end from wherever the
