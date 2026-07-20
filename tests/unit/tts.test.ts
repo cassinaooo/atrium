@@ -137,7 +137,7 @@ describe("synthesizeSpeech", () => {
     // It hit the Vertex generateContent endpoint for the TTS model.
     const [url, init] = fetchMock.mock.calls[0];
     expect(String(url)).toContain("aiplatform.googleapis.com");
-    expect(String(url)).toContain("gemini-2.5-flash-tts");
+    expect(String(url)).toContain("gemini-2.5-pro-tts");
     expect(String(url)).toContain(":generateContent");
 
     const body = JSON.parse((init as RequestInit).body as string);

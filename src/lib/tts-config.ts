@@ -2,14 +2,16 @@
 // + the snippet view page that computes the content-addressed audio URL) can
 // import them WITHOUT pulling in google-auth-library / the WASM AAC encoder via tts.ts.
 
-// Gemini 2.5 Flash TTS — the NON-preview model (`gemini-2.5-flash-tts`, verified
-// 200 on the Vertex us-central1 endpoint 2026-07-20). Swapped from the preview
-// `gemini-3.1-flash-tts-preview` to evaluate it on a preview deploy: a non-preview
-// model is the bucket with raisable quota (unblocks aligner scaling) and it's the
-// $10/1M audio-token tier (half of 3.1's $20/1M). Part of the audio cache key — a
-// model change => new key => full re-synth on demand (self-heals; prod is
-// untouched because it still runs the old model => old keys).
-export const TTS_MODEL = "gemini-2.5-flash-tts";
+// Gemini 2.5 Pro TTS — the GA (non-preview) Pro-tier model (`gemini-2.5-pro-tts`,
+// launchStage GA per Model Garden, verified 200 on Vertex us-central1 2026-07-20).
+// Evaluating it on a preview deploy: the GA bucket has raisable quota (unblocks
+// aligner scaling), and Pro-tier quality is the best non-preview voice available —
+// 2.5-flash-tts sounded too weak, and every 3.x TTS model is preview-only. Trade-off:
+// Pro synthesizes SLOWER than the 3.5x-RT flash assumption (lower streaming headroom /
+// concurrent-listener ceiling) and costs more per token. Part of the audio cache key —
+// a model change => new key => full re-synth on demand (self-heals; prod is untouched
+// because it still runs the old model => old keys).
+export const TTS_MODEL = "gemini-2.5-pro-tts";
 
 // The user-selectable voices. `id` is the Vertex prebuilt voiceName, passed
 // straight to speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName; `label` +
