@@ -134,7 +134,12 @@ resource "google_cloud_run_v2_service" "aligner" {
       # min_instance_count back to 1 to keep one instance warm if that first-play latency
       # matters more than the idle cost.
       min_instance_count = 0
-      max_instance_count = 5
+      # Raised 5 -> 50 (capacity headroom; see docs/capacity-estimate.md / PR #250).
+      # 5x4=20 in-flight paragraphs saturated at ~9-22 concurrent cold listeners; 50
+      # lifts that ~10x. Safe knob: scale-to-zero keeps idle cost at $0 (pay only for
+      # actual concurrent synth), and 50x4=200 vCPU stays within Cloud Run's default
+      # regional CPU quota (200 would need a quota bump + a Vertex-quota increase).
+      max_instance_count = 50
     }
 
     containers {
