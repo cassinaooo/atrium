@@ -21,15 +21,15 @@ interface Status {
 }
 
 const TIER_LABEL: Record<Status["tier"], string> = {
-  demo: "Demo — full access",
+  demo: "Demo: Full access",
   trial: "Free trial",
   full: "Subscribed",
-  free: "Free — limited features",
+  free: "Free: Limited features",
 };
 
 function statusLabel(s: Status): string {
-  if (s.paymentStatus === "gift") return "Complimentary — full access";
-  if (s.paymentStatus === "failure") return "Payment issue — please update your card";
+  if (s.paymentStatus === "gift") return "Complimentary: Full access";
+  if (s.paymentStatus === "failure") return "Payment issue: Update your card";
   return TIER_LABEL[s.tier] ?? s.tier;
 }
 
@@ -46,19 +46,19 @@ function statusDetail(s: Status): string | null {
   if (s.paymentStatus === "failure") return "Your access continues while we retry your card.";
   if (s.cancelAtPeriodEnd)
     return s.periodEndsAt
-      ? `Cancellation scheduled — you keep access until ${fmtDate(s.periodEndsAt)}.`
-      : "Cancellation scheduled — you keep access until the end of the billing period.";
+      ? `Cancellation scheduled. You keep access until ${fmtDate(s.periodEndsAt)}.`
+      : "Cancellation scheduled. You keep access until the end of the billing period.";
   switch (s.tier) {
     case "trial":
-      return s.trialEndsAt ? `Trial ends ${fmtDate(s.trialEndsAt)} — first charge after that.` : null;
+      return s.trialEndsAt ? `Trial ends ${fmtDate(s.trialEndsAt)}. First charge after that.` : null;
     case "full":
       return s.periodEndsAt ? `Renews ${fmtDate(s.periodEndsAt)}.` : null;
     case "demo":
       return "Subscribe to keep everything after the demo.";
     case "free":
       return s.freeReason === "trial-ended"
-        ? "Your subscription has ended — resubscribe to keep listening."
-        : "Your demo has ended — subscribe to keep listening.";
+        ? "Your subscription has ended. Resubscribe to keep listening."
+        : "Your demo has ended. Subscribe to keep listening.";
     default:
       return null;
   }
