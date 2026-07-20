@@ -12,9 +12,12 @@ import { startCheckout } from "@/lib/subscribe-client";
 
 interface Status {
   tier: "demo" | "free" | "trial" | "full";
+  freeReason: "demo-expired" | "trial-ended" | null;
   paymentStatus: string;
   cancelable: boolean;
   trialEndsAt: string | null;
+  cancelAtPeriodEnd?: boolean;
+  periodEndsAt?: string | null;
 }
 
 const TIER_LABEL: Record<Status["tier"], string> = {
@@ -28,6 +31,37 @@ function statusLabel(s: Status): string {
   if (s.paymentStatus === "gift") return "Complimentary — full access";
   if (s.paymentStatus === "failure") return "Payment issue — please update your card";
   return TIER_LABEL[s.tier] ?? s.tier;
+}
+
+function fmtDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+}
+
+// The one-line explanation under the status: what the current state MEANS and
+// what happens next. Added after pairwise J8: a successful Unsubscribe left the
+// section byte-identical to before (payment_status stays `regular` until the
+// period-end webhook), so the cancel looked like it silently failed.
+function statusDetail(s: Status): string | null {
+  if (s.paymentStatus === "gift") return null;
+  if (s.paymentStatus === "failure") return "Your access continues while we retry your card.";
+  if (s.cancelAtPeriodEnd)
+    return s.periodEndsAt
+      ? `Cancellation scheduled — you keep access until ${fmtDate(s.periodEndsAt)}.`
+      : "Cancellation scheduled — you keep access until the end of the billing period.";
+  switch (s.tier) {
+    case "trial":
+      return s.trialEndsAt ? `Trial ends ${fmtDate(s.trialEndsAt)} — first charge after that.` : null;
+    case "full":
+      return s.periodEndsAt ? `Renews ${fmtDate(s.periodEndsAt)}.` : null;
+    case "demo":
+      return "Subscribe to keep everything after the demo.";
+    case "free":
+      return s.freeReason === "trial-ended"
+        ? "Your subscription has ended — resubscribe to keep listening."
+        : "Your demo has ended — subscribe to keep listening.";
+    default:
+      return null;
+  }
 }
 
 export default function SubscriptionSettings() {
@@ -104,6 +138,12 @@ export default function SubscriptionSettings() {
           {status ? statusLabel(status) : "—"}
         </span>
       </div>
+
+      {status && statusDetail(status) && (
+        <p data-testid="subscription-detail" style={{ fontSize: 13, color: "var(--ink-soft)", margin: 0 }}>
+          {statusDetail(status)}
+        </p>
+      )}
 
       {error && (
         <p role="alert" style={{ color: "var(--danger, #b3261e)", fontSize: 13, margin: 0 }}>

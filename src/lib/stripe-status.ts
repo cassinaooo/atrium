@@ -46,6 +46,31 @@ export interface SubscriptionDbPatch {
   stripe_customer_id: string;
 }
 
+// Live period info for the Settings status line, read from a retrieved Stripe
+// subscription (not stored — the DB keeps only payment_status/trial_ends_at).
+// Pure + structural so it's unit-testable and tolerant of the field moving:
+// `current_period_end` is top-level on API 2025-02-24 but lives on the items in
+// newer versions — read whichever is present.
+export interface SubscriptionPeriodInfo {
+  /** True once a cancel-at-period-end has been scheduled (Unsubscribe done). */
+  cancelAtPeriodEnd: boolean;
+  /** ISO end of the current billing period: the renewal date — or, once a
+   *  cancellation is scheduled, the access-until date. Null when unknown. */
+  periodEndsAt: string | null;
+}
+
+export function subscriptionPeriodInfo(sub: {
+  cancel_at_period_end?: boolean | null;
+  current_period_end?: number | null;
+  items?: { data?: Array<{ current_period_end?: number | null }> };
+}): SubscriptionPeriodInfo {
+  const end = sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end ?? null;
+  return {
+    cancelAtPeriodEnd: !!sub.cancel_at_period_end,
+    periodEndsAt: end ? new Date(end * 1000).toISOString() : null,
+  };
+}
+
 /** Reduce a subscription.* webhook event to the DB patch it implies. A delete
  *  event forces `unsubscribed` (the subscription is gone); otherwise the patch
  *  follows the subscription's status + trial_end. */
