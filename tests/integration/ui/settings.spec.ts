@@ -62,7 +62,7 @@ test.describe("Settings", () => {
     await expect(section.getByText("Male", { exact: true })).toBeVisible();
     await expect(section.getByText("Female", { exact: true })).toBeVisible();
     // The concrete voiceName is NOT customer-exposed.
-    await expect(section.getByText("Charon", { exact: true })).toHaveCount(0);
+    await expect(section.getByText("Iapetus", { exact: true })).toHaveCount(0);
     await expect(section.getByText("Kore", { exact: true })).toHaveCount(0);
   });
 

@@ -14,7 +14,7 @@
 // ('male'/'female'), so their choice survives a model swap.
 // ─────────────────────────────────────────────────────────────────────────────
 export const TTS_MODELS = {
-  "gemini-2.5-pro-tts": { male: "Charon", female: "Kore" },
+  "gemini-2.5-pro-tts": { male: "Iapetus", female: "Kore" },
   "gemini-3.1-flash-tts-preview": { male: "Orion", female: "Flare" },
 } as const;
 

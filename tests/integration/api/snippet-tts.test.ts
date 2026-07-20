@@ -268,7 +268,7 @@ describe("GET /api/snippets/[id]/tts", () => {
     expect((vi.mocked(streamSpeechFmp4).mock.calls[0][1] as { voice?: string }).voice).toBe("Kore");
     const koreKey = vi.mocked(getCachedAudio).mock.calls[0][0];
 
-    // Absent ?voice → the default (male) slot → Charon, a DIFFERENT cache key for the same paragraph.
+    // Absent ?voice → the default (male) slot → Iapetus, a DIFFERENT cache key for the same paragraph.
     vi.clearAllMocks();
     vi.mocked(getSnippet).mockResolvedValue(MOCK_SNIPPET);
     vi.mocked(streamSpeechFmp4).mockImplementation(streamingMock(FAKE_AUDIO) as never);
@@ -278,14 +278,14 @@ describe("GET /api/snippets/[id]/tts", () => {
     vi.mocked(startAlignStream).mockReturnValue({ onPcm: vi.fn(), end: vi.fn() });
 
     await GET(segVoiceReq(1), CTX);
-    expect((vi.mocked(streamSpeechFmp4).mock.calls[0][1] as { voice?: string }).voice).toBe("Charon");
+    expect((vi.mocked(streamSpeechFmp4).mock.calls[0][1] as { voice?: string }).voice).toBe("Iapetus");
     const charonKey = vi.mocked(getCachedAudio).mock.calls[0][0];
     expect(koreKey).not.toBe(charonKey); // voice is part of the content-addressed key
   });
 
   it("falls back to the default slot for an unknown ?voice (never synthesizes a bad voiceName)", async () => {
     await GET(new Request(`http://localhost:3000/api/snippets/${ID}/tts?seg=1&voice=Glow`), CTX);
-    expect((vi.mocked(streamSpeechFmp4).mock.calls[0][1] as { voice?: string }).voice).toBe("Charon");
+    expect((vi.mocked(streamSpeechFmp4).mock.calls[0][1] as { voice?: string }).voice).toBe("Iapetus");
   });
 
   it("404 when the snippet is not found", async () => {

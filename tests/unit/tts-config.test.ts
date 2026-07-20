@@ -14,7 +14,7 @@ import {
 describe("tts-config models", () => {
   it("offers exactly 2.5-pro (GA default) + 3.1-flash (pinned) with Male/Female pairs", () => {
     expect(Object.keys(TTS_MODELS)).toEqual(["gemini-2.5-pro-tts", "gemini-3.1-flash-tts-preview"]);
-    expect(TTS_MODELS["gemini-2.5-pro-tts"]).toEqual({ male: "Charon", female: "Kore" });
+    expect(TTS_MODELS["gemini-2.5-pro-tts"]).toEqual({ male: "Iapetus", female: "Kore" });
     expect(TTS_MODELS["gemini-3.1-flash-tts-preview"]).toEqual({ male: "Orion", female: "Flare" });
   });
 
@@ -59,7 +59,7 @@ describe("tts-config voice slots", () => {
     expect(resolveSlot("Flare")).toBe("female"); // legacy 3.1 female
     expect(resolveSlot("Kore")).toBe("female"); // 2.5 female
     expect(resolveSlot("Orion")).toBe(DEFAULT_SLOT); // legacy male → default (male)
-    expect(resolveSlot("Charon")).toBe(DEFAULT_SLOT); // male voice → default (male)
+    expect(resolveSlot("Iapetus")).toBe(DEFAULT_SLOT); // male voice → default (male)
     expect(resolveSlot(null)).toBe(DEFAULT_SLOT);
     expect(resolveSlot("bogus")).toBe(DEFAULT_SLOT);
   });
@@ -67,15 +67,15 @@ describe("tts-config voice slots", () => {
 
 describe("voiceNameFor (model, slot) → concrete Vertex voiceName", () => {
   it("maps each (model, slot) to its verified voiceName", () => {
-    expect(voiceNameFor("gemini-2.5-pro-tts", "male")).toBe("Charon");
+    expect(voiceNameFor("gemini-2.5-pro-tts", "male")).toBe("Iapetus");
     expect(voiceNameFor("gemini-2.5-pro-tts", "female")).toBe("Kore");
     expect(voiceNameFor("gemini-3.1-flash-tts-preview", "male")).toBe("Orion");
     expect(voiceNameFor("gemini-3.1-flash-tts-preview", "female")).toBe("Flare");
   });
 
   it("resolves untrusted inputs before mapping (never returns undefined)", () => {
-    expect(voiceNameFor("bogus", "bogus")).toBe("Charon"); // default model + default slot
-    expect(voiceNameFor(null, null)).toBe("Charon");
+    expect(voiceNameFor("bogus", "bogus")).toBe("Iapetus"); // default model + default slot
+    expect(voiceNameFor(null, null)).toBe("Iapetus");
     expect(voiceNameFor("gemini-3.1-flash-tts-preview", "bogus")).toBe("Orion"); // default slot
   });
 });
