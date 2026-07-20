@@ -7,6 +7,7 @@ process.env.CLIP_MARKERS_POLL_MS = "5";
 process.env.CLIP_MARKERS_WINDOW_MS = "40";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/db", () => ({ getUserTtsModel: vi.fn().mockResolvedValue("gemini-2.5-pro-tts") }));
 vi.mock("@/lib/snippets-db", () => ({ getSnippet: vi.fn() }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() } }));
 // Storage canonical read + the streaming-row read are mocked; renderClip stays REAL so

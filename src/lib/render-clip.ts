@@ -1,7 +1,9 @@
 import { planReading, type ReadingSegment } from "./plan-reading";
 import { readingMarkdown } from "./reading-markdown";
 import { audioCacheKey } from "./audio-cache";
-import { DEFAULT_VOICE, TTS_MODEL } from "./tts-config";
+import { DEFAULT_MODEL, DEFAULT_SLOT, voiceNameFor } from "./tts-config";
+
+const DEFAULT_VOICE_NAME = voiceNameFor(DEFAULT_MODEL, DEFAULT_SLOT);
 import { alignObjectKey, offsetsTag } from "./alignment";
 
 // ONE identity for a single paragraph clip, computed once at the "render" stage and
@@ -30,8 +32,8 @@ export interface RenderedClip {
 // snippet row, a share payload, or a draft all satisfy it.
 type ClipSnippet = { body_markdown: string; refined_markdown?: string | null };
 
-function toClip(s: ReadingSegment, seg: number, voice: string): RenderedClip {
-  const clipKey = audioCacheKey(s.spoken, voice, TTS_MODEL);
+function toClip(s: ReadingSegment, seg: number, voice: string, model: string): RenderedClip {
+  const clipKey = audioCacheKey(s.spoken, voice, model);
   return {
     seg,
     spoken: s.spoken,
@@ -46,16 +48,25 @@ function toClip(s: ReadingSegment, seg: number, voice: string): RenderedClip {
 // All paragraph clips for a snippet, with their identities (single planReading pass).
 // `voice` folds into the clipKey (== audio cache key), so a non-default voice keys to
 // its own clips; defaults to DEFAULT_VOICE for callers that don't care about voice.
-export function renderClips(snippet: ClipSnippet, voice: string = DEFAULT_VOICE): RenderedClip[] {
-  return planReading(readingMarkdown(snippet)).map((s, seg) => toClip(s, seg, voice));
+export function renderClips(
+  snippet: ClipSnippet,
+  voice: string = DEFAULT_VOICE_NAME,
+  model: string = DEFAULT_MODEL,
+): RenderedClip[] {
+  return planReading(readingMarkdown(snippet)).map((s, seg) => toClip(s, seg, voice, model));
 }
 
 // One paragraph clip by index, or null when `seg` is out of range (single planReading
 // pass). The routes use the null to return a 400 "No such segment". `voice` folds into
 // the clipKey so the /tts audio + /align + /clip/markers agree on the SAME clip.
-export function renderClip(snippet: ClipSnippet, seg: number, voice: string = DEFAULT_VOICE): RenderedClip | null {
+export function renderClip(
+  snippet: ClipSnippet,
+  seg: number,
+  voice: string = DEFAULT_VOICE_NAME,
+  model: string = DEFAULT_MODEL,
+): RenderedClip | null {
   if (!Number.isInteger(seg) || seg < 0) return null;
   const segments = planReading(readingMarkdown(snippet));
   if (seg >= segments.length) return null;
-  return toClip(segments[seg], seg, voice);
+  return toClip(segments[seg], seg, voice, model);
 }

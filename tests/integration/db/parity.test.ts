@@ -178,7 +178,7 @@ d("direct-PG parity", () => {
 
   it("getUserProfile matches HTTP", async () => {
     const { data } = await createServiceClient()
-      .from("users").select("id, google_id, email, name, avatar_url, tts_voice").eq("google_id", GOOGLE_ID).maybeSingle();
+      .from("users").select("id, google_id, email, name, avatar_url, tts_voice, tts_model").eq("google_id", GOOGLE_ID).maybeSingle();
     expect(normalize(await getUserProfile(GOOGLE_ID))).toEqual(normalize(data));
     expect(await getUserProfile(`missing-${suffix}`)).toBeNull();
   });

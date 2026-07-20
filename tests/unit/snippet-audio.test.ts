@@ -7,7 +7,7 @@ import {
   voiceParam,
   passageOwnsTrack,
 } from "@/lib/snippet-audio";
-import { DEFAULT_VOICE } from "@/lib/tts-config";
+import { DEFAULT_SLOT } from "@/lib/tts-config";
 
 describe("passageOwnsTrack", () => {
   it("matches the passage's own paragraph queue", () => {
@@ -63,33 +63,33 @@ describe("snippetToTrack", () => {
 
 describe("voice in TTS URLs", () => {
   it("appends nothing for the default voice — default-voice URLs stay byte-identical", () => {
-    expect(voiceParam(DEFAULT_VOICE)).toBe("");
+    expect(voiceParam(DEFAULT_SLOT)).toBe("");
     expect(voiceParam(undefined)).toBe("");
     // The audio URL for a default-voice reader is exactly as before this feature.
-    expect(snippetAudioUrl("abc", "v1", { seg: 2, voice: DEFAULT_VOICE })).toBe(
+    expect(snippetAudioUrl("abc", "v1", { seg: 2, voice: DEFAULT_SLOT })).toBe(
       "/api/snippets/abc/tts?v=v1&seg=2",
     );
   });
 
   it("appends &voice=<voice> only for a non-default voice", () => {
-    expect(voiceParam("Flare")).toBe("&voice=Flare");
-    expect(snippetAudioUrl("abc", "v1", { seg: 2, voice: "Flare" })).toBe(
-      "/api/snippets/abc/tts?v=v1&seg=2&voice=Flare",
+    expect(voiceParam("female")).toBe("&voice=female");
+    expect(snippetAudioUrl("abc", "v1", { seg: 2, voice: "female" })).toBe(
+      "/api/snippets/abc/tts?v=v1&seg=2&voice=female",
     );
     // Whole-snippet (no seg) too.
-    expect(snippetAudioUrl("abc", "v1", { voice: "Flare" })).toBe(
-      "/api/snippets/abc/tts?v=v1&voice=Flare",
+    expect(snippetAudioUrl("abc", "v1", { voice: "female" })).toBe(
+      "/api/snippets/abc/tts?v=v1&voice=female",
     );
   });
 
   it("threads the voice through a paragraph queue", () => {
-    const tracks = segmentTracks("s", "T", [{ audioVersion: "v0" }, { audioVersion: "v1" }], "Flare");
-    expect(tracks[0].url).toBe("/api/snippets/s/tts?v=v0&seg=0&voice=Flare");
-    expect(tracks[1].url).toBe("/api/snippets/s/tts?v=v1&seg=1&voice=Flare");
+    const tracks = segmentTracks("s", "T", [{ audioVersion: "v0" }, { audioVersion: "v1" }], "female");
+    expect(tracks[0].url).toBe("/api/snippets/s/tts?v=v0&seg=0&voice=female");
+    expect(tracks[1].url).toBe("/api/snippets/s/tts?v=v1&seg=1&voice=female");
   });
 
   it("threads the voice through the shared-snippet URL", () => {
     expect(sharedSnippetAudioUrl("sh1", "v9")).toBe("/api/shares/sh1/tts?v=v9");
-    expect(sharedSnippetAudioUrl("sh1", "v9", "Flare")).toBe("/api/shares/sh1/tts?v=v9&voice=Flare");
+    expect(sharedSnippetAudioUrl("sh1", "v9", "female")).toBe("/api/shares/sh1/tts?v=v9&voice=female");
   });
 });

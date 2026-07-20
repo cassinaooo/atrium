@@ -7,6 +7,7 @@ import type { Snippet } from "@/lib/snippets-db";
 // streamSpeechFmp4. No feature flag: the relay engages wherever the aligner is reachable.
 // This file mocks the relay; snippet-tts.test.ts covers the relay-declined local path.
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/db", () => ({ getUserTtsModel: vi.fn().mockResolvedValue("gemini-2.5-pro-tts") }));
 vi.mock("@/lib/subscription-access", () => ({ getUserSubscription: vi.fn().mockResolvedValue({ tier: "demo" }) }));
 vi.mock("@/lib/snippets-db", () => ({ getSnippet: vi.fn() }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() } }));
