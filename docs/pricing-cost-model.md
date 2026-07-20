@@ -20,8 +20,8 @@ tables drift from the code.
 > set to **USD 9.99 / BRL 14.99** per month (multi-currency Stripe price, `lookup_key`
 > `atrium_monthly`), superseding the earlier $11.99 recommendation. **Flag:** BRL 14.99
 > ≈ **USD 2.78** at ~5.4 BRL/USD — a ~72% regional discount and well below the
-> cost-to-serve; intentional Brazil-market pricing (accept low/negative BR margin), or
-> revisit if a direct-conversion (~R$54) was intended. The 300-min/mo fair-use quota
+> cost-to-serve. **Owner-confirmed intentional** (Brazil-market pricing; USD subscribers
+> subsidize the negative BR margin), NOT a direct-conversion mistake. The 300-min/mo fair-use quota
 > still bounds the heavy tail. The rest of this doc is the original 3.1-based analysis.
 
 - Marginal cost is **~$0.07 per listened minute**, ~90% of it Gemini TTS
