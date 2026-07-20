@@ -151,7 +151,8 @@ export default function TextToSpeechSettings({ initialSlot }: { initialSlot: Voi
                 fontFamily: "var(--font-display)",
               }}
             >
-              {opt.label}
+              {/* Own element so exact-text queries (Male/Female) match despite the glyph. */}
+              <span>{opt.label}</span>
               {/* Speaker glyph fills while the sample is playing. */}
               <span aria-hidden style={{ fontSize: 13, opacity: isSampling ? 1 : 0.45 }}>
                 {isSampling ? "🔊" : "🔈"}
