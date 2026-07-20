@@ -74,11 +74,11 @@ describe("PATCH /api/profile", () => {
   });
 
   it("persists an allowlisted voice (server-side, no name required)", async () => {
-    const res = await PATCH(patchReq({ voice: "Flare" }));
+    const res = await PATCH(patchReq({ voice: "Kore" }));
     expect(res.status).toBe(200);
-    expect(updateUserVoice).toHaveBeenCalledWith("google-uid-abc", "Flare");
+    expect(updateUserVoice).toHaveBeenCalledWith("google-uid-abc", "Kore");
     expect(updateUserName).not.toHaveBeenCalled();
-    expect(await res.json()).toMatchObject({ ok: true, voice: "Flare" });
+    expect(await res.json()).toMatchObject({ ok: true, voice: "Kore" });
   });
 
   it("400 on an unknown voice (and does not write) — allowlist only", async () => {
@@ -88,10 +88,10 @@ describe("PATCH /api/profile", () => {
   });
 
   it("can update name and voice together", async () => {
-    const res = await PATCH(patchReq({ name: "Bob", voice: "Orion" }));
+    const res = await PATCH(patchReq({ name: "Bob", voice: "Charon" }));
     expect(res.status).toBe(200);
     expect(updateUserName).toHaveBeenCalledWith("google-uid-abc", "Bob");
-    expect(updateUserVoice).toHaveBeenCalledWith("google-uid-abc", "Orion");
+    expect(updateUserVoice).toHaveBeenCalledWith("google-uid-abc", "Charon");
   });
 
   it("401 when unauthenticated", async () => {

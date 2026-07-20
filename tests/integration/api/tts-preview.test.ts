@@ -4,7 +4,7 @@ vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/tts", () => ({
   synthesizeSpeech: vi.fn(),
   streamSpeechFmp4: vi.fn(),
-  DEFAULT_VOICE: "Orion",
+  DEFAULT_VOICE: "Charon",
   TTS_MODEL: "test-tts-model",
 }));
 vi.mock("@/lib/audio-cache", async (importOriginal) => {
@@ -76,8 +76,8 @@ describe("POST /api/tts/preview", () => {
     expect(res.status).toBe(200);
     const { v } = await res.json();
     // Identical derivation => preview playback pre-warms the post-accept cache.
-    expect(v).toBe(audioCacheKey("Section: Hello", "Orion", "test-tts-model"));
-    expect(synthesizeSpeech).toHaveBeenCalledWith("Section: Hello", { voice: "Orion" });
+    expect(v).toBe(audioCacheKey("Section: Hello", "Charon", "test-tts-model"));
+    expect(synthesizeSpeech).toHaveBeenCalledWith("Section: Hello", { voice: "Charon" });
     expect(putCachedAudio).toHaveBeenCalledWith(v, AUDIO);
   });
 
@@ -120,10 +120,10 @@ describe("POST /api/tts/preview?stream=1 (refine live playback)", () => {
     const res = await POST(poststream({ text: "Section: Hello" }), CTX);
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("audio/mp4");
-    expect(streamSpeechFmp4).toHaveBeenCalledWith("Section: Hello", expect.objectContaining({ voice: "Orion" }));
+    expect(streamSpeechFmp4).toHaveBeenCalledWith("Section: Hello", expect.objectContaining({ voice: "Charon" }));
     // Same content-addressed key the snippet TTS route + post-promote queue use.
     expect(putCachedAudio).toHaveBeenCalledWith(
-      audioCacheKey("Section: Hello", "Orion", "test-tts-model"),
+      audioCacheKey("Section: Hello", "Charon", "test-tts-model"),
       AUDIO
     );
   });
