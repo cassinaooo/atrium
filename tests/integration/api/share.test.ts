@@ -87,7 +87,7 @@ describe("POST /api/share — dispatch", () => {
     expect(createDraft).toHaveBeenCalledOnce();
     expect(createItem).not.toHaveBeenCalled();
     const loc = res.headers.get("location") ?? "";
-    expect(loc).toContain("/snippets/new");
+    expect(loc).toContain("/passages/new");
     expect(loc).toContain("draft=draft-id-123");
     const draftArg = vi.mocked(createDraft).mock.calls[0][1];
     expect(draftArg.body_markdown).toBe("A thought worth keeping.");

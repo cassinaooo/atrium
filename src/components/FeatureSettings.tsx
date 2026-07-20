@@ -42,15 +42,15 @@ export default function FeatureSettings() {
           style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12 }}
         >
           <div style={{ minWidth: 0 }}>
-            <p style={{ fontSize: 15, fontFamily: "var(--font-display)", color: "var(--ink)" }}>Links</p>
+            <p style={{ fontSize: 15, fontFamily: "var(--font-display)", color: "var(--ink)" }}>Articles</p>
             <p style={{ fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>
-              Enables saving links from the home screen
+              Enables saving articles by link from the home screen
             </p>
           </div>
           <Toggle
             checked={linksEnabled}
             onChange={toggle}
-            label="Links"
+            label="Articles"
             testid="feature-toggle-links"
           />
         </li>

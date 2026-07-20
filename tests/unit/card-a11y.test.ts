@@ -80,7 +80,7 @@ describe("cardAccessibleName", () => {
   it("falls back to a placeholder title, and omits host when the URL is unusable", () => {
     expect(cardAccessibleName(passage({ title: "" }))).toContain("Passage: Untitled passage.");
     expect(cardAccessibleName(article({ title: "", url: null }))).toBe(
-      "Article: Untitled link."
+      "Article: Untitled article."
     );
   });
 });

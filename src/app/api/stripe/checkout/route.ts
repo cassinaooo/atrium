@@ -46,10 +46,16 @@ export const POST = withLogging(async (req) => {
   }
 
   const origin = req.headers.get("origin") ?? new URL(req.url).origin;
+  // One trial per user (owner ruling, pairwise bug #5): only a user who has
+  // NEVER added a card (payment_status 'none') gets the free trial. A returning
+  // 'unsubscribed' user re-subscribes with an immediate charge — otherwise
+  // trial → cancel-unpaid → resubscribe loops into a free trial forever.
+  // trialDays 0 rides the existing omit-trial_period_days path (trial-0 promos).
+  const trialEligible = (sub?.payment_status ?? "none") === "none";
   const url = await createCheckoutSession(stripe, {
     customerId,
     priceId,
-    trialDays: sub?.trial_duration_days ?? 14,
+    trialDays: trialEligible ? sub?.trial_duration_days ?? 14 : 0,
     googleId: session.user.id,
     successUrl: `${origin}/app/settings?subscription=success`,
     cancelUrl: `${origin}/app/settings?subscription=cancelled`,

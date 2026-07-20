@@ -30,6 +30,11 @@ export interface StripeSubscriptionLike {
   customer: string;
   status: string;
   trial_end: number | null; // unix seconds
+  // Period state (stored since migration 20260720000000): optional so older
+  // tests/payloads still reduce — absent reads as "renewing, period unknown".
+  cancel_at_period_end?: boolean | null;
+  current_period_end?: number | null; // unix seconds; item-level in newer APIs
+  items?: { data?: Array<{ current_period_end?: number | null }> };
 }
 
 export interface SubscriptionEventInput {
@@ -44,6 +49,36 @@ export interface SubscriptionDbPatch {
   trial_ends_at: string | null;
   stripe_subscription_id: string;
   stripe_customer_id: string;
+  /** Scheduled cancellation flag — false again if the sub is gone (deleted). */
+  cancel_at_period_end: boolean;
+  /** End of the current billing period (renewal date, or access-until once a
+   *  cancellation is scheduled). Null when the sub is gone or unknown. */
+  period_ends_at: string | null;
+}
+
+// Live period info for the Settings status line, read from a retrieved Stripe
+// subscription (not stored — the DB keeps only payment_status/trial_ends_at).
+// Pure + structural so it's unit-testable and tolerant of the field moving:
+// `current_period_end` is top-level on API 2025-02-24 but lives on the items in
+// newer versions — read whichever is present.
+export interface SubscriptionPeriodInfo {
+  /** True once a cancel-at-period-end has been scheduled (Unsubscribe done). */
+  cancelAtPeriodEnd: boolean;
+  /** ISO end of the current billing period: the renewal date — or, once a
+   *  cancellation is scheduled, the access-until date. Null when unknown. */
+  periodEndsAt: string | null;
+}
+
+export function subscriptionPeriodInfo(sub: {
+  cancel_at_period_end?: boolean | null;
+  current_period_end?: number | null;
+  items?: { data?: Array<{ current_period_end?: number | null }> };
+}): SubscriptionPeriodInfo {
+  const end = sub.current_period_end ?? sub.items?.data?.[0]?.current_period_end ?? null;
+  return {
+    cancelAtPeriodEnd: !!sub.cancel_at_period_end,
+    periodEndsAt: end ? new Date(end * 1000).toISOString() : null,
+  };
 }
 
 /** Reduce a subscription.* webhook event to the DB patch it implies. A delete
@@ -51,14 +86,19 @@ export interface SubscriptionDbPatch {
  *  follows the subscription's status + trial_end. */
 export function reduceSubscriptionEvent(input: SubscriptionEventInput): SubscriptionDbPatch {
   const sub = input.subscription;
-  const payment_status =
-    input.type === "customer.subscription.deleted"
-      ? "unsubscribed"
-      : mapStripeSubscriptionStatus(sub.status);
+  const deleted = input.type === "customer.subscription.deleted";
+  const payment_status = deleted ? "unsubscribed" : mapStripeSubscriptionStatus(sub.status);
+  // A deleted subscription has no period left — clear the state rather than
+  // freezing the last webhook's values.
+  const period = deleted
+    ? { cancelAtPeriodEnd: false, periodEndsAt: null }
+    : subscriptionPeriodInfo(sub);
   return {
     payment_status,
     trial_ends_at: sub.trial_end ? new Date(sub.trial_end * 1000).toISOString() : null,
     stripe_subscription_id: sub.id,
     stripe_customer_id: sub.customer,
+    cancel_at_period_end: period.cancelAtPeriodEnd,
+    period_ends_at: period.periodEndsAt,
   };
 }

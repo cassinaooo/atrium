@@ -2,6 +2,7 @@ import type { NextAuthConfig } from "next-auth";
 import Google from "next-auth/providers/google";
 import { logger } from "@/lib/logger";
 import { provisionUser } from "@/lib/provision-user";
+import { readAttributionCookie } from "@/lib/attribution-server";
 
 // The plain Auth.js config, split out from `src/auth.ts` (which calls NextAuth()
 // with it) so it can be exercised directly against the @auth/core engine in tests
@@ -24,18 +25,28 @@ export const authConfig: NextAuthConfig = {
   // redirect URI stays AUTH_REDIRECT_PROXY_URL (…/api/auth); the /api/:path*
   // 308 in next.config bridges the callback onto the moved handler.
   basePath: "/api/auth",
-  providers: [Google],
+  // prompt=select_account: always show Google's account chooser instead of
+  // silently reusing the browser's default account (authuser=0). Without it a
+  // multi-account user can NEVER pick which identity signs in — discovered in
+  // pairwise testing when sign-in silently landed on the wrong account.
+  providers: [Google({ authorization: { params: { prompt: "select_account" } } })],
   callbacks: {
     async signIn({ user, account }) {
       if (account?.provider !== "google") return false;
 
-      // Upsert the user and claim any shares queued for their email.
-      const ok = await provisionUser({
-        googleId: account.providerAccountId,
-        email: user.email!,
-        name: user.name,
-        image: user.image,
-      });
+      // Upsert the user and claim any shares queued for their email. The
+      // attribution cookie (utm_*/ref/code stashed by src/proxy.ts) rides in
+      // on this same request — the callback runs inside the /api/auth route
+      // handler, so the cookie store is in scope; null outside one.
+      const ok = await provisionUser(
+        {
+          googleId: account.providerAccountId,
+          email: user.email!,
+          name: user.name,
+          image: user.image,
+        },
+        await readAttributionCookie()
+      );
       if (!ok) return false;
 
       logger.info("auth.sign_in", { provider: "google" });

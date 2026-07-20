@@ -40,7 +40,7 @@ export interface PushSendResult {
 export async function sendShareNotificationToUser(
   recipientUserId: string,
   text: string,
-  url = "/shared"
+  url = "/inbox"
 ): Promise<PushSendResult | null> {
   const vapid = vapidConfig();
   if (!vapid) {

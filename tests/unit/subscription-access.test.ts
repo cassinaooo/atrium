@@ -22,6 +22,8 @@ describe("getUserSubscription", () => {
       trial_duration_days: 14,
       stripe_customer_id: null,
       stripe_subscription_id: null,
+      cancel_at_period_end: false,
+      period_ends_at: null,
     });
     return expect(getUserSubscription("g", NOW)).resolves.toEqual({ tier: "full" });
   });

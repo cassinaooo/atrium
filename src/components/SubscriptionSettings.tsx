@@ -12,22 +12,56 @@ import { startCheckout } from "@/lib/subscribe-client";
 
 interface Status {
   tier: "demo" | "free" | "trial" | "full";
+  freeReason: "demo-expired" | "trial-ended" | null;
   paymentStatus: string;
   cancelable: boolean;
   trialEndsAt: string | null;
+  cancelAtPeriodEnd?: boolean;
+  periodEndsAt?: string | null;
 }
 
 const TIER_LABEL: Record<Status["tier"], string> = {
-  demo: "Demo — full access",
-  trial: "Free trial",
+  demo: "Demo: Full access",
+  trial: "Trial",
   full: "Subscribed",
-  free: "Free — limited features",
+  free: "Free: Limited features",
 };
 
 function statusLabel(s: Status): string {
-  if (s.paymentStatus === "gift") return "Complimentary — full access";
-  if (s.paymentStatus === "failure") return "Payment issue — please update your card";
+  if (s.paymentStatus === "gift") return "Complimentary: Full access";
+  if (s.paymentStatus === "failure") return "Payment issue: Update your card";
   return TIER_LABEL[s.tier] ?? s.tier;
+}
+
+function fmtDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+}
+
+// The one-line explanation under the status: what the current state MEANS and
+// what happens next. Added after pairwise J8: a successful Unsubscribe left the
+// section byte-identical to before (payment_status stays `regular` until the
+// period-end webhook), so the cancel looked like it silently failed.
+function statusDetail(s: Status): string | null {
+  if (s.paymentStatus === "gift") return null;
+  if (s.paymentStatus === "failure") return "Your access continues while we retry your card.";
+  if (s.cancelAtPeriodEnd)
+    return s.periodEndsAt
+      ? `Cancellation scheduled. You keep access until ${fmtDate(s.periodEndsAt)}.`
+      : "Cancellation scheduled. You keep access until the end of the billing period.";
+  switch (s.tier) {
+    case "trial":
+      return s.trialEndsAt ? `First charge on ${fmtDate(s.trialEndsAt)}.` : null;
+    case "full":
+      return s.periodEndsAt ? `Renews ${fmtDate(s.periodEndsAt)}.` : null;
+    case "demo":
+      return "Subscribe to keep everything after the demo.";
+    case "free":
+      return s.freeReason === "trial-ended"
+        ? "Your subscription has ended. Resubscribe to keep listening."
+        : "Your demo has ended. Subscribe to keep listening.";
+    default:
+      return null;
+  }
 }
 
 export default function SubscriptionSettings() {
@@ -73,6 +107,22 @@ export default function SubscriptionSettings() {
     }
   }
 
+  // Dunning recovery: open the hosted Stripe Billing Portal to update the card
+  // (and pay the open invoice). The webhooks flow the recovery back to `regular`.
+  async function updateCard() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch("/api/stripe/portal", { method: "POST" });
+      if (!res.ok) throw new Error("portal failed");
+      const { url } = (await res.json()) as { url: string };
+      window.location.href = url; // navigates away; no need to reset busy
+    } catch {
+      setError("Couldn't open the billing page. Try again.");
+      setBusy(false);
+    }
+  }
+
   async function unsubscribe() {
     const ok = await confirm({
       title: "Cancel your subscription?",
@@ -105,6 +155,12 @@ export default function SubscriptionSettings() {
         </span>
       </div>
 
+      {status && statusDetail(status) && (
+        <p data-testid="subscription-detail" style={{ fontSize: 13, color: "var(--ink-soft)", margin: 0 }}>
+          {statusDetail(status)}
+        </p>
+      )}
+
       {error && (
         <p role="alert" style={{ color: "var(--danger, #b3261e)", fontSize: 13, margin: 0 }}>
           {error}
@@ -112,6 +168,17 @@ export default function SubscriptionSettings() {
       )}
 
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+        {status?.paymentStatus === "failure" && (
+          <button
+            type="button"
+            data-testid="subscription-update-card"
+            onClick={updateCard}
+            disabled={busy}
+            className="btn btn-brass"
+          >
+            Update card
+          </button>
+        )}
         {canSubscribe && (
           <button
             type="button"
