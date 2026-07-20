@@ -2,6 +2,7 @@ import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import AppHeader from "@/components/AppHeader";
 import MainNav from "@/components/MainNav";
+import PromoNotice from "@/components/PromoNotice";
 
 // These tabs render authenticated, per-user data — they must NEVER be statically
 // prerendered at build. Normally `auth()` reads cookies (a dynamic API), which
@@ -18,7 +19,7 @@ export const dynamic = "force-dynamic";
 // renders once and stays stable instead of remounting/re-fetching on every tab
 // switch. The per-tab page only swaps the content inside `.content`.
 //
-// Detail screens (`/snippets/[id]`, `/snippets/new`, …) live OUTSIDE this group
+// Detail screens (`/passages/[id]`, `/passages/new`, …) live OUTSIDE this group
 // so they render their own `<AppHeader back />` with no bottom nav.
 export default async function TabsLayout({
   children,
@@ -38,6 +39,7 @@ export default async function TabsLayout({
         {children}
       </main>
       <MainNav />
+      <PromoNotice />
     </div>
   );
 }

@@ -1,0 +1,34 @@
+import { auth } from "@/auth";
+import { redirect } from "next/navigation";
+import { resolveShareShortId } from "@/lib/shares-db";
+import { logger } from "@/lib/logger";
+import ShareLinkNotFound from "@/components/ShareLinkNotFound";
+
+// /i/<short> — a shared passage's deep link (the canonical marketing/share URL
+// is apex-level: atrm.app/i/<short>, which the apex redirect forwards here).
+// RECIPIENT-ONLY by design: for the addressed recipient it opens the shared
+// passage (its materialized inbox row — or the saved row if already accepted);
+// anyone else gets a "Passage not found" dialog and lands on home. Existence is
+// never leaked to non-recipients.
+export default async function ShareLinkPage({
+  params,
+}: {
+  params: Promise<{ shortId: string }>;
+}) {
+  const session = await auth();
+  const { shortId } = await params;
+  if (!session?.user) redirect(`/login?callbackUrl=${encodeURIComponent(`/i/${shortId}`)}`);
+
+  const resolved = await resolveShareShortId(session.user.id, shortId);
+
+  if (resolved.ok) {
+    logger.info("share.link_opened", { kind: resolved.kind });
+    if (resolved.kind === "snippet") redirect(`/passages/${resolved.rowId}`);
+    // Article shares have no in-app reader — land on the Inbox where the card is.
+    redirect(`/inbox`);
+  }
+
+  logger.info("share.link_denied", { reason: resolved.reason });
+  // Client component: shows the dialog, emits the PostHog event, OK → home.
+  return <ShareLinkNotFound reason={resolved.reason} />;
+}

@@ -1,8 +1,11 @@
 import { query, queryOne, execute, buildSet, withTransaction } from "./pg";
 import { createServiceClient } from "./supabase";
 import { logger } from "./logger";
+import { mintShortId } from "./short-id";
 
-export type ArchivalStatus = "active" | "archived" | "deleted";
+// 'inbox' = a received share's materialized row, server-set only — it lives in
+// the recipient's Inbox until saved ('active') or dismissed ('deleted').
+export type ArchivalStatus = "active" | "archived" | "deleted" | "inbox";
 
 // Where a link came from (analytics only): 'agent' marks MCP-connector saves
 // (save-content.ts); everything saved in-app or via an accepted share is 'user'.
@@ -30,6 +33,13 @@ export interface Item {
   is_read: boolean;
   archival_status: ArchivalStatus;
   origin: ItemOrigin;
+  // Short public id for shareable URLs. Minted at create; the migration
+  // backfilled older rows, so null only in pre-migration test seeds.
+  short_id: string | null;
+  // Sender attribution when this row arrived via a share ("from {name}" on
+  // cards/reading view). Survives acceptance; null for self-saved rows.
+  shared_by_user_id: string | null;
+  shared_by_name: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -40,17 +50,34 @@ export interface UserProfile {
   email: string;
   name: string | null;
   avatar_url: string | null;
-  // The user's chosen TTS voice (a Vertex voiceName; see src/lib/tts-config.ts).
-  // NOT NULL in the DB (defaults to DEFAULT_VOICE), so this is always a string.
+  // The user's chosen voice SLOT ('male'/'female'); the concrete Vertex voiceName is
+  // derived from (tts_model, slot) — see src/lib/tts-config.ts. NOT NULL (defaults to
+  // 'male'), so always a string.
   tts_voice: string;
+  // The user's TTS model (server-authoritative, not customer-exposed). NOT NULL
+  // (defaults to the GA 'gemini-2.5-pro-tts'); a couple of internal accounts are
+  // pinned to 'gemini-3.1-flash-tts-preview'. Part of the audio cache key.
+  tts_model: string;
 }
 
 // The signed-in user's editable profile (Settings → Profile / Text to speech).
 export async function getUserProfile(googleId: string): Promise<UserProfile | null> {
   return queryOne<UserProfile>(
-    `select id, google_id, email, name, avatar_url, tts_voice from users where google_id = $1`,
+    `select id, google_id, email, name, avatar_url, tts_voice, tts_model from users where google_id = $1`,
     [googleId]
   );
+}
+
+// The user's TTS model alone — a cheap indexed read for the synth/align routes,
+// which resolve (model, slot) → voiceName per request (the model is part of the
+// content-addressed cache key, so it must be server-authoritative). Returns null
+// if the user row is missing; callers resolveModel() it (→ DEFAULT_MODEL).
+export async function getUserTtsModel(googleId: string): Promise<string | null> {
+  const row = await queryOne<{ tts_model: string }>(
+    `select tts_model from users where google_id = $1`,
+    [googleId]
+  );
+  return row?.tts_model ?? null;
 }
 
 // Update the user's chosen display name. This name drives the avatar initial
@@ -65,7 +92,7 @@ export async function updateUserName(googleId: string, name: string): Promise<vo
   logger.info("db.update_user_name", {});
 }
 
-// Persist the user's chosen TTS voice (Settings → Text to speech). Server-side so
+// Persist the user's chosen voice SLOT (Settings → Text to speech). Server-side so
 // it syncs across the user's devices; the TTS routes read it (via the client) to
 // synthesize + cache in that voice. Caller validates against the voice allowlist.
 export async function updateUserVoice(googleId: string, voice: string): Promise<void> {
@@ -108,7 +135,7 @@ export async function createItem(
   // every new row at the top of the merged Collection without a write here.
   // origin is optional (defaults to 'user') and server-set only — routes must
   // never forward a client-supplied origin.
-  item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at" | "favicon_url" | "collection_position" | "origin"> & {
+  item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at" | "favicon_url" | "collection_position" | "origin" | "short_id" | "shared_by_user_id" | "shared_by_name"> & {
     favicon_url?: string | null;
     origin?: ItemOrigin;
   }
@@ -120,8 +147,8 @@ export async function createItem(
   try {
     const created = await queryOne<Item>(
       `insert into items
-         (user_id, type, title, url, cover_url, favicon_url, excerpt, content_html, position, is_read, archival_status, origin)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+         (user_id, type, title, url, cover_url, favicon_url, excerpt, content_html, position, is_read, archival_status, origin, short_id)
+       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
        returning *`,
       [
         userId,
@@ -136,6 +163,7 @@ export async function createItem(
         item.is_read,
         item.archival_status,
         item.origin ?? "user",
+        mintShortId(),
       ]
     );
     logger.info("db.create_item", { type: item.type, ms: Date.now() - start });

@@ -19,7 +19,7 @@ export default function DeleteAccountButton() {
     const ok = await confirm({
       title: "Delete account?",
       message:
-        "This permanently erases your passages, links, shares, files and settings. This cannot be undone.",
+        "This permanently erases your passages, articles, shares, files and settings. This cannot be undone.",
       confirmLabel: "Delete account",
       cancelLabel: "Cancel",
       danger: true,

@@ -1,8 +1,11 @@
 import { query, queryOne, execute, buildSet } from "./pg";
 import { getUserId, topCollectionPosition } from "./db";
 import { logger } from "./logger";
+import { mintShortId, isUuid } from "./short-id";
 
-export type ArchivalStatus = "active" | "archived" | "deleted";
+// 'inbox' = a received share's materialized row, server-set only — it lives in
+// the recipient's Inbox until saved ('active') or dismissed ('deleted').
+export type ArchivalStatus = "active" | "archived" | "deleted" | "inbox";
 
 // Where a snippet came from (analytics only). 'sample' marks the onboarding
 // passage seeded on first sign-in (provision-user.ts) — the sample-listening
@@ -34,6 +37,13 @@ export interface Snippet {
   collection_position: number | null;
   archival_status: ArchivalStatus;
   origin: SnippetOrigin;
+  // Short public id for shareable URLs (/p/<short>). Minted at create; the
+  // migration backfilled older rows, so null only in pre-migration test seeds.
+  short_id: string | null;
+  // Sender attribution when this row arrived via a share ("from {name}" on
+  // cards/reading view). Survives acceptance; null for self-saved rows.
+  shared_by_user_id: string | null;
+  shared_by_name: string | null;
   created_at: string;
   updated_at: string;
   // Attached by GET /api/snippets (not a DB column): content hash of the spoken
@@ -105,10 +115,16 @@ export async function getSnippet(
   // getUserId() query first. On the hot TTS path the extra round-trip was a big
   // chunk of latency (ms_db). select s.* keeps the shape a plain Snippet (no
   // joined owner column to strip).
+  //
+  // `id` may be the canonical uuid OR a short_id (/p/<short> short links) —
+  // branching on shape keeps both lookups on their index (a `id::text = $1`
+  // fallback would seq-scan and choke on non-uuid input anyway).
+  const byShort = !isUuid(id);
   return queryOne<Snippet>(
     `select s.* from snippets s
        join users u on u.id = s.user_id
-      where s.id = $1 and u.google_id = $2 and s.archival_status <> 'deleted'`,
+      where s.${byShort ? "short_id" : "id"} = $1 and u.google_id = $2
+        and s.archival_status <> 'deleted'`,
     [id, googleId]
   );
 }
@@ -141,32 +157,39 @@ export async function createSnippet(
   if (!userId) throw new Error("User not found");
 
   const position = await topSnippetPositionForUser(userId);
-  try {
-    const created = await queryOne<Snippet>(
-      `insert into snippets
-         (user_id, title, body_markdown, speech_text, refined_markdown, refined_at,
-          refine_prompt_version, raw_html, source_url, position, archival_status, origin)
-       values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', $11)
-       returning *`,
-      [
-        userId,
-        snippet.title,
-        snippet.body_markdown,
-        snippet.speech_text ?? null,
-        snippet.refined_markdown ?? null,
-        snippet.refined_markdown ? new Date().toISOString() : null,
-        snippet.refined_markdown ? snippet.refine_prompt_version ?? null : null,
-        snippet.raw_html ?? null,
-        snippet.source_url ?? null,
-        position,
-        snippet.origin ?? "user",
-      ]
-    );
-    logger.info("db.create_snippet", { ms: Date.now() - start });
-    return created as Snippet;
-  } catch (error) {
-    logger.error("db.create_snippet_failed", { error: error instanceof Error ? error.message : String(error), ms: Date.now() - start });
-    throw error;
+  // Short-id collision (unique index) is ~impossible but loud — one remint retry.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const created = await queryOne<Snippet>(
+        `insert into snippets
+           (user_id, title, body_markdown, speech_text, refined_markdown, refined_at,
+            refine_prompt_version, raw_html, source_url, position, archival_status, origin,
+            short_id)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'active', $11, $12)
+         returning *`,
+        [
+          userId,
+          snippet.title,
+          snippet.body_markdown,
+          snippet.speech_text ?? null,
+          snippet.refined_markdown ?? null,
+          snippet.refined_markdown ? new Date().toISOString() : null,
+          snippet.refined_markdown ? snippet.refine_prompt_version ?? null : null,
+          snippet.raw_html ?? null,
+          snippet.source_url ?? null,
+          position,
+          snippet.origin ?? "user",
+          mintShortId(),
+        ]
+      );
+      logger.info("db.create_snippet", { ms: Date.now() - start });
+      return created as Snippet;
+    } catch (error) {
+      const unique = (error as { code?: string })?.code === "23505";
+      if (unique && attempt === 0) continue;
+      logger.error("db.create_snippet_failed", { error: error instanceof Error ? error.message : String(error), ms: Date.now() - start });
+      throw error;
+    }
   }
 }
 

@@ -93,8 +93,8 @@ export function SnippetsProvider({
 
   const removeSnippet = useCallback(async (id: string) => {
     const ok = await confirm({
-      title: "Delete this snippet?",
-      message: "This permanently removes it from your list and can't be undone.",
+      title: "Delete this passage?",
+      message: "This permanently removes it from your collection and can't be undone.",
       confirmLabel: "Delete",
     });
     if (!ok) return;
@@ -192,4 +192,11 @@ export function useSnippets() {
   const ctx = useContext(SnippetsContext);
   if (!ctx) throw new Error("useSnippets must be used within SnippetsProvider");
   return ctx;
+}
+
+// Null-safe variant for components that render both inside and OUTSIDE the
+// provider (CollectionRow on the Inbox tab has neither Items nor Snippets
+// provider — its actions come from the inbox context instead).
+export function useSnippetsMaybe() {
+  return useContext(SnippetsContext);
 }

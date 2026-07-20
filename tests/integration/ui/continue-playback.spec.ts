@@ -112,7 +112,7 @@ test.describe("Continue from last sentence played", () => {
   test("no record → plain Listen, no restart, no docked player", async ({ page, uid }) => {
     const id = await insert(uid, { title: "Fresh", body_markdown: LIGHTHOUSE, position: 1 });
     await stubTts(page);
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await expect(page.getByTestId("snippet-play")).toContainText("Listen", { timeout: 20_000 });
     await expect(page.getByTestId("snippet-restart")).toHaveCount(0);
     // First render of a fresh passage shows NO docked player.
@@ -131,7 +131,7 @@ test.describe("Continue from last sentence played", () => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: LONG });
     });
 
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     const sentences = page.locator('[data-testid="seg-0"] [data-sentence]');
     await expect.poll(() => sentences.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(4);
@@ -193,7 +193,7 @@ test.describe("Continue from last sentence played", () => {
     await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: LONG });
     });
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await setMark(page, id, 0, 2);
     await page.reload();
     await expect(page.getByTestId("snippet-play")).toContainText("Continue", { timeout: 20_000 });
@@ -228,7 +228,7 @@ test.describe("Continue from last sentence played", () => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: LONG });
     });
 
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await setMark(page, id, 0, 2);
     await page.reload();
     await expect(page.getByTestId("snippet-restart")).toBeVisible({ timeout: 20_000 });
@@ -278,7 +278,7 @@ test.describe("Continue from last sentence played", () => {
     // Settings → Display) doesn't change the measured delta. See project-display-font-size.
     await page.addInitScript(() => localStorage.setItem("reader.font-size", "large"));
 
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await expect(page.getByTestId("seg-3")).toBeVisible({ timeout: 20_000 });
 
     // Resume in the LAST paragraph (well below the fold), then reopen → staged.
@@ -305,12 +305,12 @@ test.describe("Continue from last sentence played", () => {
     await stubTts(page);
 
     // Play A.
-    await page.goto(`/app/snippets/${a}`);
+    await page.goto(`/app/passages/${a}`);
     await page.getByTestId("snippet-play").click();
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
 
     // Navigate to fresh B (no resume point): A's player must NOT show here.
-    await page.goto(`/app/snippets/${b}`);
+    await page.goto(`/app/passages/${b}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("snippet-play")).toContainText("Listen");
     await expect(page.getByTestId("mini-player")).toHaveCount(0);

@@ -7,6 +7,7 @@ process.env.CLIP_MARKERS_POLL_MS = "5";
 process.env.CLIP_MARKERS_WINDOW_MS = "40";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/db", () => ({ getUserTtsModel: vi.fn().mockResolvedValue("gemini-2.5-pro-tts") }));
 vi.mock("@/lib/snippets-db", () => ({ getSnippet: vi.fn() }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() } }));
 // Storage canonical read + the streaming-row read are mocked; renderClip stays REAL so
@@ -26,6 +27,9 @@ import { GET } from "@/app/api/snippets/[id]/clip/markers/route";
 const ID = "550e8400-e29b-41d4-a716-446655440000";
 const SESSION = { user: { id: "google-uid-abc" } };
 const SNIPPET: Snippet = {
+  short_id: null,
+  shared_by_user_id: null,
+  shared_by_name: null,
   id: ID, user_id: "u", title: "T",
   body_markdown: "First paragraph that is long enough to speak.\n\nSecond paragraph also long enough to speak aloud.",
   speech_text: null, refined_markdown: null, refined_at: null, refine_prompt_version: null,

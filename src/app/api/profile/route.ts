@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getUserProfile, updateUserName, updateUserVoice } from "@/lib/db";
-import { isTtsVoice } from "@/lib/tts-config";
+import { isVoiceSlot } from "@/lib/tts-config";
 import { rateLimit } from "@/lib/rate-limit";
 import { withLogging } from "@/lib/with-logging";
 
@@ -37,7 +37,7 @@ export const PATCH = withLogging(async (req) => {
   // cache namespace.
   let voice: string | undefined;
   if (hasVoice) {
-    if (!isTtsVoice(body.voice)) {
+    if (!isVoiceSlot(body.voice)) {
       return NextResponse.json({ error: "Invalid voice" }, { status: 400 });
     }
     voice = body.voice;

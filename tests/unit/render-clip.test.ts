@@ -2,7 +2,8 @@ import { describe, it, expect } from "vitest";
 import { renderClip, renderClips } from "@/lib/render-clip";
 import { audioCacheKey } from "@/lib/audio-cache";
 import { alignObjectKey, offsetsTag } from "@/lib/alignment";
-import { DEFAULT_VOICE, TTS_MODEL } from "@/lib/tts-config";
+import { DEFAULT_MODEL, DEFAULT_SLOT, voiceNameFor } from "@/lib/tts-config";
+const DEF_VOICE = voiceNameFor(DEFAULT_MODEL, DEFAULT_SLOT);
 import { planReading } from "@/lib/plan-reading";
 import { readingMarkdown } from "@/lib/reading-markdown";
 
@@ -22,7 +23,7 @@ describe("renderClip", () => {
   it("derives clipKey = audioCacheKey(spoken, voice, model)", () => {
     const clip = renderClip(snippet, 0)!;
     expect(clip).not.toBeNull();
-    expect(clip.clipKey).toBe(audioCacheKey(clip.spoken, DEFAULT_VOICE, TTS_MODEL));
+    expect(clip.clipKey).toBe(audioCacheKey(clip.spoken, DEF_VOICE, DEFAULT_MODEL));
   });
 
   it("derives alignKey = alignObjectKey(clipKey, offsetsTag(offsets)) — re-chunk-aware", () => {
@@ -60,15 +61,15 @@ describe("renderClip", () => {
   it("defaults to the default voice, and folds a non-default voice into the clipKey", () => {
     const dflt = renderClip(snippet, 0)!;
     // No voice arg == default voice.
-    expect(dflt.clipKey).toBe(audioCacheKey(dflt.spoken, DEFAULT_VOICE, TTS_MODEL));
+    expect(dflt.clipKey).toBe(audioCacheKey(dflt.spoken, DEF_VOICE, DEFAULT_MODEL));
 
-    const flare = renderClip(snippet, 0, "Flare")!;
-    expect(flare.clipKey).toBe(audioCacheKey(flare.spoken, "Flare", TTS_MODEL));
+    const kore = renderClip(snippet, 0, "Kore")!;
+    expect(kore.clipKey).toBe(audioCacheKey(kore.spoken, "Kore", DEFAULT_MODEL));
     // Same text, different voice ⇒ a DIFFERENT cache key (so each voice caches
     // separately + the align/marker routes key off the same voice-specific clip).
-    expect(flare.spoken).toBe(dflt.spoken);
-    expect(flare.clipKey).not.toBe(dflt.clipKey);
-    expect(flare.alignKey).not.toBe(dflt.alignKey);
+    expect(kore.spoken).toBe(dflt.spoken);
+    expect(kore.clipKey).not.toBe(dflt.clipKey);
+    expect(kore.alignKey).not.toBe(dflt.alignKey);
   });
 });
 

@@ -32,7 +32,7 @@ export interface ReaderProps {
   segments: ReaderSegmentProps[];
 }
 
-// Mirrors the old `src/app/snippets/[id]/page.tsx` server computation 1:1 (it picked
+// Mirrors the old `src/app/passages/[id]/page.tsx` server computation 1:1 (it picked
 // the actively-read markdown, rendered it, computed the audio version, then split it
 // into per-paragraph segments). The ONE difference is the sanitizer: the server used
 // `sanitize-html`, the browser uses DOMPurify (`renderMarkdownClient`) — both produce

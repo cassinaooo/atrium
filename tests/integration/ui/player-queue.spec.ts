@@ -40,9 +40,9 @@ test.describe("Audio queue player", () => {
 
     // Open via the list (client-side) so history has /snippets for the back
     // button + persistence check later.
-    await page.goto("/app/snippets");
+    await page.goto("/app");
     await page.getByTestId("snippet-card-link").first().click();
-    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/, { timeout: 20_000 });
     const play = page.getByTestId("snippet-play");
     await expect(play).toBeVisible({ timeout: 20_000 });
     await play.click();
@@ -79,7 +79,7 @@ test.describe("Audio queue player", () => {
     // than assume the write beat our navigation.
     await page.getByTestId("seg-1").click({ delay: 40 });
     await expect(page.getByTestId("mini-status")).toContainText("2/2");
-    const sid = page.url().match(/snippets\/([0-9a-f-]+)/)![1];
+    const sid = page.url().match(/passages\/([0-9a-f-]+)/)![1];
     await expect
       .poll(
         () =>
@@ -109,7 +109,7 @@ test.describe("Audio queue player", () => {
     // the same 20s the other mini-player visibility checks use.
     await page.getByTestId("tab-active").click();
     await page.getByTestId("snippet-card-link").first().click();
-    await expect(page).toHaveURL(/\/snippets\/[0-9a-f-]+$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/passages\/[0-9a-f-]+$/, { timeout: 20_000 });
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("mini-status")).toContainText("Queue Test");
   });

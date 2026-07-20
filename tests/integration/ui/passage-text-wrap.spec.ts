@@ -93,7 +93,7 @@ for (const vp of [
     }) => {
       const id = await seedPassage(uid);
 
-      await page.goto(`/app/snippets/${id}`);
+      await page.goto(`/app/passages/${id}`);
       await expect(page.getByTestId("snippet-rendered")).toBeVisible({ timeout: 20_000 });
 
       assertWrapContract(await readWrapStyles(page));
@@ -110,7 +110,7 @@ test.describe("Editor preview is not hyphenated", () => {
   test("edit-screen preview keeps hyphens off", async ({ page, uid }) => {
     const id = await seedPassage(uid);
 
-    await page.goto(`/app/snippets/${id}/edit`);
+    await page.goto(`/app/passages/${id}/edit`);
     await page.getByTestId("format-preview").click({ timeout: 20_000 });
     const preview = page.getByTestId("snippet-preview");
     await expect(preview).toBeVisible();

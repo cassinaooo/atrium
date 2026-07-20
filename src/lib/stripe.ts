@@ -16,18 +16,32 @@ export function getStripe(): Stripe | null {
   return cached;
 }
 
-// The recurring price is discovered from the env's product (a price already exists
-// on it) and memoised — we never hard-code a price id, so a dashboard price change
-// is picked up on the next cold start.
+// The recurring price is DISCOVERED from Stripe (never hard-coded), so a dashboard
+// price change is picked up on the next cold start. Preferred selector is a stable
+// lookup_key: set `atrium_monthly` on the live price and swaps become deterministic
+// (make the new price, move the key, archive the old) and safe even if an extra
+// price is left active. A multi-currency price (USD base + BRL via currency_options)
+// carries the same lookup_key, so Checkout auto-presents the local currency with no
+// code change. Falls back to the newest active price on the product if no key is set.
+const PRICE_LOOKUP_KEY = "atrium_monthly";
 let cachedPriceId: string | null | undefined;
+
+/** Test-only: clear the memoised price so a fresh selection runs. */
+export function resetStripePriceCache(): void {
+  cachedPriceId = undefined;
+}
 
 /** The active recurring price id for the env's product, or null if none/unusable. */
 export async function getPriceId(stripe: Stripe): Promise<string | null> {
   if (cachedPriceId !== undefined) return cachedPriceId;
   const product = productForKey(process.env.STRIPE_SECRET_KEY);
   if (!product) return (cachedPriceId = null);
-  const prices = await stripe.prices.list({ product, active: true, limit: 1 });
-  return (cachedPriceId = prices.data[0]?.id ?? null);
+  // Prefer the price tagged with our stable lookup_key (unique among active prices).
+  const tagged = await stripe.prices.list({ lookup_keys: [PRICE_LOOKUP_KEY], active: true, limit: 1 });
+  if (tagged.data[0]) return (cachedPriceId = tagged.data[0].id);
+  // Fallback: the newest active price on the product (pre-lookup_key behavior).
+  const anyActive = await stripe.prices.list({ product, active: true, limit: 1 });
+  return (cachedPriceId = anyActive.data[0]?.id ?? null);
 }
 
 /** Get-or-create the Stripe Customer for a user, so its id can be stored BEFORE
@@ -61,10 +75,29 @@ export async function createCheckoutSession(
     mode: "subscription",
     customer: opts.customerId,
     line_items: [{ price: opts.priceId, quantity: 1 }],
-    subscription_data: { trial_period_days: opts.trialDays },
+    // trial 0 (a no-trial promo) = charge immediately at card-add. Stripe
+    // REJECTS `trial_period_days: 0` — the field must be omitted entirely.
+    ...(opts.trialDays > 0
+      ? { subscription_data: { trial_period_days: opts.trialDays } }
+      : {}),
     client_reference_id: opts.googleId,
     success_url: opts.successUrl,
     cancel_url: opts.cancelUrl,
+  });
+  return session.url;
+}
+
+/** Hosted Billing Portal session — the "Update card" surface (dunning recovery,
+ *  pairwise bug #6). Uses the account's default portal configuration; the
+ *  customer updates their payment method / pays the open invoice there and
+ *  Stripe's webhooks flow the recovery back as usual. */
+export async function createPortalSession(
+  stripe: Stripe,
+  opts: { customerId: string; returnUrl: string }
+): Promise<string | null> {
+  const session = await stripe.billingPortal.sessions.create({
+    customer: opts.customerId,
+    return_url: opts.returnUrl,
   });
   return session.url;
 }

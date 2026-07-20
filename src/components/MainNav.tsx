@@ -12,7 +12,7 @@ import { Bookmark, Inbox, ArchiveDown, Sliders } from "./atrium-icons";
 // icon. data-testids are preserved (tab-active = the home/Collection tab).
 const TABS = [
   { href: "/", label: "Collection", testid: "tab-active", Icon: Bookmark },
-  { href: "/shared", label: "Inbox", testid: "tab-shared", Icon: Inbox },
+  { href: "/inbox", label: "Inbox", testid: "tab-shared", Icon: Inbox },
   { href: "/archive", label: "Archive", testid: "tab-archive", Icon: ArchiveDown },
   { href: "/settings", label: "Settings", testid: "tab-settings", Icon: Sliders },
 ] as const;

@@ -221,7 +221,7 @@ export const FRESH_CONTENT_SHARE = 0.95;
 
 /** Candidate monthly gross price points (USD). $3.99 is the existing prod
  * Stripe price (price_1TtJceHfMKa6jBxIDi98wQJX, read live 2026-07-17). */
-export const CANDIDATE_PRICES = [3.99, 7.99, 11.99, 14.99, 19.99];
+export const CANDIDATE_PRICES = [3.99, 7.99, 9.99, 11.99, 14.99, 19.99];
 
 /** Pre-paying funnel usage (demo = all features until 24h after first 2-min
  * engagement; trial = 2 weeks full access after card-add). Assumptions. */
