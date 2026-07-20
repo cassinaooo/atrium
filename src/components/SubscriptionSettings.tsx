@@ -107,6 +107,22 @@ export default function SubscriptionSettings() {
     }
   }
 
+  // Dunning recovery: open the hosted Stripe Billing Portal to update the card
+  // (and pay the open invoice). The webhooks flow the recovery back to `regular`.
+  async function updateCard() {
+    setBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch("/api/stripe/portal", { method: "POST" });
+      if (!res.ok) throw new Error("portal failed");
+      const { url } = (await res.json()) as { url: string };
+      window.location.href = url; // navigates away; no need to reset busy
+    } catch {
+      setError("Couldn't open the billing page. Try again.");
+      setBusy(false);
+    }
+  }
+
   async function unsubscribe() {
     const ok = await confirm({
       title: "Cancel your subscription?",
@@ -152,6 +168,17 @@ export default function SubscriptionSettings() {
       )}
 
       <div style={{ display: "flex", gap: 10, justifyContent: "flex-end" }}>
+        {status?.paymentStatus === "failure" && (
+          <button
+            type="button"
+            data-testid="subscription-update-card"
+            onClick={updateCard}
+            disabled={busy}
+            className="btn btn-brass"
+          >
+            Update card
+          </button>
+        )}
         {canSubscribe && (
           <button
             type="button"

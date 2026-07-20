@@ -73,6 +73,21 @@ export async function createCheckoutSession(
   return session.url;
 }
 
+/** Hosted Billing Portal session — the "Update card" surface (dunning recovery,
+ *  pairwise bug #6). Uses the account's default portal configuration; the
+ *  customer updates their payment method / pays the open invoice there and
+ *  Stripe's webhooks flow the recovery back as usual. */
+export async function createPortalSession(
+  stripe: Stripe,
+  opts: { customerId: string; returnUrl: string }
+): Promise<string | null> {
+  const session = await stripe.billingPortal.sessions.create({
+    customer: opts.customerId,
+    return_url: opts.returnUrl,
+  });
+  return session.url;
+}
+
 /** Cancel a subscription. `immediate` (a non-paying trial cancel) ends it now;
  *  otherwise (a paying customer) cancel at period end so access lasts the cycle. */
 export async function cancelSubscription(
