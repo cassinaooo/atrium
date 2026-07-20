@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent, breadcrumb, captureError } from "@/lib/telemetry";
 import { ALIGNER_VERSION, type Alignment, type AlignedSentence } from "@/lib/alignment";
-import { DEFAULT_VOICE } from "@/lib/tts-config";
+import { DEFAULT_SLOT } from "@/lib/tts-config";
 
 // A Phase-2 streaming alignment_ready row: besides the Phase-1 nudge fields it may carry
 // a CUMULATIVE per-sentence timing array (real for finalized sentences, null for pending)
@@ -164,7 +164,7 @@ export function useAlignment({
   // `&voice=` suffix, non-default only (mirrors snippet-audio.voiceParam) — kept in a
   // ref so the stable fetch callbacks always read the current voice.
   const voiceQueryRef = useRef("");
-  voiceQueryRef.current = voice && voice !== DEFAULT_VOICE ? `&voice=${encodeURIComponent(voice)}` : "";
+  voiceQueryRef.current = voice && voice !== DEFAULT_SLOT ? `&voice=${encodeURIComponent(voice)}` : "";
 
   const requestSeg = useCallback(function run(seg: number, attempt = 0): void {
     if (got.current.has(seg)) return;

@@ -20,7 +20,7 @@ const GET = (req: Request) => rawGET(req, CTX);
 const PATCH = (req: Request) => rawPATCH(req, CTX);
 
 const MOCK_SESSION = { user: { id: "google-uid-abc" } };
-const PROFILE = { id: "u1", google_id: "google-uid-abc", email: "a@b.com", name: "Alice", avatar_url: null, tts_voice: "Orion" };
+const PROFILE = { id: "u1", google_id: "google-uid-abc", email: "a@b.com", name: "Alice", avatar_url: null, tts_voice: "male" };
 
 function patchReq(body: unknown): Request {
   return new Request("http://localhost:3000/api/profile", {
@@ -74,11 +74,11 @@ describe("PATCH /api/profile", () => {
   });
 
   it("persists an allowlisted voice (server-side, no name required)", async () => {
-    const res = await PATCH(patchReq({ voice: "Flare" }));
+    const res = await PATCH(patchReq({ voice: "female" }));
     expect(res.status).toBe(200);
-    expect(updateUserVoice).toHaveBeenCalledWith("google-uid-abc", "Flare");
+    expect(updateUserVoice).toHaveBeenCalledWith("google-uid-abc", "female");
     expect(updateUserName).not.toHaveBeenCalled();
-    expect(await res.json()).toMatchObject({ ok: true, voice: "Flare" });
+    expect(await res.json()).toMatchObject({ ok: true, voice: "female" });
   });
 
   it("400 on an unknown voice (and does not write) — allowlist only", async () => {
@@ -88,10 +88,10 @@ describe("PATCH /api/profile", () => {
   });
 
   it("can update name and voice together", async () => {
-    const res = await PATCH(patchReq({ name: "Bob", voice: "Orion" }));
+    const res = await PATCH(patchReq({ name: "Bob", voice: "male" }));
     expect(res.status).toBe(200);
     expect(updateUserName).toHaveBeenCalledWith("google-uid-abc", "Bob");
-    expect(updateUserVoice).toHaveBeenCalledWith("google-uid-abc", "Orion");
+    expect(updateUserVoice).toHaveBeenCalledWith("google-uid-abc", "male");
   });
 
   it("401 when unauthenticated", async () => {

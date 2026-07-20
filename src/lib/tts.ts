@@ -1,5 +1,5 @@
 import { markdownToSpeakableText } from "./speakable-text";
-import { TTS_MODEL, DEFAULT_VOICE } from "./tts-config";
+import { DEFAULT_MODEL, DEFAULT_SLOT, voiceNameFor } from "./tts-config";
 import { pcmToFmp4, createFmp4Streamer } from "./fmp4";
 import {
   resolveProjectAndToken,
@@ -11,8 +11,10 @@ import {
 // browser editor imports markdownToSpeakableText from "./speakable-text"
 // directly to avoid pulling google-auth-library into the client bundle.
 export { markdownToSpeakableText };
-// Re-export the config constants so existing importers (route) need no change.
-export { TTS_MODEL, DEFAULT_VOICE };
+
+// The concrete default voiceName (Male slot of the default model) for callers that
+// don't pass one. Per-request paths pass the user's resolved (model, voice).
+const DEFAULT_VOICE_NAME = voiceNameFor(DEFAULT_MODEL, DEFAULT_SLOT);
 
 // --- Configuration -------------------------------------------------------
 
@@ -29,8 +31,8 @@ export function resetTtsAuthCache(): void {
   resetVertexAuthCache();
 }
 
-function vertexEndpoint(project: string, op: string): string {
-  return vertexModelEndpoint(project, TTS_MODEL, op);
+function vertexEndpoint(project: string, model: string, op: string): string {
+  return vertexModelEndpoint(project, model, op);
 }
 
 function ttsRequestBody(text: string, voice: string) {
@@ -56,6 +58,8 @@ export interface SynthMarks {
 
 export interface SynthesizeOptions {
   voice?: string;
+  /** The per-user Vertex model (part of the cache key). Defaults to DEFAULT_MODEL. */
+  model?: string;
   marks?: SynthMarks;
 }
 
@@ -65,13 +69,13 @@ export interface SynthesizeOptions {
 // Throws on auth or API failure.
 export async function synthesizeSpeech(
   text: string,
-  { voice = DEFAULT_VOICE, marks }: SynthesizeOptions = {}
+  { voice = DEFAULT_VOICE_NAME, model = DEFAULT_MODEL, marks }: SynthesizeOptions = {}
 ): Promise<Buffer> {
   const tStart = performance.now();
   const { project, token } = await resolveProjectAndToken();
   const tToken = performance.now();
 
-  const res = await fetch(vertexEndpoint(project, "generateContent"), {
+  const res = await fetch(vertexEndpoint(project, model, "generateContent"), {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
     body: JSON.stringify(ttsRequestBody(text, voice)),
@@ -110,6 +114,8 @@ export interface StreamMarks {
 
 export interface StreamOptions {
   voice?: string;
+  /** The per-user Vertex model (part of the cache key). Defaults to DEFAULT_MODEL. */
+  model?: string;
   marks?: StreamMarks;
   // Awaited after the final fragment, BEFORE the stream closes — the route uses
   // it to write the full audio to the cache within the streaming lifecycle, so
@@ -136,7 +142,7 @@ export interface StreamOptions {
 // error event instead. Returns the response-body ReadableStream.
 export async function streamSpeechFmp4(
   text: string,
-  { voice = DEFAULT_VOICE, marks, onComplete, onPcm }: StreamOptions = {}
+  { voice = DEFAULT_VOICE_NAME, model = DEFAULT_MODEL, marks, onComplete, onPcm }: StreamOptions = {}
 ): Promise<ReadableStream<Uint8Array>> {
   const tStart = performance.now();
   const { project, token } = await resolveProjectAndToken();
@@ -145,7 +151,7 @@ export async function streamSpeechFmp4(
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       try {
-        const res = await fetch(vertexEndpoint(project, "streamGenerateContent?alt=sse"), {
+        const res = await fetch(vertexEndpoint(project, model, "streamGenerateContent?alt=sse"), {
           method: "POST",
           headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
           body: JSON.stringify(ttsRequestBody(text, voice)),
