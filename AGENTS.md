@@ -149,6 +149,7 @@ wrapper is build-time only.
 | `/interpret-screenshot-with-gemini` | Send an image to Vertex AI Gemini 2.5 Flash, return the text answer. Avoid Claude vision tokens. |
 | `/attach-debugger` | Connect to the V8 inspector, set a breakpoint, evaluate an expression, optionally verify against a log file. Needs `/run-with-logs INSPECT=1`. |
 | `/perf-profile` | Measure/maintain performance against a prod build: `suite` (worker-count sweep, CPU-bound vs I/O-bound, slowest tests), `bundle` (client JS by package), `page-load` (server SSR vs client CPU per route). Needs a test Supabase stack. |
+| `/promo-admin` | Create/disable promos, promo codes and refs; signup reports ("create a new ref Z for user ABC"). Local stack or operator-gated prod DB. |
 
 Each `SKILL.md` lists its typical chain at the bottom — read those before invoking.
 
@@ -316,24 +317,34 @@ The jsdom-free building blocks:
 | `src/lib/share-notification.ts` | **No** (pure) | shares API + push | `formatShareNotification` → the verbatim notification text |
 | `src/lib/push-db.ts` | **No** (direct pg) | push API + push.ts (server **only**) | store/list/delete Web Push subscriptions |
 | `src/lib/push.ts` | **No** (`web-push`, server **only**) | shares API | send a VAPID Web Push to a recipient's browsers |
-| `src/lib/display-name.ts` | **No** (pure) | UserMenu + SharedCard | avatar initial + first-name attribution |
+| `src/lib/display-name.ts` | **No** (pure) | UserMenu + CollectionRow + SnippetView | avatar initial + first-name attribution |
 
-**Sharing (user-to-user).** A `shares` table holds a one-time COPY (`payload`
-snapshot, no live sync) sent from a sender to a recipient *email*. If the email
-has no account yet the share is `pending` and gets claimed on that email's next
-sign-in (`provisionUser` → `claimPendingShares`, wired in `src/auth.ts`).
-Recipients see `received` shares in the **"Shared with me"** tab (`/shared`):
-swipe **left** = accept (materialize into their own Links/Snippets — for snippets
-the verbatim `body_markdown`/`speech_text` means the content-addressed TTS cache
-hits the sender's audio), swipe **right** = reject. Snippet shares can be
-**played in-tab before accepting** via `/api/shares/[id]/tts` (recipient-scoped,
-whole-snippet; same cache as the snippet route → a hit), enqueued to the global
-MiniPlayer. A global `ShareProvider` in
-the root layout owns the `ShareSheet`; cards open it via the card's **3-dots
-menu** (`CardActionsMenu` → Share). Holding a card is **reorder-only** now
-(dnd-kit); the old long-press-to-share was removed to fix an iOS gesture
-conflict. Snippets have drag-reorder too (`/api/snippets/reorder`, mirroring
-items).
+**Sharing (user-to-user) — inbox = real rows.** A `shares` table holds a
+one-time COPY (`payload` snapshot, no live sync) sent from a sender to a
+recipient *email*. If the email has no account yet the share is `pending` and
+gets claimed on that email's next sign-in (`provisionUser` →
+`claimPendingShares`, wired in `src/auth.ts`). A share landing in an existing
+account (or claimed at sign-in) **materializes immediately** as a real
+recipient-owned snippet/item row with `archival_status = 'inbox'` +
+`shared_by_user_id`/`shared_by_name` (linked back via
+`shares.inbox_snippet_id`/`inbox_item_id`; legacy received shares materialize
+lazily on the first Inbox read). The **Inbox** tab (`/inbox`) therefore renders
+the SAME `CollectionRow`/`SnippetView` as the Collection — only the actions
+differ: card ⋯ menu = **Save / Dismiss**, reading view = Save replaces Refine,
+trash = Dismiss, no Share/Edit/Download/Archive. Save flips the row to `active`
+at the top of the Collection (dedupe-on-save: an identical active row discards
+the copy); Dismiss soft-deletes it; the share's status tracks
+(`accepted`/`rejected`). The verbatim `body_markdown`/`speech_text` copy means
+the content-addressed TTS cache hits the sender's audio through the NORMAL
+snippet TTS route (the old `/api/shares/[id]/tts` in-tab route is gone). Each
+share carries a `short_id` for the **`/i/<short>` deep link** (recipient-only:
+anyone else gets a "Passage not found" dialog — existence is never leaked;
+apex `atrm.app/i/<short>` redirects in, query preserved). "from {sender}" shows
+on cards and the reading-view meta wherever `shared_by_name` is set — Inbox,
+Collection and Archive. A global `ShareProvider` in the root layout owns the
+`ShareSheet`; cards open it via the card's **3-dots menu** (`CardActionsMenu` →
+Share). Holding a card is **reorder-only** (dnd-kit). Snippets have
+drag-reorder too (`/api/snippets/reorder`, mirroring items).
 
 **Share notifications (Web Push).** When a share lands in an existing account
 (`createShare` → `received`), `POST /api/shares` fires a **Web Push** to the

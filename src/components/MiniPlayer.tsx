@@ -25,11 +25,11 @@ function fmt(s: number): string {
   return `${m}:${sec.toString().padStart(2, "0")}`;
 }
 
-// Reading-screen only: the docked player shows on `/snippets/<id>` (the reading
-// view) — never on `/snippets/new` / `…/edit` or any tab — so it can't cover the
+// Reading-screen only: the docked player shows on `/passages/<id>` (the reading
+// view) — never on `/passages/new` / `…/edit` or any tab — so it can't cover the
 // Collection FAB. Returns the passage id when on a reading route, else null.
 function readingPassageId(pathname: string): string | null {
-  const m = pathname.match(/^\/snippets\/([^/]+)$/);
+  const m = pathname.match(/^\/passages\/([^/]+)$/);
   return m && m[1] !== "new" ? m[1] : null;
 }
 

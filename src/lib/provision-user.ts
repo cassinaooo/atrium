@@ -3,6 +3,8 @@ import { claimPendingShares } from "./shares-db";
 import { createSnippet } from "./snippets-db";
 import { DEFAULT_PASSAGE } from "./default-passage";
 import { logger } from "./logger";
+import { applySignupAttribution, touchAttribution } from "./attribution-server";
+import type { Attribution } from "./attribution";
 
 export interface ProvisionUserInput {
   googleId: string;
@@ -16,7 +18,15 @@ export interface ProvisionUserInput {
 // account ("Shared with me" pending -> received). Kept out of auth.ts so it
 // can be unit-tested without pulling in NextAuth. Returns whether sign-in
 // should proceed.
-export async function provisionUser(input: ProvisionUserInput): Promise<boolean> {
+//
+// `attribution` is the parsed atrium_attr cookie (utm_*/ref/code from the link
+// that brought them here — see src/lib/attribution.ts). Persisted only on the
+// INSERT branch: existing users are never retro-attributed, a late touch is
+// merely logged to analytics.
+export async function provisionUser(
+  input: ProvisionUserInput,
+  attribution?: Attribution | null
+): Promise<boolean> {
   let isNewUser = false;
   try {
     // `xmax = 0` is true only for a freshly INSERTed row (an updated row carries
@@ -48,6 +58,20 @@ export async function provisionUser(input: ProvisionUserInput): Promise<boolean>
       await createSnippet(input.googleId, DEFAULT_PASSAGE);
     } catch (err) {
       logger.error("auth.seed_default_failed", {
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
+  // Signup attribution (utm_*/ref/promo-code from the arriving link). New users
+  // get it persisted; returning users only produce an analytics touch.
+  // Best-effort: attribution must never block sign-in.
+  if (attribution) {
+    try {
+      if (isNewUser) await applySignupAttribution(input.googleId, attribution);
+      else await touchAttribution(input.googleId, attribution);
+    } catch (err) {
+      logger.error("auth.attribution_failed", {
         error: err instanceof Error ? err.message : String(err),
       });
     }

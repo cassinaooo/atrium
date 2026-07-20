@@ -56,7 +56,7 @@ test.describe("Offline download", () => {
     await context.route(ttsPattern, ttsStub);
 
     // ---- ONLINE: open the passage and download it ----
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await page.evaluate(() => navigator.serviceWorker.ready);
     // The SW claims clients on activate; wait until it actually controls this page,
     // otherwise its fetch handler won't serve the cache.
