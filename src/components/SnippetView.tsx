@@ -304,8 +304,13 @@ export default function SnippetView({
   const { openShare } = useShare();
   const confirm = useConfirm();
   // Subscription gate — `free` has no TTS/refine. requireAccess shows the paywall
-  // (and returns false) instead of starting playback / a refine.
-  const { requireAccess } = useSubscription();
+  // (and returns false) instead of starting playback / a refine. canPlay ALSO
+  // gates the resume-point queue staging below: staging fetches clips that can
+  // replay from the browser's immutable HTTP cache without ever hitting the
+  // server's 403, and it surfaces the docked MiniPlayer — whose play button has
+  // no gate of its own. (Found in pairwise testing: a demo-expired user kept
+  // playing recently-cached audio through the docked player.)
+  const { requireAccess, canPlay } = useSubscription();
   // The user's chosen TTS voice (synced, server-seeded). Threaded into the audio
   // URLs so playback synthesizes/caches in that voice; only added to the URL when
   // non-default (see snippet-audio.voiceParam), so default-voice URLs are unchanged.
@@ -751,6 +756,7 @@ export default function SnippetView({
   useEffect(() => {
     if (stagedRef.current === snippet.id) return;
     if (refining || !tracks.length) return;
+    if (!canPlay) return; // free tier: no staging → no docked player → no ungated play
     const mark = loadLastSentence(snippet.id);
     if (!mark || !hasResumePoint(mark)) return;
     stagedRef.current = snippet.id;
@@ -762,7 +768,7 @@ export default function SnippetView({
     // the highlight nudge would otherwise yank the view during the cold-synth wait.
     setStagedHold(true);
     setPrimePending(mark);
-  }, [snippet.id, tracks, refining, primeQueue]);
+  }, [snippet.id, tracks, refining, primeQueue, canPlay]);
 
   // Once the staged paragraph is the active clip and its length is trustworthy,
   // move the PAUSED playhead to the saved sentence so the docked scrubber + the
