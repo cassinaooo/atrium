@@ -10,9 +10,62 @@
 // PostHog event. Everything here is best-effort: attribution must NEVER block
 // or fail a sign-in.
 import { query, queryOne, execute } from "./pg";
-import { parseAttribution, type Attribution } from "./attribution";
+import {
+  parseAttribution,
+  classifyPromoRejection,
+  type Attribution,
+  type PromoLiveness,
+  type PromoRejectReason,
+} from "./attribution";
 import { captureServer } from "./telemetry-server";
 import { logger } from "./logger";
+
+// Current liveness of a promo code (for classifying why it didn't apply). One
+// row per code via promo_codes → promos; null when the code doesn't exist.
+async function promoLiveness(code: string): Promise<PromoLiveness | null> {
+  const row = await queryOne<{
+    code_disabled: boolean;
+    promo_disabled: boolean;
+    expires_at: string | null;
+    max_redemptions: number | null;
+    redeemed_count: number;
+  }>(
+    `select pc.disabled as code_disabled, p.disabled as promo_disabled,
+            p.expires_at, p.max_redemptions, p.redeemed_count
+       from promo_codes pc join promos p on p.id = pc.promo_id
+      where pc.code = lower($1)`,
+    [code]
+  );
+  if (!row) return null;
+  return {
+    found: true,
+    codeDisabled: row.code_disabled,
+    promoDisabled: row.promo_disabled,
+    expiresAt: row.expires_at,
+    maxRedemptions: row.max_redemptions,
+    redeemedCount: row.redeemed_count,
+  };
+}
+
+export interface PromoNotice {
+  code: string;
+  reason: PromoRejectReason;
+}
+
+/** The pending "your code didn't apply" notice for a user, or null. Derived
+ *  from the row (promo_code_used set + signup_promo_id null = a code that was
+ *  recorded but not applied), then classified against the code's current state.
+ *  Read-time derivation → no extra column / cookie; the client shows it once. */
+export async function getPromoNotice(googleId: string): Promise<PromoNotice | null> {
+  const row = await queryOne<{ promo_code_used: string | null; signup_promo_id: string | null }>(
+    `select promo_code_used, signup_promo_id from users where google_id = $1`,
+    [googleId]
+  );
+  if (!row?.promo_code_used || row.signup_promo_id) return null; // no code, or it applied
+  const reason = classifyPromoRejection(await promoLiveness(row.promo_code_used), Date.now());
+  if (!reason) return null; // live now (raced back to valid) — nothing to show
+  return { code: row.promo_code_used, reason };
+}
 
 /**
  * Read + parse the attribution cookie in a request-scoped server context (the
@@ -107,6 +160,20 @@ export async function applySignupAttribution(
         [googleId, promo.id, promo.trial_duration_days, promo.demo_duration_days]
       );
     }
+  }
+
+  // A code was typed but didn't apply → classify WHY and emit the rejection
+  // event (funnel: how many signups arrive on a dead code, and which kind).
+  // The user-facing notice re-derives the same reason on first load
+  // (getPromoNotice). Best-effort — never blocks sign-in.
+  if (attr.code && !promo) {
+    const reason = classifyPromoRejection(await promoLiveness(attr.code), Date.now());
+    logger.info("attribution.promo_rejected", { code: attr.code, reason });
+    await captureServer(googleId, "attribution.promo_rejected", {
+      promo_code: attr.code,
+      reason,
+      landing_path: attr.landing_path ?? null,
+    });
   }
 
   logger.info("attribution.signup", {

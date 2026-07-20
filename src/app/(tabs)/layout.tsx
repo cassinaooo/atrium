@@ -2,6 +2,7 @@ import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import AppHeader from "@/components/AppHeader";
 import MainNav from "@/components/MainNav";
+import PromoNotice from "@/components/PromoNotice";
 
 // These tabs render authenticated, per-user data — they must NEVER be statically
 // prerendered at build. Normally `auth()` reads cookies (a dynamic API), which
@@ -38,6 +39,7 @@ export default async function TabsLayout({
         {children}
       </main>
       <MainNav />
+      <PromoNotice />
     </div>
   );
 }

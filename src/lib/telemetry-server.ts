@@ -32,7 +32,10 @@ export type ServerAnalyticsEvent =
   // (user.attributed) or merely logged for a returning user (attribution.touch).
   // Server-side because it fires inside the OAuth callback — no client runs.
   | "user.attributed"
-  | "attribution.touch";
+  | "attribution.touch"
+  // A signup arrived with a promo code that didn't apply (dead/expired/capped) —
+  // fired from applySignupAttribution with the classified reason.
+  | "attribution.promo_rejected";
 
 export type ServerAnalyticsProps = Record<string, string | number | boolean | null>;
 

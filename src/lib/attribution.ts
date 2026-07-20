@@ -24,6 +24,31 @@ const ALL_KEYS = [...PARAM_KEYS, ...META_KEYS] as const;
 // Bound every stored value so a crafted link can't bloat the cookie / DB row.
 const MAX_VALUE_LEN = 200;
 
+// Why a signup promo code didn't apply — used for the server `attribution.
+// promo_rejected` event AND the user-facing "code not applied" notice. Pure so
+// both the signup path and the notice endpoint classify identically.
+export type PromoRejectReason = "not_found" | "disabled" | "expired" | "capped";
+
+export interface PromoLiveness {
+  found: boolean;
+  codeDisabled: boolean;
+  promoDisabled: boolean;
+  expiresAt: string | null; // ISO
+  maxRedemptions: number | null;
+  redeemedCount: number;
+}
+
+/** Classify why a promo code is NOT live, in the same precedence the signup
+ *  apply gate uses (missing → disabled → expired → capped). Returns null when
+ *  the code is actually live (so a caller can treat null as "no rejection"). */
+export function classifyPromoRejection(l: PromoLiveness | null, now: number): PromoRejectReason | null {
+  if (!l || !l.found) return "not_found";
+  if (l.codeDisabled || l.promoDisabled) return "disabled";
+  if (l.expiresAt && Date.parse(l.expiresAt) <= now) return "expired";
+  if (l.maxRedemptions !== null && l.redeemedCount >= l.maxRedemptions) return "capped";
+  return null;
+}
+
 export interface Attribution {
   utm_source?: string;
   utm_medium?: string;

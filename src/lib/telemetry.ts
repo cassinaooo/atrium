@@ -167,6 +167,10 @@ export type TelemetryEvent =
   // recipient / unknown / dismissed — the visitor saw "Passage not found").
   | "share.link_opened"
   | "share.link_denied"
+  // Shown when a signup's promo code didn't apply (dead/expired/capped) — the
+  // user-facing notice; props carry the classified reason. Server logs the
+  // matching attribution.promo_rejected.
+  | "promo.notice_shown"
   // Notification opt-in funnel (pre-permission explainer + settings).
   | "notif.explainer.shown"
   | "notif.explainer.allowed"
