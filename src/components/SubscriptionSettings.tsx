@@ -22,7 +22,7 @@ interface Status {
 
 const TIER_LABEL: Record<Status["tier"], string> = {
   demo: "Demo: Full access",
-  trial: "Free trial",
+  trial: "Trial",
   full: "Subscribed",
   free: "Free: Limited features",
 };
@@ -50,7 +50,7 @@ function statusDetail(s: Status): string | null {
       : "Cancellation scheduled. You keep access until the end of the billing period.";
   switch (s.tier) {
     case "trial":
-      return s.trialEndsAt ? `Trial ends ${fmtDate(s.trialEndsAt)}. First charge after that.` : null;
+      return s.trialEndsAt ? `First charge on ${fmtDate(s.trialEndsAt)}.` : null;
     case "full":
       return s.periodEndsAt ? `Renews ${fmtDate(s.periodEndsAt)}.` : null;
     case "demo":
