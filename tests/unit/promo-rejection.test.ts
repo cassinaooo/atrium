@@ -39,11 +39,9 @@ describe("classifyPromoRejection", () => {
 });
 
 describe("promoNoticeCopy", () => {
-  it("gives a distinct title per reason and upper-cases the code", () => {
-    expect(promoNoticeCopy("welcome30", "expired").title).toBe("Promo expired");
-    expect(promoNoticeCopy("welcome30", "expired").message).toContain("WELCOME30");
-    expect(promoNoticeCopy("x", "capped").title).toBe("Promo fully claimed");
-    expect(promoNoticeCopy("x", "disabled").title).toBe("Promo no longer active");
-    expect(promoNoticeCopy("x", "not_found").title).toBe("Code not recognized");
+  it("gives one friendly line for every reason, upper-casing the code", () => {
+    const c = promoNoticeCopy("welcome30");
+    expect(c.title).toBe("Promo expired");
+    expect(c.message).toBe("The code WELCOME30 has expired. Your account is all set on the standard plan.");
   });
 });

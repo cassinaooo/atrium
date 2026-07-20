@@ -39,7 +39,7 @@ export default function PromoNotice() {
   }, []);
 
   if (!notice) return null;
-  const { title, message } = promoNoticeCopy(notice.code, notice.reason);
+  const { title, message } = promoNoticeCopy(notice.code);
 
   return (
     <>
