@@ -460,7 +460,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
       }
 
       const finalTitle =
-        displayTitle.trim() || suggestTitleFromBody(bodyMarkdown) || "Untitled snippet";
+        displayTitle.trim() || suggestTitleFromBody(bodyMarkdown) || "Untitled passage";
 
       if (isEdit) {
         // speech_text / raw_html are deliberately NOT sent: with their tabs
@@ -475,7 +475,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
           body: JSON.stringify(payload),
         });
         if (!res.ok) throw new Error("save failed");
-        router.push(`/snippets/${initial!.id}`);
+        router.push(`/passages/${initial!.id}`);
       } else {
         const res = await apiFetch("/api/snippets", {
           method: "POST",
@@ -489,7 +489,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
         });
         if (!res.ok) throw new Error("save failed");
         const { snippet } = await res.json();
-        router.push(`/snippets/${snippet.id}`);
+        router.push(`/passages/${snippet.id}`);
       }
       // Metadata only: create vs edit. Never the title/body/source.
       trackEvent("snippet.saved", { mode: isEdit ? "edit" : "create" });
@@ -501,7 +501,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
   }
 
   function handleCancel() {
-    if (isEdit) router.push(`/snippets/${initial!.id}`);
+    if (isEdit) router.push(`/passages/${initial!.id}`);
     else router.push("/");
   }
 
@@ -548,7 +548,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
           setTitleDirty(true);
         }}
         placeholder="Title"
-        aria-label="Snippet title"
+        aria-label="Passage title"
         data-testid="snippet-title-input"
         className="field"
         style={{ fontSize: 17, fontWeight: 600 }}
@@ -619,7 +619,7 @@ export default function SnippetEditor({ initial }: { initial?: EditorInitial }) 
             onFocus={() => setEngaged(true)}
             onBlur={() => setEngaged(false)}
             spellCheck={false}
-            aria-label="Snippet body"
+            aria-label="Passage body"
             data-testid="snippet-body-input"
             style={{
               minHeight: "18rem",

@@ -11,6 +11,9 @@ import type { Item } from "@/lib/db";
 import type { Snippet } from "@/lib/snippets-db";
 
 const ITEM: Item = {
+  short_id: null,
+  shared_by_user_id: null,
+  shared_by_name: null,
   id: "item-1",
   user_id: "u1",
   type: "link",
@@ -30,6 +33,9 @@ const ITEM: Item = {
 };
 
 const SNIPPET: Snippet = {
+  short_id: null,
+  shared_by_user_id: null,
+  shared_by_name: null,
   id: "snip-1",
   user_id: "u1",
   title: "A Snippet",

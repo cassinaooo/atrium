@@ -44,9 +44,9 @@ describe("segmentTracks", () => {
     expect(tracks[1].segmentIndex).toBe(1);
   });
 
-  it("falls back to 'Untitled snippet' when the title is empty", () => {
+  it("falls back to 'Untitled passage' when the title is empty", () => {
     const tracks = segmentTracks("s", "", [{ audioVersion: "v" }]);
-    expect(tracks[0].title).toBe("Untitled snippet");
+    expect(tracks[0].title).toBe("Untitled passage");
   });
 });
 
@@ -56,8 +56,8 @@ describe("snippetToTrack", () => {
     expect(t).toEqual({ id: "id1", title: "Hello", url: "/api/snippets/id1/tts?v=v123" });
   });
 
-  it("falls back to 'Untitled snippet' when title is empty", () => {
-    expect(snippetToTrack({ id: "id1", title: "", audioVersion: "v" }).title).toBe("Untitled snippet");
+  it("falls back to 'Untitled passage' when title is empty", () => {
+    expect(snippetToTrack({ id: "id1", title: "", audioVersion: "v" }).title).toBe("Untitled passage");
   });
 });
 

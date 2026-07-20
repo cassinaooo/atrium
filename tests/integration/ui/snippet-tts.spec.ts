@@ -35,7 +35,7 @@ test.describe("Snippet text-to-speech", () => {
       await route.fulfill({ status: 200, contentType: "audio/mp4", body: audioBody });
     });
 
-    await page.goto(`/app/snippets/${snip.id}`);
+    await page.goto(`/app/passages/${snip.id}`);
     const play = page.getByTestId("snippet-play");
     await expect(play).toBeVisible({ timeout: 20_000 });
     await play.click();
@@ -79,7 +79,7 @@ test.describe("Snippet text-to-speech", () => {
       },
     ])) as { id: string }[];
 
-    await page.goto(`/app/snippets/${snip.id}/edit`);
+    await page.goto(`/app/passages/${snip.id}/edit`);
     // Only Markdown + Preview remain.
     await expect(page.getByTestId("format-markdown")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByTestId("format-preview")).toBeVisible();
@@ -88,7 +88,7 @@ test.describe("Snippet text-to-speech", () => {
 
     await page.getByTestId("snippet-title-input").fill("Tune me (edited)");
     await page.getByTestId("snippet-save").click();
-    await expect(page).toHaveURL(new RegExp(`/snippets/${snip.id}$`), { timeout: 20_000 });
+    await expect(page).toHaveURL(new RegExp(`/passages/${snip.id}$`), { timeout: 20_000 });
 
     const rows = await supaGet("snippets", `id=eq.${snip.id}&select=speech_text,title`);
     expect(rows[0].title).toBe("Tune me (edited)");
@@ -104,7 +104,7 @@ test.describe("Snippet text-to-speech", () => {
       await route.fulfill({ status: 500, contentType: "application/json", body: JSON.stringify({ error: "boom" }) });
     });
 
-    await page.goto(`/app/snippets/${snip.id}`);
+    await page.goto(`/app/passages/${snip.id}`);
     // Wait for the button (and React hydration) before clicking, else the
     // onClick no-ops on a cold page.
     const play = page.getByTestId("snippet-play");

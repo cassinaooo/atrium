@@ -44,7 +44,7 @@ export default function AddItemBar() {
       await addLink(trimmed);
       setUrl("");
     } catch {
-      setError("Couldn't save link. Try again.");
+      setError("Couldn't save article. Try again.");
     } finally {
       setSaving(false);
     }
@@ -61,8 +61,8 @@ export default function AddItemBar() {
           inputMode="url"
           value={url}
           onChange={(e) => setUrl(e.target.value)}
-          placeholder="Paste a link to read later…"
-          aria-label="Paste a link to read later"
+          placeholder="Paste a link to save the article…"
+          aria-label="Paste a link to save the article"
           className="field"
           disabled={saving}
         />
@@ -70,7 +70,7 @@ export default function AddItemBar() {
           type="submit"
           disabled={saving || !url.trim()}
           className="btn btn-brass"
-          aria-label="Save link"
+          aria-label="Save article"
         >
           {saving ? "Saving…" : <Plus />}
         </button>

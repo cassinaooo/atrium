@@ -56,7 +56,7 @@ describe("classifyReaderUrl", () => {
   });
   it("ignores unrelated routes", () => {
     expect(classifyReaderUrl("/api/version")).toBeNull();
-    expect(classifyReaderUrl("/snippets/abc")).toBeNull();
+    expect(classifyReaderUrl("/passages/abc")).toBeNull();
   });
 });
 

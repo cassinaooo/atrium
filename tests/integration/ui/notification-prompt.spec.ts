@@ -72,7 +72,7 @@ test.describe("Pre-permission explainer — moved off Home to the Inbox", () => 
     context,
   }) => {
     await context.addInitScript(stubNotifications("default"));
-    await page.goto("/app/shared");
+    await page.goto("/app/inbox");
     await expect(dialog(page)).toBeVisible();
 
     // The scrim blocks pointers; strict useFocusTrap must also block FOCUS
@@ -96,7 +96,7 @@ test.describe("Pre-permission explainer — moved off Home to the Inbox", () => 
   }) => {
     void uid;
     await context.addInitScript(stubNotifications("default"));
-    await page.goto("/app/shared");
+    await page.goto("/app/inbox");
 
     await expect(dialog(page)).toBeVisible();
     await expect(page.getByText("Enable notifications?")).toBeVisible();
@@ -122,7 +122,7 @@ test.describe("Pre-permission explainer — moved off Home to the Inbox", () => 
     context,
   }) => {
     await context.addInitScript(stubNotifications("default", "granted"));
-    await page.goto("/app/shared");
+    await page.goto("/app/inbox");
 
     await expect(dialog(page)).toBeVisible();
     expect(await page.evaluate(() => window.__permRequests)).toBe(0);
@@ -236,7 +236,7 @@ test.describe("Inbox — second, share-gated surface", () => {
       },
     ]);
 
-    await page.goto("/app/shared");
+    await page.goto("/app/inbox");
     await expect(dialog(page)).toBeVisible();
     await expect(page.getByText("Enable notifications?")).toBeVisible();
   });
@@ -255,7 +255,7 @@ test.describe("Inbox — second, share-gated surface", () => {
     await context.addInitScript(`localStorage.setItem("notif.explainer.inbox.seen", "1");`);
     await context.addInitScript(stubNotifications("denied"));
 
-    await page.goto("/app/shared");
+    await page.goto("/app/inbox");
     await expect(page.getByTestId("shared-empty")).toBeVisible();
     await expect(dialog(page)).toBeHidden();
   });

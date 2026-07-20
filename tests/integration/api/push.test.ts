@@ -63,7 +63,7 @@ describe("sendShareNotificationToUser", () => {
     expect(webpush.sendNotification).toHaveBeenCalledTimes(2);
     const payload = JSON.stringify({
       title: "Ana shared a link with you: The Bitter Lesson",
-      url: "/shared",
+      url: "/inbox",
     });
     expect(webpush.sendNotification).toHaveBeenNthCalledWith(
       1,

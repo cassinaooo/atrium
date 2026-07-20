@@ -24,9 +24,9 @@ test.describe("Settings — FEATURES section", () => {
     // Section label sits above the card, like the other Atrium settings sections.
     await expect(page.getByText("Features", { exact: true })).toBeVisible();
     // Row = title + description + on/off switch (the Notifications row anatomy).
-    await expect(section.getByText("Links", { exact: true })).toBeVisible();
+    await expect(section.getByText("Articles", { exact: true })).toBeVisible();
     await expect(
-      section.getByText("Enables saving links from the home screen")
+      section.getByText("Enables saving articles by link from the home screen")
     ).toBeVisible();
     const toggle = page.getByTestId("feature-toggle-links");
     await expect(toggle).toBeVisible();

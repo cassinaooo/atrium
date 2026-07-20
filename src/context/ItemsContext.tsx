@@ -86,8 +86,8 @@ export function ItemsProvider({
 
   const removeItem = useCallback(async (id: string) => {
     const ok = await confirm({
-      title: "Delete this link?",
-      message: "This permanently removes it from your list and can't be undone.",
+      title: "Delete this article?",
+      message: "This permanently removes it from your collection and can't be undone.",
       confirmLabel: "Delete",
     });
     if (!ok) return;
@@ -214,4 +214,11 @@ export function useItems() {
   const ctx = useContext(ItemsContext);
   if (!ctx) throw new Error("useItems must be used within ItemsProvider");
   return ctx;
+}
+
+// Null-safe variant for components that render both inside and OUTSIDE the
+// provider (CollectionRow on the Inbox tab has neither Items nor Snippets
+// provider — its actions come from the inbox context instead).
+export function useItemsMaybe() {
+  return useContext(ItemsContext);
 }

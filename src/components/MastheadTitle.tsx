@@ -9,7 +9,7 @@ const BRAND = "Atrium";
 
 function sectionForPath(pathname: string): string {
   if (pathname === "/") return "Collection";
-  if (pathname.startsWith("/shared")) return "Inbox";
+  if (pathname.startsWith("/inbox")) return "Inbox";
   if (pathname.startsWith("/archive")) return "Archive";
   if (pathname.startsWith("/settings")) return "Settings";
   return "";

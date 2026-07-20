@@ -106,7 +106,7 @@ const nextConfig: NextConfig = {
         basePath: false as const,
         permanent: true,
       },
-      ...["/login", "/snippets/:path*", "/shared", "/archive", "/settings"].map(
+      ...["/login", "/archive", "/settings", "/passages/:path*", "/inbox"].map(
         (source) => ({
           source,
           destination: `${BASE_PATH}${source}`,
@@ -114,6 +114,42 @@ const nextConfig: NextConfig = {
           permanent: false,
         }),
       ),
+      // Short shareable routes — the whole point is links WITHOUT /app:
+      // atrm.app/i/<short> (inbox/share) and atrm.app/p/<short> (passage).
+      // Query strings survive redirects, so attribution params ride along.
+      ...["/i/:path*", "/i", "/p/:path*"].map((source) => ({
+        source,
+        destination: `${BASE_PATH}${source}`,
+        basePath: false as const,
+        permanent: false,
+      })),
+      // Legacy pre-rename paths at the apex go straight to the new homes
+      // (single hop, not via the in-app legacy redirects below).
+      {
+        source: "/snippets/:path*",
+        destination: `${BASE_PATH}/passages/:path*`,
+        basePath: false as const,
+        permanent: false,
+      },
+      {
+        source: "/shared",
+        destination: `${BASE_PATH}/inbox`,
+        basePath: false as const,
+        permanent: false,
+      },
+      // In-app legacy redirects (basePath-scoped): the branding pass renamed
+      // Snippets → Passages and the Shared tab → Inbox. Old deep links,
+      // bookmarks and installed-PWA share targets keep working. /snippets with
+      // no id used to redirect to the merged Collection home; /passages (bare)
+      // does the same.
+      { source: "/snippets/:path+", destination: "/passages/:path+", permanent: true },
+      { source: "/snippets", destination: "/", permanent: true },
+      { source: "/shared", destination: "/inbox", permanent: true },
+      { source: "/passages", destination: "/", permanent: false },
+      // Shorthands: /p/<id-or-short> → the passage; /i → the inbox. (/i/<short>
+      // is a real route — the shared-passage deep link.)
+      { source: "/p/:id", destination: "/passages/:id", permanent: false },
+      { source: "/i", destination: "/inbox", permanent: false },
       // Clean canonical URLs for the legal documents. The pages live in the app
       // (/app/privacy, /app/terms), but the bare apex paths are what we hand to
       // Google's OAuth consent screen and link from the landing homepage, so

@@ -45,7 +45,7 @@ test.describe("Mastbar auto-scroll clearance", () => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await expect(page.getByTestId("seg-0")).toBeVisible({ timeout: 20_000 });
     await expect
       .poll(() => page.locator('[data-testid="seg-0"] [data-sentence]').count(), {
@@ -118,7 +118,7 @@ test.describe("Mastbar auto-scroll clearance", () => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    await page.goto(`/app/snippets/${id}`);
+    await page.goto(`/app/passages/${id}`);
     await expect(page.getByTestId("seg-3")).toBeVisible({ timeout: 20_000 });
     const p3 = page.locator('[data-testid="seg-3"] [data-sentence]');
     await expect.poll(() => p3.count(), { timeout: 15_000 }).toBeGreaterThanOrEqual(1);

@@ -42,7 +42,7 @@ export async function savePassage(
   const title = (
     providedTitle ||
     suggestTitleFromBody(body) ||
-    "Untitled snippet"
+    "Untitled passage"
   ).slice(0, 500);
 
   const providedSource =
