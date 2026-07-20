@@ -52,10 +52,14 @@ describe("tts-config voice slots", () => {
     expect(isVoiceSlot(42)).toBe(false);
   });
 
-  it("resolveSlot passes a valid slot through, else falls back to the default", () => {
+  it("resolveSlot: slot passes through; legacy female voiceName → female; else default", () => {
     expect(resolveSlot("female")).toBe("female");
     expect(resolveSlot("male")).toBe("male");
-    expect(resolveSlot("Orion")).toBe(DEFAULT_SLOT); // legacy voiceName → default
+    // Legacy voiceNames (pre-slot migration, not rewritten) resolve on read:
+    expect(resolveSlot("Flare")).toBe("female"); // legacy 3.1 female
+    expect(resolveSlot("Kore")).toBe("female"); // 2.5 female
+    expect(resolveSlot("Orion")).toBe(DEFAULT_SLOT); // legacy male → default (male)
+    expect(resolveSlot("Charon")).toBe(DEFAULT_SLOT); // male voice → default (male)
     expect(resolveSlot(null)).toBe(DEFAULT_SLOT);
     expect(resolveSlot("bogus")).toBe(DEFAULT_SLOT);
   });

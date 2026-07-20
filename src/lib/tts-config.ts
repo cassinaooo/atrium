@@ -57,9 +57,22 @@ export function isVoiceSlot(value: unknown): value is VoiceSlot {
   return value === "male" || value === "female";
 }
 
-/** Resolve a stored/client-supplied slot to a valid one, falling back to the default. */
+// Legacy compatibility: before the slot migration, tts_voice held a concrete
+// voiceName (Orion/Flare on 3.1). We do NOT rewrite those rows (keeps the migration
+// a pure expand — see the migration comment); instead we map a legacy FEMALE voice
+// to the female slot on read. Everything else (incl. 'Orion') falls to the default
+// (male). Derived from the model table so it covers every model's female voice.
+const LEGACY_FEMALE_VOICES: ReadonlySet<string> = new Set(
+  Object.values(TTS_MODELS).map((pair) => pair.female),
+);
+
+/** Resolve a stored/client-supplied value to a valid slot: an actual slot passes
+ *  through; a legacy female voiceName ('Flare'/'Kore') maps to 'female'; anything
+ *  else (incl. the legacy 'Orion') falls back to the default slot. */
 export function resolveSlot(value: string | null | undefined): VoiceSlot {
-  return isVoiceSlot(value) ? value : DEFAULT_SLOT;
+  if (isVoiceSlot(value)) return value;
+  if (typeof value === "string" && LEGACY_FEMALE_VOICES.has(value)) return "female";
+  return DEFAULT_SLOT;
 }
 
 /** The concrete Vertex prebuilt voiceName for a (model, slot) pair — what actually
