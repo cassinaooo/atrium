@@ -1,14 +1,15 @@
 import type { Snippet } from "./snippets-db";
 import { withBase } from "./base-path";
 import { clipVersion } from "./clip-version";
-import { DEFAULT_VOICE } from "./tts-config";
+import { DEFAULT_SLOT } from "./tts-config";
 
-// `&voice=` suffix for a TTS URL — emitted ONLY for a non-default voice, so
-// default-voice URLs stay byte-identical to before (no browser-cache churn, no new
-// server cache entries). The route resolves an absent ?voice to DEFAULT_VOICE, and
-// the different query string makes the browser cache each voice's clip separately.
+// `&voice=` suffix for a TTS URL — carries the voice SLOT ('male'/'female'), emitted
+// ONLY for a non-default slot, so default-slot URLs stay byte-identical to before (no
+// browser-cache churn). The route resolves an absent ?voice to the default slot and
+// maps (server-side per-user model, slot) → the concrete voiceName; the different query
+// string makes the browser cache each slot's clip separately.
 export function voiceParam(voice?: string): string {
-  return voice && voice !== DEFAULT_VOICE ? `&voice=${encodeURIComponent(voice)}` : "";
+  return voice && voice !== DEFAULT_SLOT ? `&voice=${encodeURIComponent(voice)}` : "";
 }
 
 // A single item in the play queue. `url` is the content-addressed TTS endpoint

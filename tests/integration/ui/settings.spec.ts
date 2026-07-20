@@ -53,46 +53,47 @@ test.describe("Settings", () => {
     await expect(page.locator('[data-testid="profile-name-input"]')).toHaveValue("Roberta Jones");
   });
 
-  test("Text to speech section offers the Male/Orion + Female/Flare voices", async ({ page }) => {
+  test("Text to speech section offers the Male + Female voices (no voiceName shown)", async ({ page }) => {
     await page.goto("/app/settings");
     const section = page.getByTestId("settings-section-tts");
     await expect(section).toBeVisible();
-    await expect(section.getByTestId("tts-voice-Orion")).toBeVisible();
-    await expect(section.getByTestId("tts-voice-Flare")).toBeVisible();
+    await expect(section.getByTestId("tts-voice-male")).toBeVisible();
+    await expect(section.getByTestId("tts-voice-female")).toBeVisible();
     await expect(section.getByText("Male", { exact: true })).toBeVisible();
     await expect(section.getByText("Female", { exact: true })).toBeVisible();
-    await expect(section.getByText("Orion", { exact: true })).toBeVisible();
-    await expect(section.getByText("Flare", { exact: true })).toBeVisible();
+    // The concrete voiceName is NOT customer-exposed.
+    await expect(section.getByText("Charon", { exact: true })).toHaveCount(0);
+    await expect(section.getByText("Kore", { exact: true })).toHaveCount(0);
   });
 
   test("selecting a voice persists server-side (survives a reload / another session)", async ({ page, uid }) => {
-    // Reset THIS worker's voice to the default first (isolation: a prior run may have set it).
-    await supaPatch("users", `id=eq.${uid}`, { tts_voice: "Orion" });
+    // Reset THIS worker's voice slot to the default first (isolation: a prior run may have set it).
+    await supaPatch("users", `id=eq.${uid}`, { tts_voice: "male" });
 
     await page.goto("/app/settings");
-    const orion = page.getByTestId("tts-voice-Orion");
-    const flare = page.getByTestId("tts-voice-Flare");
-    await expect(orion).toHaveAttribute("aria-checked", "true"); // default
-    await expect(flare).toHaveAttribute("aria-checked", "false");
+    const male = page.getByTestId("tts-voice-male");
+    const female = page.getByTestId("tts-voice-female");
+    await expect(male).toHaveAttribute("aria-checked", "true"); // default
+    await expect(female).toHaveAttribute("aria-checked", "false");
 
     const saved = page.waitForResponse(
       (r) => r.url().endsWith("/app/api/profile") && r.request().method() === "PATCH" && r.ok(),
       { timeout: 10_000 }
     );
-    await flare.click();
+    await female.click();
     await saved;
     await expect(page.getByTestId("tts-saved")).toBeVisible({ timeout: 4_000 });
-    await expect(flare).toHaveAttribute("aria-checked", "true");
+    await expect(female).toHaveAttribute("aria-checked", "true");
 
-    // Server-side: the users row now holds the new voice (this is what syncs across devices).
+    // Server-side: the users row now holds the new slot (this is what syncs across devices).
     const rows = await supaGet<{ tts_voice: string }>("users", `id=eq.${uid}&select=tts_voice`);
-    expect(rows[0]?.tts_voice).toBe("Flare");
+    expect(rows[0]?.tts_voice).toBe("female");
 
     // Survives a reload — the section is server-rendered from the DB row, so a fresh
-    // load (≈ a different device/session) shows Flare selected.
+    // load (≈ a different device/session) shows Female selected.
     await page.reload();
-    await expect(page.getByTestId("tts-voice-Flare")).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("tts-voice-Orion")).toHaveAttribute("aria-checked", "false");
+    await expect(page.getByTestId("tts-voice-female")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("tts-voice-male")).toHaveAttribute("aria-checked", "false");
   });
 
   test("Sign off and Delete account are the terminal Account actions", async ({ page }) => {

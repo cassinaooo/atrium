@@ -13,7 +13,7 @@ import MCPSettings from "@/components/MCPSettings";
 import InstallSettings from "@/components/InstallSettings";
 import DeleteAccountButton from "@/components/DeleteAccountButton";
 import { signOutAction } from "@/app/actions/auth-actions";
-import { resolveVoice } from "@/lib/tts-config";
+import { resolveSlot } from "@/lib/tts-config";
 
 // Settings is now a primary bottom-nav tab (the shell — masthead + bottom nav —
 // comes from `(tabs)/layout`). Page title sits left (`.rule-flourish`); the
@@ -25,7 +25,7 @@ export default async function SettingsPage() {
   const profile = session.user.id ? await getUserProfile(session.user.id) : null;
   const name = profile?.name ?? session.user.name ?? "";
   const email = profile?.email ?? session.user.email ?? "";
-  const voice = resolveVoice(profile?.tts_voice);
+  const slot = resolveSlot(profile?.tts_voice);
 
   return (
     <>
@@ -50,7 +50,7 @@ export default async function SettingsPage() {
         Text to speech
       </div>
       <section data-testid="settings-section-tts" className="setting-card">
-        <TextToSpeechSettings initialVoice={voice} />
+        <TextToSpeechSettings initialSlot={slot} />
       </section>
 
       <div className="label" style={{ margin: "22px 4px 8px" }}>

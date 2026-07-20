@@ -3,7 +3,7 @@ import { createServiceClient } from "./supabase";
 import { logger } from "./logger";
 import { markdownToSpeakableText } from "./speakable-text";
 import { readingMarkdown } from "./reading-markdown";
-import { TTS_MODEL, DEFAULT_VOICE } from "./tts-config";
+import { DEFAULT_MODEL, DEFAULT_SLOT, voiceNameFor } from "./tts-config";
 import { isValidFmp4 } from "./fmp4-validate";
 
 // Content-addressed cache for generated TTS audio, backed by a private Supabase
@@ -41,13 +41,16 @@ export function spokenTextForSnippet(snippet: {
 // Content-addressed version token for a snippet's audio. The view page puts this
 // in the TTS URL (?v=…) so the browser can cache the audio `immutable`; editing
 // or refining the snippet changes the spoken text => new token => new URL =>
-// cache bust.
+// cache bust. It hashes with a FIXED default model+voice salt — it is only a
+// TEXT-version token; per-voice busting rides the separate ?voice=<slot> param,
+// and the model is a per-user-session constant (a rare admin model change wants a
+// one-time hard reload, same class as the client-freshness note).
 export function audioVersionForSnippet(snippet: {
   speech_text: string | null;
   body_markdown: string;
   refined_markdown?: string | null;
 }): string {
-  return audioCacheKey(spokenTextForSnippet(snippet), DEFAULT_VOICE, TTS_MODEL);
+  return audioCacheKey(spokenTextForSnippet(snippet), voiceNameFor(DEFAULT_MODEL, DEFAULT_SLOT), DEFAULT_MODEL);
 }
 
 // Returns the cached fMP4 (AAC) bytes, or null on a miss (or any storage error — a

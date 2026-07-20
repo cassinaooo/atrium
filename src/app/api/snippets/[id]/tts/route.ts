@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getSnippet } from "@/lib/snippets-db";
-import { streamSpeechFmp4, synthesizeSpeech, TTS_MODEL, type StreamMarks } from "@/lib/tts";
-import { resolveVoice } from "@/lib/tts-config";
+import { streamSpeechFmp4, synthesizeSpeech, type StreamMarks } from "@/lib/tts";
+import { resolveModel, resolveSlot, voiceNameFor } from "@/lib/tts-config";
+import { getUserTtsModel } from "@/lib/db";
 import { audioCacheKey, getCachedAudio, putCachedAudio, spokenTextForSnippet } from "@/lib/audio-cache";
 import { bufferedAudioResponse, wantsBufferedAudio, streamAudioHeaders } from "@/lib/tts-http";
 import { TTS_SAMPLE_RATE } from "@/lib/fmp4";
@@ -61,7 +62,11 @@ export const GET = withLogging(async (req, ctx) => {
   // The user's chosen voice rides the URL as ?voice (client-supplied, validated
   // against the allowlist → falls back to the default for absent/unknown). It
   // folds into the audio cache key + synthesis so each voice caches separately.
-  const voice = resolveVoice(new URL(req.url).searchParams.get("voice"));
+  // The MODEL is server-authoritative (per-user, part of the cache key); the SLOT
+  // rides ?voice as a client cache-buster. voiceName = f(model, slot).
+  const model = resolveModel(await getUserTtsModel(session.user.id));
+  const slot = resolveSlot(new URL(req.url).searchParams.get("voice"));
+  const voice = voiceNameFor(model, slot);
 
   const segParam = new URL(req.url).searchParams.get("seg");
   let text: string;
@@ -69,7 +74,7 @@ export const GET = withLogging(async (req, ctx) => {
   let segOffsets: number[] = [];
   let segClipKey: string | null = null;
   if (segParam !== null) {
-    const clip = renderClip(snippet, Number(segParam), voice);
+    const clip = renderClip(snippet, Number(segParam), voice, model);
     if (!clip) {
       return NextResponse.json({ error: "No such segment" }, { status: 400 });
     }
@@ -88,7 +93,7 @@ export const GET = withLogging(async (req, ctx) => {
 
   try {
     // Per-seg: the clipKey renderClip already derived. Whole-snippet: derive it here.
-    const key = segClipKey ?? audioCacheKey(text, voice, TTS_MODEL);
+    const key = segClipKey ?? audioCacheKey(text, voice, model);
 
     // Eager-warm forced alignment for this paragraph: once the audio exists, fire
     // a non-blocking align request so a cold synth warms alignment too (spec §3e)
@@ -126,7 +131,7 @@ export const GET = withLogging(async (req, ctx) => {
     // a chunked stream, so synthesize the WHOLE clip buffered, cache it, serve
     // it Range-aware.
     if (wantsBufferedAudio(req)) {
-      const audio = await synthesizeSpeech(text, { voice });
+      const audio = await synthesizeSpeech(text, { voice, model });
       await putCachedAudio(key, audio);
       logger.info("snippet.tts", {
         id, chars: text.length, bytes: audio.length, voice,
@@ -155,7 +160,7 @@ export const GET = withLogging(async (req, ctx) => {
           snippet_id: id,
           seg: segIndex,
           voice,
-          model: TTS_MODEL,
+          model,
         },
         {
           onComplete: async (audio) => {
@@ -200,6 +205,7 @@ export const GET = withLogging(async (req, ctx) => {
     const marks: StreamMarks = {};
     const stream = await streamSpeechFmp4(text, {
       voice,
+      model,
       marks,
       onPcm: alignTee?.onPcm,
       onComplete: async (audio) => {

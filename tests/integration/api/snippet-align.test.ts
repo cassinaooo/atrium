@@ -3,6 +3,7 @@ import type { Snippet } from "@/lib/snippets-db";
 import type { Alignment } from "@/lib/alignment";
 
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
+vi.mock("@/lib/db", () => ({ getUserTtsModel: vi.fn().mockResolvedValue("gemini-2.5-pro-tts") }));
 vi.mock("@/lib/snippets-db", () => ({ getSnippet: vi.fn() }));
 vi.mock("@/lib/logger", () => ({ logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() } }));
 // Storage read + Cloud Run enqueue + flag mocked; audioCacheKey + planReading stay
@@ -20,7 +21,7 @@ import { getStoredAlignment } from "@/lib/alignment";
 import { requestAlign } from "@/lib/aligner-client";
 import { isAlignmentEnabled } from "@/lib/alignment-flag";
 import { audioCacheKey } from "@/lib/audio-cache";
-import { DEFAULT_VOICE, TTS_MODEL } from "@/lib/tts-config";
+import { DEFAULT_MODEL, DEFAULT_SLOT, voiceNameFor } from "@/lib/tts-config";
 import { GET } from "@/app/api/snippets/[id]/align/route";
 
 const ID = "550e8400-e29b-41d4-a716-446655440000";
@@ -76,7 +77,7 @@ describe("GET /api/snippets/[id]/align", () => {
     const { planReading } = await import("@/lib/plan-reading");
     const { readingMarkdown } = await import("@/lib/reading-markdown");
     const spoken = planReading(readingMarkdown(MOCK_SNIPPET))[1].spoken;
-    expect(lookedUpKey).toBe(audioCacheKey(spoken, DEFAULT_VOICE, TTS_MODEL));
+    expect(lookedUpKey).toBe(audioCacheKey(spoken, voiceNameFor(DEFAULT_MODEL, DEFAULT_SLOT), DEFAULT_MODEL));
   });
 
   it("miss + enabled: 204 and fires a non-blocking align request with key + offsets", async () => {

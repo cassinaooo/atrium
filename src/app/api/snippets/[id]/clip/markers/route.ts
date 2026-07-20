@@ -2,7 +2,8 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getSnippet } from "@/lib/snippets-db";
 import { renderClip } from "@/lib/render-clip";
-import { resolveVoice } from "@/lib/tts-config";
+import { resolveModel, resolveSlot, voiceNameFor } from "@/lib/tts-config";
+import { getUserTtsModel } from "@/lib/db";
 import { getStoredAlignment } from "@/lib/alignment";
 import { getLatestAlignmentReady } from "@/lib/alignment-db";
 import { logger } from "@/lib/logger";
@@ -47,8 +48,9 @@ export const GET = withLogging(async (req, ctx) => {
   const segParam = new URL(req.url).searchParams.get("seg");
   // Voice folds into the clipKey so the marker stream aligns the SAME clip the /tts
   // route synthesized for this voice (see the align route for the rationale).
-  const voice = resolveVoice(new URL(req.url).searchParams.get("voice"));
-  const clip = segParam === null ? null : renderClip(snippet, Number(segParam), voice);
+  const model = resolveModel(await getUserTtsModel(session.user.id));
+  const voice = voiceNameFor(model, resolveSlot(new URL(req.url).searchParams.get("voice")));
+  const clip = segParam === null ? null : renderClip(snippet, Number(segParam), voice, model);
   if (!clip) {
     return NextResponse.json({ error: "No such segment" }, { status: 400 });
   }

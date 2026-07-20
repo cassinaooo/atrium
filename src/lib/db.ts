@@ -40,17 +40,34 @@ export interface UserProfile {
   email: string;
   name: string | null;
   avatar_url: string | null;
-  // The user's chosen TTS voice (a Vertex voiceName; see src/lib/tts-config.ts).
-  // NOT NULL in the DB (defaults to DEFAULT_VOICE), so this is always a string.
+  // The user's chosen voice SLOT ('male'/'female'); the concrete Vertex voiceName is
+  // derived from (tts_model, slot) — see src/lib/tts-config.ts. NOT NULL (defaults to
+  // 'male'), so always a string.
   tts_voice: string;
+  // The user's TTS model (server-authoritative, not customer-exposed). NOT NULL
+  // (defaults to the GA 'gemini-2.5-pro-tts'); a couple of internal accounts are
+  // pinned to 'gemini-3.1-flash-tts-preview'. Part of the audio cache key.
+  tts_model: string;
 }
 
 // The signed-in user's editable profile (Settings → Profile / Text to speech).
 export async function getUserProfile(googleId: string): Promise<UserProfile | null> {
   return queryOne<UserProfile>(
-    `select id, google_id, email, name, avatar_url, tts_voice from users where google_id = $1`,
+    `select id, google_id, email, name, avatar_url, tts_voice, tts_model from users where google_id = $1`,
     [googleId]
   );
+}
+
+// The user's TTS model alone — a cheap indexed read for the synth/align routes,
+// which resolve (model, slot) → voiceName per request (the model is part of the
+// content-addressed cache key, so it must be server-authoritative). Returns null
+// if the user row is missing; callers resolveModel() it (→ DEFAULT_MODEL).
+export async function getUserTtsModel(googleId: string): Promise<string | null> {
+  const row = await queryOne<{ tts_model: string }>(
+    `select tts_model from users where google_id = $1`,
+    [googleId]
+  );
+  return row?.tts_model ?? null;
 }
 
 // Update the user's chosen display name. This name drives the avatar initial
@@ -65,7 +82,7 @@ export async function updateUserName(googleId: string, name: string): Promise<vo
   logger.info("db.update_user_name", {});
 }
 
-// Persist the user's chosen TTS voice (Settings → Text to speech). Server-side so
+// Persist the user's chosen voice SLOT (Settings → Text to speech). Server-side so
 // it syncs across the user's devices; the TTS routes read it (via the client) to
 // synthesize + cache in that voice. Caller validates against the voice allowlist.
 export async function updateUserVoice(googleId: string, voice: string): Promise<void> {
