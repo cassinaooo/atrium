@@ -96,6 +96,25 @@ test.describe("Settings", () => {
     await expect(page.getByTestId("tts-voice-male")).toHaveAttribute("aria-checked", "false");
   });
 
+  test("tapping a voice auditions it via the preview-TTS route (slot on ?voice)", async ({ page }) => {
+    // Stub the sample synthesis (CI has no Vertex creds) and capture the requested slot,
+    // so we assert the wiring without needing real audio. A tiny fMP4-ish body is enough;
+    // the client's play() may reject headless — the component swallows that (best-effort).
+    let sampledVoice: string | null = null;
+    await page.route("**/api/tts/preview**", async (route) => {
+      sampledVoice = new URL(route.request().url()).searchParams.get("voice");
+      await route.fulfill({
+        status: 200,
+        contentType: "audio/mp4",
+        body: Buffer.from([0, 0, 0, 0x18, 0x66, 0x74, 0x79, 0x70]),
+      });
+    });
+    await page.goto("/app/settings");
+    await page.getByTestId("tts-voice-female").click();
+    // The tap fires a preview-TTS POST carrying the tapped slot as ?voice.
+    await expect.poll(() => sampledVoice, { timeout: 5_000 }).toBe("female");
+  });
+
   test("Sign off and Delete account are the terminal Account actions", async ({ page }) => {
     await page.goto("/app/settings");
     const signOut = page.getByTestId("settings-signout");
