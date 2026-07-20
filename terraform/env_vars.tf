@@ -135,6 +135,23 @@ resource "vercel_project_environment_variable" "disable_auth" {
   target     = toset(["preview"])
 }
 
+# Real-auth preview override: a BRANCH-SCOPED record beats the project-wide
+# preview value above, so exactly one branch's preview runs real Google OAuth
+# (via AUTH_REDIRECT_PROXY_URL — already preview-targeted). Gated on
+# var.real_auth_preview_branch; note src/auth.ts checks `=== "true"`, so any
+# other value (here "false") disables the stub. Flipping the var re-scopes the
+# override without touching the default stubbed previews. Requires a REDEPLOY
+# of the branch's preview to take effect (env is read at build+runtime).
+resource "vercel_project_environment_variable" "disable_auth_real_branch" {
+  count      = var.real_auth_preview_branch != "" ? 1 : 0
+  project_id = local.project_id
+  team_id    = local.team_id
+  key        = "DISABLE_AUTH"
+  value      = "false"
+  target     = toset(["preview"])
+  git_branch = var.real_auth_preview_branch
+}
+
 # ── Sentry (client instrumentation) ───────────────────────────────────────────
 # All values sourced from Secret Manager (source of truth), same pattern as
 # GOOGLE_APPLICATION_CREDENTIALS_JSON above. Data sources are in main.tf.

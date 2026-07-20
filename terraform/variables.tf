@@ -195,3 +195,17 @@ variable "posthog_host" {
   type        = string
   default     = "https://us.i.posthog.com"
 }
+
+# Real-auth preview: previews normally stub auth (DISABLE_AUTH=true → the
+# test@test.com account, safe against the shared prod DB). Setting this to a
+# git branch name adds a BRANCH-SCOPED DISABLE_AUTH=false override, so that ONE
+# branch's preview runs the real Google OAuth flow (the redirect proxy + auth
+# secrets are already preview-targeted) — for validating signup-dependent
+# features (attribution, promos, claim-on-signup) before merge. Empty = off.
+# Sign in with the designated test account, NOT a personal one: preview code
+# reads/writes the REAL prod DB row of whoever signs in.
+variable "real_auth_preview_branch" {
+  description = "Git branch whose preview deploys run real Google OAuth (branch-scoped DISABLE_AUTH=false). Empty = all previews keep the stubbed test user."
+  type        = string
+  default     = ""
+}
