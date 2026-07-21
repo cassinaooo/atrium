@@ -22,21 +22,21 @@ import { renderReport } from "../../scripts/capacity-model/report";
 describe("aligner throughput", () => {
   it("serial occupancy = 60/3.5 synth + 60/5 align = 29.14 s/audio-min", () => {
     // matches scripts/cost-model cloudRunUsdPerAudioMin basis
-    expect(serialActiveSecPerAudioMin()).toBeCloseTo(29.142857, 5);
+    expect(serialActiveSecPerAudioMin()).toBeCloseTo(42, 6); // 60/2.0 synth + 60/5 align
   });
 
   it("align-bound occupancy (synth I/O fully hidden) = 60/5 = 12 s/audio-min", () => {
     expect(alignBoundActiveSecPerAudioMin()).toBeCloseTo(12, 6);
   });
 
-  it("per-instance throughput spans 2.06 (serial) to 5.0 (align-bound) audio-min/min", () => {
-    expect(instanceAudioMinPerMin(0)).toBeCloseTo(2.058824, 5); // 60/29.142857
+  it("per-instance throughput spans 1.43 (serial) to 5.0 (align-bound) audio-min/min", () => {
+    expect(instanceAudioMinPerMin(0)).toBeCloseTo(1.428571, 5); // 60/42
     expect(instanceAudioMinPerMin(1)).toBeCloseTo(5.0, 6); // 60/12
   });
 
-  it("fleet throughput = per-instance × 5 instances", () => {
-    expect(fleetAudioMinPerMin(0)).toBeCloseTo(10.294118, 5);
-    expect(fleetAudioMinPerMin(1)).toBeCloseTo(25.0, 6);
+  it("fleet throughput = per-instance × 50 instances", () => {
+    expect(fleetAudioMinPerMin(0)).toBeCloseTo(71.428571, 4);
+    expect(fleetAudioMinPerMin(1)).toBeCloseTo(250.0, 4);
   });
 
   it("overlap efficiency interpolates monotonically between the two ends", () => {
@@ -50,20 +50,20 @@ describe("concurrent listeners", () => {
     expect(demandAudioMinPerListenerMin()).toBeCloseTo(1.14, 6);
   });
 
-  it("conservative ceiling ~9 concurrent cold listeners (10.294/1.14)", () => {
-    expect(concurrentColdListeners(0)).toBeCloseTo(9.0299, 3);
+  it("conservative ceiling ~63 concurrent cold listeners (71.43/1.14)", () => {
+    expect(concurrentColdListeners(0)).toBeCloseTo(62.6567, 3);
   });
 
-  it("optimistic ceiling ~22 concurrent cold listeners (25.0/1.14)", () => {
-    expect(concurrentColdListeners(1)).toBeCloseTo(21.9298, 3);
+  it("optimistic ceiling ~219 concurrent cold listeners (250/1.14)", () => {
+    expect(concurrentColdListeners(1)).toBeCloseTo(219.2982, 3);
   });
 
   it("band is ordered low < mid < high", () => {
     const b = concurrentListenerBand();
     expect(b.low).toBeLessThan(b.mid);
     expect(b.mid).toBeLessThan(b.high);
-    expect(b.low).toBeCloseTo(9.0299, 3);
-    expect(b.high).toBeCloseTo(21.9298, 3);
+    expect(b.low).toBeCloseTo(62.6567, 3);
+    expect(b.high).toBeCloseTo(219.2982, 3);
   });
 });
 
@@ -74,9 +74,9 @@ describe("journey mapping", () => {
     expect(peakConcurrentPerActiveUser(median)).toBeCloseTo(0.027778, 5);
   });
 
-  it("median active users supported: ~325 (conservative) to ~789 (optimistic)", () => {
-    expect(activeUsersSupported(median, concurrentColdListeners(0))).toBeCloseTo(325.08, 0);
-    expect(activeUsersSupported(median, concurrentColdListeners(1))).toBeCloseTo(789.47, 0);
+  it("median active users supported: ~2256 (conservative) to ~7895 (optimistic)", () => {
+    expect(activeUsersSupported(median, concurrentColdListeners(0))).toBeCloseTo(2255.6, 0);
+    expect(activeUsersSupported(median, concurrentColdListeners(1))).toBeCloseTo(7894.7, 0);
   });
 
   it("heavier listening supports fewer users, lighter supports more", () => {

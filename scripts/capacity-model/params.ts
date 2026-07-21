@@ -34,10 +34,11 @@ const s = (
 
 export const ALIGNER = {
   maxInstances: s(
-    5,
+    50,
     "instances",
-    "live: gcloud run services describe aligner (maxScale) + terraform/aligner.tf:137",
+    "terraform/aligner.tf:137 (raised 5→50 in PR #252, merged)",
     "2026-07-20",
+    "was 5 at first analysis; #252 lifted the fleet ~10x",
   ),
   concurrency: s(
     4,
@@ -56,12 +57,15 @@ export const ALIGNER = {
   vcpu: s(4, "vCPU", "live + terraform/aligner.tf:145", "2026-07-20"),
   /** Synthesis streaming speed: audio seconds produced per wall second. Mostly
    * Gemini-stream I/O wait (CPU throttled), which concurrency=4 is designed to
-   * hide behind another request's alignment CPU. */
+   * hide behind another request's alignment CPU. UPDATED: prod switched to the
+   * SLOWER gemini-2.5-pro-tts (PR #253) — measured buffered RTF ~1.1x vs flash
+   * ~1.85x, so streaming ≈ 3.5 × (1.1/1.85) ≈ 2.0x (was 3.5x for flash). The 2
+   * accounts pinned to 3.1-flash are faster but negligible in aggregate. */
   synthRealtimeFactor: s(
-    3.5,
+    2.0,
     "x realtime",
-    "scripts/cost-model/params.ts SYSTEM.synthRealtimeFactor (PR #45 benchmark)",
-    "2026-07-17",
+    "measured 2026-07-20: gemini-2.5-pro-tts buffered ~1.1x RT (10 probes) → ~2.0x streaming; prod default since PR #253",
+    "2026-07-20",
   ),
   /** Alignment real-time factor at full 4-vCPU utilization: audio seconds
    * aligned per compute second. This is the CPU-bound work that caps aggregate
