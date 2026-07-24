@@ -1,0 +1,319 @@
+import { test, expect, supaInsert, supaGet } from "./_fixtures";
+
+// Lists: a third Collection card type grouping Articles/Passages.
+//  - The list card shows "List · {n} items" and its children are hidden from
+//    Collection and Archive (only the parent list shows).
+//  - "Add to List" lives in the article/passage card ⋯ menu (and the reading
+//    view); adding from Collection/Archive navigates to the list screen.
+//  - The list screen is a pushed detail route: same cards, no tab bar, pencil
+//    FAB → rename dialog.
+//  - Archive cascades to children; Delete asks delete-items vs release-items.
+
+async function seedList(
+  uid: string,
+  over: Record<string, unknown> = {}
+): Promise<{ id: string }> {
+  const [row] = await supaInsert<{ id: string }>("lists", [
+    { user_id: uid, title: "Stoic mornings", position: 1, collection_position: -100, ...over },
+  ]);
+  return row;
+}
+
+function snippetRow(uid: string, title: string, over: Record<string, unknown> = {}) {
+  return {
+    user_id: uid,
+    title,
+    body_markdown: `${title} body text for listening.`,
+    position: 1,
+    collection_position: -50,
+    ...over,
+  };
+}
+
+test("list card shows LIST meta and children are hidden from Collection", async ({ page, uid }) => {
+  const list = await seedList(uid);
+  await supaInsert("snippets", [
+    snippetRow(uid, "Hidden child passage", { list_id: list.id, collection_position: -10 }),
+    snippetRow(uid, "Standalone passage", { collection_position: -20 }),
+  ]);
+  await supaInsert("items", [
+    {
+      user_id: uid,
+      type: "link",
+      title: "Hidden child article",
+      url: "https://x.test/a",
+      position: 1,
+      collection_position: -5,
+      list_id: list.id,
+    },
+  ]);
+
+  await page.goto("/app/");
+  const listCard = page.getByTestId("list-card");
+  await expect(listCard).toBeVisible();
+  await expect(listCard).toContainText("Stoic mornings");
+  await expect(listCard).toContainText("List");
+  await expect(listCard).toContainText("2 items");
+  await expect(page.getByText("Standalone passage")).toBeVisible();
+  await expect(page.getByText("Hidden child passage")).not.toBeVisible();
+  await expect(page.getByText("Hidden child article")).not.toBeVisible();
+});
+
+test("archived list shows on Archive; its children stay hidden there", async ({ page, uid }) => {
+  const list = await seedList(uid, { archival_status: "archived" });
+  await supaInsert("snippets", [
+    snippetRow(uid, "Archived child passage", { list_id: list.id, archival_status: "archived" }),
+  ]);
+
+  await page.goto("/app/archive");
+  const listCard = page.getByTestId("list-card");
+  await expect(listCard).toBeVisible();
+  await expect(listCard).toContainText("Stoic mornings");
+  await expect(page.getByText("Archived child passage")).not.toBeVisible();
+});
+
+test("Add to List from a card menu adds and navigates to the list screen", async ({ page, uid }) => {
+  const list = await seedList(uid);
+  await supaInsert("snippets", [snippetRow(uid, "Wandering passage")]);
+
+  await page.goto("/app/");
+  await page.getByTestId("snippet-card").getByTestId("card-menu-button").click();
+  await page.getByTestId("card-menu-add-to-list").click();
+  await expect(page.getByTestId("list-picker")).toBeVisible();
+  await page.getByTestId("list-picker-item").filter({ hasText: "Stoic mornings" }).click();
+
+  await expect(page).toHaveURL(new RegExp(`/app/lists/${list.id}`));
+  await expect(page.getByText("Wandering passage")).toBeVisible();
+
+  await expect
+    .poll(async () => {
+      const rows = await supaGet<{ list_id: string | null }>(
+        "snippets",
+        `user_id=eq.${uid}&select=list_id`
+      );
+      return rows[0]?.list_id;
+    })
+    .toBe(list.id);
+});
+
+test("New list… in the picker creates the list and adds the item", async ({ page, uid }) => {
+  await supaInsert("snippets", [snippetRow(uid, "Founding passage")]);
+
+  await page.goto("/app/");
+  await page.getByTestId("snippet-card").getByTestId("card-menu-button").click();
+  await page.getByTestId("card-menu-add-to-list").click();
+  await page.getByTestId("list-picker-new").click();
+  await page.getByTestId("list-picker-new-name").click();
+  await page.keyboard.type("Fresh reads");
+  await page.getByTestId("list-picker-new-save").click();
+
+  await expect(page).toHaveURL(/\/app\/lists\/[0-9a-f-]+/);
+  await expect(page.getByText("Founding passage")).toBeVisible();
+
+  const lists = await supaGet<{ id: string; title: string }>(
+    "lists",
+    `user_id=eq.${uid}&select=id,title`
+  );
+  expect(lists).toHaveLength(1);
+  expect(lists[0].title).toBe("Fresh reads");
+  const snips = await supaGet<{ list_id: string | null }>(
+    "snippets",
+    `user_id=eq.${uid}&select=list_id`
+  );
+  expect(snips[0].list_id).toBe(lists[0].id);
+});
+
+test("list screen: masthead title, no tab bar, rename via pencil", async ({ page, uid }) => {
+  const list = await seedList(uid);
+  await supaInsert("snippets", [snippetRow(uid, "Child passage", { list_id: list.id })]);
+
+  await page.goto(`/app/lists/${list.id}`);
+  await expect(page.getByText("Child passage")).toBeVisible();
+  // Masthead: "Atrium · {list title}"; detail screen → no bottom tab bar.
+  await expect(page.locator(".masthead")).toContainText("Stoic mornings");
+  await expect(page.getByTestId("tab-active")).not.toBeVisible();
+
+  await page.getByTestId("list-edit-fab").click();
+  const dialog = page.getByTestId("list-rename-dialog");
+  await expect(dialog).toBeVisible();
+  await page.getByTestId("list-rename-input").fill("");
+  await page.getByTestId("list-rename-input").click();
+  await page.keyboard.type("Evening walks");
+  await page.getByTestId("list-rename-save").click();
+
+  await expect(page.locator(".masthead")).toContainText("Evening walks");
+  await expect
+    .poll(async () => {
+      const rows = await supaGet<{ title: string }>("lists", `id=eq.${list.id}&select=title`);
+      return rows[0]?.title;
+    })
+    .toBe("Evening walks");
+});
+
+test("rename Cancel leaves the title untouched", async ({ page, uid }) => {
+  const list = await seedList(uid);
+  await page.goto(`/app/lists/${list.id}`);
+  await page.getByTestId("list-edit-fab").click();
+  await page.getByTestId("list-rename-input").click();
+  await page.keyboard.type(" changed");
+  await page.getByTestId("list-rename-cancel").click();
+  await expect(page.getByTestId("list-rename-dialog")).not.toBeVisible();
+  await expect(page.locator(".masthead")).toContainText("Stoic mornings");
+  const rows = await supaGet<{ title: string }>("lists", `id=eq.${list.id}&select=title`);
+  expect(rows[0].title).toBe("Stoic mornings");
+});
+
+test("in-list card menu offers Remove from List (no Archive/Delete); removing returns it to the Collection", async ({ page, uid }) => {
+  const list = await seedList(uid);
+  await supaInsert("snippets", [snippetRow(uid, "Escapee passage", { list_id: list.id })]);
+
+  await page.goto(`/app/lists/${list.id}`);
+  await page.getByTestId("snippet-card").getByTestId("card-menu-button").click();
+  await expect(page.getByTestId("card-menu-remove-from-list")).toBeVisible();
+  await expect(page.getByTestId("card-menu-archive")).not.toBeVisible();
+  await expect(page.getByTestId("card-menu-delete")).not.toBeVisible();
+  await page.getByTestId("card-menu-remove-from-list").click();
+
+  await expect(page.getByText("Escapee passage")).not.toBeVisible();
+  await expect
+    .poll(async () => {
+      const rows = await supaGet<{ list_id: string | null; archival_status: string }>(
+        "snippets",
+        `user_id=eq.${uid}&select=list_id,archival_status`
+      );
+      return rows[0] && `${rows[0].list_id}:${rows[0].archival_status}`;
+    })
+    .toBe("null:active");
+
+  await page.goto("/app/");
+  await expect(page.getByText("Escapee passage")).toBeVisible();
+});
+
+test("archiving a list cascades to its children", async ({ page, uid }) => {
+  const list = await seedList(uid);
+  await supaInsert("snippets", [snippetRow(uid, "Cascade passage", { list_id: list.id })]);
+
+  await page.goto("/app/");
+  await page.getByTestId("list-card").getByTestId("card-menu-button").click();
+  await page.getByTestId("card-menu-archive").click();
+  await expect(page.getByTestId("list-card")).not.toBeVisible();
+
+  await expect
+    .poll(async () => {
+      const [l] = await supaGet<{ archival_status: string }>(
+        "lists",
+        `id=eq.${list.id}&select=archival_status`
+      );
+      const [s] = await supaGet<{ archival_status: string }>(
+        "snippets",
+        `user_id=eq.${uid}&select=archival_status`
+      );
+      return `${l?.archival_status}:${s?.archival_status}`;
+    })
+    .toBe("archived:archived");
+
+  await page.goto("/app/archive");
+  await expect(page.getByTestId("list-card")).toBeVisible();
+  await expect(page.getByText("Cascade passage")).not.toBeVisible();
+});
+
+test("deleting a list can return its items to the Collection", async ({ page, uid }) => {
+  const list = await seedList(uid);
+  await supaInsert("snippets", [snippetRow(uid, "Survivor passage", { list_id: list.id })]);
+
+  await page.goto("/app/");
+  await page.getByTestId("list-card").getByTestId("card-menu-button").click();
+  await page.getByTestId("card-menu-delete").click();
+  const dialog = page.getByTestId("list-delete-dialog");
+  await expect(dialog).toBeVisible();
+  await page.getByTestId("list-delete-release-items").click();
+
+  await expect(page.getByTestId("list-card")).not.toBeVisible();
+  await expect(page.getByText("Survivor passage")).toBeVisible();
+
+  await expect
+    .poll(async () => {
+      const [l] = await supaGet<{ archival_status: string }>(
+        "lists",
+        `id=eq.${list.id}&select=archival_status`
+      );
+      const [s] = await supaGet<{ list_id: string | null; archival_status: string }>(
+        "snippets",
+        `user_id=eq.${uid}&select=list_id,archival_status`
+      );
+      return `${l?.archival_status}:${s?.list_id}:${s?.archival_status}`;
+    })
+    .toBe("deleted:null:active");
+});
+
+test("deleting a list can delete its items too", async ({ page, uid }) => {
+  const list = await seedList(uid);
+  await supaInsert("snippets", [snippetRow(uid, "Doomed passage", { list_id: list.id })]);
+
+  await page.goto("/app/");
+  await page.getByTestId("list-card").getByTestId("card-menu-button").click();
+  await page.getByTestId("card-menu-delete").click();
+  await page.getByTestId("list-delete-items").click();
+
+  await expect(page.getByTestId("list-card")).not.toBeVisible();
+
+  await expect
+    .poll(async () => {
+      const [l] = await supaGet<{ archival_status: string }>(
+        "lists",
+        `id=eq.${list.id}&select=archival_status`
+      );
+      const [s] = await supaGet<{ archival_status: string }>(
+        "snippets",
+        `user_id=eq.${uid}&select=archival_status`
+      );
+      return `${l?.archival_status}:${s?.archival_status}`;
+    })
+    .toBe("deleted:deleted");
+});
+
+test("reading view: Add to list button, space-between icon row, add stays on the passage", async ({ page, uid }) => {
+  await seedList(uid);
+  await supaInsert("snippets", [snippetRow(uid, "Readable passage")]);
+
+  await page.goto("/app/");
+  await page.getByTestId("snippet-card-link").click();
+  const listBtn = page.getByTestId("snippet-list-button");
+  await expect(listBtn).toBeVisible();
+  await expect(listBtn).toHaveAttribute("aria-label", "Add to list");
+
+  // The secondary icon row distributes space-between (was left-aligned).
+  const row = page.getByTestId("read-icon-row");
+  await expect(row).toHaveCSS("justify-content", "space-between");
+
+  await listBtn.click();
+  await page.getByTestId("list-picker-item").filter({ hasText: "Stoic mornings" }).click();
+  await expect(page.getByTestId("list-picker")).not.toBeVisible();
+
+  // Triggered from the passage screen: no navigation away.
+  await expect(page).toHaveURL(/\/app\/passages\//);
+
+  await expect
+    .poll(async () => {
+      const rows = await supaGet<{ list_id: string | null }>(
+        "snippets",
+        `user_id=eq.${uid}&select=list_id`
+      );
+      return rows[0]?.list_id;
+    })
+    .not.toBeNull();
+});
+
+test("reading view of an in-list passage: Remove from list; no Archive/Delete", async ({ page, uid }) => {
+  const list = await seedList(uid);
+  await supaInsert("snippets", [snippetRow(uid, "Nested passage", { list_id: list.id })]);
+
+  await page.goto(`/app/lists/${list.id}`);
+  await page.getByTestId("snippet-card-link").click();
+
+  const listBtn = page.getByTestId("snippet-list-button");
+  await expect(listBtn).toBeVisible();
+  await expect(listBtn).toHaveAttribute("aria-label", "Remove from list");
+  await expect(page.getByTestId("snippet-archive")).not.toBeVisible();
+  await expect(page.getByTestId("snippet-delete")).not.toBeVisible();
+});
