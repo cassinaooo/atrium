@@ -1,17 +1,20 @@
-import { query, queryOne, execute } from "./pg";
+import { query, queryOne, execute, withTransaction } from "./pg";
 import { getUserId, type Item } from "./db";
 import { type Snippet } from "./snippets-db";
+import { getListChildren, type List, type ListSummary } from "./lists-db";
 import { logger } from "./logger";
 import { mintShortId } from "./short-id";
 import {
   buildLinkPayload,
   buildSnippetPayload,
+  buildListPayload,
   normalizeEmail,
   escapeLikePattern,
   type ShareItemType,
   type ShareStatus,
   type LinkPayload,
   type SnippetPayload,
+  type ListPayload,
   type SharePayload,
 } from "./share-payload";
 
@@ -27,11 +30,12 @@ export interface Share {
   // Short public id for the share deep link (/i/<short>). Minted at create;
   // older rows were backfilled by the migration.
   short_id: string | null;
-  // The materialized inbox row (a real recipient-owned snippet/item with
+  // The materialized inbox row (a real recipient-owned snippet/item/list with
   // archival_status 'inbox') this share produced — item_type says which one is
   // set. Null for pending shares and legacy received rows (materialized lazily).
   inbox_snippet_id: string | null;
   inbox_item_id: string | null;
+  inbox_list_id: string | null;
   created_at: string;
   updated_at: string;
   // Attached by GET /api/shares for snippet shares (not a DB column): the
@@ -157,6 +161,16 @@ export async function createShare(
     );
     if (!item) return { ok: false, error: "not_found" };
     payload = buildLinkPayload(item);
+  } else if (input.itemType === "list") {
+    // Sharing a list cascades to the children by design: snapshot the list AND
+    // every non-deleted child, in display order — the recipient gets ONE list.
+    const list = await queryOne<List>(
+      `select * from lists where id = $1 and user_id = $2 and archival_status <> 'deleted'`,
+      [input.itemId, senderId]
+    );
+    if (!list) return { ok: false, error: "not_found" };
+    const { items, snippets } = await getListChildren(senderGoogleId, list.id);
+    payload = buildListPayload(list, items, snippets);
   } else {
     const snippet = await queryOne<Snippet>(
       `select * from snippets where id = $1 and user_id = $2 and archival_status <> 'deleted'`,

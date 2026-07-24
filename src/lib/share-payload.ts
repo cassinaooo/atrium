@@ -5,6 +5,8 @@
 
 import type { Item } from "./db";
 import type { Snippet } from "./snippets-db";
+import type { List } from "./lists-db";
+import { orderOf } from "./collection";
 
 export type ShareItemType = "link" | "snippet" | "list";
 export type ShareStatus = "pending" | "received" | "accepted" | "rejected";
@@ -36,7 +38,19 @@ export interface SnippetPayload {
   source_url: string | null;
 }
 
-export type SharePayload = LinkPayload | SnippetPayload;
+// A whole list: its name + every child's snapshot, in display order. Sharing a
+// list cascades to the children by design — the recipient receives ONE list
+// (one Inbox card) that materializes with all its items inside.
+export type ListChildSnapshot =
+  | { kind: "link"; payload: LinkPayload }
+  | { kind: "snippet"; payload: SnippetPayload };
+
+export interface ListPayload {
+  title: string;
+  children: ListChildSnapshot[];
+}
+
+export type SharePayload = LinkPayload | SnippetPayload | ListPayload;
 
 export function normalizeEmail(email: string): string {
   return email.trim().toLowerCase();
@@ -67,6 +81,18 @@ export function buildLinkPayload(item: Item): LinkPayload {
     excerpt: item.excerpt,
     content_html: item.content_html,
   };
+}
+
+// Snapshot a list + its children in display order (the same collection_position
+// ordering the list screen renders — see lists-db/collection.ts).
+export function buildListPayload(list: List, items: Item[], snippets: Snippet[]): ListPayload {
+  const children = [
+    ...items.map((i) => ({ kind: "link" as const, order: orderOf(i), payload: buildLinkPayload(i) })),
+    ...snippets.map((s) => ({ kind: "snippet" as const, order: orderOf(s), payload: buildSnippetPayload(s) })),
+  ]
+    .sort((a, b) => a.order - b.order)
+    .map(({ kind, payload }) => ({ kind, payload }) as ListChildSnapshot);
+  return { title: list.title, children };
 }
 
 export function buildSnippetPayload(snippet: Snippet): SnippetPayload {

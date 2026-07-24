@@ -26,6 +26,10 @@ function snippetRow(uid: string, title: string, over: Record<string, unknown> = 
     body_markdown: `${title} body text for listening.`,
     position: 1,
     collection_position: -50,
+    // Explicit so multi-row supaInserts keep UNIFORM keys — PostgREST rejects a
+    // bulk insert whose rows have different column sets (silently, through the
+    // error-swallowing helper).
+    list_id: null,
     ...over,
   };
 }
