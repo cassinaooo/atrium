@@ -11,6 +11,7 @@ import type { Item } from "@/lib/db";
 import { trackEvent } from "@/lib/telemetry";
 import { apiFetch } from "@/lib/api-fetch";
 import { between } from "@/lib/positions";
+import { onCollectionChanged } from "@/lib/snippet-events";
 import { useConfirm } from "@/context/ConfirmProvider";
 
 export type ItemsView = "active" | "archived";
@@ -43,7 +44,13 @@ export function ItemsProvider({
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
   const [view, setViewState] = useState<ItemsView>(initialView);
+  // Bumped when a list operation releases rows back into the Collection (they
+  // were filtered out of this provider's fetch while inside the list, so a
+  // drop-by-id event can't cover it) — see snippet-events.
+  const [reloadTick, setReloadTick] = useState(0);
   const confirm = useConfirm();
+
+  useEffect(() => onCollectionChanged(() => setReloadTick((t) => t + 1)), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -64,7 +71,7 @@ export function ItemsProvider({
 
     loadOnce();
     return () => { cancelled = true; };
-  }, [view]);
+  }, [view, reloadTick]);
 
   const setView = useCallback((v: ItemsView) => {
     setViewState(v);

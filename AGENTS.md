@@ -277,9 +277,9 @@ Table reads/writes go through **`src/lib/pg.ts`** — a pooled, same-region
 recovers the ~150–300ms-per-call PostgREST HTTP hop the old path paid (and
 collapses the old `getUserId()` + query two-hop list reads into a single users
 `JOIN`). The seam exposes `query` / `queryOne` / `execute` / `withTransaction` /
-`buildSet`; the five data modules (`db.ts`, `snippets-db.ts`, `shares-db.ts`,
-`push-db.ts`, `provision-user.ts`) build on them. **Write new table access against
-`src/lib/pg.ts`, not `createServiceClient().from(...)`.**
+`buildSet`; the six data modules (`db.ts`, `snippets-db.ts`, `lists-db.ts`,
+`shares-db.ts`, `push-db.ts`, `provision-user.ts`) build on them. **Write new
+table access against `src/lib/pg.ts`, not `createServiceClient().from(...)`.**
 
 - **Connection:** `DATABASE_URL`. Prod = the Supabase **Supavisor transaction
   pooler** (`*.pooler.supabase.com:6543`); local = the stack URL from
@@ -312,7 +312,8 @@ The jsdom-free building blocks:
 | `src/lib/tts-http.ts` | **No** (pure) | TTS routes | buffered + Range (206) `audio/mp4` serving for native/iOS<17.1 |
 | `src/lib/audio-cache.ts` | **No** (crypto + supabase-js) | TTS routes (server **only**) | content-addressed fMP4 cache in Supabase Storage (`.m4a`; format in the key) |
 | `src/lib/markdown-segments.ts` | **No** (marked + regex) | TTS route (`?seg=N`) + view page (server) + paragraph queue | split markdown into paragraph blocks (`segmentMarkdown`) for paragraph playback/highlight |
-| `src/lib/share-payload.ts` | **No** (pure) | shares-db + shares API + ShareSheet | snapshot an item/snippet into a share copy; email normalize/validate |
+| `src/lib/lists-db.ts` | **No** (direct pg) | lists API (server **only**) | Lists CRUD + membership (`list_id`) + archive/delete/share cascades |
+| `src/lib/share-payload.ts` | **No** (pure) | shares-db + shares API + ShareSheet | snapshot an item/snippet/list into a share copy; email normalize/validate |
 | `src/lib/shares-db.ts` | **No** (direct pg) | shares API (server **only**) | create/claim/accept/reject user-to-user shares |
 | `src/lib/share-notification.ts` | **No** (pure) | shares API + push | `formatShareNotification` → the verbatim notification text |
 | `src/lib/push-db.ts` | **No** (direct pg) | push API + push.ts (server **only**) | store/list/delete Web Push subscriptions |
@@ -345,6 +346,27 @@ Collection and Archive. A global `ShareProvider` in the root layout owns the
 `ShareSheet`; cards open it via the card's **3-dots menu** (`CardActionsMenu` →
 Share). Holding a card is **reorder-only** (dnd-kit). Snippets have
 drag-reorder too (`/api/snippets/reorder`, mirroring items).
+
+**Lists (grouping Articles/Passages).** A `lists` table + a single nullable
+`list_id` FK on `items`/`snippets` (schema-enforced "at most one list").
+In-list rows are EXCLUDED from the Collection/Archive queries (`list_id is
+null` in `getItems`/`getSnippets`/`getArchived*`) — only the parent list card
+shows ("List · {n} items", bulleted-list glyph). Inside a list, children are
+ordered by the SAME `collection_position` key the merged home uses (free while
+the row is in a list), so `/api/collection/reorder` (type
+`article|passage|list`) powers both surfaces. A child's `archival_status`
+TRACKS its list: archive/restore/share/dismiss cascade transactionally
+(`lists-db.ts`); delete asks (ListDeleteDialog → `?mode=delete-items` vs
+`release-items`). Add/Remove membership ONLY via `/api/lists/[id]/entries`
+(adopts list status, lands on top; removal restores to Collection/Archive
+top) — never a bare `list_id` write. List detail = pushed route `/lists/[id]`
+(back + "Atrium · {title}", no tab bar, pencil FAB → rename); the "Add to
+List" picker (`ListPickerProvider`, root layout) is ALSO the only
+list-creation surface ("New list…"). Sharing a list sends ONE inbox card whose
+payload snapshots every child (`buildListPayload`); Save materializes the
+whole list active. In-list items have NO individual Archive/Delete (menus and
+reading view swap them for Remove from List). Released rows reappear via the
+`collection:changed` event (snippet-events) → Items/Snippets providers refetch.
 
 **Share notifications (Web Push).** When a share lands in an existing account
 (`createShare` → `received`), `POST /api/shares` fires a **Web Push** to the

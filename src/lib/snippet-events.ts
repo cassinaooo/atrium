@@ -22,3 +22,21 @@ export function onSnippetRemoved(cb: (id: string) => void): () => void {
   window.addEventListener(SNIPPET_REMOVED, handler);
   return () => window.removeEventListener(SNIPPET_REMOVED, handler);
 }
+
+// The coarser sibling: "rows may have appeared/changed — refetch". Fired when a
+// list operation RELEASES rows back into the Collection (delete-list with
+// release-items, remove-from-list from the reading view): the mounted
+// Items/Snippets providers can't know about those rows (they were filtered out
+// of their fetch while inside the list), so a drop-by-id signal can't cover it.
+const COLLECTION_CHANGED = "collection:changed";
+
+export function notifyCollectionChanged(): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new Event(COLLECTION_CHANGED));
+}
+
+export function onCollectionChanged(cb: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener(COLLECTION_CHANGED, cb);
+  return () => window.removeEventListener(COLLECTION_CHANGED, cb);
+}

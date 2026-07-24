@@ -40,6 +40,11 @@ export interface Item {
   // cards/reading view). Survives acceptance; null for self-saved rows.
   shared_by_user_id: string | null;
   shared_by_name: string | null;
+  // The list this row belongs to (at most one — see src/lib/lists-db.ts). A
+  // row inside a list is hidden from the Collection/Archive queries; only the
+  // parent list card shows there. Membership changes go through lists-db, not
+  // updateItem.
+  list_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -119,7 +124,7 @@ export async function getItems(googleId: string): Promise<Item[]> {
   const items = await query<Item>(
     `select i.* from items i
        join users u on u.id = i.user_id
-      where u.google_id = $1 and i.archival_status = 'active'
+      where u.google_id = $1 and i.archival_status = 'active' and i.list_id is null
       order by i.position asc`,
     [googleId]
   );
@@ -135,7 +140,7 @@ export async function createItem(
   // every new row at the top of the merged Collection without a write here.
   // origin is optional (defaults to 'user') and server-set only — routes must
   // never forward a client-supplied origin.
-  item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at" | "favicon_url" | "collection_position" | "origin" | "short_id" | "shared_by_user_id" | "shared_by_name"> & {
+  item: Omit<Item, "id" | "user_id" | "created_at" | "updated_at" | "favicon_url" | "collection_position" | "origin" | "short_id" | "shared_by_user_id" | "shared_by_name" | "list_id"> & {
     favicon_url?: string | null;
     origin?: ItemOrigin;
   }
@@ -229,7 +234,7 @@ export async function getArchivedItems(googleId: string): Promise<Item[]> {
   const items = await query<Item>(
     `select i.* from items i
        join users u on u.id = i.user_id
-      where u.google_id = $1 and i.archival_status = 'archived'
+      where u.google_id = $1 and i.archival_status = 'archived' and i.list_id is null
       order by i.updated_at desc`,
     [googleId]
   );

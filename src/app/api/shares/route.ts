@@ -40,7 +40,7 @@ export const POST = withLogging(async (req) => {
   const body = await req.json().catch(() => ({}));
 
   const itemType = body.item_type;
-  if (itemType !== "link" && itemType !== "snippet") {
+  if (itemType !== "link" && itemType !== "snippet" && itemType !== "list") {
     return NextResponse.json({ error: "Invalid item_type" }, { status: 400 });
   }
   const itemId = typeof body.item_id === "string" ? body.item_id : "";

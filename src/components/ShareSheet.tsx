@@ -164,7 +164,7 @@ export default function ShareSheet({
     }
   }
 
-  const noun = target.type === "link" ? "article" : "passage";
+  const noun = target.type === "link" ? "article" : target.type === "list" ? "list" : "passage";
 
   return (
     <>

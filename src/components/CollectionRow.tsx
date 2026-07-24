@@ -1,16 +1,33 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useItemsMaybe } from "@/context/ItemsContext";
 import { useSnippetsMaybe } from "@/context/SnippetsContext";
+import { useListsMaybe } from "@/context/ListsContext";
 import { useShare } from "@/context/ShareProvider";
 import { useReader } from "@/context/ReaderProvider";
+import { useListPicker } from "@/context/ListPickerProvider";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import type { CollectionEntry } from "@/lib/collection";
 import { cardAccessibleName, hostOf } from "@/lib/card-a11y";
 import { firstName } from "@/lib/display-name";
 import CardActionsMenu, { type CardAction } from "./CardActionsMenu";
-import { Play, Speaker, Link, Restore, Trash, Plus, X } from "./atrium-icons";
+import ListDeleteDialog from "./ListDeleteDialog";
+import {
+  Play,
+  Speaker,
+  Link,
+  ListGlyph,
+  Restore,
+  Trash,
+  Plus,
+  PlusCircle,
+  MinusCircle,
+  X,
+  Share,
+  ArchiveDown,
+} from "./atrium-icons";
 
 function safeHref(url: string | null): string | null {
   if (!url) return null;
@@ -22,41 +39,56 @@ function safeHref(url: string | null): string | null {
   }
 }
 
-// One row of the merged Collection / Archive / Inbox — the SAME card
-// everywhere, only the menu actions and the meta line vary by variant. An
+// One row of the merged Collection / Archive / Inbox / list screen — the SAME
+// card everywhere, only the menu actions and the meta line vary by variant. An
 // "Article" (link) opens its URL externally and has no play-ring (links have no
 // in-app reader/TTS); a "Passage" (snippet) opens the in-app reading view and
-// gets a play-ring → autoplay. Optimistic archive/restore animates the row out
-// (.exit) before the context drops it; delete/dismiss are confirm-gated.
+// gets a play-ring → autoplay; a "List" navigates to its detail screen and
+// shows "List · {n} items". Optimistic archive/restore animates the row out
+// (.exit) before the context drops it; delete/dismiss are confirm-gated (a
+// list's delete opens the delete-choice dialog: delete items vs release them).
 // Inbox rows are materialized share copies: their actions come via
-// `inboxActions` (the Items/Snippets providers aren't mounted on that tab —
-// hence the null-safe context hooks) and their meta is "from {sender}".
+// `inboxActions` (the providers aren't mounted on that tab — hence the
+// null-safe context hooks) and their meta is "from {sender}". Rows on a LIST
+// screen (variant "list") get Remove from List instead of Archive/Delete —
+// items inside a list have no individual lifecycle for now — wired through
+// `listActions` (that screen owns its own fetch, no providers).
 export default function CollectionRow({
   entry,
   variant = "active",
   inboxActions,
+  listActions,
 }: {
   entry: CollectionEntry;
-  variant?: "active" | "archived" | "inbox";
+  variant?: "active" | "archived" | "inbox" | "list";
   inboxActions?: { onSave: () => void; onDismiss: () => void };
+  listActions?: { onRemove: () => void };
 }) {
   const items = useItemsMaybe();
   const snippets = useSnippetsMaybe();
+  const lists = useListsMaybe();
   const { openShare } = useShare();
   const { openReader } = useReader();
+  const { openListPicker } = useListPicker();
+  const router = useRouter();
   const [leaving, setLeaving] = useState(false);
   const [faviconFailed, setFaviconFailed] = useState(false);
+  const [deleteDialog, setDeleteDialog] = useState(false);
   const archived = variant === "archived";
   const inbox = variant === "inbox";
+  const inList = variant === "list";
 
   // Tap opens the row; a hold-then-drag (dnd-kit reorder) must NOT also open it.
   const movedRef = useRef(false);
   const downPos = useRef<{ x: number; y: number } | null>(null);
 
   const isArticle = entry.kind === "article";
-  const title =
-    (isArticle ? entry.item.title : entry.snippet.title) ||
-    (isArticle ? "Untitled article" : "Untitled passage");
+  const isList = entry.kind === "list";
+  const title = isList
+    ? entry.list.title || "Untitled list"
+    : isArticle
+      ? entry.item.title || "Untitled article"
+      : entry.snippet.title || "Untitled passage";
 
   const animateOut = (fn: () => void) => {
     setLeaving(true);
@@ -64,29 +96,39 @@ export default function CollectionRow({
   };
 
   function onArchive() {
-    if (isArticle) animateOut(() => items?.archiveItem(entry.id));
+    if (isList) animateOut(() => lists?.archiveList(entry.id));
+    else if (isArticle) animateOut(() => items?.archiveItem(entry.id));
     else animateOut(() => snippets?.archiveSnippet(entry.id));
   }
   function onRestore() {
-    if (isArticle) animateOut(() => items?.unarchiveItem(entry.id));
+    if (isList) animateOut(() => lists?.unarchiveList(entry.id));
+    else if (isArticle) animateOut(() => items?.unarchiveItem(entry.id));
     else animateOut(() => snippets?.unarchiveSnippet(entry.id));
   }
   function onDelete() {
-    // removeItem/removeSnippet open the confirm dialog themselves.
-    if (isArticle) items?.removeItem(entry.id);
+    // A list's delete needs the what-happens-to-the-items choice; item/snippet
+    // removeItem/removeSnippet open the plain confirm dialog themselves.
+    if (isList) setDeleteDialog(true);
+    else if (isArticle) items?.removeItem(entry.id);
     else snippets?.removeSnippet(entry.id);
   }
   function onShareCard() {
-    openShare({ type: isArticle ? "link" : "snippet", id: entry.id, title });
+    openShare({ type: isList ? "list" : isArticle ? "link" : "snippet", id: entry.id, title });
+  }
+  function onAddToList() {
+    openListPicker({ kind: isArticle ? "article" : "passage", id: entry.id });
+  }
+  function onRemoveFromList() {
+    animateOut(() => listActions?.onRemove());
   }
 
-  // Archived rows: To Collection (testid card-menu-archive, as before) + Delete;
-  // inbox rows: Save / Dismiss (dismiss is confirm-gated upstream); active rows
-  // use the default Share / Archive / Delete trio.
-  const archivedActions: CardAction[] = [
-    { label: "To Collection", testid: "card-menu-archive", onClick: onRestore, icon: <Restore /> },
-    { label: "Delete", testid: "card-menu-delete", onClick: onDelete, danger: true, icon: <Trash /> },
-  ];
+  const shareAction: CardAction = { label: "Share", testid: "card-menu-share", onClick: onShareCard, icon: <Share /> };
+  const archiveAction: CardAction = { label: "Archive", testid: "card-menu-archive", onClick: onArchive, icon: <ArchiveDown /> };
+  const restoreAction: CardAction = { label: "To Collection", testid: "card-menu-archive", onClick: onRestore, icon: <Restore /> };
+  const deleteAction: CardAction = { label: "Delete", testid: "card-menu-delete", onClick: onDelete, danger: true, icon: <Trash /> };
+  const addToListAction: CardAction = { label: "Add to List", testid: "card-menu-add-to-list", onClick: onAddToList, icon: <PlusCircle /> };
+  const removeFromListAction: CardAction = { label: "Remove from List", testid: "card-menu-remove-from-list", onClick: onRemoveFromList, icon: <MinusCircle /> };
+
   const inboxMenuActions: CardAction[] = [
     {
       label: "Save",
@@ -103,12 +145,30 @@ export default function CollectionRow({
     },
   ];
 
+  // Menu per kind × variant. Lists never nest, so a list-kind row only ever
+  // renders in active/archived/inbox variants; article/passage rows add the
+  // Add-to-List entry (or, inside a list screen, swap Archive/Delete for
+  // Remove from List — no individual lifecycle for in-list items, for now).
+  const menuActions: CardAction[] = inbox
+    ? inboxMenuActions
+    : isList
+      ? archived
+        ? [restoreAction, deleteAction]
+        : [shareAction, archiveAction, deleteAction]
+      : inList
+        ? [shareAction, removeFromListAction]
+        : archived
+          ? [restoreAction, addToListAction, deleteAction]
+          : [shareAction, addToListAction, archiveAction, deleteAction];
+
   function handleClick() {
     if (movedRef.current) {
       movedRef.current = false;
       return;
     }
-    if (isArticle) {
+    if (isList) {
+      router.push(`/lists/${entry.id}`);
+    } else if (isArticle) {
       const href = safeHref(entry.item.url);
       if (href) window.open(href, "_blank", "noopener,noreferrer");
     } else {
@@ -119,16 +179,23 @@ export default function CollectionRow({
     }
   }
 
-  // Meta line: ARTICLE · host  |  PASSAGE · ~N min listen. A shared row shows
-  // its sender — INSTEAD of the time/host on the Inbox ("from Ana"), APPENDED
-  // elsewhere ("4 min listen · from Ana").
-  const sharedBy = isArticle ? entry.item.shared_by_name : entry.snippet.shared_by_name;
+  // Meta line: LIST · n items  |  ARTICLE · host  |  PASSAGE · ~N min listen.
+  // A shared row shows its sender — INSTEAD of the time/host on the Inbox
+  // ("from Ana"), APPENDED elsewhere ("4 min listen · from Ana").
+  const sharedBy = isList
+    ? entry.list.shared_by_name
+    : isArticle
+      ? entry.item.shared_by_name
+      : entry.snippet.shared_by_name;
   const from = sharedBy ? `from ${firstName(sharedBy)}` : null;
   let meta: string | null;
   if (inbox) {
     meta = from;
   } else {
-    if (isArticle) {
+    if (isList) {
+      const n = entry.list.item_count;
+      meta = `${n} ${n === 1 ? "item" : "items"}`;
+    } else if (isArticle) {
       meta = hostOf(entry.item.url);
     } else {
       const minutes = listenMinutes(countWords(entry.snippet.body_markdown));
@@ -142,7 +209,7 @@ export default function CollectionRow({
   return (
     <article
       className={`card ${leaving ? "exit" : ""}`}
-      data-testid={isArticle ? "item-card" : "snippet-card"}
+      data-testid={isList ? "list-card" : isArticle ? "item-card" : "snippet-card"}
       data-kind={entry.kind}
     >
       {favicon && !faviconFailed ? (
@@ -151,11 +218,17 @@ export default function CollectionRow({
       ) : (
         // No site logo (or it failed): a minimal gallery glyph tile, on-brand —
         // a chain link for an article, a speaker for a passage (the audio/listen
-        // unit). (Avoids the off-brand app-glyph.) Decorative — aria-hidden so a
-        // screen reader doesn't read it as its own stop; the card's accessible
-        // name carries the type. See src/lib/card-a11y.ts.
+        // unit), a bulleted list for a list. (Avoids the off-brand app-glyph.)
+        // Decorative — aria-hidden so a screen reader doesn't read it as its own
+        // stop; the card's accessible name carries the type. See src/lib/card-a11y.ts.
         <div className="thumb-glyph" aria-hidden="true">
-          {isArticle ? <Link className="thumb-glyph-svg is-link" /> : <Speaker className="thumb-glyph-svg" />}
+          {isList ? (
+            <ListGlyph className="thumb-glyph-svg" />
+          ) : isArticle ? (
+            <Link className="thumb-glyph-svg is-link" />
+          ) : (
+            <Speaker className="thumb-glyph-svg" />
+          )}
         </div>
       )}
 
@@ -167,7 +240,7 @@ export default function CollectionRow({
         // into the styled title/meta children and reading their formatting. The
         // visible title/meta below are aria-hidden — the name conveys them.
         aria-label={cardAccessibleName(entry)}
-        data-testid={isArticle ? undefined : "snippet-card-link"}
+        data-testid={isList || isArticle ? undefined : "snippet-card-link"}
         className="card-body"
         onClick={handleClick}
         onKeyDown={(e) => {
@@ -190,7 +263,7 @@ export default function CollectionRow({
       >
         <div className="card-title" aria-hidden="true">{title}</div>
         <div className="card-meta" aria-hidden="true" style={{ flexWrap: "nowrap", overflow: "hidden" }}>
-          <span className="type-tag">{isArticle ? "Article" : "Passage"}</span>
+          <span className="type-tag">{isList ? "List" : isArticle ? "Article" : "Passage"}</span>
           {meta && (
             <>
               <span className="dot" />
@@ -200,8 +273,8 @@ export default function CollectionRow({
         </div>
       </div>
 
-      <div className={`card-actions ${isArticle || archived ? "center" : ""}`}>
-        {!isArticle && !archived && (
+      <div className={`card-actions ${isList || isArticle || archived ? "center" : ""}`}>
+        {!isList && !isArticle && !archived && (
           // A real link to the passage (deep-linkable, cmd/middle-click opens the route
           // fallback in a new tab) whose left-click is intercepted to open the reading
           // view as an INSTANT overlay — progressive enhancement over the /passages/[id]
@@ -226,26 +299,32 @@ export default function CollectionRow({
             <Play />
           </a>
         )}
-        {inbox ? (
-          <CardActionsMenu actions={inboxMenuActions} />
-        ) : archived ? (
-          <CardActionsMenu actions={archivedActions} />
-        ) : (
-          <CardActionsMenu
-            onShare={onShareCard}
-            onArchive={onArchive}
-            onDelete={onDelete}
-            archiveLabel="Archive"
-            // An active PASSAGE is a single screen-reader stop: its actions live in
-            // the reading view the card opens (Share/Archive/Delete there), so the
-            // on-card menu is pointer-only. An ARTICLE opens an external URL with no
-            // in-app action surface, so it KEEPS the menu reachable to AT — making it
-            // pointer-only would strip Share/Archive/Delete from screen-reader users
-            // entirely (there'd be nowhere else to reach them).
-            presentational={!isArticle}
-          />
-        )}
+        <CardActionsMenu
+          actions={menuActions}
+          // An active PASSAGE is a single screen-reader stop: its actions live in
+          // the reading view the card opens (Share/Archive/Delete there), so the
+          // on-card menu is pointer-only. An ARTICLE opens an external URL and a
+          // LIST's detail screen has no archive/delete surface — both KEEP the
+          // menu reachable to AT (there'd be nowhere else to reach the actions).
+          presentational={!inbox && !isList && !isArticle && !archived && !inList}
+        />
       </div>
+
+      {deleteDialog && isList && (
+        <ListDeleteDialog
+          listTitle={title}
+          releaseLabel={archived ? "Return items to Archive" : "Return items to Collection"}
+          onDeleteItems={() => {
+            setDeleteDialog(false);
+            animateOut(() => lists?.deleteList(entry.id, "delete-items"));
+          }}
+          onReleaseItems={() => {
+            setDeleteDialog(false);
+            animateOut(() => lists?.deleteList(entry.id, "release-items"));
+          }}
+          onCancel={() => setDeleteDialog(false)}
+        />
+      )}
     </article>
   );
 }

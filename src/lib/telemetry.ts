@@ -331,11 +331,17 @@ export type TelemetryEvent =
   | "listen.started"
   | "user.engaged"
   // Other "user activity" (persisted-state changes) — instrumented for full journey
-  // visibility; NOT part of the meaningful-action cohorts. `kind` = link|snippet.
+  // visibility; NOT part of the meaningful-action cohorts. `kind` = link|snippet|list.
   //   content.deleted / content.archived / content.reordered / settings.changed
   | "content.deleted"
   | "content.archived"
   | "content.reordered"
+  // Lists (grouping Articles/Passages). Engineering diagnostics (Sentry-only);
+  // archive/delete/reorder of a list ride the content.* events with kind:"list".
+  | "list.created"
+  | "list.renamed"
+  | "list.item_added"
+  | "list.item_removed"
   | "settings.changed"
   // Subscription / paywall funnel (client side). The server-authoritative payment
   // TRANSITIONS (acquired→regular etc.) are emitted from telemetry-server.ts so an
@@ -402,6 +408,12 @@ const PRODUCT_ANALYTICS_EVENTS: ReadonlySet<TelemetryEvent> = new Set<TelemetryE
   "content.archived",
   "content.reordered",
   "settings.changed",
+  // Lists adoption (content.* above already carry kind:"list" for
+  // archive/delete/reorder of a list)
+  "list.created",
+  "list.renamed",
+  "list.item_added",
+  "list.item_removed",
   // Subscription / paywall funnel
   "subscription.demo_ended",
   "subscription.paywall_shown",

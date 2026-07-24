@@ -3,6 +3,7 @@ import { Inter, Source_Serif_4 } from "next/font/google";
 import "./globals.css";
 import { PlayerProvider } from "@/context/PlayerProvider";
 import { ShareProvider } from "@/context/ShareProvider";
+import { ListPickerProvider } from "@/context/ListPickerProvider";
 import { ConfirmProvider } from "@/context/ConfirmProvider";
 import { ReaderProvider } from "@/context/ReaderProvider";
 import { VoiceProvider } from "@/context/VoiceProvider";
@@ -107,9 +108,13 @@ export default async function RootLayout({
             <SubscriptionProvider initial={subscription}>
               <PlayerProvider>
                 <ShareProvider>
+                {/* ListPickerProvider owns the "Add to list" dialog — card menus on any
+                    screen and the reading view open it via useListPicker(). */}
+                <ListPickerProvider>
                 {/* ReaderProvider owns the instant passage overlay — it wraps the app so
                     a card on any tab can open a passage with no server round-trip. */}
                 <ReaderProvider>{children}</ReaderProvider>
+                </ListPickerProvider>
                 </ShareProvider>
               </PlayerProvider>
             </SubscriptionProvider>
