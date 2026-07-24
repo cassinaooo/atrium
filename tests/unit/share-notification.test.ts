@@ -52,3 +52,15 @@ describe("formatShareNotification", () => {
     ).toBe("Ana shared a link with you: ");
   });
 });
+
+describe("list shares", () => {
+  it("formats a list share verbatim", () => {
+    expect(
+      formatShareNotification({
+        sender_name: "Ana Souza",
+        item_type: "list",
+        payload: { title: "Stoic mornings" },
+      })
+    ).toBe("Ana shared a list with you: Stoic mornings");
+  });
+});

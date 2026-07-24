@@ -308,6 +308,184 @@ test("reading view: Add to list button, space-between icon row, add stays on the
     .not.toBeNull();
 });
 
+// ——— Sharing a list (cascades to children by design) ———
+
+// Shared RECIPIENT account every worker can send to (same account sharing.spec
+// uses — insert is idempotent, all assertions stay scoped to the worker's uid).
+let _aliceId: Promise<string> | undefined;
+function aliceUserId(): Promise<string> {
+  return (_aliceId ??= (async () => {
+    await supaInsert("users", [
+      { google_id: "sender-alice", email: "alice@example.com", name: "Alice Smith" },
+    ]).catch(() => {});
+    const rows = await supaGet<{ id: string }>("users", "google_id=eq.sender-alice&select=id");
+    return rows[0].id;
+  })());
+}
+
+test("sharing a list snapshots the list AND its children in order", async ({ page, uid }) => {
+  await aliceUserId();
+  const list = await seedList(uid);
+  await supaInsert("snippets", [
+    snippetRow(uid, "List child passage", { list_id: list.id, collection_position: -10 }),
+  ]);
+  await supaInsert("items", [
+    {
+      user_id: uid,
+      type: "link",
+      title: "List child article",
+      url: "https://x.test/child",
+      position: 1,
+      collection_position: -5,
+      list_id: list.id,
+    },
+  ]);
+
+  await page.goto("/app/");
+  const card = page.getByTestId("list-card");
+  await card.getByTestId("card-menu-button").click();
+  await card.getByTestId("card-menu-share").click();
+  await expect(page.locator('[data-testid="share-sheet"]')).toBeVisible();
+
+  await page.fill('[data-testid="share-email-input"]', "alice@example.com");
+  await page.click('[data-testid="share-continue"]');
+  await expect(page.locator('[data-testid="share-confirm-name"]')).toContainText("Alice Smith", {
+    timeout: 20_000,
+  });
+  const created = page.waitForResponse(
+    (r) => r.url().endsWith("/app/api/shares") && r.request().method() === "POST" && r.ok(),
+    { timeout: 10_000 }
+  );
+  await page.click('[data-testid="share-submit"]');
+  await created;
+
+  const shares = await supaGet<{
+    item_type: string;
+    status: string;
+    payload: { title: string; children: { kind: string; payload: { title: string } }[] };
+  }>("shares", `sender_user_id=eq.${uid}&select=item_type,status,payload`);
+  expect(shares).toHaveLength(1);
+  expect(shares[0].item_type).toBe("list");
+  expect(shares[0].status).toBe("received");
+  expect(shares[0].payload.title).toBe("Stoic mornings");
+  // Children snapshot in display order (collection_position asc: -10 before -5).
+  expect(shares[0].payload.children.map((c) => c.kind)).toEqual(["snippet", "link"]);
+  expect(shares[0].payload.children[0].payload.title).toBe("List child passage");
+  expect(shares[0].payload.children[1].payload.title).toBe("List child article");
+});
+
+const GIFT_LIST_PAYLOAD = {
+  title: "Gift List",
+  children: [
+    {
+      kind: "snippet",
+      payload: {
+        title: "Gift passage",
+        body_markdown: "gift passage body",
+        speech_text: null,
+        refined_markdown: null,
+        refine_prompt_version: null,
+        raw_html: null,
+        source_url: null,
+      },
+    },
+    {
+      kind: "link",
+      payload: {
+        title: "Gift article",
+        url: "https://example.com/gift",
+        cover_url: null,
+        excerpt: null,
+        content_html: null,
+      },
+    },
+  ],
+};
+
+async function seedReceivedListShare(uid: string) {
+  const sid = await aliceUserId();
+  await supaInsert("shares", [
+    {
+      sender_user_id: sid,
+      sender_name: "Alice Smith",
+      recipient_email: "test@test.com",
+      recipient_user_id: uid,
+      item_type: "list",
+      payload: GIFT_LIST_PAYLOAD,
+      status: "received",
+    },
+  ]);
+}
+
+test("a received list share is ONE inbox card; Save materializes the whole list", async ({ page, uid }) => {
+  await seedReceivedListShare(uid);
+
+  await page.goto("/app/inbox");
+  const card = page.getByTestId("list-card");
+  await expect(card).toBeVisible({ timeout: 10_000 });
+  await expect(card).toContainText("Gift List");
+  await expect(card).toContainText("from Alice");
+  // The children never show as their own inbox cards.
+  await expect(page.getByTestId("snippet-card")).toHaveCount(0);
+  await expect(page.getByTestId("item-card")).toHaveCount(0);
+
+  await card.getByTestId("card-menu-button").click();
+  await card.getByTestId("card-menu-accept").click();
+  await expect(card).not.toBeVisible();
+
+  await expect
+    .poll(async () => {
+      const [l] = await supaGet<{ id: string; archival_status: string }>(
+        "lists",
+        `user_id=eq.${uid}&select=id,archival_status`
+      );
+      if (!l) return null;
+      const children = await supaGet<{ archival_status: string; list_id: string | null }>(
+        "snippets",
+        `user_id=eq.${uid}&select=archival_status,list_id`
+      );
+      return `${l.archival_status}:${children[0]?.archival_status}:${children[0]?.list_id === l.id}`;
+    })
+    .toBe("active:active:true");
+
+  // The saved list shows on home; its children stay hidden behind the card.
+  await page.goto("/app/");
+  await expect(page.getByTestId("list-card")).toContainText("Gift List");
+  await expect(page.getByTestId("list-card")).toContainText("2 items");
+  await expect(page.getByText("Gift passage")).not.toBeVisible();
+});
+
+test("dismissing a received list share discards it and its children", async ({ page, uid }) => {
+  await seedReceivedListShare(uid);
+
+  await page.goto("/app/inbox");
+  const card = page.getByTestId("list-card");
+  await expect(card).toBeVisible({ timeout: 10_000 });
+  await card.getByTestId("card-menu-button").click();
+  await card.getByTestId("card-menu-reject").click();
+  // Dismiss is confirm-gated (discards a one-time copy).
+  await page.getByTestId("confirm-dialog-confirm").click();
+  await expect(card).not.toBeVisible();
+
+  await expect
+    .poll(async () => {
+      const [l] = await supaGet<{ archival_status: string }>(
+        "lists",
+        `user_id=eq.${uid}&select=archival_status`
+      );
+      const [s] = await supaGet<{ archival_status: string }>(
+        "snippets",
+        `user_id=eq.${uid}&select=archival_status`
+      );
+      const [share] = await supaGet<{ status: string }>(
+        "shares",
+        `recipient_user_id=eq.${uid}&select=status`
+      );
+      return `${l?.archival_status}:${s?.archival_status}:${share?.status}`;
+    })
+    .toBe("deleted:deleted:rejected");
+});
+
 test("reading view of an in-list passage: Remove from list; no Archive/Delete", async ({ page, uid }) => {
   const list = await seedList(uid);
   await supaInsert("snippets", [snippetRow(uid, "Nested passage", { list_id: list.id })]);

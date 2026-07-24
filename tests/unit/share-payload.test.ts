@@ -5,6 +5,7 @@ import {
   escapeLikePattern,
   buildLinkPayload,
   buildSnippetPayload,
+  buildListPayload,
 } from "@/lib/share-payload";
 import { audioVersionForSnippet } from "@/lib/audio-cache";
 import type { Item } from "@/lib/db";
@@ -137,5 +138,45 @@ describe("buildSnippetPayload", () => {
     const copy = audioVersionForSnippet(buildSnippetPayload(SNIPPET));
     expect(copy).toBe(original);
     expect(copy).toMatch(/^[0-9a-f]{64}$/);
+  });
+});
+
+describe("buildListPayload", () => {
+  const LIST = {
+    id: "list-1",
+    user_id: "u1",
+    title: "Stoic mornings",
+    position: 1,
+    collection_position: -100,
+    archival_status: "active" as const,
+    short_id: null,
+    shared_by_user_id: null,
+    shared_by_name: null,
+    created_at: "2026-01-01T00:00:00.000Z",
+    updated_at: "2026-01-01T00:00:00.000Z",
+  };
+
+  it("snapshots title + children in display order (collection_position asc)", () => {
+    const p = buildListPayload(
+      LIST,
+      [{ ...ITEM, collection_position: -5 }],
+      [{ ...SNIPPET, collection_position: -10 }]
+    );
+    expect(p.title).toBe("Stoic mornings");
+    expect(p.children.map((c) => c.kind)).toEqual(["snippet", "link"]);
+    expect(p.children[0].payload.title).toBe("A Snippet");
+    expect(p.children[1].payload.title).toBe("A Link");
+  });
+
+  it("child payloads match the single-item builders exactly", () => {
+    const p = buildListPayload(LIST, [ITEM], [SNIPPET]);
+    const link = p.children.find((c) => c.kind === "link");
+    const snip = p.children.find((c) => c.kind === "snippet");
+    expect(link?.payload).toEqual(buildLinkPayload(ITEM));
+    expect(snip?.payload).toEqual(buildSnippetPayload(SNIPPET));
+  });
+
+  it("an empty list snapshots no children", () => {
+    expect(buildListPayload(LIST, [], []).children).toEqual([]);
   });
 });
