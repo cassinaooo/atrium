@@ -11,10 +11,12 @@
 
 import type { Item } from "./db";
 import type { Snippet } from "./snippets-db";
+import type { ListSummary } from "./lists-db";
 
 export type CollectionEntry =
   | { kind: "article"; id: string; order: number; item: Item }
-  | { kind: "passage"; id: string; order: number; snippet: Snippet };
+  | { kind: "passage"; id: string; order: number; snippet: Snippet }
+  | { kind: "list"; id: string; order: number; list: ListSummary };
 
 // The comparable ordering key for a row. collection_position is authoritative;
 // if it is somehow absent (a row created before the migration backfilled, or an
@@ -31,14 +33,19 @@ export function orderOf(row: {
   return Number.isFinite(t) ? -t / 1000 : 0;
 }
 
-// Merge links + snippets into one list ordered top→bottom (ascending
-// collection_position; smaller = top, matching the per-type "restore-to-top"
-// convention). Ties break by recency then id so the order is fully deterministic
-// (important for SSR/tests and for stable dnd indices).
-export function mergeCollection(items: Item[], snippets: Snippet[]): CollectionEntry[] {
+// Merge links + snippets + lists into one sequence ordered top→bottom
+// (ascending collection_position; smaller = top, matching the per-type
+// "restore-to-top" convention). Ties break by recency then id so the order is
+// fully deterministic (important for SSR/tests and for stable dnd indices).
+export function mergeCollection(
+  items: Item[],
+  snippets: Snippet[],
+  lists: ListSummary[] = []
+): CollectionEntry[] {
   const entries: CollectionEntry[] = [
     ...items.map((item): CollectionEntry => ({ kind: "article", id: item.id, order: orderOf(item), item })),
     ...snippets.map((snippet): CollectionEntry => ({ kind: "passage", id: snippet.id, order: orderOf(snippet), snippet })),
+    ...lists.map((list): CollectionEntry => ({ kind: "list", id: list.id, order: orderOf(list), list })),
   ];
   return entries.sort((a, b) => {
     if (a.order !== b.order) return a.order - b.order;
@@ -49,7 +56,8 @@ export function mergeCollection(items: Item[], snippets: Snippet[]): CollectionE
 }
 
 function createdAt(e: CollectionEntry): number {
-  const s = e.kind === "article" ? e.item.created_at : e.snippet.created_at;
+  const s =
+    e.kind === "article" ? e.item.created_at : e.kind === "passage" ? e.snippet.created_at : e.list.created_at;
   const t = Date.parse(s);
   return Number.isFinite(t) ? t : 0;
 }

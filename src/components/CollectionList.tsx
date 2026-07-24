@@ -21,6 +21,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { useState } from "react";
 import { useItems } from "@/context/ItemsContext";
 import { useSnippets } from "@/context/SnippetsContext";
+import { useLists } from "@/context/ListsContext";
 import { mergeCollection, bracketFor, type CollectionEntry } from "@/lib/collection";
 import CollectionRow from "./CollectionRow";
 import { ListSkeleton } from "./skeletons";
@@ -55,14 +56,15 @@ function SortableRow({ entry }: { entry: CollectionEntry }) {
   );
 }
 
-// The merged Collection: links (Articles) + snippets (Passages) in ONE
+// The merged Collection: links (Articles) + snippets (Passages) + Lists in ONE
 // hairline-separated list, ordered by the unified collection_position. Drag
-// reorders ACROSS types — the dragged row's new neighbours (either type) bracket
+// reorders ACROSS types — the dragged row's new neighbours (any type) bracket
 // its new collection_position via the cross-type endpoint. See src/lib/collection.ts.
 export default function CollectionList() {
   const items = useItems();
   const snippets = useSnippets();
-  const entries = mergeCollection(items.items, snippets.snippets);
+  const lists = useLists();
+  const entries = mergeCollection(items.items, snippets.snippets, lists.lists);
   const [activeId, setActiveId] = useState<string | null>(null);
 
   const sensors = useSensors(
@@ -85,10 +87,11 @@ export default function CollectionList() {
     const { prev, next } = bracketFor(finalOrder, active.id as string);
     const dragged = entries[from];
     if (dragged.kind === "article") items.reorderInCollection(dragged.id, prev, next);
-    else snippets.reorderInCollection(dragged.id, prev, next);
+    else if (dragged.kind === "passage") snippets.reorderInCollection(dragged.id, prev, next);
+    else lists.reorderInCollection(dragged.id, prev, next);
   }
 
-  if (items.loading || snippets.loading) {
+  if (items.loading || snippets.loading || lists.loading) {
     return <ListSkeleton />;
   }
 

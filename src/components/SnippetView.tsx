@@ -6,12 +6,13 @@ import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
 import { usePlayer } from "@/context/PlayerProvider";
 import { useShare } from "@/context/ShareProvider";
+import { useListPicker } from "@/context/ListPickerProvider";
 import { useConfirm } from "@/context/ConfirmProvider";
 import { useSubscription } from "@/context/SubscriptionProvider";
 import { useOfflineDownload } from "@/hooks/useOfflineDownload";
 import { snippetAudioUrl, segmentTracks, previewSegmentTrack, passageOwnsTrack } from "@/lib/snippet-audio";
 import { useVoice } from "@/context/VoiceProvider";
-import { notifySnippetRemoved } from "@/lib/snippet-events";
+import { notifySnippetRemoved, notifyCollectionChanged } from "@/lib/snippet-events";
 import { planReading } from "@/lib/plan-reading";
 import { renderMarkdownClient } from "@/lib/render-markdown-client";
 import { clipVersion } from "@/lib/clip-version";
@@ -40,7 +41,7 @@ import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import { paragraphLabel, labelTier, leadInMs, isRealPointer, type LabelTier, type PointerDownRec } from "@/lib/sr-reading";
-import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore, Download, Plus } from "./atrium-icons";
+import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore, Download, Plus, PlusCircle, MinusCircle } from "./atrium-icons";
 import { firstName } from "@/lib/display-name";
 import {
   loadLastSentence,
@@ -278,6 +279,15 @@ export default function SnippetView({
   // "To Collection"; 'active' gets the full action set.
   const isInbox = snippet.archival_status === "inbox";
   const isArchived = snippet.archival_status === "archived";
+  // List membership drives the list button (Add ↔ Remove) and hides the
+  // individual Archive/Delete icons — items inside a list have no individual
+  // lifecycle for now (the list cascades it). Local state so the button flips
+  // in place after an add/remove without a refetch.
+  const [listId, setListId] = useState<string | null>(snippet.list_id ?? null);
+  useEffect(() => {
+    setListId(snippet.list_id ?? null);
+  }, [snippet.id, snippet.list_id]);
+  const inList = listId !== null;
 
   // ----- Resume "continue where you left off" ------------------------------
   // The last sentence we ACTUALLY played audio for, persisted per snippet
@@ -302,6 +312,7 @@ export default function SnippetView({
   const { state, playQueue, primeQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, rebuildCurrent, registerScrubCommit, seekUi, setSeekUi, clear: clearPlayer } =
     usePlayer();
   const { openShare } = useShare();
+  const { openListPicker } = useListPicker();
   const confirm = useConfirm();
   // Subscription gate — `free` has no TTS/refine. requireAccess shows the paywall
   // (and returns false) instead of starting playback / a refine. canPlay ALSO
@@ -2014,9 +2025,13 @@ export default function SnippetView({
           else (no Share/Edit/Download/Archive on a copy you haven't saved);
           archived = no Archive icon (it's already archived — Restore lives on
           the To Collection button); active = the full download / edit / share /
-          archive / delete row. Download sits LEFT of Edit and disappears once
-          available offline; downloading and refining are mutually exclusive. */}
-      <div style={{ display: "flex", gap: 2, marginBottom: 4 }}>
+          archive / list / delete row; IN A LIST = the list button flips to
+          Remove-from-list and Archive/Delete disappear (items inside a list
+          have no individual lifecycle — the list cascades it). Download sits
+          LEFT of Edit and disappears once available offline; downloading and
+          refining are mutually exclusive. space-between spreads the icons
+          across the row (they used to bunch left). */}
+      <div data-testid="read-icon-row" style={{ display: "flex", gap: 2, marginBottom: 4, justifyContent: "space-between" }}>
         {!isInbox && !offline.available && !downloading && !refining && phase !== "panel" && (
           <button
             type="button"
@@ -2061,7 +2076,7 @@ export default function SnippetView({
             <Share />
           </button>
         )}
-        {!isInbox && !isArchived && (
+        {!isInbox && !isArchived && !inList && (
           <button
             type="button"
             onClick={archive}
@@ -2074,18 +2089,61 @@ export default function SnippetView({
             <ArchiveDown />
           </button>
         )}
-        <button
-          type="button"
-          onClick={isInbox ? dismissFromInbox : remove}
-          disabled={busy}
-          data-testid="snippet-delete"
-          aria-label={isInbox ? "Dismiss passage" : "Delete passage"}
-          title={isInbox ? "Dismiss" : "Delete"}
-          className="icon-btn"
-          style={{ color: "var(--danger)" }}
-        >
-          <Trash />
-        </button>
+        {!isInbox && (
+          <button
+            type="button"
+            onClick={() => {
+              if (inList) {
+                void (async () => {
+                  await apiFetch(`/api/lists/${listId}/entries?type=passage&id=${snippet.id}`, {
+                    method: "DELETE",
+                  });
+                  trackEvent("list.item_removed", { kind: "passage" });
+                  setListId(null);
+                  // Drop the row from the mounted list screen underneath, and let
+                  // the (unmounted here, mounted on home) providers refetch the
+                  // released row when the user backs out.
+                  notifySnippetRemoved(snippet.id);
+                  notifyCollectionChanged();
+                })();
+              } else {
+                openListPicker({
+                  kind: "passage",
+                  id: snippet.id,
+                  // Spec: from the passage screen, adding does nothing further.
+                  navigateOnAdd: false,
+                  onAdded: (lid) => {
+                    setListId(lid);
+                    // The row left the Collection for the list — the home list
+                    // underneath the overlay drops it.
+                    notifySnippetRemoved(snippet.id);
+                  },
+                });
+              }
+            }}
+            disabled={busy}
+            data-testid="snippet-list-button"
+            aria-label={inList ? "Remove from list" : "Add to list"}
+            title={inList ? "Remove from list" : "Add to list"}
+            className="icon-btn"
+          >
+            {inList ? <MinusCircle /> : <PlusCircle />}
+          </button>
+        )}
+        {!inList && (
+          <button
+            type="button"
+            onClick={isInbox ? dismissFromInbox : remove}
+            disabled={busy}
+            data-testid="snippet-delete"
+            aria-label={isInbox ? "Dismiss passage" : "Delete passage"}
+            title={isInbox ? "Dismiss" : "Delete"}
+            className="icon-btn"
+            style={{ color: "var(--danger)" }}
+          >
+            <Trash />
+          </button>
+        )}
       </div>
 
       {/* Download progress — mirrors the refine streaming header. */}

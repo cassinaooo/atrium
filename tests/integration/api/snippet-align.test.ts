@@ -31,6 +31,7 @@ const MOCK_SNIPPET: Snippet = {
   short_id: null,
   shared_by_user_id: null,
   shared_by_name: null,
+  list_id: null,
   id: ID, user_id: "u", title: "T",
   body_markdown: "# Heading\n\nSome **bold** body text that is long enough to speak aloud.",
   speech_text: null, refined_markdown: null, refined_at: null, refine_prompt_version: null,

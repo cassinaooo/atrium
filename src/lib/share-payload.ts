@@ -6,7 +6,7 @@
 import type { Item } from "./db";
 import type { Snippet } from "./snippets-db";
 
-export type ShareItemType = "link" | "snippet";
+export type ShareItemType = "link" | "snippet" | "list";
 export type ShareStatus = "pending" | "received" | "accepted" | "rejected";
 
 // Snapshot copied onto a share at share time (no live reference to the

@@ -111,6 +111,9 @@ export async function wipeUser(uid: string): Promise<void> {
       supaDelete("snippet_drafts", `user_id=eq.${uid}`),
       supaDelete("snippets", `user_id=eq.${uid}`),
       supaDelete("items", `user_id=eq.${uid}`),
+      // lists last-ish is fine: children FK with ON DELETE SET NULL, and these
+      // deletes run in parallel anyway.
+      supaDelete("lists", `user_id=eq.${uid}`),
     ].map((p) => p.catch(() => {}))
   );
 }

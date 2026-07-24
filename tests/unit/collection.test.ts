@@ -24,6 +24,7 @@ function item(id: string, over: Partial<Item> = {}): Item {
     short_id: null,
   shared_by_user_id: null,
   shared_by_name: null,
+  list_id: null,
     ...over,
   };
 }
@@ -49,6 +50,7 @@ function snippet(id: string, over: Partial<Snippet> = {}): Snippet {
     short_id: null,
   shared_by_user_id: null,
   shared_by_name: null,
+  list_id: null,
     ...over,
   };
 }
