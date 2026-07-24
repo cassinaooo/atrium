@@ -284,9 +284,14 @@ export default function SnippetView({
   // lifecycle for now (the list cascades it). Local state so the button flips
   // in place after an add/remove without a refetch.
   const [listId, setListId] = useState<string | null>(snippet.list_id ?? null);
-  useEffect(() => {
+  // Re-sync when a contentRefresh delivers a new snippet object (the React
+  // "adjust state when a prop changes" pattern — no effect, no extra render of
+  // stale state).
+  const [prevPropListId, setPrevPropListId] = useState<string | null>(snippet.list_id ?? null);
+  if ((snippet.list_id ?? null) !== prevPropListId) {
+    setPrevPropListId(snippet.list_id ?? null);
     setListId(snippet.list_id ?? null);
-  }, [snippet.id, snippet.list_id]);
+  }
   const inList = listId !== null;
 
   // ----- Resume "continue where you left off" ------------------------------
@@ -1974,6 +1979,9 @@ export default function SnippetView({
         </button>
         {isInbox ? (
           // Inbox: Save replaces Refine (the copy is read-only until it's yours).
+          // A child of a RECEIVED LIST has no per-row share to accept — the whole
+          // list Saves/Dismisses from its Inbox card, so no button here.
+          inList ? null : (
           <button
             type="button"
             onClick={saveToCollection}
@@ -1984,6 +1992,7 @@ export default function SnippetView({
           >
             <Plus /> Save
           </button>
+          )
         ) : isArchived ? (
           // Archived: To Collection replaces Refine (restore-to-top).
           <button
