@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Dots, Share, ArchiveDown, Trash } from "./atrium-icons";
+import { Dots } from "./atrium-icons";
 
-// One menu item. Cards either use the default Share/Archive/Delete set or pass
-// a custom `actions` list (the Inbox uses Accept/Reject).
+// One menu item. CollectionRow builds the action list per kind × variant
+// (Share/Add to List/Archive/Delete, Inbox Accept/Reject, in-list Remove…).
 export interface CardAction {
   label: string;
   testid: string;
@@ -25,33 +25,19 @@ export interface CardAction {
 // Each card wires its own handlers from its context. The button + menu stop
 // pointer/click propagation so opening the menu never also opens the card.
 export default function CardActionsMenu({
-  onShare,
-  onArchive,
-  onDelete,
-  archiveLabel = "Archive",
   actions,
   presentational = false,
 }: {
-  onShare?: () => void;
-  onArchive?: () => void;
-  onDelete?: () => void;
-  // "Archive" in active views, "Restore" in the Archive tab.
-  archiveLabel?: string;
-  // Custom action set; when provided it replaces the default Share/Archive/
-  // Delete trio (used by the Inbox for Accept/Reject).
-  actions?: CardAction[];
+  // The full ordered action set for this card (see CollectionRow's kind ×
+  // variant matrix).
+  actions: CardAction[];
   // Pointer-only mode: hide the whole control from assistive tech + the tab order
   // (aria-hidden + tabIndex=-1) when the card is meant to be a single screen-reader
   // stop and these actions are reachable elsewhere (the passage's reading view).
   // Sighted pointer users are unaffected. See CollectionRow.
   presentational?: boolean;
 }) {
-  const items: CardAction[] =
-    actions ?? [
-      { label: "Share", testid: "card-menu-share", onClick: onShare ?? (() => {}), icon: <Share /> },
-      { label: archiveLabel, testid: "card-menu-archive", onClick: onArchive ?? (() => {}), icon: <ArchiveDown /> },
-      { label: "Delete", testid: "card-menu-delete", onClick: onDelete ?? (() => {}), danger: true, icon: <Trash /> },
-    ];
+  const items = actions;
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);

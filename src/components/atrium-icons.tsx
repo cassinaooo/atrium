@@ -171,6 +171,30 @@ export const Clock = ({ className }: P) => (
     <path d="M12 8v4l3 2" />
   </L>
 );
+// Bulleted list — the List card's thumbnail glyph. Filled dots echo the ⋯ menu
+// glyph; the lines keep the 1.5-stroke line family weight. (Owner-picked over a
+// stack-of-cards and a folder candidate.)
+export const ListGlyph = ({ className }: P) => (
+  <L className={className}>
+    <circle cx="5.2" cy="6" r="1.3" fill="currentColor" stroke="none" />
+    <circle cx="5.2" cy="12" r="1.3" fill="currentColor" stroke="none" />
+    <circle cx="5.2" cy="18" r="1.3" fill="currentColor" stroke="none" />
+    <path d="M9.5 6h10M9.5 12h10M9.5 18h10" />
+  </L>
+);
+// Add to / remove from a list — circled plus (spec) and its minus mirror.
+export const PlusCircle = ({ className }: P) => (
+  <L className={className}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M12 8.2v7.6M8.2 12h7.6" />
+  </L>
+);
+export const MinusCircle = ({ className }: P) => (
+  <L className={className}>
+    <circle cx="12" cy="12" r="8.5" />
+    <path d="M8.2 12h7.6" />
+  </L>
+);
 
 // --- passage-editor action dock --------------------------------------------
 export const Copy = ({ className }: P) => (

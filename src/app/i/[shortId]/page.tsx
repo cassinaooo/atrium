@@ -24,6 +24,8 @@ export default async function ShareLinkPage({
   if (resolved.ok) {
     logger.info("share.link_opened", { kind: resolved.kind });
     if (resolved.kind === "snippet") redirect(`/passages/${resolved.rowId}`);
+    // A shared list opens its detail screen (works before/after accepting).
+    if (resolved.kind === "list") redirect(`/lists/${resolved.rowId}`);
     // Article shares have no in-app reader — land on the Inbox where the card is.
     redirect(`/inbox`);
   }

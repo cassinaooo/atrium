@@ -1,17 +1,20 @@
-import { query, queryOne, execute } from "./pg";
+import { query, queryOne, execute, withTransaction } from "./pg";
 import { getUserId, type Item } from "./db";
 import { type Snippet } from "./snippets-db";
+import { getListChildren, type List, type ListSummary } from "./lists-db";
 import { logger } from "./logger";
 import { mintShortId } from "./short-id";
 import {
   buildLinkPayload,
   buildSnippetPayload,
+  buildListPayload,
   normalizeEmail,
   escapeLikePattern,
   type ShareItemType,
   type ShareStatus,
   type LinkPayload,
   type SnippetPayload,
+  type ListPayload,
   type SharePayload,
 } from "./share-payload";
 
@@ -27,11 +30,12 @@ export interface Share {
   // Short public id for the share deep link (/i/<short>). Minted at create;
   // older rows were backfilled by the migration.
   short_id: string | null;
-  // The materialized inbox row (a real recipient-owned snippet/item with
+  // The materialized inbox row (a real recipient-owned snippet/item/list with
   // archival_status 'inbox') this share produced — item_type says which one is
   // set. Null for pending shares and legacy received rows (materialized lazily).
   inbox_snippet_id: string | null;
   inbox_item_id: string | null;
+  inbox_list_id: string | null;
   created_at: string;
   updated_at: string;
   // Attached by GET /api/shares for snippet shares (not a DB column): the
@@ -157,6 +161,16 @@ export async function createShare(
     );
     if (!item) return { ok: false, error: "not_found" };
     payload = buildLinkPayload(item);
+  } else if (input.itemType === "list") {
+    // Sharing a list cascades to the children by design: snapshot the list AND
+    // every non-deleted child, in display order — the recipient gets ONE list.
+    const list = await queryOne<List>(
+      `select * from lists where id = $1 and user_id = $2 and archival_status <> 'deleted'`,
+      [input.itemId, senderId]
+    );
+    if (!list) return { ok: false, error: "not_found" };
+    const { items, snippets } = await getListChildren(senderGoogleId, list.id);
+    payload = buildListPayload(list, items, snippets);
   } else {
     const snippet = await queryOne<Snippet>(
       `select * from snippets where id = $1 and user_id = $2 and archival_status <> 'deleted'`,
@@ -235,7 +249,75 @@ export async function getReceivedShares(googleId: string): Promise<Share[]> {
 async function materializeShare(share: Share): Promise<string | null> {
   if (share.item_type === "snippet" && share.inbox_snippet_id) return share.inbox_snippet_id;
   if (share.item_type === "link" && share.inbox_item_id) return share.inbox_item_id;
+  if (share.item_type === "list" && share.inbox_list_id) return share.inbox_list_id;
   if (!share.recipient_user_id) return null;
+
+  if (share.item_type === "list") {
+    // One inbox LIST row + every child materialized inside it ('inbox' status,
+    // list_id set — so the Inbox shows one list card and nothing leaks into the
+    // recipient's Collection until Save). Child order rides collection_position
+    // (ascending index = snapshot display order).
+    const p = share.payload as ListPayload;
+    const listRow = await queryOne<{ id: string }>(
+      `insert into lists (user_id, title, position, archival_status, short_id, shared_by_user_id, shared_by_name)
+       values ($1, $2, 0, 'inbox', $3, $4, $5)
+       returning id`,
+      [share.recipient_user_id, p.title || "Shared list", mintShortId(), share.sender_user_id, share.sender_name]
+    );
+    const listId = listRow!.id;
+    for (const [index, child] of p.children.entries()) {
+      if (child.kind === "snippet") {
+        const c = child.payload;
+        await execute(
+          `insert into snippets
+             (user_id, title, body_markdown, speech_text, refined_markdown, refined_at,
+              refine_prompt_version, raw_html, source_url, position, collection_position,
+              archival_status, origin, short_id, shared_by_user_id, shared_by_name, list_id)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, 'inbox', 'user', $11, $12, $13, $14)`,
+          [
+            share.recipient_user_id,
+            c.title || "Shared passage",
+            c.body_markdown,
+            c.speech_text ?? null,
+            c.refined_markdown ?? null,
+            c.refined_markdown ? new Date().toISOString() : null,
+            c.refined_markdown ? c.refine_prompt_version ?? null : null,
+            c.raw_html ?? null,
+            c.source_url ?? null,
+            index,
+            mintShortId(),
+            share.sender_user_id,
+            share.sender_name,
+            listId,
+          ]
+        );
+      } else {
+        const c = child.payload;
+        await execute(
+          `insert into items
+             (user_id, type, title, url, cover_url, excerpt, content_html, position,
+              collection_position, is_read, archival_status, origin, short_id,
+              shared_by_user_id, shared_by_name, list_id)
+           values ($1, 'link', $2, $3, $4, $5, $6, 0, $7, false, 'inbox', 'user', $8, $9, $10, $11)`,
+          [
+            share.recipient_user_id,
+            c.title || "Shared article",
+            c.url ?? null,
+            c.cover_url ?? null,
+            c.excerpt ?? null,
+            c.content_html ?? null,
+            index,
+            mintShortId(),
+            share.sender_user_id,
+            share.sender_name,
+            listId,
+          ]
+        );
+      }
+    }
+    await execute(`update shares set inbox_list_id = $2 where id = $1`, [share.id, listId]);
+    return listId;
+  }
 
   if (share.item_type === "snippet") {
     const p = share.payload as SnippetPayload;
@@ -291,9 +373,10 @@ async function materializeShare(share: Share): Promise<string | null> {
 export interface InboxEntry {
   shareId: string;
   shareShortId: string | null;
-  kind: "passage" | "article";
+  kind: "passage" | "article" | "list";
   snippet?: Snippet;
   item?: Item;
+  list?: ListSummary;
 }
 
 // The Inbox tab: every received share's materialized row (legacy received
@@ -306,7 +389,9 @@ export async function getInboxEntries(googleId: string): Promise<InboxEntry[]> {
     const rowId =
       share.item_type === "snippet"
         ? share.inbox_snippet_id ?? (await materializeShare(share))
-        : share.inbox_item_id ?? (await materializeShare(share));
+        : share.item_type === "list"
+          ? share.inbox_list_id ?? (await materializeShare(share))
+          : share.inbox_item_id ?? (await materializeShare(share));
     if (!rowId) continue;
     if (share.item_type === "snippet") {
       const snippet = await queryOne<Snippet>(
@@ -314,6 +399,16 @@ export async function getInboxEntries(googleId: string): Promise<InboxEntry[]> {
         [rowId]
       );
       if (snippet) entries.push({ shareId: share.id, shareShortId: share.short_id, kind: "passage", snippet });
+    } else if (share.item_type === "list") {
+      const list = await queryOne<ListSummary>(
+        `select l.*, (
+           (select count(*) from items i where i.list_id = l.id and i.archival_status <> 'deleted') +
+           (select count(*) from snippets s where s.list_id = l.id and s.archival_status <> 'deleted')
+         )::int as item_count
+         from lists l where l.id = $1 and l.archival_status = 'inbox'`,
+        [rowId]
+      );
+      if (list) entries.push({ shareId: share.id, shareShortId: share.short_id, kind: "list", list });
     } else {
       const item = await queryOne<Item>(
         `select * from items where id = $1 and archival_status = 'inbox'`,
@@ -343,6 +438,39 @@ export async function acceptShare(
 
   const rowId = await materializeShare(share);
   if (!rowId) return null;
+
+  if (share.item_type === "list") {
+    // Save the whole list: the list card lands at the top of the Collection and
+    // its children go active WITH it (they stay hidden from the Collection —
+    // only the parent card shows). No dedupe for lists.
+    await withTransaction(async (client) => {
+      await client.query(
+        `update lists set
+           archival_status = 'active',
+           position = (select coalesce(min(position), 1) - 1 from lists where user_id = $2 and archival_status = 'active'),
+           collection_position = -extract(epoch from now()),
+           updated_at = now()
+         where id = $1 and user_id = $2`,
+        [rowId, userId]
+      );
+      await client.query(
+        `update items set archival_status = 'active', updated_at = now()
+          where list_id = $1 and user_id = $2 and archival_status = 'inbox'`,
+        [rowId, userId]
+      );
+      await client.query(
+        `update snippets set archival_status = 'active', updated_at = now()
+          where list_id = $1 and user_id = $2 and archival_status = 'inbox'`,
+        [rowId, userId]
+      );
+    });
+    await execute(
+      `update shares set status = 'accepted' where id = $1 and recipient_user_id = $2`,
+      [shareId, userId]
+    );
+    logger.info("db.accept_share", { item_type: "list" });
+    return { itemType: "list", rowId };
+  }
 
   // DEDUPE (kept from the pre-materialization model): if an identical row is
   // already ACTIVE in the recipient's collection (same body for snippets, same
@@ -409,15 +537,39 @@ export async function rejectShare(googleId: string, shareId: string): Promise<bo
   if (!share) return false;
 
   // Soft-delete the materialized inbox row (if any — a legacy received share
-  // dismissed before the tab ever materialized it has none).
-  const rowId = share.item_type === "snippet" ? share.inbox_snippet_id : share.inbox_item_id;
-  if (rowId) {
-    const table = share.item_type === "snippet" ? "snippets" : "items";
-    await execute(
-      `update ${table} set archival_status = 'deleted', updated_at = now()
-        where id = $1 and user_id = $2 and archival_status = 'inbox'`,
-      [rowId, userId]
-    );
+  // dismissed before the tab ever materialized it has none). Dismissing a list
+  // discards its children with it (cascade, matching share/archive semantics).
+  if (share.item_type === "list") {
+    const listId = share.inbox_list_id;
+    if (listId) {
+      await withTransaction(async (client) => {
+        await client.query(
+          `update lists set archival_status = 'deleted', updated_at = now()
+            where id = $1 and user_id = $2 and archival_status = 'inbox'`,
+          [listId, userId]
+        );
+        await client.query(
+          `update items set archival_status = 'deleted', updated_at = now()
+            where list_id = $1 and user_id = $2 and archival_status = 'inbox'`,
+          [listId, userId]
+        );
+        await client.query(
+          `update snippets set archival_status = 'deleted', updated_at = now()
+            where list_id = $1 and user_id = $2 and archival_status = 'inbox'`,
+          [listId, userId]
+        );
+      });
+    }
+  } else {
+    const rowId = share.item_type === "snippet" ? share.inbox_snippet_id : share.inbox_item_id;
+    if (rowId) {
+      const table = share.item_type === "snippet" ? "snippets" : "items";
+      await execute(
+        `update ${table} set archival_status = 'deleted', updated_at = now()
+          where id = $1 and user_id = $2 and archival_status = 'inbox'`,
+        [rowId, userId]
+      );
+    }
   }
 
   await execute(
@@ -469,7 +621,11 @@ export async function resolveShareShortId(
   if (share.status === "rejected") return { ok: false, reason: "dismissed" };
 
   const rowId =
-    share.item_type === "snippet" ? share.inbox_snippet_id : share.inbox_item_id;
+    share.item_type === "snippet"
+      ? share.inbox_snippet_id
+      : share.item_type === "list"
+        ? share.inbox_list_id
+        : share.inbox_item_id;
   const resolved = rowId ?? (await materializeShare(share));
   if (!resolved) return { ok: false, reason: "not-found" };
   return { ok: true, kind: share.item_type, rowId: resolved };

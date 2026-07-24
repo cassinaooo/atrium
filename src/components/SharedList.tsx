@@ -36,7 +36,9 @@ export default function SharedList() {
               entry={
                 e.kind === "article"
                   ? { kind: "article", id: e.item!.id, order: 0, item: e.item! }
-                  : { kind: "passage", id: e.snippet!.id, order: 0, snippet: e.snippet! }
+                  : e.kind === "list"
+                    ? { kind: "list", id: e.list!.id, order: 0, list: e.list! }
+                    : { kind: "passage", id: e.snippet!.id, order: 0, snippet: e.snippet! }
               }
               variant="inbox"
               inboxActions={{

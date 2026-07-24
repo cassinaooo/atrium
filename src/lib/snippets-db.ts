@@ -44,6 +44,11 @@ export interface Snippet {
   // cards/reading view). Survives acceptance; null for self-saved rows.
   shared_by_user_id: string | null;
   shared_by_name: string | null;
+  // The list this row belongs to (at most one — see src/lib/lists-db.ts). A
+  // row inside a list is hidden from the Collection/Archive queries; only the
+  // parent list card shows there. Membership changes go through lists-db, not
+  // updateSnippet.
+  list_id: string | null;
   created_at: string;
   updated_at: string;
   // Attached by GET /api/snippets (not a DB column): content hash of the spoken
@@ -86,7 +91,7 @@ export async function getSnippets(googleId: string): Promise<Snippet[]> {
   const snippets = await query<Snippet>(
     `select s.* from snippets s
        join users u on u.id = s.user_id
-      where u.google_id = $1 and s.archival_status = 'active'
+      where u.google_id = $1 and s.archival_status = 'active' and s.list_id is null
       order by s.position asc`,
     [googleId]
   );
@@ -99,7 +104,7 @@ export async function getArchivedSnippets(googleId: string): Promise<Snippet[]> 
   const snippets = await query<Snippet>(
     `select s.* from snippets s
        join users u on u.id = s.user_id
-      where u.google_id = $1 and s.archival_status = 'archived'
+      where u.google_id = $1 and s.archival_status = 'archived' and s.list_id is null
       order by s.updated_at desc`,
     [googleId]
   );

@@ -34,6 +34,11 @@ export function cardAccessibleName(entry: CollectionEntry): string {
     const base = host ? `Article: ${title}. ${host}.` : `Article: ${title}.`;
     return base + from(entry.item.shared_by_name);
   }
+  if (entry.kind === "list") {
+    const title = entry.list.title || "Untitled list";
+    const n = entry.list.item_count;
+    return `List: ${title}. ${n} ${n === 1 ? "item" : "items"}.` + from(entry.list.shared_by_name);
+  }
   const title = entry.snippet.title || "Untitled passage";
   const minutes = listenMinutes(countWords(entry.snippet.body_markdown));
   return `Passage: ${title}. ${minutes} minute listen.` + from(entry.snippet.shared_by_name);
