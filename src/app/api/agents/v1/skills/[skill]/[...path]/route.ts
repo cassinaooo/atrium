@@ -6,11 +6,8 @@ import { withLogging } from "@/lib/with-logging";
 
 export const runtime = "nodejs";
 
-export const GET = withLogging(async (_req, ctx) => {
-  const { skill, path: segments } = (await ctx!.params!) as unknown as {
-    skill: string;
-    path: string[];
-  };
+export const GET = withLogging<{ skill: string; path: string[] }>(async (_req, ctx) => {
+  const { skill, path: segments } = await ctx.params;
   const content = await readSkillFile(skill, segments ?? []);
   if (content === null) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });

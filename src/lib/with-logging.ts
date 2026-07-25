@@ -1,7 +1,10 @@
 import { logger } from "./logger";
 
-type RouteContext = { params: Promise<Record<string, string>> };
-type Handler = (req: Request, ctx: RouteContext) => Promise<Response>;
+// Generic over the params shape so catch-all routes ([...path] → string[])
+// satisfy Next's build-time typed-route check; plain routes keep the
+// Record<string, string> default with zero changes.
+type RouteContext<P> = { params: Promise<P> };
+type Handler<P> = (req: Request, ctx: RouteContext<P>) => Promise<Response>;
 
 // Cap logged bodies so a large payload can't blow up a log line.
 const MAX_LOG_BODY = 8000;
@@ -37,7 +40,9 @@ async function readBody(r: Request | Response): Promise<string | undefined> {
 // request + response bodies (text only) and a requestId — echoed in the
 // x-request-id response header and matching the client's captureRequestFailure, so
 // a failed request can be traced end to end (client stack <-> server body).
-export function withLogging(handler: Handler): Handler {
+export function withLogging<P = Record<string, string>>(
+  handler: Handler<P>
+): Handler<P> {
   return async (req, ctx) => {
     const path = new URL(req.url).pathname;
     const method = req.method;
