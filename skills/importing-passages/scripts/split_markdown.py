@@ -6,11 +6,12 @@ No network access and no credentials — uploading is a separate step (see
 SKILL.md), so the document body never has to enter the agent's context.
 
 Splits at chapter/part boundaries (top-level `#`/`##` headings). Any section
-longer than the paragraph cap is further split at paragraph boundaries so no
-single passage is unwieldy for the reader or TTS.
+longer than EITHER cap — paragraph count or character count — is further
+split at paragraph boundaries so no single passage exceeds what the app is
+known to handle.
 
 Usage:
-    python split_markdown.py BOOK.md [--out-dir DIR] [--max-paragraphs N]
+    python split_markdown.py BOOK.md [--out-dir DIR] [--max-paragraphs N] [--max-chars N]
 
 Prints ONLY titles and counts. Do not read the chunk files back into context.
 """
@@ -21,9 +22,12 @@ import re
 import sys
 from pathlib import Path
 
-# ~40 paragraphs is roughly a long book chapter section (15-25 min listened);
-# larger passages become hard to navigate in the reader and slow to synthesize.
-DEFAULT_MAX_PARAGRAPHS = 40
+# Dual caps, calibrated against the largest passage proven to work in the app:
+# a 534-paragraph / ~267k-char encyclical opened and played fine (2026-07).
+# 500 paragraphs and 260,000 chars (rounded down to the nearest 10k) keep
+# every generated passage inside that known-working envelope.
+DEFAULT_MAX_PARAGRAPHS = 500
+DEFAULT_MAX_CHARS = 260000
 
 HEADING_RE = re.compile(r"^(#{1,2})\s+(.+?)\s*$", re.MULTILINE)
 
@@ -48,13 +52,31 @@ def sections(text):
         yield m.group(2), text[m.start():end]
 
 
-def chunk_section(title, body, cap):
-    """Split one section into <=cap-paragraph chunks, numbering continuations."""
+def chunk_section(title, body, max_paras, max_chars):
+    """Split one section into chunks under BOTH caps, numbering continuations.
+
+    Greedy packing: a chunk closes when adding the next paragraph would push it
+    over either cap. A single paragraph larger than max_chars becomes its own
+    chunk (paragraphs are never split mid-text).
+    """
     paras = split_paragraphs(body)
     if not paras:
         return
-    for n, start in enumerate(range(0, len(paras), cap)):
-        part = paras[start : start + cap]
+    chunks = []
+    current = []
+    size = 0
+    for p in paras:
+        # +2 for the blank-line separator joined between paragraphs.
+        added = len(p) + (2 if current else 0)
+        if current and (len(current) >= max_paras or size + added > max_chars):
+            chunks.append(current)
+            current, size = [], 0
+            added = len(p)
+        current.append(p)
+        size += added
+    if current:
+        chunks.append(current)
+    for n, part in enumerate(chunks):
         part_title = title
         if part_title and n > 0:
             part_title = "%s (part %d)" % (title, n + 1)
@@ -70,6 +92,12 @@ def main():
         type=int,
         default=DEFAULT_MAX_PARAGRAPHS,
         help="Paragraph cap per passage (default %d)" % DEFAULT_MAX_PARAGRAPHS,
+    )
+    ap.add_argument(
+        "--max-chars",
+        type=int,
+        default=DEFAULT_MAX_CHARS,
+        help="Character cap per passage (default %d)" % DEFAULT_MAX_CHARS,
     )
     args = ap.parse_args()
 
@@ -88,7 +116,9 @@ def main():
     manifest = []
     index = 0
     for sec_title, sec_body in sections(text):
-        for title, chunk in chunk_section(sec_title, sec_body, args.max_paragraphs):
+        for title, chunk in chunk_section(
+            sec_title, sec_body, args.max_paragraphs, args.max_chars
+        ):
             index += 1
             name = "chunk_%03d.md" % index
             (out / name).write_text(chunk, encoding="utf-8")
