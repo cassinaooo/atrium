@@ -16,7 +16,7 @@ import { logger } from "./logger";
 function vapidConfig(): { publicKey: string; privateKey: string; subject: string } | null {
   const publicKey = process.env.VAPID_PUBLIC_KEY;
   const privateKey = process.env.VAPID_PRIVATE_KEY;
-  const subject = process.env.VAPID_SUBJECT || "mailto:notifications@reader.app";
+  const subject = process.env.VAPID_SUBJECT || "mailto:notifications@atriumreader.com";
   if (!publicKey || !privateKey) return null;
   return { publicKey, privateKey, subject };
 }
