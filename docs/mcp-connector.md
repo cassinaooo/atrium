@@ -19,11 +19,15 @@ exploration kept below for context).
 > in ONE place, `registerAtriumTools` (`src/lib/mcp-tools.ts`): `get_started`
 > (self-driving onboarding: returns the tool guide + the SKILL.md bodies inline
 > + self-install URLs — skills served publicly at `/app/api/agents/v1/skills`),
-> `save_passage`,
-> `save_passages` (batch ≤50, one rate slot), `save_passages_from_urls` (raw
-> text/markdown only — deliberately NO HTML crawling), `list_passages` (metadata only,
-> bodies never returned), `get_passage`, `list_lists`, `create_list`,
-> `add_passages_to_list`, `remove_passages_from_list`, `begin_import_session`.
+> `save_passages` (batch ≤50, one rate slot; the redundant single-item
+> `save_passage` was dropped), `save_passages_from_urls` (raw text/markdown only —
+> deliberately NO HTML crawling), `list_collection` (the unified typed library read:
+> item_type list | article | passage, word_count/listen_minutes on passages; with
+> `list_id` = a list's contents — in-list rows are invisible to the Collection
+> queries, so this is the ONLY way agents see organized content), `get_passage`,
+> `list_lists`, `create_list`, `add_passages_to_list`, `remove_passages_from_list`,
+> `rename_item` (passage/list titles), `set_refined_markdown` (edits the refinement
+> overlay, never body_markdown; null reverts), `begin_import_session`.
 > Policy: **write + safe-read, no destructive ops** (no archive/delete via agent token).
 > `begin_import_session` mints a 30-min sealed HMAC credential (signed with
 > `MCP_AUTH_SECRET`, `src/lib/import-session.ts`) for `POST /app/api/agents/v1/import`

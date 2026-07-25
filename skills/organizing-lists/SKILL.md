@@ -11,11 +11,13 @@ leave the user's main Collection view — only the List card shows there.
 
 ## Workflow
 
-1. **See what exists.** `Atrium:list_lists` returns every list with its id,
-   title and item count. `Atrium:list_passages` returns passage metadata
-   (id, title, source URL, current `list_id`) — never the bodies, so it's
-   cheap to call. Use `Atrium:get_passage` only when you need one passage's
-   full text.
+1. **See what exists.** `Atrium:list_collection` returns the library as typed
+   entries (`item_type`: `list` | `article` | `passage`) with metadata —
+   passages carry `word_count`/`listen_minutes`, articles their `url`, lists
+   their `item_count` — never passage bodies, so it's cheap to call. Pass
+   `{"list_id": "…"}` to see a specific list's contents. `Atrium:list_lists`
+   is the quick names-and-counts view. Use `Atrium:get_passage` only when you
+   need one passage's full text.
 2. **Create the list if needed.** `Atrium:create_list` with `{ "title": "…" }`
    returns the new list's id. Don't create duplicates — check step 1 first.
 3. **Add passages.** `Atrium:add_passages_to_list` with
@@ -26,13 +28,19 @@ leave the user's main Collection view — only the List card shows there.
    `{ "passage_ids": ["…"] }` — the passage returns to the top of the user's
    Collection (or Archive, if its List was archived). Removal never deletes
    content.
+5. **Tidy titles and text.** `Atrium:rename_item`
+   (`{ "item_type": "passage" | "list", "id": "…", "title": "…" }`) retitles
+   without touching content. `Atrium:set_refined_markdown` edits a passage's
+   refined display/speech overlay (cleanup, TTS-friendliness) — the original
+   body is never modified, and `null` reverts.
 
 ## Matching passages to the user's intent
 
-`Atrium:list_passages` metadata (titles + source URLs) is usually enough to
-pick which passages the user means ("my Meditations chapters", "everything
-from aeon.co"). Only fetch bodies with `Atrium:get_passage` when titles are
-genuinely ambiguous, and fetch as few as possible — bodies are large.
+`Atrium:list_collection` metadata (titles, source URLs, list membership) is
+usually enough to pick which passages the user means ("my Meditations
+chapters", "everything from aeon.co"). Only fetch bodies with
+`Atrium:get_passage` when titles are genuinely ambiguous, and fetch as few as
+possible — bodies are large.
 
 ## What this surface deliberately cannot do
 
