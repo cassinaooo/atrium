@@ -1,18 +1,15 @@
 "use client";
 
 import React, { createContext, useContext, useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import ListPickerDialog from "@/components/ListPickerDialog";
 import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent } from "@/lib/telemetry";
+import { notifyCollectionChanged } from "@/lib/snippet-events";
 import type { ListSummary } from "@/lib/lists-db";
 
 export interface ListPickTarget {
   kind: "article" | "passage";
   id: string;
-  // Collection/Archive card menus navigate to the target list after adding;
-  // the passage reading view stays put (spec). Defaults to navigating.
-  navigateOnAdd?: boolean;
   // Fired after the add succeeds (e.g. the reading view flips its button to
   // "Remove from list" and drops the row from the home list underneath).
   onAdded?: (listId: string) => void;
@@ -29,27 +26,27 @@ const ListPickerContext = createContext<ListPickerContextValue | null>(null);
 // open it.
 export function ListPickerProvider({ children }: { children: React.ReactNode }) {
   const [target, setTarget] = useState<ListPickTarget | null>(null);
-  const router = useRouter();
 
   const openListPicker = useCallback((t: ListPickTarget) => setTarget(t), []);
 
   const close = useCallback(() => setTarget(null), []);
 
-  const add = useCallback(
-    async (t: ListPickTarget, listId: string) => {
-      const res = await apiFetch(`/api/lists/${listId}/entries`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: t.kind, id: t.id }),
-      });
-      if (!res.ok) throw new Error("Failed to add to list");
-      trackEvent("list.item_added", { kind: t.kind });
-      t.onAdded?.(listId);
-      setTarget(null);
-      if (t.navigateOnAdd !== false) router.push(`/lists/${listId}`);
-    },
-    [router]
-  );
+  const add = useCallback(async (t: ListPickTarget, listId: string) => {
+    const res = await apiFetch(`/api/lists/${listId}/entries`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: t.kind, id: t.id }),
+    });
+    if (!res.ok) throw new Error("Failed to add to list");
+    trackEvent("list.item_added", { kind: t.kind });
+    t.onAdded?.(listId);
+    setTarget(null);
+    // NO navigation (an earlier version pushed to the list screen — annoying
+    // when bulk-adding): stay where you are and let the mounted providers
+    // refetch, so the added card leaves the Collection/Archive and the list
+    // card's count updates in place.
+    notifyCollectionChanged();
+  }, []);
 
   const pick = useCallback(
     async (list: ListSummary) => {
