@@ -17,7 +17,9 @@ export function isTestPace(): boolean {
   return typeof document !== "undefined" && /(?:^|;\s*)test-pace=1(?:;|$)/.test(document.cookie);
 }
 
-// Short-but-nonzero so the staged-paused → beat → resume sequence keeps its
-// ordering (a 0ms beat would reorder the pause-event drain the resume relies on
-// — see feedback-audio-test-leadin-flake / #201).
-export const TEST_PACE_LEAD_IN_MS = 50;
+// Short but comfortably PAST the async pause-event drain: startWithLeadIn
+// pause()s then resumes after the beat, and if the beat undercuts the drain the
+// late onPaused clobbers the resume → playback sticks paused (the #201 race the
+// real ~1s beat incidentally masks — 50ms measurably flaked ~30% serially).
+// 250ms keeps the de-racing margin while still saving ~75% of every beat.
+export const TEST_PACE_LEAD_IN_MS = 250;

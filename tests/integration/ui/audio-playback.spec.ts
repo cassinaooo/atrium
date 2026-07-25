@@ -29,9 +29,10 @@ const longPara = (lead: string) =>
 test.describe("Audio queue player", () => {
   test.beforeEach(async ({ context }) => {
     test.setTimeout(90_000);
-    // Short lead-in beat + 3× clips: this journey waits on real playback PROGRESS
-    // (the resume mark writes from the highlight loop while playing the 20s fixture).
-    await pace(context, { speed: 3 });
+    // Short lead-in beat. NO speed preset: at 3× the whole 2-clip queue
+    // (2×20.5s → ~13.6s) can FINISH during this journey's steps, ending
+    // playback under the resume-mark poll.
+    await pace(context);
   });
 
   test("paragraph Play queues a snippet; tap-to-jump, mediaSession, persist across tabs", async ({ page, uid }) => {
@@ -72,11 +73,32 @@ test.describe("Audio queue player", () => {
       .toBe("Queue Test");
 
     // Tap a paragraph to jump within the queue, both directions (no prev/next
-    // buttons now).
+    // buttons now). WAIT until each jump is actually PLAYING before the next
+    // tap — a tap during the prior beat's pause→resume drain gets clobbered
+    // by the late onPaused (#201; see feedback-audio-test-leadin-flake). This
+    // latent race flaked ~1/3 of serial runs even at the REAL 1s beat.
+    await expect
+      .poll(() => page.evaluate(() => {
+        const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+        return !!a && !a.paused;
+      }), { timeout: 20_000 })
+      .toBe(true);
     await page.getByTestId("seg-1").click({ delay: 40 });
     await expect(page.getByTestId("mini-status")).toContainText("2/2");
+    await expect
+      .poll(() => page.evaluate(() => {
+        const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+        return !!a && !a.paused;
+      }), { timeout: 20_000 })
+      .toBe(true);
     await page.getByTestId("seg-0").click({ delay: 40 });
     await expect(page.getByTestId("mini-status")).toContainText("1/2");
+    await expect
+      .poll(() => page.evaluate(() => {
+        const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+        return !!a && !a.paused;
+      }), { timeout: 20_000 })
+      .toBe(true);
 
     // Leave the passage listening PAST the start so there's a real resume point.
     // Leaving a passage clears the live queue by design (the docked player is
@@ -87,6 +109,14 @@ test.describe("Audio queue player", () => {
     // than assume the write beat our navigation.
     await page.getByTestId("seg-1").click({ delay: 40 });
     await expect(page.getByTestId("mini-status")).toContainText("2/2");
+    // Same #201 guard for THIS tap: the mark only writes WHILE playing, so a
+    // clobbered resume here would starve the mark-poll below.
+    await expect
+      .poll(() => page.evaluate(() => {
+        const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+        return !!a && !a.paused;
+      }), { timeout: 20_000 })
+      .toBe(true);
     const sid = page.url().match(/passages\/([0-9a-f-]+)/)![1];
     await expect
       .poll(

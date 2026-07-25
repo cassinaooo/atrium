@@ -116,8 +116,13 @@ test.describe("Settings", () => {
     // as the very last control — the most destructive action, danger-zone-last
     // convention. See DeleteAccountButton + the Privacy Policy's deletion right.
     const controls = page.locator("main button, main [role=button]");
-    // Sections render progressively — anchor on the LAST control being visible
-    // before snapshotting the count, or the count races the Account section.
+    // Sections render progressively — the count snapshot below is only valid once
+    // EVERY async section has mounted its controls. Anchoring on delete-account
+    // alone still raced the async subscription + MCP sections (their buttons mount
+    // AFTER a fetch, shifting the count → nth(count-2) pointed at the wrong node;
+    // flaked ~25% on an idle box). Pin all async content first.
+    await expect(page.getByTestId("subscription-status")).toBeVisible();
+    await expect(page.getByTestId("mcp-status")).toBeVisible();
     await expect(page.getByTestId("settings-delete-account")).toBeVisible();
     const count = await controls.count();
     await expect(controls.last()).toHaveAttribute("data-testid", "settings-delete-account");

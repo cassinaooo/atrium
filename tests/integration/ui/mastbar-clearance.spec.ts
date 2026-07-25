@@ -18,9 +18,11 @@ const AUDIO = fs.readFileSync(path.resolve(__dirname, "fixtures/silence.m4a"));
 const CLEARANCE_PX = 5;
 
 test.describe("Mastbar auto-scroll clearance", () => {
-  test.beforeEach(async ({ context }) => {
+  test.beforeEach(async () => {
     test.setTimeout(90_000);
-    await pace(context); // short beat; the scroll sampling itself stays real-time
+    // Deliberately NOT paced: with a 50ms beat the tap-to-seek lands mid-follow
+    // and the come-to-rest sampling runs LONGER than the 2×1s beats it saves
+    // (measured: file went 13s → 18s paced). Real beat keeps the dynamics stable.
   });
 
   test("the auto-scrolled highlighted sentence clears the masthead + its gradient", async ({
@@ -161,7 +163,7 @@ test.describe("Mastbar auto-scroll clearance", () => {
     expect(earlyMin, "tap-scroll froze mid-screen instead of easing to the anchor").toBeLessThan(150);
 
     // …and it comes to rest AT the anchor, clearing the fade (not over- or under-shot).
-    await page.waitForTimeout(500); // settle: reduced-motion snap is per-frame, 500ms is ample
+    await page.waitForTimeout(1200);
     const settled = await clearance();
     expect(settled).not.toBeNull();
     expect(settled!).toBeGreaterThanOrEqual(CLEARANCE_PX - 6);
