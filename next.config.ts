@@ -65,6 +65,15 @@ const LANDING_ORIGIN =
 
 const nextConfig: NextConfig = {
   basePath: BASE_PATH,
+  // The agents/v1 routes read the user-facing Agent Skills from skills/ at
+  // request time (get_started inlines SKILL.md; the skills routes serve the
+  // raw files). Vercel's file tracing can't see those dynamic reads, so
+  // include the directory explicitly or the deployed functions 404.
+  outputFileTracingIncludes: {
+    "/api/agents/v1/[transport]": ["./skills/**/*"],
+    "/api/agents/v1/skills": ["./skills/**/*"],
+    "/api/agents/v1/skills/[skill]/[...path]": ["./skills/**/*"],
+  },
   // @mcpauth/auth (the MCP connector's OAuth authorization server, see
   // docs/mcp-connector.md) ships a `development` export condition pointing at raw
   // .ts source; Next picks it in dev and webpack can't parse the TS. Transpiling

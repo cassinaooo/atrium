@@ -12,13 +12,17 @@ import { GET as indexGET } from "@/app/api/agents/v1/skills/route";
 import { GET as fileGET } from "@/app/api/agents/v1/skills/[skill]/[...path]/route";
 
 const req = (url: string) => new Request(`http://localhost:3000${url}`);
-const fileCtx = (skill: string, path: string[]) => ({
-  params: Promise.resolve({ skill, path }),
-});
+const CTX = { params: Promise.resolve({}) };
+// The [...path] catch-all yields string[] params, which withLogging's
+// RouteContext types as Record<string, string> — cast like the route does.
+const fileCtx = (skill: string, path: string[]) =>
+  ({ params: Promise.resolve({ skill, path }) }) as unknown as Parameters<
+    typeof fileGET
+  >[1];
 
 describe("GET /api/agents/v1/skills (index)", () => {
   it("lists both skills with their files and fetchable URLs", async () => {
-    const res = await indexGET(req("/api/agents/v1/skills"));
+    const res = await indexGET(req("/api/agents/v1/skills"), CTX);
     expect(res.status).toBe(200);
     const body = await res.json();
     const names = body.skills.map((s: { name: string }) => s.name).sort();

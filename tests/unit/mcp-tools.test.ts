@@ -93,6 +93,7 @@ describe("registerAtriumTools", () => {
   it("exposes the passages + lists surface", () => {
     expect([...AGENT_TOOL_NAMES].sort()).toEqual(
       [
+        "get_started",
         "save_passage",
         "save_passages",
         "save_passages_from_urls",

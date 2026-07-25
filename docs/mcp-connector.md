@@ -16,7 +16,10 @@ exploration kept below for context).
 > **UPDATE (2026-07-25, feature/agent-skills).** The tool surface expanded from the two
 > v1 write tools to the full **passages + Lists** surface — and **`save_link` was
 > REMOVED** (links are gated off in-app; agents save passages). The surface is defined
-> in ONE place, `registerAtriumTools` (`src/lib/mcp-tools.ts`): `save_passage`,
+> in ONE place, `registerAtriumTools` (`src/lib/mcp-tools.ts`): `get_started`
+> (self-driving onboarding: returns the tool guide + the SKILL.md bodies inline
+> + self-install URLs — skills served publicly at `/app/api/agents/v1/skills`),
+> `save_passage`,
 > `save_passages` (batch ≤50, one rate slot), `save_passages_from_urls` (raw
 > text/markdown only — deliberately NO HTML crawling), `list_passages` (metadata only,
 > bodies never returned), `get_passage`, `list_lists`, `create_list`,
