@@ -17,9 +17,22 @@ import {
   getSnippets,
   getArchivedSnippets,
   getSnippet,
+  updateSnippet,
   type Snippet,
 } from "@/lib/snippets-db";
-import { getLists, createList, addToList, removeFromList } from "@/lib/lists-db";
+import { getItems, getArchivedItems, type Item } from "@/lib/db";
+import {
+  getLists,
+  getArchivedLists,
+  getList,
+  getListChildren,
+  createList,
+  updateList,
+  addToList,
+  removeFromList,
+  type ListSummary,
+} from "@/lib/lists-db";
+import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import { mintImportToken } from "@/lib/import-session";
 import { readSkillFile } from "@/lib/skills-fs";
 import { issuerOrigin } from "@/lib/issuer-origin";
@@ -46,50 +59,43 @@ const fail = (text: string): McpToolResult => ({
   isError: true,
 });
 
-// Compact passage metadata for list_passages — bodies deliberately excluded so
-// a library listing never floods the agent's context.
-const passageMeta = (s: Snippet) => ({
+// Typed entries for list_collection — the wide union the agent reads the
+// library through. Bodies deliberately excluded (get_passage's job) so a
+// listing never floods the agent's context; listen_minutes uses the same
+// 200-wpm estimate the app shows.
+const passageEntry = (s: Snippet) => ({
+  item_type: "passage" as const,
   id: s.id,
   title: s.title,
   source_url: s.source_url,
   list_id: s.list_id,
+  word_count: countWords(s.body_markdown),
+  listen_minutes: listenMinutes(countWords(s.body_markdown)),
   created_at: s.created_at,
+});
+
+const articleEntry = (i: Item) => ({
+  item_type: "article" as const,
+  id: i.id,
+  title: i.title,
+  url: i.url,
+  is_read: i.is_read,
+  list_id: i.list_id,
+  created_at: i.created_at,
+});
+
+const listEntry = (l: ListSummary) => ({
+  item_type: "list" as const,
+  id: l.id,
+  title: l.title,
+  item_count: l.item_count,
+  created_at: l.created_at,
 });
 
 export interface SavePassageArgs {
   text: string;
   title?: string;
   source_url?: string;
-}
-
-// `googleId` is the Atrium user id captured from the NextAuth session at OAuth
-// authorize time (src/mcpauth.ts), so a save always lands in the right account.
-export async function runSavePassage(
-  googleId: string,
-  args: SavePassageArgs
-): Promise<McpToolResult> {
-  // NOTE: rateLimit is in-process (per serverless instance) — a shared-store
-  // limiter is a follow-up for this public write surface (docs/mcp-connector.md §4).
-  if (!rateLimit(`mcp:passage:${googleId}`, 20, 60_000)) {
-    return fail("Rate limit reached (20 passages/min). Try again in a minute.");
-  }
-  try {
-    const snippet = await savePassage(
-      googleId,
-      {
-        text: args.text,
-        title: args.title,
-        sourceUrl: args.source_url,
-      },
-      // Mark connector saves so analytics can tell agent-ingested content apart.
-      "agent"
-    );
-    logger.info("mcp.save_passage", { snippetId: snippet.id });
-    return ok(`Saved the passage "${snippet.title}" to your Atrium.`);
-  } catch (e) {
-    if (e instanceof SaveContentError) return fail(e.message);
-    throw e;
-  }
 }
 
 export interface SavePassagesArgs {
@@ -194,19 +200,55 @@ export async function runSavePassagesFromUrls(
   return saved.length ? ok(lines.join("\n")) : fail(lines.join("\n"));
 }
 
-export interface ListPassagesArgs {
+export interface ListCollectionArgs {
   status?: "active" | "archived";
+  list_id?: string;
 }
 
-export async function runListPassages(
+// The unified library read. Default = the user's Collection exactly as the
+// app shows it (lists + articles + UN-listed passages). With list_id = that
+// list's children — the read that makes in-list content visible to agents
+// (the app's Collection queries exclude in-list rows by design, so a
+// passages-only listing goes blind the moment content is organized).
+export async function runListCollection(
   googleId: string,
-  args: ListPassagesArgs
+  args: ListCollectionArgs
 ): Promise<McpToolResult> {
-  const snippets =
-    args.status === "archived"
-      ? await getArchivedSnippets(googleId)
-      : await getSnippets(googleId);
-  return ok(JSON.stringify({ passages: snippets.map(passageMeta) }));
+  if (args.list_id) {
+    const list = await getList(googleId, args.list_id);
+    if (!list) return fail(`List ${args.list_id} not found.`);
+    const children = await getListChildren(googleId, args.list_id);
+    return ok(
+      JSON.stringify({
+        list: {
+          id: list.id,
+          title: list.title,
+          item_count: list.item_count,
+          archival_status: list.archival_status,
+        },
+        entries: [
+          ...children.items.map(articleEntry),
+          ...children.snippets.map(passageEntry),
+        ],
+      })
+    );
+  }
+
+  const archived = args.status === "archived";
+  const [lists, items, snippets] = await Promise.all([
+    archived ? getArchivedLists(googleId) : getLists(googleId),
+    archived ? getArchivedItems(googleId) : getItems(googleId),
+    archived ? getArchivedSnippets(googleId) : getSnippets(googleId),
+  ]);
+  return ok(
+    JSON.stringify({
+      entries: [
+        ...lists.map(listEntry),
+        ...items.map(articleEntry),
+        ...snippets.map(passageEntry),
+      ],
+    })
+  );
 }
 
 export async function runGetPassage(
@@ -216,7 +258,72 @@ export async function runGetPassage(
   const snippet = await getSnippet(googleId, args.id);
   if (!snippet) return fail(`Passage ${args.id} not found.`);
   return ok(
-    JSON.stringify({ ...passageMeta(snippet), body_markdown: snippet.body_markdown })
+    JSON.stringify({ ...passageEntry(snippet), body_markdown: snippet.body_markdown })
+  );
+}
+
+export interface RenameItemArgs {
+  item_type: "passage" | "list";
+  id: string;
+  title: string;
+}
+
+// Rename-only write: non-destructive (nothing hidden or lost), same 500-char
+// title convention as the app's edit surfaces.
+export async function runRenameItem(
+  googleId: string,
+  args: RenameItemArgs
+): Promise<McpToolResult> {
+  const title = typeof args.title === "string" ? args.title.trim().slice(0, 500) : "";
+  if (!title) return fail("Title is empty.");
+  if (args.item_type === "list") {
+    await updateList(googleId, args.id, { title });
+  } else {
+    await updateSnippet(googleId, args.id, { title });
+  }
+  logger.info("mcp.rename_item", { itemType: args.item_type });
+  return ok(`Renamed the ${args.item_type} to "${title}".`);
+}
+
+export interface SetRefinedMarkdownArgs {
+  id: string;
+  refined_markdown: string | null;
+}
+
+// Edit the REFINEMENT overlay, never the canonical body: refined_markdown
+// drives display + speech when present, and null reverts to the original —
+// so an agent "edit" is always undoable in the app (Revert). Mirrors the
+// app's PATCH semantics; provenance is stamped refine_prompt_version 'agent'.
+export async function runSetRefinedMarkdown(
+  googleId: string,
+  args: SetRefinedMarkdownArgs
+): Promise<McpToolResult> {
+  const snippet = await getSnippet(googleId, args.id);
+  if (!snippet) return fail(`Passage ${args.id} not found.`);
+
+  if (args.refined_markdown === null) {
+    await updateSnippet(googleId, args.id, {
+      refined_markdown: null,
+      refined_at: null,
+      refine_prompt_version: null,
+    });
+    logger.info("mcp.set_refined_markdown", { reverted: true });
+    return ok(`Reverted "${snippet.title}" to its original text.`);
+  }
+
+  const refined =
+    typeof args.refined_markdown === "string" ? args.refined_markdown : "";
+  if (!refined.trim()) {
+    return fail("Refined markdown is empty — pass null to revert instead.");
+  }
+  await updateSnippet(googleId, args.id, {
+    refined_markdown: refined,
+    refined_at: new Date().toISOString(),
+    refine_prompt_version: "agent",
+  });
+  logger.info("mcp.set_refined_markdown", { reverted: false });
+  return ok(
+    `Updated the refined text of "${snippet.title}" (the original body is kept; the user can revert in the app).`
   );
 }
 
@@ -334,16 +441,20 @@ export async function runGetStarted(): Promise<McpToolResult> {
     "(all scoped to the connected user's account):",
     "",
     "- get_started — this guide.",
-    "- save_passage / save_passages — save text you already have (batch ≤" +
+    "- save_passages — save text you already have (batch ≤" +
       `${MAX_BATCH_PASSAGES}).`,
     "- save_passages_from_urls — server-side fetch of raw text/markdown URLs" +
       " (content never enters your context).",
     "- begin_import_session — mint an upload credential for bulk-importing" +
       " large local files via direct POST.",
-    "- list_passages / get_passage — inspect the library (listing never" +
-      " returns bodies).",
+    "- list_collection / get_passage — browse the library as typed entries" +
+      " (list | article | passage; pass list_id for a list's contents;" +
+      " listings never return bodies).",
     "- list_lists / create_list / add_passages_to_list /" +
       " remove_passages_from_list — organize passages into Lists.",
+    "- rename_item — retitle a passage or List (non-destructive).",
+    "- set_refined_markdown — edit a passage's refined display/speech text;" +
+      " the original body is never modified, null reverts.",
     "",
     "Archive/delete are deliberately not available here — they stay in the app.",
   ].join("\n");
@@ -380,15 +491,16 @@ export async function runGetStarted(): Promise<McpToolResult> {
 
 export const AGENT_TOOL_NAMES = [
   "get_started",
-  "save_passage",
   "save_passages",
   "save_passages_from_urls",
-  "list_passages",
+  "list_collection",
   "get_passage",
   "list_lists",
   "create_list",
   "add_passages_to_list",
   "remove_passages_from_list",
+  "rename_item",
+  "set_refined_markdown",
   "begin_import_session",
 ] as const;
 
@@ -426,29 +538,14 @@ export function registerAtriumTools(server: AtriumToolServer, googleId: string):
   );
 
   server.registerTool(
-    "save_passage",
-    {
-      title: "Save passage to Atrium",
-      description:
-        "Save a passage of text to the user's Atrium so they can listen to " +
-        "it later. Pass the passage as Markdown or plain text.",
-      inputSchema: {
-        text: z.string().min(1).describe("The passage to save, as Markdown or plain text."),
-        title: z.string().optional().describe("Optional title. Derived from the text when omitted."),
-        source_url: z.string().url().optional().describe("Optional URL the passage came from."),
-      },
-    },
-    async (args: SavePassageArgs) => runSavePassage(googleId, args)
-  );
-
-  server.registerTool(
     "save_passages",
     {
-      title: "Save multiple passages to Atrium",
+      title: "Save passages to Atrium",
       description:
-        `Save up to ${MAX_BATCH_PASSAGES} passages in one call. Use for bulk saves ` +
-        "of text you already have (pasted or authored). For large local files, " +
-        "prefer begin_import_session so the content never enters your context.",
+        `Save one or more passages (up to ${MAX_BATCH_PASSAGES} per call) of ` +
+        "Markdown or plain text you already have (pasted or authored). For " +
+        "large local files, prefer begin_import_session so the content never " +
+        "enters your context.",
       inputSchema: {
         passages: z
           .array(
@@ -490,17 +587,23 @@ export function registerAtriumTools(server: AtriumToolServer, googleId: string):
   );
 
   server.registerTool(
-    "list_passages",
+    "list_collection",
     {
-      title: "List passages in Atrium",
+      title: "Browse the user's Atrium library",
       description:
-        "List the user's saved passages (id, title, source URL, list membership " +
-        "— never the bodies). Use get_passage for one passage's full text.",
+        "List the user's library as typed entries (item_type: list | article " +
+        "| passage) with metadata — never passage bodies. Without list_id: " +
+        "the Collection (lists, articles, un-listed passages). With list_id: " +
+        "that list's contents. Passages carry word_count and listen_minutes.",
       inputSchema: {
         status: z.enum(["active", "archived"]).optional().describe("Defaults to active."),
+        list_id: z
+          .string()
+          .optional()
+          .describe("Return this list's contents instead of the Collection."),
       },
     },
-    async (args: ListPassagesArgs) => runListPassages(googleId, args)
+    async (args: ListCollectionArgs) => runListCollection(googleId, args)
   );
 
   server.registerTool(
@@ -509,7 +612,7 @@ export function registerAtriumTools(server: AtriumToolServer, googleId: string):
       title: "Get one passage from Atrium",
       description: "Fetch a single passage including its full Markdown body.",
       inputSchema: {
-        id: z.string().min(1).describe("The passage id (from list_passages)."),
+        id: z.string().min(1).describe("The passage id (from list_collection)."),
       },
     },
     async (args: { id: string }) => runGetPassage(googleId, args)
@@ -543,7 +646,7 @@ export function registerAtriumTools(server: AtriumToolServer, googleId: string):
       title: "Add passages to a List",
       description:
         "Put existing passages into a List (they move from the Collection into " +
-        "the list, newest first). Get ids from list_passages or a save result.",
+        "the list, newest first). Get ids from list_collection or a save result.",
       inputSchema: {
         list_id: z.string().min(1).describe("Target list id (from list_lists/create_list)."),
         passage_ids: z.array(z.string().min(1)).min(1),
@@ -564,6 +667,42 @@ export function registerAtriumTools(server: AtriumToolServer, googleId: string):
       },
     },
     async (args: { passage_ids: string[] }) => runRemoveFromList(googleId, args)
+  );
+
+  server.registerTool(
+    "rename_item",
+    {
+      title: "Rename a passage or List",
+      description:
+        "Set a new title on a passage or a List. Non-destructive — content " +
+        "is never changed by a rename.",
+      inputSchema: {
+        item_type: z.enum(["passage", "list"]),
+        id: z.string().min(1),
+        title: z.string().min(1).describe("The new title."),
+      },
+    },
+    async (args: RenameItemArgs) => runRenameItem(googleId, args)
+  );
+
+  server.registerTool(
+    "set_refined_markdown",
+    {
+      title: "Edit a passage's refined text",
+      description:
+        "Set or revert a passage's REFINED markdown — the display/speech " +
+        "overlay used for cleanup (fixing OCR noise, TTS-unfriendly " +
+        "formatting). The original body is never modified and the user can " +
+        "always revert in the app. Pass null to revert to the original.",
+      inputSchema: {
+        id: z.string().min(1).describe("The passage id."),
+        refined_markdown: z
+          .string()
+          .nullable()
+          .describe("The refined Markdown, or null to revert to the original."),
+      },
+    },
+    async (args: SetRefinedMarkdownArgs) => runSetRefinedMarkdown(googleId, args)
   );
 
   server.registerTool(
