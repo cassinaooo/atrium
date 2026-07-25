@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
 
 // The CONNECTOR section of Settings. Atrium runs a remote MCP server
-// (docs/mcp-connector.md), so an AI assistant can save a passage or a link to
+// (docs/mcp-connector.md), so an AI assistant can save passages and Lists to
 // your library. Connecting is a one-click OAuth flow inside the assistant, so
 // this panel is mostly the server URL + how to add it in each app, plus a
 // connected/disconnect control. Copy is plain and demo-led per the house style.
@@ -99,8 +99,8 @@ export default function MCPSettings() {
       style={{ display: "flex", flexDirection: "column", gap: 16, padding: 15 }}
     >
       <p style={{ fontSize: 12.5, color: "var(--muted)" }}>
-        Ask an AI assistant to save a passage or link to Atrium. Add this server,
-        sign in once, and it saves to your library.
+        Ask an AI assistant to save passages to Atrium and organize them into
+        Lists. Add this server, sign in once, and it works on your library.
       </p>
 
       {/* Server URL + copy */}
