@@ -6,7 +6,7 @@ import type { DeleteListMode } from "@/lib/lists-db";
 import { trackEvent } from "@/lib/telemetry";
 import { apiFetch } from "@/lib/api-fetch";
 import { between } from "@/lib/positions";
-import { notifyCollectionChanged, onCollectionChanged } from "@/lib/snippet-events";
+import { notifyCollectionChanged, onCollectionChanged, onAddedToList } from "@/lib/snippet-events";
 
 export type ListsView = "active" | "archived";
 
@@ -37,13 +37,6 @@ export function ListsProvider({
   const [lists, setLists] = useState<ListSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [view] = useState<ListsView>(initialView);
-  // Membership changed elsewhere (Add-to-List picker, delete-release, reading
-  // view remove) — refetch so item counts and freshly-created lists appear
-  // without leaving the screen.
-  const [reloadTick, setReloadTick] = useState(0);
-
-  useEffect(() => onCollectionChanged(() => setReloadTick((t) => t + 1)), []);
-
   useEffect(() => {
     let cancelled = false;
 
@@ -63,7 +56,42 @@ export function ListsProvider({
 
     loadOnce();
     return () => { cancelled = true; };
-  }, [view, reloadTick]);
+  }, [view]);
+
+  // A row moved into a list via the picker — adjust the count OPTIMISTICALLY
+  // (no refetch): bump the target list, or insert it when the picker just
+  // created it ("New list…"; item_count = 1, its first member). Archived view:
+  // bumping an id we don't hold is a no-op; a created list is active-only.
+  useEffect(
+    () =>
+      onAddedToList((d) => {
+        setLists((prev) => {
+          if (d.createdList) {
+            if (view !== "active" || prev.some((l) => l.id === d.createdList!.id)) return prev;
+            return [{ ...d.createdList, item_count: 1 }, ...prev];
+          }
+          return prev.map((l) => (l.id === d.listId ? { ...l, item_count: l.item_count + 1 } : l));
+        });
+      }),
+    [view]
+  );
+
+  // Rows were released / removed elsewhere (delete-release, reading-view
+  // remove) — silent refresh for counts, no loading flag (no skeleton flash).
+  useEffect(
+    () =>
+      onCollectionChanged(() => {
+        void (async () => {
+          const url = view === "archived" ? "/api/lists?status=archived" : "/api/lists";
+          const res = await apiFetch(url);
+          if (res.ok) {
+            const { lists: fetched } = await res.json();
+            setLists(fetched);
+          }
+        })();
+      }),
+    [view]
+  );
 
   const archiveList = useCallback(async (id: string) => {
     setLists((prev) => prev.filter((l) => l.id !== id));
