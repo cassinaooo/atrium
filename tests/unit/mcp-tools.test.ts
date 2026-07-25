@@ -2,21 +2,37 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import {
   AGENT_TOOL_NAMES,
   registerAtriumTools,
-  runSavePassage,
   runSavePassages,
   runSavePassagesFromUrls,
-  runListPassages,
+  runListCollection,
   runGetPassage,
   runListLists,
   runCreateList,
   runAddPassagesToList,
   runRemoveFromList,
+  runRenameItem,
+  runSetRefinedMarkdown,
   runBeginImportSession,
 } from "@/lib/mcp-tools";
 import { savePassage, SaveContentError } from "@/lib/save-content";
 import { fetchPassageText, PassageFetchError } from "@/lib/fetch-passage-text";
-import { getSnippets, getArchivedSnippets, getSnippet } from "@/lib/snippets-db";
-import { getLists, createList, addToList, removeFromList } from "@/lib/lists-db";
+import {
+  getSnippets,
+  getArchivedSnippets,
+  getSnippet,
+  updateSnippet,
+} from "@/lib/snippets-db";
+import { getItems, getArchivedItems } from "@/lib/db";
+import {
+  getLists,
+  getArchivedLists,
+  getList,
+  getListChildren,
+  createList,
+  updateList,
+  addToList,
+  removeFromList,
+} from "@/lib/lists-db";
 import { mintImportToken } from "@/lib/import-session";
 import { rateLimit } from "@/lib/rate-limit";
 
@@ -40,10 +56,19 @@ vi.mock("@/lib/snippets-db", () => ({
   getSnippets: vi.fn(),
   getArchivedSnippets: vi.fn(),
   getSnippet: vi.fn(),
+  updateSnippet: vi.fn(),
+}));
+vi.mock("@/lib/db", () => ({
+  getItems: vi.fn(),
+  getArchivedItems: vi.fn(),
 }));
 vi.mock("@/lib/lists-db", () => ({
   getLists: vi.fn(),
+  getArchivedLists: vi.fn(),
+  getList: vi.fn(),
+  getListChildren: vi.fn(),
   createList: vi.fn(),
+  updateList: vi.fn(),
   addToList: vi.fn(),
   removeFromList: vi.fn(),
 }));
@@ -94,15 +119,16 @@ describe("registerAtriumTools", () => {
     expect([...AGENT_TOOL_NAMES].sort()).toEqual(
       [
         "get_started",
-        "save_passage",
         "save_passages",
         "save_passages_from_urls",
-        "list_passages",
+        "list_collection",
         "get_passage",
         "list_lists",
         "create_list",
         "add_passages_to_list",
         "remove_passages_from_list",
+        "rename_item",
+        "set_refined_markdown",
         "begin_import_session",
       ].sort()
     );
@@ -110,51 +136,8 @@ describe("registerAtriumTools", () => {
 });
 
 // ---------------------------------------------------------------------------
-// save_passage (unchanged single-item path)
-// ---------------------------------------------------------------------------
-
-describe("runSavePassage", () => {
-  it("passes the caller's google_id + args through to savePassage and confirms", async () => {
-    vi.mocked(savePassage).mockResolvedValue(SNIPPET());
-    const res = await runSavePassage("google-abc", {
-      text: "hello",
-      title: "My Note",
-      source_url: "https://ex.com",
-    });
-    // Third arg 'agent': connector saves are origin-tagged for analytics.
-    expect(savePassage).toHaveBeenCalledWith(
-      "google-abc",
-      { text: "hello", title: "My Note", sourceUrl: "https://ex.com" },
-      "agent"
-    );
-    expect(res.isError).toBeFalsy();
-    expect(res.content[0].text).toContain("My Note");
-  });
-
-  it("returns a non-throwing tool error for empty input", async () => {
-    vi.mocked(savePassage).mockRejectedValue(
-      new SaveContentError("Passage text is empty")
-    );
-    const res = await runSavePassage("g", { text: "" });
-    expect(res.isError).toBe(true);
-    expect(res.content[0].text).toMatch(/empty/i);
-  });
-
-  it("blocks and does not save when rate-limited", async () => {
-    vi.mocked(rateLimit).mockReturnValue(false);
-    const res = await runSavePassage("g", { text: "hi" });
-    expect(res.isError).toBe(true);
-    expect(savePassage).not.toHaveBeenCalled();
-  });
-
-  it("rethrows unexpected errors (so they surface as a real failure)", async () => {
-    vi.mocked(savePassage).mockRejectedValue(new Error("db down"));
-    await expect(runSavePassage("g", { text: "hi" })).rejects.toThrow("db down");
-  });
-});
-
-// ---------------------------------------------------------------------------
-// save_passages (batch)
+// save_passages (batch — THE save path; the redundant single-item save_passage
+// was dropped: save_passages with one item is exactly equivalent)
 // ---------------------------------------------------------------------------
 
 describe("runSavePassages", () => {
@@ -196,6 +179,13 @@ describe("runSavePassages", () => {
     const res = await runSavePassages("g", { passages: [] });
     expect(res.isError).toBe(true);
     expect(savePassage).not.toHaveBeenCalled();
+  });
+
+  it("rethrows unexpected errors (so they surface as a real failure)", async () => {
+    vi.mocked(savePassage).mockRejectedValue(new Error("db down"));
+    await expect(runSavePassages("g", { passages: [{ text: "hi" }] })).rejects.toThrow(
+      "db down"
+    );
   });
 
   it("reports per-item failures while keeping successful saves", async () => {
@@ -282,26 +272,90 @@ describe("runSavePassagesFromUrls", () => {
 });
 
 // ---------------------------------------------------------------------------
-// list_passages / get_passage (safe reads)
+// list_collection / get_passage (safe reads)
 // ---------------------------------------------------------------------------
 
-describe("runListPassages", () => {
-  it("returns compact metadata WITHOUT the passage bodies", async () => {
+// ~400 words → word_count 400, listen_minutes 2 at the app's 200 wpm.
+const BODY_400 = Array.from({ length: 400 }, (_, i) => `w${i}`).join(" ");
+
+const ARTICLE = {
+  id: "i1",
+  type: "link",
+  title: "On Stoicism",
+  url: "https://aeon.co/a",
+  is_read: false,
+  list_id: null,
+} as never;
+
+const LIST_SUMMARY = {
+  id: "l1",
+  title: "Stoics",
+  item_count: 3,
+  archival_status: "active",
+} as never;
+
+describe("runListCollection", () => {
+  it("returns the Collection: typed lists + articles + un-listed passages, no bodies", async () => {
+    vi.mocked(getLists).mockResolvedValue([LIST_SUMMARY] as never);
+    vi.mocked(getItems).mockResolvedValue([ARTICLE] as never);
     vi.mocked(getSnippets).mockResolvedValue([
-      SNIPPET({ id: "s1", title: "One", body_markdown: "SECRET BODY BYTES" }),
+      SNIPPET({ id: "s1", title: "One", body_markdown: BODY_400 }),
     ] as never);
-    const res = await runListPassages("google-abc", {});
-    expect(getSnippets).toHaveBeenCalledWith("google-abc");
+
+    const res = await runListCollection("google-abc", {});
     expect(res.isError).toBeFalsy();
-    // Bodies stay out of the agent's context — the whole point of the design.
-    expect(res.content[0].text).not.toContain("SECRET BODY BYTES");
-    expect(res.content[0].text).toContain("s1");
-    expect(res.content[0].text).toContain("One");
+    const { entries } = JSON.parse(res.content[0].text);
+    const byType = Object.fromEntries(
+      entries.map((e: { item_type: string }) => [e.item_type, e])
+    );
+
+    expect(byType.list).toMatchObject({ id: "l1", title: "Stoics", item_count: 3 });
+    expect(byType.article).toMatchObject({
+      id: "i1",
+      title: "On Stoicism",
+      url: "https://aeon.co/a",
+      is_read: false,
+    });
+    expect(byType.passage).toMatchObject({
+      id: "s1",
+      title: "One",
+      word_count: 400,
+      listen_minutes: 2,
+    });
+    // Bodies never ride along on listings.
+    expect(res.content[0].text).not.toContain("w399");
   });
 
-  it("lists archived passages for status=archived", async () => {
+  it("returns a list's children (the in-list blind-spot fix) for list_id", async () => {
+    vi.mocked(getList).mockResolvedValue(LIST_SUMMARY as never);
+    vi.mocked(getListChildren).mockResolvedValue({
+      items: [ARTICLE],
+      snippets: [SNIPPET({ id: "s9", title: "Book I", body_markdown: BODY_400 })],
+    } as never);
+
+    const res = await runListCollection("google-abc", { list_id: "l1" });
+    expect(getList).toHaveBeenCalledWith("google-abc", "l1");
+    expect(getListChildren).toHaveBeenCalledWith("google-abc", "l1");
+    const body = JSON.parse(res.content[0].text);
+    expect(body.list).toMatchObject({ id: "l1", title: "Stoics" });
+    const types = body.entries.map((e: { item_type: string }) => e.item_type).sort();
+    expect(types).toEqual(["article", "passage"]);
+    // The Collection-level reads must NOT run for a list view.
+    expect(getSnippets).not.toHaveBeenCalled();
+  });
+
+  it("404-style tool error for an unknown list", async () => {
+    vi.mocked(getList).mockResolvedValue(null as never);
+    const res = await runListCollection("g", { list_id: "nope" });
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toMatch(/not found/i);
+  });
+
+  it("uses the archived reads for status=archived", async () => {
+    vi.mocked(getArchivedLists).mockResolvedValue([] as never);
+    vi.mocked(getArchivedItems).mockResolvedValue([] as never);
     vi.mocked(getArchivedSnippets).mockResolvedValue([] as never);
-    await runListPassages("g", { status: "archived" });
+    await runListCollection("g", { status: "archived" });
     expect(getArchivedSnippets).toHaveBeenCalledWith("g");
     expect(getSnippets).not.toHaveBeenCalled();
   });
@@ -393,6 +447,90 @@ describe("runRemovePassagesFromList", () => {
     expect(removeFromList).toHaveBeenCalledWith("google-abc", "passage", "s1");
     expect(removeFromList).toHaveBeenCalledWith("google-abc", "passage", "s2");
     expect(res.isError).toBeFalsy();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// rename_item / set_refined_markdown (safe writes)
+// ---------------------------------------------------------------------------
+
+describe("runRenameItem", () => {
+  it("renames a passage via updateSnippet", async () => {
+    const res = await runRenameItem("google-abc", {
+      item_type: "passage",
+      id: "s1",
+      title: "  Better title  ",
+    });
+    expect(updateSnippet).toHaveBeenCalledWith("google-abc", "s1", {
+      title: "Better title",
+    });
+    expect(res.isError).toBeFalsy();
+  });
+
+  it("renames a list via updateList", async () => {
+    const res = await runRenameItem("google-abc", {
+      item_type: "list",
+      id: "l1",
+      title: "Stoic mornings",
+    });
+    expect(updateList).toHaveBeenCalledWith("google-abc", "l1", {
+      title: "Stoic mornings",
+    });
+    expect(res.isError).toBeFalsy();
+  });
+
+  it("rejects an empty title without writing", async () => {
+    const res = await runRenameItem("g", { item_type: "passage", id: "s1", title: "  " });
+    expect(res.isError).toBe(true);
+    expect(updateSnippet).not.toHaveBeenCalled();
+    expect(updateList).not.toHaveBeenCalled();
+  });
+});
+
+describe("runSetRefinedMarkdown", () => {
+  it("sets the refinement (body_markdown untouched) with agent provenance", async () => {
+    vi.mocked(getSnippet).mockResolvedValue(SNIPPET({ id: "s1" }));
+    const res = await runSetRefinedMarkdown("google-abc", {
+      id: "s1",
+      refined_markdown: "# Cleaned\n\nText.",
+    });
+    expect(updateSnippet).toHaveBeenCalledWith("google-abc", "s1", {
+      refined_markdown: "# Cleaned\n\nText.",
+      refined_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/),
+      refine_prompt_version: "agent",
+    });
+    const patch = vi.mocked(updateSnippet).mock.calls[0][2];
+    expect(patch).not.toHaveProperty("body_markdown");
+    expect(res.isError).toBeFalsy();
+  });
+
+  it("null reverts the refinement entirely", async () => {
+    vi.mocked(getSnippet).mockResolvedValue(SNIPPET({ id: "s1" }));
+    const res = await runSetRefinedMarkdown("google-abc", {
+      id: "s1",
+      refined_markdown: null,
+    });
+    expect(updateSnippet).toHaveBeenCalledWith("google-abc", "s1", {
+      refined_markdown: null,
+      refined_at: null,
+      refine_prompt_version: null,
+    });
+    expect(res.isError).toBeFalsy();
+  });
+
+  it("tool error for an unknown passage, without writing", async () => {
+    vi.mocked(getSnippet).mockResolvedValue(null as never);
+    const res = await runSetRefinedMarkdown("g", { id: "nope", refined_markdown: "x" });
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toMatch(/not found/i);
+    expect(updateSnippet).not.toHaveBeenCalled();
+  });
+
+  it("rejects an empty-string refinement (use null to revert)", async () => {
+    vi.mocked(getSnippet).mockResolvedValue(SNIPPET({ id: "s1" }));
+    const res = await runSetRefinedMarkdown("g", { id: "s1", refined_markdown: "   " });
+    expect(res.isError).toBe(true);
+    expect(updateSnippet).not.toHaveBeenCalled();
   });
 });
 
