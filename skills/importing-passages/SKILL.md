@@ -14,7 +14,7 @@ user's own account.
 **How much text, and where does it live?**
 
 1. **Text is already in your context** (user pasted it, or you wrote it)
-   → `Atrium:save_passage` for one, `Atrium:save_passages` for up to 50 per call.
+   → `Atrium:save_passages` — one or many, up to 50 per call.
 2. **Content lives at a public raw text/Markdown URL** (a `.md`/`.txt` file,
    a raw gist, a Drive/Dropbox direct link)
    → `Atrium:save_passages_from_urls`. Atrium fetches server-side — the text
@@ -59,7 +59,7 @@ Import progress:
 - [ ] Step 1: Split the file (run scripts/split_markdown.py)
 - [ ] Step 2: Mint an import session (Atrium:begin_import_session)
 - [ ] Step 3: Upload the chunks (POST batches of ≤50)
-- [ ] Step 4: Verify (Atrium:list_passages)
+- [ ] Step 4: Verify (Atrium:list_collection)
 ```
 
 **Step 1: Split.** Run exactly:
@@ -94,9 +94,12 @@ indexes. Pass `"list_id": "…"` in the body to land every chunk directly in a
 List (create one first with `Atrium:create_list`; see the organizing-lists
 skill for grouping after the fact).
 
-**Step 4: Verify.** Call `Atrium:list_passages` and confirm the expected
-titles are present. If counts don't match, compare against `manifest.json`
-and re-upload the missing chunks.
+**Step 4: Verify.** Call `Atrium:list_collection` — with `{"list_id": "…"}`
+if you imported into a List — and confirm the expected titles are present.
+If counts don't match, compare against `manifest.json` and re-upload the
+missing chunks. After cleanup edits, `Atrium:rename_item` fixes titles and
+`Atrium:set_refined_markdown` fixes the spoken/display text without touching
+the original.
 
 ## Rate limits
 
