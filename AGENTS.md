@@ -23,7 +23,7 @@ Primary target is **Galaxy Z Fold 6 unfolded** inner display, portrait: 884×110
 
 `src/auth.ts` exports a wrapped `auth()`. Setting `DISABLE_AUTH=true` short-circuits the session check to a stub test user (`test-user`, or the per-worker `test-user-w<N>` when a `test-worker` cookie is present — see parallel Playwright in the Test layout section). Use it for any local UI test that needs an authenticated home screen. **Never** ship `DISABLE_AUTH=true` to a deployed environment.
 
-Tests that exercise the real unauthenticated flow (`tests/integration/ui/login.spec.ts`) call `test.skip` when `DISABLE_AUTH=true` is set.
+Tests that exercise the real unauthenticated flow (the "Login page" describe in `tests/integration/ui/platform.spec.ts`) call `test.skip` when `DISABLE_AUTH=true` is set.
 
 ## Logging
 
@@ -230,7 +230,17 @@ green instead of cold-compile-flaky).
 
 - `tests/unit/` — Vitest, no server.
 - `tests/integration/api/` — Vitest, mocked auth/db, tests route handlers in-process.
-- `tests/integration/ui/` — Playwright. Two workflows:
+- `tests/integration/ui/` — Playwright, organized **one file per feature DOMAIN**
+  (`collection`, `reorder`, `reading-view`, `typography`, `snippets`,
+  `snippet-refine`, `audio-playback`, `sentence-seek`, `continue-playback`,
+  `sentence-refine-breathe`, `sharing`, `lists`, `notifications`, `install-pwa`,
+  `offline`, `settings-flags`, `mastbar-clearance`, `passage-sr`, `platform`), each
+  grouped into `test.describe` blocks by sub-feature. **To add a UI test, find the
+  matching domain file and describe** (or add a describe) rather than creating a new
+  spec file — merge same-screen tests to share one navigation (the suite is
+  CPU-bound on page-load + hydration, so fewer navigations = less CI time). Scope any
+  `test.use`/`beforeAll`/`afterEach` to its own describe so it can't leak across a
+  merged file. Two workflows:
 
   **Simplest (Playwright manages the server):**
   ```bash
@@ -452,7 +462,7 @@ so a client that dismissed the explainer can still enable from Settings), and a
 effective state legible (granted-but-muted vs OS-blocked vs never-asked). The
 opt-in funnel is instrumented through the telemetry seam:
 `notif.explainer.{shown,allowed,denied}` + `notif.settings.saved`. Tested in
-`tests/integration/ui/notification-prompt.spec.ts` (stub `Notification.permission`
+`tests/integration/ui/notifications.spec.ts` (stub `Notification.permission`
 + `requestPermission` via `addInitScript`) + Vitest for the pure gating/storage/status.
 
 **Reading view = INSTANT client overlay (home → passage).** Tapping a passage on
@@ -560,8 +570,9 @@ native per-clip path (`engine.load`, advanced by the reducer's `ENDED`). So the
 engine is now just **two** strategies: `gapless` (any MSE) vs native.
 Note: real background/lock-screen behavior is device-only (not reproducible in CI
 — CDP page-freeze is a no-op, Playwright WebKit ≠ Safari); CI asserts the no-gap
-*invariant* (`tests/integration/ui/background-audio.spec.ts`) + the gapless
-contract for both MediaSource and ManagedMediaSource (`audio-engine-gapless.test.ts`).
+*invariant* (the "Background-audio continuity" describe in
+`tests/integration/ui/audio-playback.spec.ts`) + the gapless contract for both
+MediaSource and ManagedMediaSource (`audio-engine-gapless.test.ts`).
 
 **Audio is AAC-LC in fragmented MP4** (`audio/mp4; codecs="mp4a.40.2"`) — the one
 format that streams on **iOS 17.1+ (ManagedMediaSource)** *and* Android
