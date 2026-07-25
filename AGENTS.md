@@ -365,8 +365,13 @@ List" picker (`ListPickerProvider`, root layout) is ALSO the only
 list-creation surface ("New list…"). Sharing a list sends ONE inbox card whose
 payload snapshots every child (`buildListPayload`); Save materializes the
 whole list active. In-list items have NO individual Archive/Delete (menus and
-reading view swap them for Remove from List). Released rows reappear via the
-`collection:changed` event (snippet-events) → Items/Snippets providers refetch.
+reading view swap them for Remove from List). **Adding to a list neither
+navigates nor refetches** (owner: bulk-adding must be instant) — the picker
+fires the targeted `list:item-added` event (snippet-events) and the mounted
+providers adjust OPTIMISTICALLY (drop the card, bump/insert the count).
+Released rows (delete-release, reading-view remove) reappear via the coarser
+`collection:changed` event → providers refetch SILENTLY (no loading flag, so
+no skeleton flash).
 
 **Share notifications (Web Push).** When a share lands in an existing account
 (`createShare` → `received`), `POST /api/shares` fires a **Web Push** to the

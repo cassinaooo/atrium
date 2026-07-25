@@ -12,7 +12,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent } from "@/lib/telemetry";
 import { between } from "@/lib/positions";
 import { useConfirm } from "@/context/ConfirmProvider";
-import { onSnippetRemoved, onCollectionChanged } from "@/lib/snippet-events";
+import { onSnippetRemoved, onCollectionChanged, onAddedToList } from "@/lib/snippet-events";
 
 export type SnippetsView = "active" | "archived";
 
@@ -49,13 +49,7 @@ export function SnippetsProvider({
   const [snippets, setSnippets] = useState<Snippet[]>([]);
   const [loading, setLoading] = useState(true);
   const view = initialView;
-  // Bumped when a list operation releases rows back into the Collection (they
-  // were filtered out of this provider's fetch while inside the list, so a
-  // drop-by-id event can't cover it) — see snippet-events.
-  const [reloadTick, setReloadTick] = useState(0);
   const confirm = useConfirm();
-
-  useEffect(() => onCollectionChanged(() => setReloadTick((t) => t + 1)), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -77,7 +71,37 @@ export function SnippetsProvider({
     return () => {
       cancelled = true;
     };
-  }, [view, reloadTick]);
+  }, [view]);
+
+  // A row moved INTO a list (Add-to-List picker) — drop it optimistically, no
+  // refetch (see snippet-events).
+  useEffect(
+    () =>
+      onAddedToList((d) => {
+        if (d.kind === "passage") setSnippets((prev) => prev.filter((s) => s.id !== d.id));
+      }),
+    []
+  );
+
+  // A list operation RELEASED rows back into the Collection/Archive (they were
+  // filtered out of this provider's fetch while inside the list, so a
+  // drop-by-id event can't cover it). Refresh SILENTLY — no loading flag, so
+  // the view doesn't flash to skeleton.
+  useEffect(
+    () =>
+      onCollectionChanged(() => {
+        void (async () => {
+          const url =
+            view === "archived" ? "/api/snippets?status=archived" : "/api/snippets";
+          const res = await apiFetch(url);
+          if (res.ok) {
+            const { snippets: fetched } = await res.json();
+            setSnippets(fetched);
+          }
+        })();
+      }),
+    [view]
+  );
 
   // Archiving / deleting a passage from the reading OVERLAY happens above this provider
   // (home stays mounted underneath), so it can't call the mutators directly — it fires a

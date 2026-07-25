@@ -76,6 +76,20 @@ test("archived list shows on Archive; its children stay hidden there", async ({ 
   await expect(page.getByText("Archived child passage")).not.toBeVisible();
 });
 
+// Recorder for "the add must not refetch the collection": GETs to the three
+// list-feeding endpoints after this point are a regression (the add is a
+// targeted OPTIMISTIC update — full refetches made every add flash the
+// skeleton and crawl on slow connections).
+function recordCollectionGets(page: import("@playwright/test").Page): string[] {
+  const gets: string[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "GET" && /\/api\/(items|snippets|lists)(\?|$)/.test(r.url())) {
+      gets.push(r.url());
+    }
+  });
+  return gets;
+}
+
 test("Add to List from a card menu stays put; the card leaves the Collection and the count updates", async ({ page, uid }) => {
   const list = await seedList(uid);
   await supaInsert("snippets", [snippetRow(uid, "Wandering passage")]);
@@ -84,6 +98,10 @@ test("Add to List from a card menu stays put; the card leaves the Collection and
   await page.getByTestId("snippet-card").getByTestId("card-menu-button").click();
   await page.getByTestId("card-menu-add-to-list").click();
   await expect(page.getByTestId("list-picker")).toBeVisible();
+  // The picker's own /api/lists fetch has fired by the time its rows render;
+  // record from here — the ADD itself must not refetch anything.
+  await expect(page.getByTestId("list-picker-item")).toBeVisible();
+  const refetches = recordCollectionGets(page);
   await page.getByTestId("list-picker-item").filter({ hasText: "Stoic mornings" }).click();
 
   // NO redirect (bulk-adding was painful with it): the picker closes and we
@@ -103,6 +121,9 @@ test("Add to List from a card menu stays put; the card leaves the Collection and
       return rows[0]?.list_id;
     })
     .toBe(list.id);
+
+  // Optimistic update, not a reload: zero collection GETs after the add.
+  expect(refetches).toEqual([]);
 });
 
 test("bulk add: two cards into the same list back-to-back without leaving Home", async ({ page, uid }) => {
@@ -117,9 +138,12 @@ test("bulk add: two cards into the same list back-to-back without leaving Home",
     const card = page.getByTestId("snippet-card").filter({ hasText: title });
     await card.getByTestId("card-menu-button").click();
     await page.getByTestId("card-menu-add-to-list").click();
+    await expect(page.getByTestId("list-picker-item")).toBeVisible();
+    const refetches = recordCollectionGets(page);
     await page.getByTestId("list-picker-item").filter({ hasText: "Stoic mornings" }).click();
     await expect(page.getByTestId("list-picker")).not.toBeVisible();
     await expect(card).not.toBeVisible();
+    expect(refetches.filter((u) => !u.includes("/api/lists"))).toEqual([]);
   }
 
   await expect(page).toHaveURL(/\/app\/?$/);
@@ -140,15 +164,18 @@ test("New list… in the picker creates the list and adds the item, staying on H
   await page.getByTestId("list-picker-new").click();
   await page.getByTestId("list-picker-new-name").click();
   await page.keyboard.type("Fresh reads");
+  const refetches = recordCollectionGets(page);
   await page.getByTestId("list-picker-new-save").click();
 
   // Stays on Home; the fresh list's card appears (top of the Collection) and
-  // the added passage's own card is gone.
+  // the added passage's own card is gone — all optimistically (create + add
+  // are POSTs; no collection GET refires).
   await expect(page.getByTestId("list-picker")).not.toBeVisible();
   await expect(page).toHaveURL(/\/app\/?$/);
   await expect(page.getByTestId("list-card")).toContainText("Fresh reads");
   await expect(page.getByTestId("list-card")).toContainText("1 item");
   await expect(page.getByTestId("snippet-card")).not.toBeVisible();
+  expect(refetches).toEqual([]);
 
   const lists = await supaGet<{ id: string; title: string }>(
     "lists",
