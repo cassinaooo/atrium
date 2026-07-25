@@ -2119,8 +2119,6 @@ export default function SnippetView({
                 openListPicker({
                   kind: "passage",
                   id: snippet.id,
-                  // Spec: from the passage screen, adding does nothing further.
-                  navigateOnAdd: false,
                   onAdded: (lid) => {
                     setListId(lid);
                     // The row left the Collection for the list — the home list
