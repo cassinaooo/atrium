@@ -3,6 +3,8 @@ name: Migration dry-run
 on:
   pull_request:
     branches: [main]
+    paths-ignore:
+      - ".claude/memory/**"
 
 jobs:
   migration-check:
