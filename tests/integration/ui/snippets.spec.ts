@@ -87,7 +87,7 @@ test.describe("Snippets", () => {
     await expect(card).toContainText("min listen");
   });
 
-  test("the viewer renders the snippet and has no Markdown/Raw-HTML view tabs", async ({ page, uid }) => {
+  test("the viewer renders the snippet markdown as HTML", async ({ page, uid }) => {
     const [snip] = (await supaInsert("snippets", [
       {
         user_id: uid,
@@ -100,15 +100,12 @@ test.describe("Snippets", () => {
 
     await page.goto(`/app/passages/${snip.id}`);
 
-    // Rendered: real HTML element.
+    // Rendered: real HTML element. (The removed view-mode toggle is guarded in
+    // reading-view.spec.ts — the reading-screen actions test — so it isn't
+    // duplicated here.)
     await expect(page.locator('[data-testid="snippet-rendered"] strong')).toHaveText("bold", {
       timeout: 20_000,
     });
-
-    // The view-mode toggle was removed from the viewer — those representations
-    // live only in the editor now.
-    await expect(page.getByTestId("view-markdown")).toHaveCount(0);
-    await expect(page.getByTestId("view-html")).toHaveCount(0);
   });
 
   test("the reading view shows the bronze break markers (▪ sentences, ¶ paragraphs)", async ({ page, uid }) => {

@@ -91,7 +91,7 @@ const GOOGLE_ID = `parity-${suffix}`;
 const EMAIL = `parity-${suffix}@test.com`;
 // A recipient that already has an account. Seeded by THIS test (not a shared
 // supabase/seed.sql user) so its name is ours to assert — the shared seed users
-// get renamed by other specs (e.g. settings.spec.ts), so depending on them is a
+// get renamed by other specs (e.g. settings-flags.spec.ts), so depending on them is a
 // cross-test-isolation trap. See feedback-shared-supabase / feedback-test-quality.
 const KNOWN_RECIPIENT_GOOGLE_ID = `parity-recip-${suffix}`;
 const KNOWN_RECIPIENT_EMAIL = `parity-recip-${suffix}@test.com`;

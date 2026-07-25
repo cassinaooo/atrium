@@ -233,8 +233,9 @@ tests/
     ├── api/
     │   └── items-link.test.ts    # route handler tests (auth + db mocked)
     └── ui/
-        ├── login.spec.ts         # Playwright headless browser tests
-        └── item-card.spec.ts     # ItemCard DOM assertions
+        ├── collection.spec.ts    # Playwright specs, grouped by feature DOMAIN
+        ├── reading-view.spec.ts  #   (one file per domain; add tests to the
+        └── audio-playback.spec.ts #  matching describe block — see AGENTS.md)
 ```
 
 **Unit tests** have no external dependencies — run anywhere, instantly.
