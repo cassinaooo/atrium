@@ -50,8 +50,10 @@ queue journey ~1/3 of serial runs even UN-paced at the real 1s beat (fixed in
   the new server dies EADDRINUSE, and after a rebuild swaps `.next` under it
   every page load breaks → ALL tests fail. Health-check by killing via
   `ss`-found pid + verifying the port truly free before restart.
-- `settings-flags` terminal-actions test: the control-count snapshot must pin
-  the ASYNC sections (`subscription-status`, `mcp-status`) visible first (fixed
-  in #271; was ~25% flaky on an idle box).
+- `settings-flags` terminal-actions test: NEVER snapshot a control count on the
+  Settings screen — sections mount controls asynchronously after fetches (the
+  MCP Copy button bit CI even with subscription-status + mcp-status pinned).
+  Assert order atomically: `expect.poll(evaluateAll → testids.slice(-2))`
+  toEqual [signout, delete-account] (fixed in #271; was ~25% flaky).
 
 Relates to [[project-ui-test-domains]], [[project-playwright-parallel]].
