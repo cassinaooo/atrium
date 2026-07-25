@@ -11,7 +11,7 @@ import type { Item } from "@/lib/db";
 import { trackEvent } from "@/lib/telemetry";
 import { apiFetch } from "@/lib/api-fetch";
 import { between } from "@/lib/positions";
-import { onCollectionChanged } from "@/lib/snippet-events";
+import { onCollectionChanged, onAddedToList } from "@/lib/snippet-events";
 import { useConfirm } from "@/context/ConfirmProvider";
 
 export type ItemsView = "active" | "archived";
@@ -44,13 +44,7 @@ export function ItemsProvider({
   const [items, setItems] = useState<Item[]>([]);
   const [loading, setLoading] = useState(true);
   const [view, setViewState] = useState<ItemsView>(initialView);
-  // Bumped when a list operation releases rows back into the Collection (they
-  // were filtered out of this provider's fetch while inside the list, so a
-  // drop-by-id event can't cover it) — see snippet-events.
-  const [reloadTick, setReloadTick] = useState(0);
   const confirm = useConfirm();
-
-  useEffect(() => onCollectionChanged(() => setReloadTick((t) => t + 1)), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -71,7 +65,36 @@ export function ItemsProvider({
 
     loadOnce();
     return () => { cancelled = true; };
-  }, [view, reloadTick]);
+  }, [view]);
+
+  // A row moved INTO a list (Add-to-List picker) — drop it optimistically, no
+  // refetch (see snippet-events).
+  useEffect(
+    () =>
+      onAddedToList((d) => {
+        if (d.kind === "article") setItems((prev) => prev.filter((i) => i.id !== d.id));
+      }),
+    []
+  );
+
+  // A list operation RELEASED rows back into the Collection/Archive (they were
+  // filtered out of this provider's fetch while inside the list, so a
+  // drop-by-id event can't cover it). Refresh SILENTLY — no loading flag, so
+  // the view doesn't flash to skeleton.
+  useEffect(
+    () =>
+      onCollectionChanged(() => {
+        void (async () => {
+          const url = view === "archived" ? "/api/items?status=archived" : "/api/items";
+          const res = await apiFetch(url);
+          if (res.ok) {
+            const { items: fetched } = await res.json();
+            setItems(fetched);
+          }
+        })();
+      }),
+    [view]
+  );
 
   const setView = useCallback((v: ItemsView) => {
     setViewState(v);
