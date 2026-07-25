@@ -76,7 +76,7 @@ test("archived list shows on Archive; its children stay hidden there", async ({ 
   await expect(page.getByText("Archived child passage")).not.toBeVisible();
 });
 
-test("Add to List from a card menu adds and navigates to the list screen", async ({ page, uid }) => {
+test("Add to List from a card menu stays put; the card leaves the Collection and the count updates", async ({ page, uid }) => {
   const list = await seedList(uid);
   await supaInsert("snippets", [snippetRow(uid, "Wandering passage")]);
 
@@ -86,8 +86,13 @@ test("Add to List from a card menu adds and navigates to the list screen", async
   await expect(page.getByTestId("list-picker")).toBeVisible();
   await page.getByTestId("list-picker-item").filter({ hasText: "Stoic mornings" }).click();
 
-  await expect(page).toHaveURL(new RegExp(`/app/lists/${list.id}`));
-  await expect(page.getByText("Wandering passage")).toBeVisible();
+  // NO redirect (bulk-adding was painful with it): the picker closes and we
+  // stay on the Collection; the added card leaves the list and the list card's
+  // count refreshes in place.
+  await expect(page.getByTestId("list-picker")).not.toBeVisible();
+  await expect(page).toHaveURL(/\/app\/?$/);
+  await expect(page.getByText("Wandering passage")).not.toBeVisible();
+  await expect(page.getByTestId("list-card")).toContainText("1 item");
 
   await expect
     .poll(async () => {
@@ -100,7 +105,33 @@ test("Add to List from a card menu adds and navigates to the list screen", async
     .toBe(list.id);
 });
 
-test("New list… in the picker creates the list and adds the item", async ({ page, uid }) => {
+test("bulk add: two cards into the same list back-to-back without leaving Home", async ({ page, uid }) => {
+  const list = await seedList(uid);
+  await supaInsert("snippets", [
+    snippetRow(uid, "First of a batch", { collection_position: -50 }),
+    snippetRow(uid, "Second of a batch", { position: 2, collection_position: -40 }),
+  ]);
+
+  await page.goto("/app/");
+  for (const title of ["First of a batch", "Second of a batch"]) {
+    const card = page.getByTestId("snippet-card").filter({ hasText: title });
+    await card.getByTestId("card-menu-button").click();
+    await page.getByTestId("card-menu-add-to-list").click();
+    await page.getByTestId("list-picker-item").filter({ hasText: "Stoic mornings" }).click();
+    await expect(page.getByTestId("list-picker")).not.toBeVisible();
+    await expect(card).not.toBeVisible();
+  }
+
+  await expect(page).toHaveURL(/\/app\/?$/);
+  await expect(page.getByTestId("list-card")).toContainText("2 items");
+  const rows = await supaGet<{ list_id: string | null }>(
+    "snippets",
+    `user_id=eq.${uid}&select=list_id`
+  );
+  expect(rows.map((r) => r.list_id)).toEqual([list.id, list.id]);
+});
+
+test("New list… in the picker creates the list and adds the item, staying on Home", async ({ page, uid }) => {
   await supaInsert("snippets", [snippetRow(uid, "Founding passage")]);
 
   await page.goto("/app/");
@@ -111,8 +142,13 @@ test("New list… in the picker creates the list and adds the item", async ({ pa
   await page.keyboard.type("Fresh reads");
   await page.getByTestId("list-picker-new-save").click();
 
-  await expect(page).toHaveURL(/\/app\/lists\/[0-9a-f-]+/);
-  await expect(page.getByText("Founding passage")).toBeVisible();
+  // Stays on Home; the fresh list's card appears (top of the Collection) and
+  // the added passage's own card is gone.
+  await expect(page.getByTestId("list-picker")).not.toBeVisible();
+  await expect(page).toHaveURL(/\/app\/?$/);
+  await expect(page.getByTestId("list-card")).toContainText("Fresh reads");
+  await expect(page.getByTestId("list-card")).toContainText("1 item");
+  await expect(page.getByTestId("snippet-card")).not.toBeVisible();
 
   const lists = await supaGet<{ id: string; title: string }>(
     "lists",

@@ -6,7 +6,7 @@ import type { DeleteListMode } from "@/lib/lists-db";
 import { trackEvent } from "@/lib/telemetry";
 import { apiFetch } from "@/lib/api-fetch";
 import { between } from "@/lib/positions";
-import { notifyCollectionChanged } from "@/lib/snippet-events";
+import { notifyCollectionChanged, onCollectionChanged } from "@/lib/snippet-events";
 
 export type ListsView = "active" | "archived";
 
@@ -37,6 +37,12 @@ export function ListsProvider({
   const [lists, setLists] = useState<ListSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [view] = useState<ListsView>(initialView);
+  // Membership changed elsewhere (Add-to-List picker, delete-release, reading
+  // view remove) — refetch so item counts and freshly-created lists appear
+  // without leaving the screen.
+  const [reloadTick, setReloadTick] = useState(0);
+
+  useEffect(() => onCollectionChanged(() => setReloadTick((t) => t + 1)), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -57,7 +63,7 @@ export function ListsProvider({
 
     loadOnce();
     return () => { cancelled = true; };
-  }, [view]);
+  }, [view, reloadTick]);
 
   const archiveList = useCallback(async (id: string) => {
     setLists((prev) => prev.filter((l) => l.id !== id));
