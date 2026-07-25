@@ -12,6 +12,14 @@ internal dev-workflow skills in `.claude/skills/` — they ship to end users.
 
 ## Installing
 
+Mostly unnecessary: the connector's **`get_started` tool** returns these
+guides inline, so any connected agent gets the playbook with zero setup — and
+its output includes the self-install commands below. Install only for
+persistence across conversations.
+
+- **Self-serve:** the files are public at
+  `/app/api/agents/v1/skills` (JSON index → raw file URLs) — an agent with
+  file access can `curl` them into place itself.
 - **Claude Code:** copy a skill folder into `~/.claude/skills/` (or a project's
   `.claude/skills/`).
 - **claude.ai:** zip a skill folder and upload it under Settings → Capabilities
