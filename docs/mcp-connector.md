@@ -13,6 +13,22 @@ exploration kept below for context).
 > Tools: `save_passage` (ready) + `save_link` (beta). Clients: Claude, ChatGPT, Gemini.
 > See §7.
 
+> **UPDATE (2026-07-25, feature/agent-skills).** The tool surface expanded from the two
+> v1 write tools to the full **passages + Lists** surface — and **`save_link` was
+> REMOVED** (links are gated off in-app; agents save passages). The surface is defined
+> in ONE place, `registerAtriumTools` (`src/lib/mcp-tools.ts`): `save_passage`,
+> `save_passages` (batch ≤50, one rate slot), `save_passages_from_urls` (raw
+> text/markdown only — deliberately NO HTML crawling), `list_passages` (metadata only,
+> bodies never returned), `get_passage`, `list_lists`, `create_list`,
+> `add_passages_to_list`, `remove_passages_from_list`, `begin_import_session`.
+> Policy: **write + safe-read, no destructive ops** (no archive/delete via agent token).
+> `begin_import_session` mints a 30-min sealed HMAC credential (signed with
+> `MCP_AUTH_SECRET`, `src/lib/import-session.ts`) for `POST /app/api/agents/v1/import`
+> — bulk passage upload from agent-side scripts so large content never passes through
+> the model's context; disconnecting the connector revokes all outstanding tokens
+> (live-grant check per request). User-facing **Agent Skills** that pair with these
+> tools live in **`skills/`** (`importing-passages`, `organizing-lists`).
+
 ## Goal
 
 Let a user tell an AI assistant "save this link / passage to Atrium" and have it
@@ -300,7 +316,7 @@ Claude / ChatGPT / Gemini
         ▼
 authenticateUser() → reads our NextAuth (Google) session → user.id = google_id
         ▼
-save_passage / save_link tools → createSnippet / saveLink (google_id)
+Atrium tools (registerAtriumTools) → save-content / snippets-db / lists-db (google_id)
 ```
 
 **Pieces:**
