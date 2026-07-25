@@ -62,7 +62,16 @@ Import progress:
 - [ ] Step 4: Verify (Atrium:list_passages)
 ```
 
-**Step 1: Split.** Run exactly:
+**Step 1: Split.** If `scripts/split_markdown.py` isn't on disk (you're
+working from the get_started guide, not an installed skill), fetch it first —
+it's a local-only splitter, no network or credentials:
+
+```bash
+curl -o scripts/split_markdown.py --create-dirs \
+  https://atriumreader.com/app/api/agents/v1/skills/importing-passages/scripts/split_markdown.py
+```
+
+Then run exactly:
 
 ```bash
 python scripts/split_markdown.py BOOK.md --out-dir /tmp/atrium-import

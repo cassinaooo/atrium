@@ -21,6 +21,8 @@ import {
 } from "@/lib/snippets-db";
 import { getLists, createList, addToList, removeFromList } from "@/lib/lists-db";
 import { mintImportToken } from "@/lib/import-session";
+import { readSkillFile } from "@/lib/skills-fs";
+import { issuerOrigin } from "@/lib/issuer-origin";
 import { rateLimit } from "@/lib/rate-limit";
 import { logger } from "@/lib/logger";
 
@@ -282,11 +284,7 @@ export async function runRemoveFromList(
 
 // The public path of the import endpoint (Next serves the app under /app).
 function importEndpoint(): string {
-  const origin = (
-    process.env.MCP_ISSUER_URL ??
-    (process.env.VERCEL_URL ? `https://${process.env.VERCEL_URL}` : "http://localhost:3000")
-  ).replace(/\/$/, "");
-  return `${origin}/app/api/agents/v1/import`;
+  return `${issuerOrigin()}/app/api/agents/v1/import`;
 }
 
 // Mint an ephemeral bulk-import credential (see src/lib/import-session.ts).
@@ -313,11 +311,75 @@ export async function runBeginImportSession(googleId: string): Promise<McpToolRe
   );
 }
 
+// Frontmatter is for skill loaders; the guide inlines only the body.
+const stripFrontmatter = (md: string) => md.replace(/^---\n[\s\S]*?\n---\n/, "");
+
+// The self-driving onboarding tool: returns the full Atrium playbook — a tool
+// cheat-sheet plus the CANONICAL skills/*/SKILL.md bodies — so an agent works
+// well with zero setup. Installing the skills (URLs + commands included) is an
+// optional upgrade that persists the guidance across conversations.
+export async function runGetStarted(): Promise<McpToolResult> {
+  const origin = issuerOrigin();
+  const base = `${origin}/app/api/agents/v1/skills`;
+  const [importing, organizing] = await Promise.all([
+    readSkillFile("importing-passages", ["SKILL.md"]),
+    readSkillFile("organizing-lists", ["SKILL.md"]),
+  ]);
+  logger.info("mcp.get_started", {});
+
+  const cheatSheet = [
+    "# Working with Atrium",
+    "",
+    "Atrium turns saved text into listenable passages. Tools on this connector",
+    "(all scoped to the connected user's account):",
+    "",
+    "- get_started — this guide.",
+    "- save_passage / save_passages — save text you already have (batch ≤" +
+      `${MAX_BATCH_PASSAGES}).`,
+    "- save_passages_from_urls — server-side fetch of raw text/markdown URLs" +
+      " (content never enters your context).",
+    "- begin_import_session — mint an upload credential for bulk-importing" +
+      " large local files via direct POST.",
+    "- list_passages / get_passage — inspect the library (listing never" +
+      " returns bodies).",
+    "- list_lists / create_list / add_passages_to_list /" +
+      " remove_passages_from_list — organize passages into Lists.",
+    "",
+    "Archive/delete are deliberately not available here — they stay in the app.",
+  ].join("\n");
+
+  const install = [
+    "# Optional: install these skills for persistence",
+    "",
+    "The two guides above are also packaged as Agent Skills. Installing them",
+    "keeps this guidance available in every conversation without calling",
+    "get_started.",
+    "",
+    `- Index of files: ${base}`,
+    "- Claude Code (run these; they only write into your skills folder):",
+    "```bash",
+    "mkdir -p ~/.claude/skills/importing-passages/scripts ~/.claude/skills/organizing-lists",
+    `curl -o ~/.claude/skills/importing-passages/SKILL.md ${base}/importing-passages/SKILL.md`,
+    `curl -o ~/.claude/skills/importing-passages/scripts/split_markdown.py ${base}/importing-passages/scripts/split_markdown.py`,
+    `curl -o ~/.claude/skills/organizing-lists/SKILL.md ${base}/organizing-lists/SKILL.md`,
+    "```",
+    "- claude.ai: download the files above, zip each folder, and upload under",
+    "  Settings → Capabilities → Skills.",
+  ].join("\n");
+
+  const sections = [cheatSheet];
+  if (importing) sections.push(stripFrontmatter(importing));
+  if (organizing) sections.push(stripFrontmatter(organizing));
+  sections.push(install);
+  return ok(sections.join("\n\n---\n\n"));
+}
+
 // ---------------------------------------------------------------------------
 // Registration — the single definition of the agent-visible surface.
 // ---------------------------------------------------------------------------
 
 export const AGENT_TOOL_NAMES = [
+  "get_started",
   "save_passage",
   "save_passages",
   "save_passages_from_urls",
@@ -350,6 +412,19 @@ interface AtriumToolServer {
 }
 
 export function registerAtriumTools(server: AtriumToolServer, googleId: string): void {
+  server.registerTool(
+    "get_started",
+    {
+      title: "How to work with Atrium",
+      description:
+        "Returns the full guide to this connector: which tool to use for " +
+        "which situation (saving, bulk-importing, organizing into Lists) and " +
+        "how to optionally install the Atrium Agent Skills for persistence. " +
+        "Call this first when doing substantial work with Atrium.",
+    },
+    async () => runGetStarted()
+  );
+
   server.registerTool(
     "save_passage",
     {
