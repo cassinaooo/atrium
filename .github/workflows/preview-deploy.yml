@@ -16,6 +16,8 @@ name: Preview deploy
 on:
   push:
     branches-ignore: [main]
+    paths-ignore:
+      - ".claude/memory/**"
 
 concurrency:
   group: preview-${{ github.ref }}

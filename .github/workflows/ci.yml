@@ -3,6 +3,8 @@ name: CI
 on:
   pull_request:
     branches: [main]
+    paths-ignore:
+      - ".claude/memory/**"
   # Post-merge, the full suite runs via release.yml (in parallel with the deploy),
   # which calls this workflow — so no standalone push:[main] trigger here.
   workflow_call: {}
