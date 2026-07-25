@@ -75,7 +75,7 @@ app reads": 9/10.
 7. **The explainer focus hole** (finding 2 above): `useFocusTrap` grew a
    `strict` mode — a `focusin` guard pulls escaped focus back into the dialog
    (notification explainer + install prompt), with a trap stack so nested
-   modals don't fight. Regression-tested in `notification-prompt.spec.ts`.
+   modals don't fight. Regression-tested in `notifications.spec.ts`.
 
 Re-validated (2026-07-08 session, transcription-verified): zero speech over
 the narration, clean one-utterance handoff, external rating **10/10**.

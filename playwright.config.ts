@@ -72,7 +72,8 @@ export default defineConfig({
   // mode so a stale dev server on :3000 is never silently reused for a full run.
   //
   // DISABLE_AUTH=true is forwarded so authenticated-flow tests work out of
-  // the box. login.spec.ts auto-skips in this mode — to exercise the real
+  // the box. The "Login page" describe (platform.spec.ts) auto-skips in this
+  // mode — to exercise the real
   // auth redirect, run against a server started without DISABLE_AUTH and
   // pass BASE_URL.
   webServer: process.env.BASE_URL

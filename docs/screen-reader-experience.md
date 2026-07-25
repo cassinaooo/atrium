@@ -98,8 +98,8 @@ speechd-traffic gate). State still announces in silence ("rendering",
    landing outside the dialog is pulled back in via a `focusin` guard, so
    programmatic/AT focus can no longer activate controls under the scrim.
    Nested traps coordinate through a stack (topmost enforces). Regression
-   tests: `passage-overlay.spec.ts` (handoff) + `notification-prompt.spec.ts`
-   (strict trap).
+   tests: `reading-view.spec.ts` (the "Instant passage overlay" describe —
+   handoff) + `notifications.spec.ts` (strict trap).
 
 **Remaining, beyond screen readers:** a transient "paused" announcement can
 slip in during track load (the state blips paused→playing; benign but worth a
