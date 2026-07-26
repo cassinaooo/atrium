@@ -56,7 +56,7 @@ function analyzeTransitions(rec) {
       const scroll0 = rec[i].scrollTop;
       // window: until the next change or 1.2s
       let j = i;
-      let firstMove = null, settleT = null, lastVal = scroll0, target = scroll0;
+      let firstMove = null, settleT = null, target = scroll0;
       const nextChangeT = (() => { for (let k = i + 1; k < rec.length; k++) if (key(rec[k]) !== cur) return rec[k].t; return Infinity; })();
       const end = Math.min(t0 + 1200, nextChangeT);
       for (j = i; j < rec.length && rec[j].t <= end; j++) {
