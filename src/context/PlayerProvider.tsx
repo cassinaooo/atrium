@@ -152,9 +152,10 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   // engine reports time ~4–8×/sec, and routing that through the reducer used to
   // re-render the whole reading view on every tick. Now onTime writes it here (no
   // provider render) and only the scrubber/highlight opt in. Stable for the session.
-  const clockRef = useRef<PlayerClock>(undefined as unknown as PlayerClock);
-  if (!clockRef.current) clockRef.current = createPlayerClock();
-  const clock = clockRef.current;
+  // Lazy useState (not a ref) so it's created exactly once yet readable during render
+  // (to place into the context value). Its identity never changes, so it never
+  // re-renders anything — the clock notifies its own subscribers imperatively.
+  const [clock] = useState<PlayerClock>(() => createPlayerClock());
   // Last clip metadata dispatched to the reducer, so onTime dispatches META ONLY when
   // one of these actually changes (they change once per clip, not per time report).
   const lastMetaRef = useRef({ duration: -1, durationFinal: false, cached: false });
