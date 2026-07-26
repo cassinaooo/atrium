@@ -49,8 +49,8 @@ export default function MiniPlayer() {
   // the readout / <input> / aria stay live; the knob itself is drawn by the rAF below.
   const clockTime = useSyncExternalStore(clock.subscribe, clock.getTime, clock.getTime);
 
-  // Smooth the seeker. The engine reports PER-CLIP time via `state.currentTime`
-  // only on `timeupdate` (~4Hz) — and we must use that, not the raw <audio>
+  // Smooth the seeker. The engine reports PER-CLIP time via the clock store
+  // (`clockTime`) on `timeupdate` (~4Hz) — and we must use that, not the raw <audio>
   // element, because the gapless engine plays the whole queue from one
   // MediaSource (the element's currentTime/duration is the global timeline, often
   // Infinity). So a rAF loop reads the engine's real per-clip time each frame
@@ -293,7 +293,7 @@ export default function MiniPlayer() {
     dragCountRef.current = 0;
     maxMovedPctRef.current = 0;
     // Enter seeking mode. CLEAR previewSentence (don't seed it from the playhead:
-    // right after a prior seek `state.currentTime` still lags, so seeding would flash
+    // right after a prior seek the clock playhead still lags, so seeding would flash
     // a stale sentence on a quick re-grab) — the first onDrag sets it from the finger.
     // Clearing also drops any leftover preview from a gesture that didn't clean up.
     setSeekUi({ seeking: true, previewSentence: null });

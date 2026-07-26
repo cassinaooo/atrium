@@ -246,9 +246,9 @@ class Engine implements AudioEngine {
   private gap: GaplessState | null = null;
   // A 4Hz fallback timer that reports time independent of the `timeupdate` event.
   // After some seeks the MSE element keeps PLAYING (currentTime advances) but stops
-  // firing `timeupdate` — so the UI clock/knob/highlight (which read state.currentTime,
-  // fed only by onTime) freeze while the audio plays on. Polling el.currentTime keeps
-  // the UI live regardless. Runs only while playing.
+  // firing `timeupdate` — so the UI clock/knob/highlight (fed only by onTime → the
+  // clock store) freeze while the audio plays on. Polling el.currentTime keeps the UI
+  // live regardless. Runs only while playing (started on `playing`, stopped on pause).
   private timePollId: ReturnType<typeof setInterval> | null = null;
   // The user's chosen playback rate (1 = normal), re-asserted on every clip load
   // (a load() resets the element's playbackRate to its defaultPlaybackRate).
