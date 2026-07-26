@@ -976,6 +976,9 @@ export default function SnippetView({
     // The playhead comes from the out-of-React clock store now (no per-tick re-render);
     // the hook's rAF reads it each frame and re-bases its extrapolation on a change.
     clockSource: clock.getTime,
+    // Wake the follow loop on a playhead move so a paused seek/scrub still re-settles the
+    // highlight (no React commit rides the clock anymore). No-op while playing/idle.
+    clockSubscribe: clock.subscribe,
     duration: state.duration,
     durationFinal: state.durationFinal,
     isPlaying: state.isPlaying,
