@@ -503,3 +503,67 @@ test.describe("Snippet text-to-speech", () => {
     await expect(page.getByTestId("mini-error")).toBeVisible({ timeout: 20_000 });
   });
 });
+
+// ── Battery: the reading view must go quiet when paused ───────────────────────
+// Regression guard for the battery work: while a passage is docked but PAUSED and
+// settled, the two 60fps rAF loops (spoken-scroll highlight + MiniPlayer knob) must
+// STOP — previously they ran continuously whenever a passage was docked, paused
+// included, doing full-document DOM self-heal every frame. We count real
+// requestAnimationFrame callbacks over a window and assert it's near-zero.
+test.describe("Battery — quiet when paused", () => {
+  test.beforeEach(async ({ context }) => {
+    test.setTimeout(90_000);
+    await pace(context);
+  });
+
+  test("no continuous rAF work while docked + paused (both loops idle)", async ({ page, uid }) => {
+    const id = await insertSnippet(uid, {
+      title: "Idle",
+      body_markdown: `${longPara("Alpha paragraph.")}\n\n${longPara("Beta paragraph.")}`,
+      position: 1,
+    });
+    // 20s clip so playback stays active while we start it.
+    await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {
+      await r.fulfill({ status: 200, contentType: "audio/mp4", headers: { "X-Audio-Duration": "20.48" }, body: AUDIO_20S });
+    });
+    // Count rAF callbacks (patched before app code runs).
+    await page.addInitScript(() => {
+      (window as unknown as { __raf: number }).__raf = 0;
+      const orig = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (cb) => {
+        (window as unknown as { __raf: number }).__raf++;
+        return orig(cb);
+      };
+    });
+
+    await page.goto(`/app/passages/${id}`);
+    await page.getByTestId("snippet-play").click();
+    await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+    const audio = page.getByTestId("player-audio");
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => !el.paused), { timeout: 20_000 }).toBe(true);
+
+    // While PLAYING the loops run (sanity: rAF is advancing).
+    const playingFrames = await page.evaluate(async () => {
+      const w = window as unknown as { __raf: number };
+      const start = w.__raf;
+      await new Promise((r) => setTimeout(r, 800));
+      return w.__raf - start;
+    });
+    expect(playingFrames).toBeGreaterThan(30); // ~60fps × 2 loops over 0.8s
+
+    // Pause, then wait PAST the user-idle follow-scroll window (a nudge owed when it
+    // lapses keeps the loop alive briefly by design), so we measure the true idle state.
+    await page.getByTestId("mini-play").click({ delay: 40 });
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.paused), { timeout: 10_000 }).toBe(true);
+    await page.waitForTimeout(2600);
+
+    const pausedFrames = await page.evaluate(async () => {
+      const w = window as unknown as { __raf: number };
+      const start = w.__raf;
+      await new Promise((r) => setTimeout(r, 1500));
+      return w.__raf - start;
+    });
+    // Both loops stopped → near-zero. (Before the fix this was ~180 over 1.5s.)
+    expect(pausedFrames).toBeLessThan(20);
+  });
+});
