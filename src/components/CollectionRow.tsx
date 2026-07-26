@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useItemsMaybe } from "@/context/ItemsContext";
 import { useSnippetsMaybe } from "@/context/SnippetsContext";
@@ -8,9 +8,14 @@ import { useListsMaybe } from "@/context/ListsContext";
 import { useShare } from "@/context/ShareProvider";
 import { useReader } from "@/context/ReaderProvider";
 import { useListPicker } from "@/context/ListPickerProvider";
-import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import type { CollectionEntry } from "@/lib/collection";
 import { cardAccessibleName, hostOf } from "@/lib/card-a11y";
+import { listenProgress, formatListen } from "@/lib/listen-progress";
+import {
+  loadLastSentence,
+  onPlaybackProgress,
+  type PlaybackMark,
+} from "@/lib/playback-progress";
 import { firstName } from "@/lib/display-name";
 import CardActionsMenu, { type CardAction } from "./CardActionsMenu";
 import ListDeleteDialog from "./ListDeleteDialog";
@@ -84,6 +89,21 @@ export default function CollectionRow({
 
   const isArticle = entry.kind === "article";
   const isList = entry.kind === "list";
+  const passageId = entry.kind === "passage" ? entry.snippet.id : null;
+
+  // A passage card's listen progress ("{x}/{n} min listen") comes from the
+  // per-device resume mark (localStorage). Loaded after mount (SSR has no
+  // storage → first render is the plain "{n} min listen", matching the server),
+  // then kept live via the progress event so listening under the reading-view
+  // overlay updates the card the moment it advances.
+  const [mark, setMark] = useState<PlaybackMark | null>(null);
+  useEffect(() => {
+    if (!passageId) return;
+    const load = () => setMark(loadLastSentence(passageId));
+    load();
+    return onPlaybackProgress(passageId, setMark);
+  }, [passageId]);
+
   const title = isList
     ? entry.list.title || "Untitled list"
     : isArticle
@@ -198,8 +218,7 @@ export default function CollectionRow({
     } else if (isArticle) {
       meta = hostOf(entry.item.url);
     } else {
-      const minutes = listenMinutes(countWords(entry.snippet.body_markdown));
-      meta = `${minutes} min listen`;
+      meta = formatListen(listenProgress(entry.snippet.body_markdown, mark));
     }
     if (from) meta = meta ? `${meta} · ${from}` : from;
   }
@@ -239,7 +258,7 @@ export default function CollectionRow({
         // ("Passage: {title}. {N} minute listen.") instead of TalkBack descending
         // into the styled title/meta children and reading their formatting. The
         // visible title/meta below are aria-hidden — the name conveys them.
-        aria-label={cardAccessibleName(entry)}
+        aria-label={cardAccessibleName(entry, mark)}
         data-testid={isList || isArticle ? undefined : "snippet-card-link"}
         className="card-body"
         onClick={handleClick}
@@ -267,7 +286,7 @@ export default function CollectionRow({
           {meta && (
             <>
               <span className="dot" />
-              <span style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{meta}</span>
+              <span data-testid="card-meta-text" style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{meta}</span>
             </>
           )}
         </div>

@@ -39,7 +39,7 @@ import { seekTargetSeconds, sentenceSnapSeconds } from "@/lib/sentence-seek";
 import { resolveSeekOverride, holdIsCurrent } from "@/lib/seek-override";
 import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
-import { countWords, listenMinutes } from "@/lib/snippet-stats";
+import { listenProgress, formatListen } from "@/lib/listen-progress";
 import { paragraphLabel, labelTier, leadInMs, isRealPointer, type LabelTier, type PointerDownRec } from "@/lib/sr-reading";
 import { isTestPace, TEST_PACE_LEAD_IN_MS } from "@/lib/test-pace";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore, Download, Plus, PlusCircle, MinusCircle } from "./atrium-icons";
@@ -1915,7 +1915,9 @@ export default function SnippetView({
     focusParagraph(activeSegment);
   }, [activeSegment, isThisPlaying, focusParagraph]);
 
-  const minutes = listenMinutes(countWords(snippet.body_markdown));
+  // "{n} min listen" unstarted → "{x}/{n} min listen" once playback has advanced.
+  // `lastMark` is kept live by recordMark, so this climbs as you listen.
+  const listen = formatListen(listenProgress(snippet.body_markdown, lastMark));
 
   return (
     <>
@@ -1926,7 +1928,7 @@ export default function SnippetView({
       <h1 className="read-title" aria-hidden="true">{title}</h1>
       <div className="read-meta" aria-hidden="true">
         <Clock />
-        <span>{minutes} min listen</span>
+        <span data-testid="read-listen">{listen}</span>
         {snippet.shared_by_name && (
           <>
             <span className="dot" />
