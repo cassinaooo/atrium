@@ -7,7 +7,10 @@ export interface PlayerState {
   tracks: QueueTrack[];
   currentIndex: number;
   isPlaying: boolean;
-  currentTime: number;
+  // NOTE: the high-frequency `currentTime` playhead is NOT here — it lives in the
+  // out-of-React `PlayerClock` store (src/lib/player-clock.ts) so a ~4–8Hz time
+  // report never re-renders the reading view. Only the fields below (which change
+  // once per clip and DO need a reconcile) stay in reducer state.
   duration: number; // may be 0/NaN until known (streamed audio has no length up front)
   // True once `duration` is the clip's TRUSTWORTHY length (server header / known
   // next boundary / endOfStream), not a provisional live bufferedEnd estimate that
@@ -24,7 +27,6 @@ export const initialPlayerState: PlayerState = {
   tracks: [],
   currentIndex: 0,
   isPlaying: false,
-  currentTime: 0,
   duration: 0,
   durationFinal: false,
   cached: false,
@@ -42,7 +44,10 @@ export type PlayerAction =
   | { type: "NEXT" }
   | { type: "PREV" }
   | { type: "GO_TO"; index: number }
-  | { type: "TIME"; currentTime: number; duration: number; durationFinal: boolean; cached: boolean }
+  // Low-frequency clip metadata (duration/durationFinal/cached) — dispatched by
+  // PlayerProvider ONLY when one of these changes (the high-freq playhead goes to
+  // the PlayerClock store, not here). Also flips the first-report loading→ready.
+  | { type: "META"; duration: number; durationFinal: boolean; cached: boolean }
   | { type: "BUFFERED"; buffered: number }
   | { type: "TRACK_CHANGED"; index: number }
   | { type: "ENDED" }
@@ -52,9 +57,11 @@ export type PlayerAction =
 export const canNext = (s: PlayerState): boolean => s.currentIndex < s.tracks.length - 1;
 export const canPrev = (s: PlayerState): boolean => s.currentIndex > 0;
 
-// Reset the per-track playback fields (kept DRY across track transitions).
+// Reset the per-track playback fields (kept DRY across track transitions). The
+// playhead itself is reset separately in the PlayerClock store (PlayerProvider
+// resets it when currentIndex changes).
 function startTrack(s: PlayerState, index: number): PlayerState {
-  return { ...s, currentIndex: index, currentTime: 0, duration: 0, durationFinal: false, cached: false, buffered: 0, status: "loading", isPlaying: true };
+  return { ...s, currentIndex: index, duration: 0, durationFinal: false, cached: false, buffered: 0, status: "loading", isPlaying: true };
 }
 
 export function playerReducer(s: PlayerState, a: PlayerAction): PlayerState {
@@ -74,8 +81,8 @@ export function playerReducer(s: PlayerState, a: PlayerAction): PlayerState {
       return canPrev(s) ? startTrack(s, s.currentIndex - 1) : s;
     case "GO_TO":
       return a.index >= 0 && a.index < s.tracks.length ? startTrack(s, a.index) : s;
-    case "TIME":
-      return { ...s, currentTime: a.currentTime, duration: a.duration, durationFinal: a.durationFinal, cached: a.cached, status: s.status === "loading" ? "ready" : s.status };
+    case "META":
+      return { ...s, duration: a.duration, durationFinal: a.durationFinal, cached: a.cached, status: s.status === "loading" ? "ready" : s.status };
     case "BUFFERED":
       return { ...s, buffered: a.buffered };
     case "TRACK_CHANGED":

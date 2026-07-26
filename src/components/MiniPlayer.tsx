@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { usePlayer } from "@/context/PlayerProvider";
 import { currentPosition } from "@/lib/player-status";
@@ -41,12 +41,16 @@ function readingPassageId(pathname: string): string | null {
 // nothing until a
 // queue is active AND we're on the reading screen.
 export default function MiniPlayer() {
-  const { state, toggle, play, pause, fade, playbackRate, cyclePlaybackSpeed, seekUi, setSeekUi, scrubCommit, clipTime } = usePlayer();
+  const { state, clock, toggle, play, pause, fade, playbackRate, cyclePlaybackSpeed, seekUi, setSeekUi, scrubCommit, clipTime } = usePlayer();
   const [drag, setDrag] = useState<number | null>(null);
   const pathname = usePathname();
+  // The per-clip playhead now lives in the out-of-React clock store, not player state.
+  // Subscribe here (this small component is the only one that re-renders on a tick) so
+  // the readout / <input> / aria stay live; the knob itself is drawn by the rAF below.
+  const clockTime = useSyncExternalStore(clock.subscribe, clock.getTime, clock.getTime);
 
-  // Smooth the seeker. The engine reports PER-CLIP time via `state.currentTime`
-  // only on `timeupdate` (~4Hz) — and we must use that, not the raw <audio>
+  // Smooth the seeker. The engine reports PER-CLIP time via the clock store
+  // (`clockTime`) on `timeupdate` (~4Hz) — and we must use that, not the raw <audio>
   // element, because the gapless engine plays the whole queue from one
   // MediaSource (the element's currentTime/duration is the global timeline, often
   // Infinity). So a rAF loop reads the engine's real per-clip time each frame
@@ -101,8 +105,15 @@ export default function MiniPlayer() {
   const passageId = readingPassageId(pathname);
   const show = !!track && passageId != null && passageOwnsTrack(track.groupId, passageId);
 
+  // The knob rAF only needs to run while the position is MOVING: during playback, or
+  // while dragging the bar (preview follows the finger). When paused & not dragging the
+  // position is static — the fill/knob are drawn by the React render below (sliderPos),
+  // which updates via the clock subscription if a paused seek moves the playhead. This
+  // keeps a docked-but-paused passage from burning a 60fps loop that redraws the same
+  // pixel every frame.
+  const knobRafActive = show && (state.isPlaying || drag != null);
   useEffect(() => {
-    if (!show) return;
+    if (!knobRafActive) return;
     let raf = 0;
     const tick = () => {
       const dur = durRef.current;
@@ -138,7 +149,7 @@ export default function MiniPlayer() {
     };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
-  }, [show]);
+  }, [knobRafActive]);
 
   // Measure the scrub track width so sentence markers can snap to the SAME 8px
   // bar grid the rest of the seek UI uses (rounding their px offset to /8) —
@@ -166,7 +177,7 @@ export default function MiniPlayer() {
   // which is exactly what the rAF draws (dragRef ?? audioLive), so the React first-paint
   // value matches the imperative one (no flicker). Feeds the fill/knob + the time readout
   // + the invisible <input> control.
-  const sliderPos = drag ?? state.currentTime;
+  const sliderPos = drag ?? clockTime;
   const pct = hasDuration ? Math.min(100, Math.max(0, (sliderPos / state.duration) * 100)) : 0;
   // The seeker moves in SENTENCE chunks ("chapter stops"): snap the raw drag to
   // the current clip's sentence-start times the reading view published, and tell
@@ -275,18 +286,18 @@ export default function MiniPlayer() {
     wasPlayingRef.current = state.isPlaying;
     fade(0, 100);
     pause();
-    const i = snapIndexBiased(snaps, state.currentTime, snapBias);
+    const i = snapIndexBiased(snaps, clockTime, snapBias);
     lastScrubIdx.current = i;
     // Seed the tap/drag classifier for this gesture.
-    downPctRef.current = pctOf(snaps[i] ?? state.currentTime);
+    downPctRef.current = pctOf(snaps[i] ?? clockTime);
     dragCountRef.current = 0;
     maxMovedPctRef.current = 0;
     // Enter seeking mode. CLEAR previewSentence (don't seed it from the playhead:
-    // right after a prior seek `state.currentTime` still lags, so seeding would flash
+    // right after a prior seek the clock playhead still lags, so seeding would flash
     // a stale sentence on a quick re-grab) — the first onDrag sets it from the finger.
     // Clearing also drops any leftover preview from a gesture that didn't clean up.
     setSeekUi({ seeking: true, previewSentence: null });
-    scrubLog("touch", i, snaps[i] ?? state.currentTime);
+    scrubLog("touch", i, snaps[i] ?? clockTime);
     dragSamplesRef.current = [];
     if (flushTimerRef.current == null && typeof setInterval === "function") {
       flushTimerRef.current = setInterval(flushDrag, 200);
@@ -353,7 +364,7 @@ export default function MiniPlayer() {
     } else if (wasPlayingRef.current) {
       // A bare grab (the value never changed): a tap on the current position — log it
       // then just undo the pause/fade we applied on start (nothing to seek to).
-      if (snaps.length) scrubTapLog(snapIndexBiased(snaps, state.currentTime, snapBias), state.currentTime);
+      if (snaps.length) scrubTapLog(snapIndexBiased(snaps, clockTime, snapBias), clockTime);
       play();
       fade(1, 150);
     }
