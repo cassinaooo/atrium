@@ -199,7 +199,8 @@ export default function CollectionRow({
     }
   }
 
-  // Meta line: LIST · n items  |  ARTICLE · host  |  PASSAGE · ~N min listen.
+  // Meta line: LIST · n items  |  ARTICLE · host  |  PASSAGE · N min listen
+  // (or "X/N min listen" once the reader has progressed — see listenProgress).
   // A shared row shows its sender — INSTEAD of the time/host on the Inbox
   // ("from Ana"), APPENDED elsewhere ("4 min listen · from Ana").
   const sharedBy = isList
