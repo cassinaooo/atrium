@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import {
   savePushSubscription,
-  deletePushSubscriptionByEndpoint,
+  deleteOwnPushSubscription,
   type ClientPushSubscription,
 } from "@/lib/push-db";
 import { withLogging } from "@/lib/with-logging";
@@ -48,6 +48,6 @@ export const DELETE = withLogging(async (req) => {
     return NextResponse.json({ error: "Missing endpoint" }, { status: 400 });
   }
 
-  await deletePushSubscriptionByEndpoint(endpoint);
+  await deleteOwnPushSubscription(session.user.id, endpoint);
   return NextResponse.json({ ok: true });
 });
