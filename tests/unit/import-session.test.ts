@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { createHmac } from "node:crypto";
 import {
   mintImportToken,
   verifyImportToken,
@@ -32,6 +33,28 @@ describe("mintImportToken / verifyImportToken", () => {
 
     const verified = verifyImportToken(token);
     expect(verified.googleId).toBe("google-abc");
+  });
+
+  it("carries an issued-at (iat) so the import route can bind to the connection generation", () => {
+    const before = Date.now();
+    const { token } = mintImportToken("google-abc");
+    const after = Date.now();
+    const { iat } = verifyImportToken(token);
+    expect(iat).not.toBeNull();
+    expect(iat!).toBeGreaterThanOrEqual(before);
+    expect(iat!).toBeLessThanOrEqual(after);
+  });
+
+  it("verifies a legacy token with no iat (iat === null, live-connection fallback)", () => {
+    // Simulate a token minted before iat existed: payload lacks `iat`.
+    const legacyPayload = Buffer.from(
+      JSON.stringify({ sub: "google-legacy", scope: "import", exp: Date.now() + 60_000 })
+    ).toString("base64url");
+    const sig = createHmac("sha256", SECRET).update(legacyPayload).digest("base64url");
+    const token = `${legacyPayload}.${sig}`;
+    const { googleId, iat } = verifyImportToken(token);
+    expect(googleId).toBe("google-legacy");
+    expect(iat).toBeNull();
   });
 
   it("rejects an expired token", () => {

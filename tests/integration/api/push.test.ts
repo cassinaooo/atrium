@@ -5,6 +5,7 @@ vi.mock("@/lib/push-db", () => ({
   savePushSubscription: vi.fn(),
   getPushSubscriptionsByUserId: vi.fn(),
   deletePushSubscriptionByEndpoint: vi.fn(),
+  deleteOwnPushSubscription: vi.fn(),
 }));
 vi.mock("web-push", () => ({
   default: { setVapidDetails: vi.fn(), sendNotification: vi.fn() },
@@ -20,6 +21,7 @@ import {
   savePushSubscription,
   getPushSubscriptionsByUserId,
   deletePushSubscriptionByEndpoint,
+  deleteOwnPushSubscription,
 } from "@/lib/push-db";
 import { sendShareNotificationToUser } from "@/lib/push";
 import { POST as subscribePOST, DELETE as subscribeDELETE } from "@/app/api/push/subscribe/route";
@@ -161,10 +163,14 @@ describe("POST /api/push/subscribe", () => {
 });
 
 describe("DELETE /api/push/subscribe", () => {
-  it("removes the subscription by endpoint", async () => {
+  it("removes the subscription scoped to the session user (regression: was unscoped by endpoint)", async () => {
     const res = await subscribeDELETE(jsonReq({ endpoint: CLIENT_SUB.endpoint }, "DELETE"), NO_CTX);
     expect(res.status).toBe(200);
-    expect(deletePushSubscriptionByEndpoint).toHaveBeenCalledWith(CLIENT_SUB.endpoint);
+    // Must go through the OWNER-scoped delete (googleId + endpoint), never the
+    // unscoped by-endpoint delete — otherwise any user could delete another
+    // user's subscription by its endpoint.
+    expect(deleteOwnPushSubscription).toHaveBeenCalledWith("google-uid-abc", CLIENT_SUB.endpoint);
+    expect(deletePushSubscriptionByEndpoint).not.toHaveBeenCalled();
   });
 
   it("401 when unauthenticated", async () => {

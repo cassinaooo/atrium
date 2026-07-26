@@ -11,7 +11,7 @@ vi.mock("@/lib/save-content", async () => {
   return { ...actual, savePassage: vi.fn() };
 });
 vi.mock("@/lib/lists-db", () => ({ addToList: vi.fn() }));
-vi.mock("@/lib/mcp-connection", () => ({ getMcpConnectionStatus: vi.fn() }));
+vi.mock("@/lib/mcp-connection", () => ({ isImportConnectionLive: vi.fn() }));
 vi.mock("@/lib/rate-limit", () => ({ rateLimit: vi.fn(() => true) }));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
@@ -19,7 +19,7 @@ vi.mock("@/lib/logger", () => ({
 
 import { savePassage, SaveContentError } from "@/lib/save-content";
 import { addToList } from "@/lib/lists-db";
-import { getMcpConnectionStatus } from "@/lib/mcp-connection";
+import { isImportConnectionLive } from "@/lib/mcp-connection";
 import { rateLimit } from "@/lib/rate-limit";
 import { mintImportToken } from "@/lib/import-session";
 import { POST as rawPOST } from "@/app/api/agents/v1/import/route";
@@ -52,12 +52,9 @@ const SNIPPET = (over: Record<string, unknown> = {}) =>
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(rateLimit).mockReturnValue(true);
-  // Connected by default — the token only works while the MCP connection lives.
-  vi.mocked(getMcpConnectionStatus).mockResolvedValue({
-    connected: true,
-    clientCount: 1,
-    lastConnectedAt: null,
-  });
+  // Connected by default — the token only works while the SAME connection
+  // generation it was minted from is still live.
+  vi.mocked(isImportConnectionLive).mockResolvedValue(true);
 });
 
 describe("POST /api/agents/v1/import — auth", () => {
@@ -73,14 +70,18 @@ describe("POST /api/agents/v1/import — auth", () => {
   });
 
   it("401 when the parent MCP connection has been revoked (disconnect kills tokens)", async () => {
-    vi.mocked(getMcpConnectionStatus).mockResolvedValue({
-      connected: false,
-      clientCount: 0,
-      lastConnectedAt: null,
-    });
+    vi.mocked(isImportConnectionLive).mockResolvedValue(false);
     const res = await importPOST(req({ passages: [{ text: "x" }] }, TOKEN));
     expect(res.status).toBe(401);
     expect(savePassage).not.toHaveBeenCalled();
+  });
+
+  it("passes the token's iat to the connection check (durable revocation across reconnect)", async () => {
+    // The route must forward the token's issued-at so isImportConnectionLive can
+    // reject a token whose connection generation was torn down and re-created.
+    vi.mocked(savePassage).mockResolvedValue(SNIPPET({ id: "a", title: "One" }));
+    await importPOST(req({ passages: [{ text: "x" }] }, TOKEN));
+    expect(isImportConnectionLive).toHaveBeenCalledWith("google-abc", expect.any(Number));
   });
 });
 

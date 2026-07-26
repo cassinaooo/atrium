@@ -17,6 +17,7 @@ vi.mock("@/lib/audio-cache", async (importOriginal) => {
   };
 });
 vi.mock("@/lib/rate-limit", () => ({ rateLimit: vi.fn().mockReturnValue(true) }));
+vi.mock("@/lib/subscription-access", () => ({ getUserSubscription: vi.fn() }));
 vi.mock("@/lib/logger", () => ({
   logger: { info: vi.fn(), error: vi.fn(), warn: vi.fn() },
 }));
@@ -25,6 +26,7 @@ import { auth } from "@/auth";
 import { synthesizeSpeech, streamSpeechFmp4 } from "@/lib/tts";
 import { audioCacheKey, getCachedAudio, putCachedAudio } from "@/lib/audio-cache";
 import { rateLimit } from "@/lib/rate-limit";
+import { getUserSubscription } from "@/lib/subscription-access";
 import { POST, GET } from "@/app/api/tts/preview/route";
 
 const MOCK_SESSION = { user: { id: "google-uid-abc", email: "t@t.com" } };
@@ -59,6 +61,8 @@ beforeEach(() => {
   vi.mocked(rateLimit).mockReturnValue(true);
   vi.mocked(getCachedAudio).mockResolvedValue(null);
   vi.mocked(synthesizeSpeech).mockResolvedValue(AUDIO);
+  // Default: a paying tier (audio allowed). The free-tier gate is asserted below.
+  vi.mocked(getUserSubscription).mockResolvedValue({ tier: "full" } as never);
 });
 
 describe("POST /api/tts/preview", () => {
@@ -70,6 +74,13 @@ describe("POST /api/tts/preview", () => {
   it("400s on empty text and 413s on oversized text", async () => {
     expect((await POST(post({ text: "  " }), CTX)).status).toBe(400);
     expect((await POST(post({ text: "x".repeat(9000) }), CTX)).status).toBe(413);
+  });
+
+  it("403s a free-tier user (regression: preview must not bypass the no-TTS boundary)", async () => {
+    vi.mocked(getUserSubscription).mockResolvedValue({ tier: "free", freeReason: "demo-expired" } as never);
+    const res = await POST(post({ text: "Hello" }), CTX);
+    expect(res.status).toBe(403);
+    expect(synthesizeSpeech).not.toHaveBeenCalled();
   });
 
   it("synthesizes, caches and returns the content hash — the SAME key the snippet TTS route derives", async () => {
@@ -138,6 +149,12 @@ describe("GET /api/tts/preview", () => {
     expect((await GET(get(HASH), CTX)).status).toBe(401);
     vi.mocked(auth).mockResolvedValue(MOCK_SESSION as never);
     expect((await GET(get("nope"), CTX)).status).toBe(400);
+  });
+
+  it("403s a free-tier user replaying a cached clip (regression)", async () => {
+    vi.mocked(getUserSubscription).mockResolvedValue({ tier: "free", freeReason: "trial-ended" } as never);
+    vi.mocked(getCachedAudio).mockResolvedValue(AUDIO);
+    expect((await GET(get(HASH), CTX)).status).toBe(403);
   });
 
   it("serves cached audio; 404s on a miss (GET never synthesizes)", async () => {

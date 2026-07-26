@@ -21,6 +21,15 @@ export const runtime = "nodejs";
 // long stream would truncate (the client still plays what arrived).
 export const maxDuration = 300;
 
+// Upper bound on the text handed to the paid Gemini synthesis in a SINGLE call.
+// `body_markdown` is uncapped at save time (the DB column is unbounded `text`),
+// so without this a user could save a multi-megabyte passage and drive an
+// arbitrarily large/expensive synthesis via the whole-snippet (no `?seg`) path
+// on every request. The per-paragraph `?seg` path is already bounded by
+// plan-reading's 90s split, so this only guards the whole-snippet branch; a
+// snippet past the ceiling is played paragraph-by-paragraph (?seg) instead.
+const MAX_SNIPPET_TTS_CHARS = 50_000;
+
 // Audio is AAC-LC in a FRAGMENTED MP4 — the one format that streams on iOS
 // (ManagedMediaSource) AND Android (MSE) AND plays in a native <audio>. It's
 // content-addressed-cached in Supabase Storage, so Gemini is called once per
@@ -84,6 +93,14 @@ export const GET = withLogging(async (req, ctx) => {
     segClipKey = clip.clipKey;
   } else {
     text = spokenTextForSnippet(snippet);
+    // Whole-snippet synthesis is the one path not bounded by the ?seg split —
+    // cap it so an oversized passage can't drive unbounded TTS cost per request.
+    if (text.length > MAX_SNIPPET_TTS_CHARS) {
+      return NextResponse.json(
+        { error: "Passage too long for whole-snippet audio; play it paragraph by paragraph." },
+        { status: 413 }
+      );
+    }
   }
 
   if (!text.trim()) {

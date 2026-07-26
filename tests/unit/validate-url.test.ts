@@ -53,6 +53,16 @@ describe("isPrivateIp()", () => {
     }
   });
 
+  it("flags the WHOLE IPv6 link-local block fe80::/10 (regression: fe9x/feax/febx)", () => {
+    // Link-local is fe80::/10 → first hextet fe80–febf. The old guard only
+    // matched startsWith("fe8"), so fe9x/feax/febx leaked through as public.
+    for (const ip of ["fe80::1", "fe90::1", "fea0::1", "feb0::1", "febf::1"]) {
+      expect(isPrivateIp(ip), `${ip} should be private (link-local)`).toBe(true);
+    }
+    // Just outside the block stays public (fec0::/10 is not link-local).
+    expect(isPrivateIp("fec0::1")).toBe(false);
+  });
+
   it("handles ::ffff:IPv4 mapped form", () => {
     expect(isPrivateIp("::ffff:127.0.0.1")).toBe(true);
     expect(isPrivateIp("::ffff:8.8.8.8")).toBe(false);

@@ -67,7 +67,9 @@ export function isPrivateIp(ip: string): boolean {
   // IPv6
   const lower = ip.toLowerCase();
   if (lower === "::" || lower === "::1") return true;
-  if (lower.startsWith("fe80:") || lower.startsWith("fe8")) return true; // link-local
+  // Link-local fe80::/10 spans the first-hextet range fe80–febf, i.e. fe8x,
+  // fe9x, feax, febx. `startsWith("fe8")` alone missed fe9x/feax/febx.
+  if (/^fe[89ab]/.test(lower)) return true; // link-local fe80::/10
   if (/^f[cd]/.test(lower)) return true; // unique local fc00::/7
   if (lower.startsWith("ff")) return true; // multicast
   const v4mapped = lower.match(/^::ffff:([0-9.]+)$/);
