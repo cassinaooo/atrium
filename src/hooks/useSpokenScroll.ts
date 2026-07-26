@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from "react";
 import { activeSentence } from "@/lib/sentence-split";
-import { easeStep, effectiveDuration, readingScrollAnchor } from "@/lib/smooth-follow";
+import { easeStep, effectiveDuration, readingScrollAnchor, FOLLOW_TAU_MS } from "@/lib/smooth-follow";
 
 // Drives spoken-SENTENCE highlighting + a NUDGE-TO-TOP follow scroll over the
 // paragraph blocks rendered by SnippetView. The sentence <span data-sentence=k>
@@ -18,7 +18,9 @@ import { easeStep, effectiveDuration, readingScrollAnchor } from "@/lib/smooth-f
 // back; we re-engage only after USER_IDLE_MS of quiet. Every nudge starts from
 // where the view CURRENTLY is, so engaging never jumps.
 
-const TAU_MS = 200; // nudge easing time constant (smaller = snappier)
+// Nudge easing time constant (ms) — the follow-scroll's snappiness. Lives in
+// smooth-follow.ts (FOLLOW_TAU_MS) so it's exported + unit-tested; smaller = snappier.
+const TAU_MS = FOLLOW_TAU_MS;
 // After any user pointer/scroll/key action, leave the scroll alone for this long
 // before re-engaging the auto-nudge (so a tap/scroll isn't immediately undone).
 const USER_IDLE_MS = 2000;

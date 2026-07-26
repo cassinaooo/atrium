@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { followTarget, easeStep, effectiveDuration } from "@/lib/smooth-follow";
+import { followTarget, easeStep, effectiveDuration, followSettleMs, FOLLOW_TAU_MS } from "@/lib/smooth-follow";
 
 describe("followTarget", () => {
   it("interpolates between the active and next sentence tops, then subtracts the anchor", () => {
@@ -43,6 +43,38 @@ describe("easeStep", () => {
 
   it("snaps to the target when tau <= 0", () => {
     expect(easeStep(42, 100, 16, 0)).toBe(100);
+  });
+});
+
+// The spoken-sentence FOLLOW must reach the newly-highlighted sentence PROMPTLY — the
+// endpoints were never the problem, the slow easing TAIL was ("the transition lags").
+// followSettleMs simulates the per-frame ease so we can lock a responsiveness budget to
+// the real constant the hook uses. These fail at the old TAU_MS=200 and pass at 110.
+describe("follow responsiveness (FOLLOW_TAU_MS)", () => {
+  it("keeps the follow snappy — not the old lazy 200ms tail", () => {
+    // A per-sentence follow scroll (~120–400px) must SETTLE well under the old value.
+    // At the pre-fix τ=200 these travels needed ~960–1200ms; the budget rejects that.
+    for (const travel of [120, 250, 400]) {
+      expect(followSettleMs(travel)).toBeLessThan(750);
+    }
+  });
+
+  it("converges markedly faster than the old τ=200 (kills the crawling tail)", () => {
+    // The whole point of the fix: the SAME glide finishes in appreciably less time.
+    for (const travel of [120, 250, 400]) {
+      expect(followSettleMs(travel, FOLLOW_TAU_MS)).toBeLessThan(followSettleMs(travel, 200) * 0.7);
+    }
+  });
+
+  it("stays a smooth ease, not a jump (τ comfortably above a single frame)", () => {
+    // Snappy but not instantaneous — an ease the eye can follow, near the scrubber-drag
+    // feel (SEEK_TAU_MS=100), never a teleport.
+    expect(FOLLOW_TAU_MS).toBeGreaterThanOrEqual(80);
+    expect(FOLLOW_TAU_MS).toBeLessThanOrEqual(140);
+  });
+
+  it("settle time increases monotonically with τ (sanity of the simulator)", () => {
+    expect(followSettleMs(250, 80)).toBeLessThan(followSettleMs(250, 160));
   });
 });
 

@@ -65,3 +65,39 @@ export function easeStep(current: number, target: number, dtMs: number, tauMs: n
   const k = 1 - Math.exp(-dtMs / tauMs);
   return current + (target - current) * k;
 }
+
+// Time constant (ms) for the spoken-sentence FOLLOW nudge (useSpokenScroll). Smaller =
+// snappier: the view reaches the newly-spoken sentence sooner instead of crawling
+// behind the instantly-moved highlight.
+//
+// Lowered 200 → 110 after frame-by-frame measurement (scripts/scroll-perf, green-glyph
+// pixel tracking): the endpoints (trigger latency ~65ms, final anchor) were already
+// fine, but at 200 the glide spent ~550ms settling a single per-sentence scroll — most
+// of it in the slow exponential TAIL, where the position barely moves. That trailing
+// crawl is what reads as the transition "lagging" behind the highlight (and is where
+// the near-zero-delta stutter frames cluster). 110ms lands the same glide in ~300ms and
+// still eases smoothly — in the same range as SEEK_TAU_MS (100ms), the scrubber-drag
+// follow the owner already tuned to feel responsive. NOTE: this easing was byte-for-byte
+// identical before and after the #273 battery pass — a deliberate feel improvement, not
+// a regression fix (the pass actually made the motion ~10× smoother under CPU load).
+export const FOLLOW_TAU_MS = 110;
+
+// Simulate the per-frame easeStep follow to a target `travel` px away and return the
+// wall-clock ms to settle within `eps` px, at a fixed frame delta. Pure + deterministic
+// so a unit test can tie the transition-responsiveness budget to FOLLOW_TAU_MS (and
+// catch a future regression that lets the follow go lazy again).
+export function followSettleMs(
+  travel: number,
+  tauMs: number = FOLLOW_TAU_MS,
+  dtMs = 16,
+  eps = 1,
+  maxMs = 10000
+): number {
+  let pos = 0;
+  let t = 0;
+  while (Math.abs(travel - pos) > eps && t < maxMs) {
+    pos = easeStep(pos, travel, dtMs, tauMs);
+    t += dtMs;
+  }
+  return t;
+}
