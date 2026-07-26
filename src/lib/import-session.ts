@@ -5,8 +5,9 @@
 // as a Bearer so an agent-side script can upload passage chunks directly —
 // without the content ever passing through the model's context, and without
 // the user managing tokens in Settings. The import endpoint additionally
-// checks the user still HAS a live MCP connection (getMcpConnectionStatus),
-// so disconnecting the connector instantly revokes every derived token.
+// checks the token's connection GENERATION is still live (isImportConnectionLive,
+// keyed on the token's iat), so disconnecting the connector durably revokes every
+// derived token — even across a later reconnect within the token's TTL.
 //
 // Format: base64url(JSON payload) + "." + base64url(HMAC-SHA256). This is a
 // sealed server-mint/server-verify credential — no third party ever parses it,
