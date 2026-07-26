@@ -15,6 +15,29 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Is anything UI-suite-relevant in this diff? Docs/infra-only PRs skip the
+  # heavy Playwright job entirely (~7.5 min): a skipped required check satisfies
+  # branch protection. Anything NOT on the allow-skip list — including workflow
+  # changes and everything under src/tests/supabase — runs the job. On
+  # workflow_call (release.yml) and pushes there is no PR base: always run.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      ui: ${{ steps.gate.outputs.ui }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: gate
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+        run: |
+          if [ -z "$BASE_SHA" ]; then echo "ui=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git fetch --no-tags --depth=1 origin "$BASE_SHA"
+          changed="$(git diff --name-only "$BASE_SHA" HEAD)"
+          # ONLY these path classes may skip the UI job (deliberately minimal).
+          relevant="$(printf '%s\n' "$changed" | grep -vE '(\.md$|^docs/|^\.claude/|^terraform/|^landing/|^prototypes/|^\.design-sync/|^scripts/(landing-demo|cost-model|capacity-model)/)' || true)"
+          echo "ui-relevant changes:"; printf '%s\n' "${relevant:-<none>}"
+          [ -n "$relevant" ] && echo "ui=true" >> "$GITHUB_OUTPUT" || echo "ui=false" >> "$GITHUB_OUTPUT"
+
   checks:
     name: Lint · Typecheck · Test
     runs-on: ubuntu-latest
@@ -48,7 +71,8 @@ jobs:
   ui:
     name: Playwright (UI)
     runs-on: ubuntu-latest
-    needs: checks # don't spin up the heavy stack if the fast checks are red
+    needs: [checks, changes] # don't spin up the heavy stack if the fast checks are red
+    if: needs.changes.outputs.ui == 'true'
     steps:
       - uses: actions/checkout@v4
 
@@ -159,9 +183,26 @@ jobs:
           # No .env.local in CI, so export it from the stack or every data route
           # 500s and the webServer health check times out.
           export DATABASE_URL="$DB_URL"
-          npm run test:ui
+          # PROTOTYPE — affected-domain spec selection: on PRs, skip the heavy
+          # audio spec cluster when the diff provably can't reach it (import-
+          # closure trace; see scripts/ci/affected-ui-specs.mjs). Conservative:
+          # no PR base / global trigger / resolver error ⇒ full suite. The full
+          # suite ALWAYS runs post-merge (release.yml calls this workflow with
+          # no BASE_SHA), so a wrong skip is bounded to the PR gate.
+          if [ -n "$BASE_SHA" ]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA" || true
+          fi
+          SPECS="$(node scripts/ci/affected-ui-specs.mjs || echo ALL)"
+          if [ "$SPECS" = "ALL" ]; then
+            npm run test:ui
+          else
+            npm run test:ui -- $SPECS
+          fi
         env:
           CI: "true"
+          # PR base for the affected-specs resolver; empty on workflow_call/push
+          # (release.yml) ⇒ the resolver returns ALL (full post-merge suite).
+          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
           # The prod server (npm run start) reads DISABLE_AUTH at runtime to stub auth
           # and to pick each worker's seeded user via the test-worker cookie.
           DISABLE_AUTH: "true"

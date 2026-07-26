@@ -19,7 +19,12 @@ concurrency:
 
 jobs:
   # Full suite (lint/typecheck/unit/api + Playwright), reused from ci.yml.
+  # Gated by the SAME filter as the deploy: a docs/tests/CI-only merge deploys
+  # nothing, so re-running the ~9-min suite the PR already passed adds nothing —
+  # skip it (verify treats skipped-test-with-skipped-deploy as success).
   test:
+    needs: changes
+    if: needs.changes.outputs.app == 'true'
     uses: ./.github/workflows/ci.yml
     secrets: inherit
 
@@ -112,7 +117,14 @@ jobs:
         run: |
           echo "test=${{ needs.test.result }}  deploy=${{ needs.deploy.result }}"
           ok=true
-          [ "${{ needs.test.result }}" = "success" ] || ok=false
+          # test 'skipped' is fine ONLY on a non-app merge (same gate as deploy):
+          # nothing deployed, and the PR already ran the suite. Any other skip or
+          # failure is a real failure.
+          case "${{ needs.test.result }}" in
+            success) ;;
+            skipped) [ "${{ needs.changes.outputs.app }}" = "false" ] || ok=false ;;
+            *) ok=false ;;
+          esac
           # deploy 'skipped' (no prod-relevant change) is fine; only failure counts.
           case "${{ needs.deploy.result }}" in success|skipped) ;; *) ok=false ;; esac
           echo "ok=$ok" >> "$GITHUB_OUTPUT"
