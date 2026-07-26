@@ -299,9 +299,11 @@ class Engine implements AudioEngine {
     // Kick the hold-asset fetch at mount so it's resolved long before the first
     // paragraph boundary (setQueue re-kicks as a belt-and-braces).
     this.ensureHold();
-    // Fallback time poll (see field comment): keep reporting while playing even if
-    // `timeupdate` stalls after a seek. 250ms ≈ the native ~4Hz timeupdate cadence.
-    if (typeof setInterval === "function") this.timePollId = setInterval(this.pollTime, 250);
+    // The fallback time poll (see field comment) starts on `playing` and stops on
+    // `pause`/`ended` (startTimePoll/stopTimePoll) — it only has a job WHILE playing
+    // (a stalled `timeupdate` with the element still advancing). Previously it ran a
+    // 4Hz `setInterval` for the whole app session (idle Home included), waking the
+    // CPU ~4×/sec forever; now it's silent unless audio is actually playing.
     // `timeupdate` goes through a wrapper that timestamps it, so the poll can tell a
     // genuine event-driven report from the fallback (and flag a `timeupdate` stall).
     el.addEventListener("timeupdate", this.onTimeupdate);
@@ -432,12 +434,36 @@ class Engine implements AudioEngine {
       /* buffered can throw if not ready */
     }
   };
-  private onEnded = () => this.cb?.onEnded();
-  private onPlaying = () => this.cb?.onPlaying();
-  private onPaused = () => this.cb?.onPaused();
+  private onEnded = () => {
+    this.stopTimePoll();
+    this.cb?.onEnded();
+  };
+  private onPlaying = () => {
+    this.startTimePoll();
+    this.cb?.onPlaying();
+  };
+  private onPaused = () => {
+    this.stopTimePoll();
+    this.cb?.onPaused();
+  };
+
+  // The fallback poll runs ONLY while playing (see attach()). Idempotent so a repeat
+  // `playing` event (e.g. after a stall recovers) doesn't stack timers.
+  private startTimePoll(): void {
+    if (this.timePollId != null || typeof setInterval !== "function") return;
+    this.timePollId = setInterval(this.pollTime, 250);
+  }
+  private stopTimePoll(): void {
+    if (this.timePollId == null) return;
+    clearInterval(this.timePollId);
+    this.timePollId = null;
+    this.lastPollT = -1;
+    this.tuStallReported = false;
+  }
   private onStall = () => this.cb?.onStall?.();
   private onErr = () => {
     if (!this.el?.error) return;
+    this.stopTimePoll(); // a fatal error stops playback; no `pause` is guaranteed
     // A fatal media error: stop feeding the element. Further appendBuffer() calls
     // would throw InvalidStateError ("HTMLMediaElement.error is not null") in a
     // tight loop, and in-flight clip fetches would stream synthesis into a dead
