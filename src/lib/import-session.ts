@@ -45,9 +45,14 @@ export function mintImportToken(googleId: string): {
   token: string;
   expiresAt: string;
 } {
-  const exp = Date.now() + IMPORT_TOKEN_TTL_MS;
+  const now = Date.now();
+  const exp = now + IMPORT_TOKEN_TTL_MS;
+  // `iat` binds the token to the connection generation live at mint time. The
+  // import route rejects it if the user reconnected the connector after this
+  // instant (a new grant → all oauth_token rows postdate iat), so a disconnect
+  // durably kills outstanding tokens even across a later reconnect.
   const payload = Buffer.from(
-    JSON.stringify({ sub: googleId, scope: SCOPE, exp })
+    JSON.stringify({ sub: googleId, scope: SCOPE, iat: now, exp })
   ).toString("base64url");
   return {
     token: `${payload}.${sign(payload)}`,
@@ -55,7 +60,7 @@ export function mintImportToken(googleId: string): {
   };
 }
 
-export function verifyImportToken(token: string): { googleId: string } {
+export function verifyImportToken(token: string): { googleId: string; iat: number | null } {
   const parts = token.split(".");
   if (parts.length !== 2) throw new ImportTokenError("Malformed token");
   const [payload, sig] = parts;
@@ -66,7 +71,7 @@ export function verifyImportToken(token: string): { googleId: string } {
     throw new ImportTokenError("Invalid token signature");
   }
 
-  let claims: { sub?: unknown; scope?: unknown; exp?: unknown };
+  let claims: { sub?: unknown; scope?: unknown; iat?: unknown; exp?: unknown };
   try {
     claims = JSON.parse(Buffer.from(payload, "base64url").toString());
   } catch {
@@ -80,5 +85,9 @@ export function verifyImportToken(token: string): { googleId: string } {
   if (typeof claims.sub !== "string" || !claims.sub) {
     throw new ImportTokenError("Malformed token subject");
   }
-  return { googleId: claims.sub };
+  // `iat` is optional for backward-compat with tokens minted before it existed
+  // (those fall back to the plain live-connection check). New tokens always
+  // carry it, enabling durable revocation across a disconnect→reconnect.
+  const iat = typeof claims.iat === "number" ? claims.iat : null;
+  return { googleId: claims.sub, iat };
 }
