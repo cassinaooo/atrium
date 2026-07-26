@@ -332,3 +332,101 @@ test.describe("Continue from last sentence played", () => {
     await expect(page.getByTestId("mini-player")).toHaveCount(0);
   });
 });
+
+// A multi-minute passage (12 equal paragraphs) so a mid-passage resume mark maps
+// to a whole minute of progress that is strictly less than the total — enough
+// resolution to see "{x}/{n} min listen" differ from "{n} min listen".
+const LONG_PASSAGE = Array(12)
+  .fill(
+    "The old keeper climbed the long spiral staircase every single evening as the sun sank slowly below the far horizon and the cold grey sea went dark and still. " +
+      "He had faithfully tended this one solitary light for well over forty long years, and the steady rhythm of the nightly ritual now lived deep within his weathered bones. " +
+      "Each deliberate and careful step upward was a small and stubborn prayer that he quietly offered up against the vast and patient darkness forever pressing in from the water."
+  )
+  .join("\n\n");
+
+test.describe("Listen progress label ({x}/{n} min listen)", () => {
+  test("an unstarted passage shows the plain total on the card AND in the reading view", async ({
+    page,
+    uid,
+  }) => {
+    const id = await insert(uid, {
+      title: "Unstarted",
+      body_markdown: LONG_PASSAGE,
+      position: 1,
+      collection_position: 1,
+      archival_status: "active",
+    });
+    await stubTts(page);
+
+    await page.goto("/app");
+    const meta = page.getByTestId("card-meta-text").first();
+    await expect(meta).toBeVisible({ timeout: 20_000 });
+    // Plain "{n} min listen" — no progress fraction (no slash) before any playback.
+    await expect(meta).toHaveText(/^\d+ min listen$/);
+
+    await page.goto(`/app/passages/${id}`);
+    await expect(page.getByTestId("read-listen")).toHaveText(/^\d+ min listen$/, { timeout: 20_000 });
+  });
+
+  test("a mid-passage resume mark shows {x}/{n} with x < n on the card AND in the reading view", async ({
+    page,
+    uid,
+  }) => {
+    const id = await insert(uid, {
+      title: "Halfway",
+      body_markdown: LONG_PASSAGE,
+      position: 1,
+      collection_position: 1,
+      archival_status: "active",
+    });
+    await stubTts(page);
+
+    // Seed the per-device resume mark at a middle paragraph, then reload so the
+    // card/reader read it on mount.
+    await page.goto("/app");
+    await expect(page.getByTestId("card-meta-text").first()).toBeVisible({ timeout: 20_000 });
+    await setMark(page, id, 5, 0);
+    await page.reload();
+
+    const meta = page.getByTestId("card-meta-text").first();
+    await expect(meta).toHaveText(/^\d+\/\d+ min listen$/, { timeout: 20_000 });
+    const parsed = await meta.evaluate((el) => {
+      const m = (el.textContent ?? "").match(/^(\d+)\/(\d+) min listen$/);
+      return m ? { x: Number(m[1]), n: Number(m[2]) } : null;
+    });
+    expect(parsed).not.toBeNull();
+    expect(parsed!.x).toBeGreaterThanOrEqual(1);
+    expect(parsed!.x).toBeLessThan(parsed!.n); // in progress, not finished
+
+    // Reading view mirrors the same fraction.
+    await page.goto(`/app/passages/${id}`);
+    await expect(page.getByTestId("read-listen")).toHaveText(
+      new RegExp(`^${parsed!.x}/${parsed!.n} min listen$`),
+      { timeout: 20_000 }
+    );
+  });
+
+  test("a finished passage shows {n}/{n} min listen", async ({ page, uid }) => {
+    const id = await insert(uid, {
+      title: "Finished",
+      body_markdown: LONG_PASSAGE,
+      position: 1,
+      collection_position: 1,
+      archival_status: "active",
+    });
+    await stubTts(page);
+
+    await page.goto("/app");
+    await expect(page.getByTestId("card-meta-text").first()).toBeVisible({ timeout: 20_000 });
+    // A mark past the end (content fully heard) reads as done.
+    await setMark(page, id, 999, 0);
+    await page.reload();
+
+    const parsed = await page.getByTestId("card-meta-text").first().evaluate((el) => {
+      const m = (el.textContent ?? "").match(/^(\d+)\/(\d+) min listen$/);
+      return m ? { x: Number(m[1]), n: Number(m[2]) } : null;
+    });
+    expect(parsed).not.toBeNull();
+    expect(parsed!.x).toBe(parsed!.n);
+  });
+});
