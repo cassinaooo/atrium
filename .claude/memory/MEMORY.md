@@ -22,6 +22,7 @@
 - [SR / a11y design principles](feedback-sr-design-principles.md) — owner's screen-reader/a11y invariants behind the passage-screen SR spec; use them to resolve SR cases the spec doesn't cover
 
 ## Project (features & state)
+- [Listen progress label](project-listen-progress.md) — "{x}/{n} min listen" derived client-side from the existing resume mark via planReading spoken-weights (estimate, no new state); unstarted→plain, floors to 1, finished→n/n; surfaces=card+read-view+SR name; live card refresh via new playback:progress event; validate on PROD build (dev 500s), test-user collection is empty
 - [Capacity estimate](project-capacity-estimate.md) — PR #250 desk analysis: current autoscaling supports ~63–219 concurrent cold listeners (after #252 max 5→50 + #253 2.5-pro); FIRST bottleneck = aligner Cloud Run (50 inst × 4 conc); model in scripts/capacity-model/ + docs/capacity-estimate.md; extends [[project-pricing-cost-model]]
 - [Subscription gating (free tier)](project-subscription-gating.md) — free-tier "no TTS" enforcement has THREE layers but only ONE client choke point (client staging gate, not the server 403); cache-bypass layers found via pairwise J2 (fixed `8d4025f`)
 - [Pairwise testing playbook](project-pairwise-testing-playbook.md) — reusable setup for a manual pairwise/manual test campaign (owner tests by hand on a phone, I orchestrate): integration branch, account pair, backup/restore, Stripe sandbox, verification patterns; proven on PR #248 (21/21 pairs, 7 bugs found+fixed)
