@@ -36,27 +36,43 @@ export async function setStripeCustomerId(googleId: string, customerId: string):
   await execute(`update users set stripe_customer_id = $1 where google_id = $2`, [customerId, googleId]);
 }
 
-/** Apply a subscription webhook patch, keyed on stripe_customer_id. Returns the
- *  affected user's google_id AND their PREVIOUS payment_status (so the caller can
- *  fire an analytics event only on a real transition), or null if no user matches
- *  (a foreign / cross-delivered sandbox event — safely ignored). */
+/** Apply a subscription webhook patch, keyed on stripe_customer_id.
+ *
+ *  `eventCreatedAtSec` is the Stripe event's `created` time (unix seconds). The
+ *  UPDATE only lands when the event is at least as new as the last one applied to
+ *  the row (`last_stripe_event_at`), so an out-of-order/redelivered event can't
+ *  overwrite newer state (e.g. a retried `deleted` clobbering a live `active`).
+ *  Stripe does not guarantee ordering and retries on non-2xx.
+ *
+ *  Returns the affected user's google_id + PREVIOUS payment_status (so the caller
+ *  fires analytics only on a real transition) and `applied` (false = the event
+ *  was stale and ignored), or null if no user matches the customer id (a foreign /
+ *  cross-delivered sandbox event — safely ignored). */
 export async function applySubscriptionPatch(
-  patch: SubscriptionDbPatch
-): Promise<{ googleId: string; previous: PaymentStatus; next: PaymentStatus } | null> {
-  const row = await queryOne<{ google_id: string; previous: PaymentStatus }>(
+  patch: SubscriptionDbPatch,
+  eventCreatedAtSec: number
+): Promise<{ googleId: string; previous: PaymentStatus; next: PaymentStatus; applied: boolean } | null> {
+  const row = await queryOne<{ google_id: string; previous: PaymentStatus; applied: boolean }>(
     `with prev as (
-       select google_id, payment_status as previous
+       select google_id, payment_status as previous, last_stripe_event_at
          from users where stripe_customer_id = $4
+     ),
+     upd as (
+       update users u
+          set payment_status = $1,
+              trial_ends_at = $2,
+              stripe_subscription_id = $3,
+              cancel_at_period_end = $5,
+              period_ends_at = $6,
+              last_stripe_event_at = to_timestamp($7)
+         from prev
+        where u.stripe_customer_id = $4
+          and (prev.last_stripe_event_at is null
+               or prev.last_stripe_event_at <= to_timestamp($7))
+       returning u.google_id
      )
-     update users u
-        set payment_status = $1,
-            trial_ends_at = $2,
-            stripe_subscription_id = $3,
-            cancel_at_period_end = $5,
-            period_ends_at = $6
-       from prev
-      where u.stripe_customer_id = $4
-      returning u.google_id, prev.previous`,
+     select prev.google_id, prev.previous, (select count(*) from upd) > 0 as applied
+       from prev`,
     [
       patch.payment_status,
       patch.trial_ends_at,
@@ -64,10 +80,16 @@ export async function applySubscriptionPatch(
       patch.stripe_customer_id,
       patch.cancel_at_period_end,
       patch.period_ends_at,
+      eventCreatedAtSec,
     ]
   );
   if (!row) return null;
-  return { googleId: row.google_id, previous: row.previous, next: patch.payment_status };
+  return {
+    googleId: row.google_id,
+    previous: row.previous,
+    next: patch.payment_status,
+    applied: row.applied,
+  };
 }
 
 /** Stamp the first-engagement time (drives the demo->free 24h timer) exactly once.

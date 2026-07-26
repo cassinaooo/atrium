@@ -57,6 +57,7 @@ import {
   savePushSubscription,
   getPushSubscriptionsByUserId,
 } from "@/lib/push-db";
+import { setStripeCustomerId, applySubscriptionPatch } from "@/lib/subscription-db";
 import { provisionUser } from "@/lib/provision-user";
 
 const DB_URL = process.env.DATABASE_URL ?? "";
@@ -313,6 +314,38 @@ d("direct-PG parity", () => {
     const { data } = await createServiceClient().from("push_subscriptions").select("p256dh, auth").eq("endpoint", endpoint);
     expect((data as unknown[]).length).toBe(1);
     expect((data as { p256dh: string }[])[0]).toMatchObject({ p256dh: "p2", auth: "a2" });
+  });
+
+  it("applySubscriptionPatch ignores an out-of-order (older) Stripe event", async () => {
+    const customerId = `cus_parity_${suffix}`;
+    await setStripeCustomerId(GOOGLE_ID, customerId);
+    const patch = (status: "regular" | "unsubscribed") => ({
+      payment_status: status as never,
+      trial_ends_at: null,
+      stripe_subscription_id: `sub_${suffix}`,
+      stripe_customer_id: customerId,
+      cancel_at_period_end: false,
+      period_ends_at: null,
+    });
+
+    // T=1000: a subscription.updated → regular (paying) lands.
+    const newer = await applySubscriptionPatch(patch("regular"), 1000);
+    expect(newer?.applied).toBe(true);
+
+    // T=500: a REDELIVERED older subscription.deleted → unsubscribed arrives
+    // late. It must be ignored, NOT overwrite the paying state.
+    const stale = await applySubscriptionPatch(patch("unsubscribed"), 500);
+    expect(stale?.applied).toBe(false);
+    const { data: afterStale } = await createServiceClient()
+      .from("users").select("payment_status").eq("google_id", GOOGLE_ID).single();
+    expect((afterStale as { payment_status: string }).payment_status).toBe("regular");
+
+    // T=1500: a genuinely newer event applies normally.
+    const newest = await applySubscriptionPatch(patch("unsubscribed"), 1500);
+    expect(newest?.applied).toBe(true);
+    const { data: afterNewest } = await createServiceClient()
+      .from("users").select("payment_status").eq("google_id", GOOGLE_ID).single();
+    expect((afterNewest as { payment_status: string }).payment_status).toBe("unsubscribed");
   });
 
   it("consumeDraft reads then deletes the draft (verified via direct pg)", async () => {
