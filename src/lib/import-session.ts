@@ -5,8 +5,9 @@
 // as a Bearer so an agent-side script can upload passage chunks directly —
 // without the content ever passing through the model's context, and without
 // the user managing tokens in Settings. The import endpoint additionally
-// checks the user still HAS a live MCP connection (getMcpConnectionStatus),
-// so disconnecting the connector instantly revokes every derived token.
+// checks the token's connection GENERATION is still live (isImportConnectionLive,
+// keyed on the token's iat), so disconnecting the connector durably revokes every
+// derived token — even across a later reconnect within the token's TTL.
 //
 // Format: base64url(JSON payload) + "." + base64url(HMAC-SHA256). This is a
 // sealed server-mint/server-verify credential — no third party ever parses it,
@@ -45,9 +46,14 @@ export function mintImportToken(googleId: string): {
   token: string;
   expiresAt: string;
 } {
-  const exp = Date.now() + IMPORT_TOKEN_TTL_MS;
+  const now = Date.now();
+  const exp = now + IMPORT_TOKEN_TTL_MS;
+  // `iat` binds the token to the connection generation live at mint time. The
+  // import route rejects it if the user reconnected the connector after this
+  // instant (a new grant → all oauth_token rows postdate iat), so a disconnect
+  // durably kills outstanding tokens even across a later reconnect.
   const payload = Buffer.from(
-    JSON.stringify({ sub: googleId, scope: SCOPE, exp })
+    JSON.stringify({ sub: googleId, scope: SCOPE, iat: now, exp })
   ).toString("base64url");
   return {
     token: `${payload}.${sign(payload)}`,
@@ -55,7 +61,7 @@ export function mintImportToken(googleId: string): {
   };
 }
 
-export function verifyImportToken(token: string): { googleId: string } {
+export function verifyImportToken(token: string): { googleId: string; iat: number | null } {
   const parts = token.split(".");
   if (parts.length !== 2) throw new ImportTokenError("Malformed token");
   const [payload, sig] = parts;
@@ -66,7 +72,7 @@ export function verifyImportToken(token: string): { googleId: string } {
     throw new ImportTokenError("Invalid token signature");
   }
 
-  let claims: { sub?: unknown; scope?: unknown; exp?: unknown };
+  let claims: { sub?: unknown; scope?: unknown; iat?: unknown; exp?: unknown };
   try {
     claims = JSON.parse(Buffer.from(payload, "base64url").toString());
   } catch {
@@ -80,5 +86,9 @@ export function verifyImportToken(token: string): { googleId: string } {
   if (typeof claims.sub !== "string" || !claims.sub) {
     throw new ImportTokenError("Malformed token subject");
   }
-  return { googleId: claims.sub };
+  // `iat` is optional for backward-compat with tokens minted before it existed
+  // (those fall back to the plain live-connection check). New tokens always
+  // carry it, enabling durable revocation across a disconnect→reconnect.
+  const iat = typeof claims.iat === "number" ? claims.iat : null;
+  return { googleId: claims.sub, iat };
 }

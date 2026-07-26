@@ -289,6 +289,32 @@ describe("GET /api/snippets/[id]/tts", () => {
     expect((vi.mocked(streamSpeechFmp4).mock.calls[0][1] as { voice?: string }).voice).toBe("Iapetus");
   });
 
+  it("413s a whole-snippet request whose text exceeds the synthesis cap (cost/DoS guard)", async () => {
+    // A multi-megabyte passage: body_markdown is uncapped at save, so without the
+    // route cap this would drive an unbounded paid Gemini call per request.
+    vi.mocked(getSnippet).mockResolvedValueOnce({
+      ...MOCK_SNIPPET,
+      body_markdown: "word ".repeat(20_000), // ~100k chars of spoken text
+      speech_text: null,
+      refined_markdown: null,
+    } as never);
+    const res = await GET(ttsReq(), CTX);
+    expect(res.status).toBe(413);
+    expect(streamSpeechFmp4).not.toHaveBeenCalled();
+    expect(synthesizeSpeech).not.toHaveBeenCalled();
+  });
+
+  it("still serves a per-paragraph ?seg request for an oversized snippet (only whole-snippet is capped)", async () => {
+    vi.mocked(getSnippet).mockResolvedValue({
+      ...MOCK_SNIPPET,
+      body_markdown: "# Heading\n\n" + "word ".repeat(20_000),
+      speech_text: null,
+      refined_markdown: null,
+    } as never);
+    const res = await GET(segReq(0), CTX);
+    expect(res.status).toBe(200);
+  });
+
   it("404 when the snippet is not found", async () => {
     vi.mocked(getSnippet).mockResolvedValueOnce(null as never);
     const res = await GET(ttsReq(), CTX);

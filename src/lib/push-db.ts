@@ -52,11 +52,32 @@ export async function getPushSubscriptionsByUserId(
   );
 }
 
-// Drop a subscription by endpoint — on explicit unsubscribe, or when the push
-// service reports it gone (404/410) during a send.
+// Drop a subscription by endpoint — used ONLY by the server-side send path when
+// the push service reports the endpoint gone (404/410). Unscoped by design: the
+// endpoint is already proven dead, so there is no owner to scope to.
 export async function deletePushSubscriptionByEndpoint(endpoint: string): Promise<void> {
   try {
     await execute(`delete from push_subscriptions where endpoint = $1`, [endpoint]);
+  } catch (error) {
+    logger.error("db.delete_push_subscription_failed", { error: error instanceof Error ? error.message : String(error) });
+  }
+}
+
+// Drop a subscription on an explicit user unsubscribe. Scoped to the caller so a
+// user can only delete THEIR OWN subscription rows — without the `user_id`
+// predicate any authenticated user could delete another user's subscription by
+// its (leakable) endpoint, silently disabling the victim's notifications.
+export async function deleteOwnPushSubscription(
+  googleId: string,
+  endpoint: string
+): Promise<void> {
+  const userId = await getUserId(googleId);
+  if (!userId) return;
+  try {
+    await execute(
+      `delete from push_subscriptions where endpoint = $1 and user_id = $2`,
+      [endpoint, userId]
+    );
   } catch (error) {
     logger.error("db.delete_push_subscription_failed", { error: error instanceof Error ? error.message : String(error) });
   }

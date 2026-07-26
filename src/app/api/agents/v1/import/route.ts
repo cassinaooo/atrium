@@ -11,7 +11,7 @@
 import { NextResponse } from "next/server";
 import { savePassage, SaveContentError } from "@/lib/save-content";
 import { addToList } from "@/lib/lists-db";
-import { getMcpConnectionStatus } from "@/lib/mcp-connection";
+import { isImportConnectionLive } from "@/lib/mcp-connection";
 import { verifyImportToken, ImportTokenError } from "@/lib/import-session";
 import { rateLimit } from "@/lib/rate-limit";
 import { withLogging } from "@/lib/with-logging";
@@ -33,8 +33,9 @@ export const POST = withLogging(async (req) => {
   }
 
   let googleId: string;
+  let iat: number | null;
   try {
-    ({ googleId } = verifyImportToken(token));
+    ({ googleId, iat } = verifyImportToken(token));
   } catch (e) {
     if (e instanceof ImportTokenError) {
       return NextResponse.json({ error: e.message }, { status: 401 });
@@ -42,10 +43,11 @@ export const POST = withLogging(async (req) => {
     throw e;
   }
 
-  // Revocation check: the token only works while its parent MCP connection
-  // lives. Disconnect in Settings → every derived import token dies.
-  const { connected } = await getMcpConnectionStatus(googleId);
-  if (!connected) {
+  // Revocation check: the token only works while the SAME connection generation
+  // it was minted from is still live. Disconnect in Settings → every derived
+  // import token dies, and a later reconnect does NOT revive it (the fresh grant
+  // postdates the token's iat).
+  if (!(await isImportConnectionLive(googleId, iat))) {
     return NextResponse.json(
       { error: "MCP connection revoked — reconnect the Atrium connector" },
       { status: 401 }

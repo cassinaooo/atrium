@@ -3,6 +3,8 @@ import { auth } from "@/auth";
 import { synthesizeSpeech, streamSpeechFmp4, type StreamMarks } from "@/lib/tts";
 import { resolveModel, resolveSlot, voiceNameFor } from "@/lib/tts-config";
 import { getUserTtsModel } from "@/lib/db";
+import { getUserSubscription } from "@/lib/subscription-access";
+import { canUseAudio } from "@/lib/subscription";
 import { audioCacheKey, getCachedAudio, putCachedAudio } from "@/lib/audio-cache";
 import { bufferedAudioResponse, wantsBufferedAudio, streamAudioHeaders } from "@/lib/tts-http";
 import { rateLimit } from "@/lib/rate-limit";
@@ -47,6 +49,13 @@ export const POST = withLogging(async (req) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Tier gate (same boundary as the snippet TTS route): `free` is the only tier
+  // without audio. Without this a lapsed user blocked at the snippet route could
+  // still run paid synthesis through preview.
+  if (!canUseAudio(await getUserSubscription(session.user.id))) {
+    return NextResponse.json({ error: "Subscription required" }, { status: 403 });
   }
 
   const body = await req.json().catch(() => ({}));
@@ -119,6 +128,11 @@ export const GET = withLogging(async (req) => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Same tier gate as POST — a cached clip can't be replayed by a lapsed user.
+  if (!canUseAudio(await getUserSubscription(session.user.id))) {
+    return NextResponse.json({ error: "Subscription required" }, { status: 403 });
   }
 
   const v = new URL(req.url).searchParams.get("v") ?? "";
