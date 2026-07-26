@@ -1,6 +1,6 @@
 "use client";
 
-import { memo, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type MouseEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import type { Snippet } from "@/lib/snippets-db";
@@ -315,7 +315,7 @@ export default function SnippetView({
   // persistent MiniPlayer). Play enqueues this snippet's PARAGRAPHS as a queue
   // so you can listen piece-by-piece, with the current paragraph highlighted
   // below (current track index === highlighted paragraph).
-  const { state, playQueue, primeQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, rebuildCurrent, registerScrubCommit, seekUi, setSeekUi, clear: clearPlayer } =
+  const { state, clock, playQueue, primeQueue, playSnippet, goTo, toggle, seek, play: resumePlayback, pause, fade, fadeInAfterSeek, setBufferGoal, rebuildCurrent, registerScrubCommit, seekUi, setSeekUi, clear: clearPlayer } =
     usePlayer();
   const { openShare } = useShare();
   const { openListPicker } = useListPicker();
@@ -689,6 +689,18 @@ export default function SnippetView({
   // tap was ignored. The hold releases as soon as the estimate reaches the tapped
   // sentence (seamless hand-off) or after a short timeout (a capped/way-off landing).
   const [postSeekHold, setPostSeekHold] = useState<{ seg: number; sentence: number } | null>(null);
+  // `holdActive` (below) recomputes DURING RENDER from the live playhead to release the
+  // post-seek hold the instant playback reaches the tapped sentence. Since the playhead
+  // now lives in the out-of-React clock (no per-tick re-render), subscribe to it ONLY
+  // while a hold is pending, forcing the ~4–8Hz re-renders that drive the release. This
+  // window is a second or two per tap — steady playback stays render-free.
+  const [, forceHoldTick] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => {
+    if (postSeekHold == null) return;
+    return clock.subscribe(forceHoldTick);
+    // clock is a stable session ref; forceHoldTick is stable.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [postSeekHold]);
   // The most recent seek the user requested, set SYNCHRONOUSLY at request time (a tap
   // or scrub release) — before the seek's async land()/currentTime updates land a
   // render later. The stale-hold guard above compares postSeekHold against this so a
@@ -713,7 +725,7 @@ export default function SnippetView({
       // Same stable-denominator rule as the highlight: a non-final (cold, growing)
       // duration would make the estimate overshoot, so use the char estimate then.
       const dur = effectiveDuration(state.durationFinal ? state.duration : NaN, sw);
-      const progress = dur > 0 ? Math.min(1, Math.max(0, state.currentTime / dur)) : 0;
+      const progress = dur > 0 ? Math.min(1, Math.max(0, clock.getTime() / dur)) : 0;
       const caught = activeSentence(sw, progress).index;
       // Release when playback reaches the tapped sentence. While the length isn't
       // final yet, require an EXACT match — an early overshoot (estimate briefly
@@ -926,20 +938,15 @@ export default function SnippetView({
       mode?: "seek" | "follow" | "idle";
     }) => {
       const clip = segments[h.segment]?.audioVersion;
-      // TEMP (PII): include the highlighted sentence's text so the logs show what
-      // actually lit up vs. what was tapped (the tap-mapping gap diagnosis).
-      let text: string | undefined;
-      try {
-        text =
-          document.querySelector(`[data-testid="seg-${h.segment}"] [data-sentence="${h.index}"]`)?.textContent?.trim() ||
-          undefined;
-      } catch {
-        /* DOM query guard */
-      }
-      logSeek({ kind: "highlight", seg: h.segment, sentence: h.index, source: h.source, clip, text, duration: state.duration });
+      // NOTE: this fires on EVERY spoken-sentence change (several times a paragraph).
+      // It used to do a `document.querySelector` + `textContent` read here to attach the
+      // sentence's PII text to the log — removed: the per-change DOM read was pure
+      // battery/telemetry overhead on the hot playback path, and seg+sentence already
+      // identify the highlight for the tap-mapping diagnosis.
+      logSeek({ kind: "highlight", seg: h.segment, sentence: h.index, source: h.source, clip, duration: state.duration });
       trackEvent("seek.highlight", {
-        info: `${seekInfo({ seg: h.segment, sentence: h.index, duration: state.duration, clip, text })} src=${h.source}`,
-        seg: h.segment, sentence: h.index, source: h.source, clip: clip ?? null, text: text ?? null,
+        info: `${seekInfo({ seg: h.segment, sentence: h.index, duration: state.duration, clip })} src=${h.source}`,
+        seg: h.segment, sentence: h.index, source: h.source, clip: clip ?? null,
       });
       // Where the highlight change scrolled to (esp. mode=seek = holding the scrubber).
       if (h.scrollTarget != null) {
@@ -966,7 +973,9 @@ export default function SnippetView({
   useSpokenScroll({
     bodyRef,
     activeSegment,
-    currentTime: state.currentTime,
+    // The playhead comes from the out-of-React clock store now (no per-tick re-render);
+    // the hook's rAF reads it each frame and re-bases its extrapolation on a change.
+    clockSource: clock.getTime,
     duration: state.duration,
     durationFinal: state.durationFinal,
     isPlaying: state.isPlaying,

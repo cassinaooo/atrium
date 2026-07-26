@@ -38,10 +38,32 @@ const MAX_EXTRAPOLATION_S = 1;
 // ~16ms) is never misread as external. (Well under a human's re-scroll reaction time.)
 const OWN_SCROLL_SETTLE_MS = 120;
 
+// Whether the rAF loop still has animation work and should schedule another frame.
+// It runs continuously while PLAYING (the highlight advances + the view follows) or
+// while DRAGGING the scrubber (fast-follow), and while a nudge is still EASING toward
+// its target — otherwise it stops, so a docked-but-PAUSED passage doesn't burn 60fps
+// repainting a stationary highlight. A commit (any state change) re-wakes it. Pure so
+// the stop/keep policy is unit-tested directly.
+export function shouldContinueSpokenLoop({
+  playing,
+  seeking,
+  nudging,
+}: {
+  playing: boolean;
+  seeking: boolean;
+  nudging: boolean;
+}): boolean {
+  return playing || seeking || nudging;
+}
+
 interface Options {
   bodyRef: RefObject<HTMLElement | null>;
   activeSegment: number | null; // playing paragraph index, or null when not this snippet
-  currentTime: number; // per-track playback time (s)
+  // The per-clip playhead, read EACH FRAME from the out-of-React PlayerClock store
+  // (player-clock.ts) — NOT a React prop. This is what keeps a ~4–8Hz time report from
+  // re-rendering the reading view; the rAF re-bases its extrapolation whenever the
+  // returned value changes. Unit tests pass a simple closure.
+  clockSource: () => number;
   duration: number; // per-track duration (s); 0/NaN until known
   // Whether `duration` is FINAL (server header / known boundary / endOfStream) vs a
   // provisional live `bufferedEnd` that still GROWS as a cold clip streams in. When
@@ -115,7 +137,7 @@ type Scroller = {
 export function useSpokenScroll({
   bodyRef,
   activeSegment,
-  currentTime,
+  clockSource,
   duration,
   durationFinal,
   isPlaying,
@@ -129,20 +151,48 @@ export function useSpokenScroll({
 }: Options): void {
   // Live state mirrored into a ref so the rAF loop reads fresh values without
   // re-subscribing every render. (Mirrored in an effect, not during render.)
-  const live = useRef({ activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, suppressScroll, refining, onHighlight, markerSource });
+  const live = useRef({ activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, suppressScroll, refining, onHighlight, markerSource, clockSource });
   useEffect(() => {
-    live.current = { activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, suppressScroll, refining, onHighlight, markerSource };
+    live.current = { activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, suppressScroll, refining, onHighlight, markerSource, clockSource };
   });
 
-  // Last known time + the timestamp we learned it, for extrapolation.
-  const clock = useRef({ time: 0, at: 0 });
+  // Last known playhead + when we learned it, for extrapolation. Re-based inside the
+  // loop whenever clockSource() returns a new value (the store ticks ~4–8Hz); between
+  // ticks the loop extrapolates from `at`. (Previously mirrored from a React prop via
+  // an effect; the store read removes the per-tick re-render.)
+  const clock = useRef({ time: 0, at: 0, seen: NaN });
+
+  // The last highlight the rAF applied ({segment,index}) — so a change-driven effect
+  // can RE-APPLY it (self-heal) after a React re-render rewrites the paragraph HTML,
+  // WITHOUT the rAF having to repaint every frame. null when nothing is highlighted.
+  const appliedRef = useRef<{ segment: number; index: number } | null>(null);
+
+  // The loop's own `start()` (set while the loop effect is mounted). The rAF SELF-STOPS
+  // when there's nothing to animate (paused + settled, not seeking, no nudge in flight);
+  // a commit calls this to give it a chance to run again. This is the battery win: a
+  // docked-but-paused passage no longer burns a 60fps loop.
+  const wakeRef = useRef<(() => void) | null>(null);
   useEffect(() => {
-    clock.current = { time: currentTime, at: now() };
-  }, [currentTime]);
+    wakeRef.current?.();
+  });
 
   // Run the loop while playing this snippet OR while an override is pinned (so a
   // tapped sentence highlights immediately even before its track is current).
   const following = activeSegment != null || override != null;
+
+  // SELF-HEAL (change-driven, not per-frame): re-apply the current highlight + the
+  // refining set on every commit. A React re-render that rewrites a paragraph's
+  // dangerouslySetInnerHTML drops our classes; this restores them on the SAME commit.
+  // Doing it here — instead of inside the rAF every frame — is what lets the rAF stop
+  // when idle (paused/settled) without the highlight decaying. No deps: runs each
+  // commit, but SnippetView now re-renders only on real state changes (not per tick).
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    if (!following) return; // the following-effect below clears everything on unfollow
+    if (appliedRef.current) applyHighlight(body, appliedRef.current.segment, appliedRef.current.index);
+    applyRefining(body, refining ?? null);
+  });
 
   useEffect(() => {
     const body = bodyRef.current;
@@ -150,6 +200,7 @@ export function useSpokenScroll({
     if (!following) {
       applyHighlight(body, null, 0);
       applyRefining(body, null);
+      appliedRef.current = null;
       return;
     }
 
@@ -158,6 +209,7 @@ export function useSpokenScroll({
       matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     let raf = 0;
+    let running = false;
     let lastFrame = 0;
     let eased: number | null = null;
     let nudgedKey: string | null = null; // sentence already snapped to top → stop
@@ -165,6 +217,18 @@ export function useSpokenScroll({
     let scroller: Scroller | null = null;
     let userAt = -Infinity;
     let lastHlKey: string | null = null; // last highlight reported to onHighlight (dedupe)
+    let lastAppliedKey: string | null = null; // last key written to the DOM (dedupe applyHighlight)
+
+    // Start the rAF if it isn't already running. Idempotent — called by the wake
+    // effect on every commit, so any state change gives the loop a chance to run and
+    // re-settle (then it self-stops again when idle).
+    const start = () => {
+      if (running) return;
+      running = true;
+      lastFrame = 0;
+      raf = requestAnimationFrame(loop);
+    };
+    wakeRef.current = start;
 
     // ANY user pointer/scroll/key action releases auto-scroll (and cancels an
     // in-flight nudge); we re-engage only after USER_IDLE_MS of quiet. Our own
@@ -202,13 +266,26 @@ export function useSpokenScroll({
     window.addEventListener("scroll", onScroll, { passive: true, capture: true });
 
     const loop = (t: number) => {
-      raf = requestAnimationFrame(loop);
-      const { activeSegment: seg, duration: rawDur, durationFinal: durFinal, isPlaying: playing, weights: w, override: ov, seeking: seekingNow, suppressScroll: suppress, refining: ref, onHighlight, markerSource: mk } = live.current;
+      const { activeSegment: seg, duration: rawDur, durationFinal: durFinal, isPlaying: playing, weights: w, override: ov, seeking: seekingNow, suppressScroll: suppress, onHighlight, markerSource: mk, clockSource: readClock } = live.current;
       scroller ??= makeScroller(body);
 
-      // Refining (breathing) is position-independent: re-applied every frame in this
-      // same self-heal pass so a re-render that rewrites paragraph HTML can't strip it.
-      applyRefining(body, ref ?? null);
+      // Re-base the extrapolation clock when the store's playhead moved since last frame
+      // (the store ticks ~4–8Hz); between ticks the loop extrapolates from `at`.
+      const liveT = readClock();
+      if (liveT !== clock.current.seen) clock.current = { time: liveT, at: t, seen: liveT };
+
+      // Schedule the next frame ONLY while something is animating (see
+      // shouldContinueSpokenLoop) — otherwise stop, and let a commit re-wake us. Reads
+      // the LIVE `nudgingKey`, so it's defined per-iteration after the branches set it.
+      const sched = () => {
+        lastFrame = t;
+        if (shouldContinueSpokenLoop({ playing, seeking: !!seekingNow, nudging: nudgingKey != null })) {
+          raf = requestAnimationFrame(loop);
+        } else {
+          running = false;
+          raf = 0;
+        }
+      };
 
       // Which sentence is highlighted right now: a tap/drag override pins it,
       // otherwise estimate it from per-paragraph playback progress.
@@ -234,15 +311,19 @@ export function useSpokenScroll({
         index = activeSentence(sw, progress).index;
         aseg = seg;
       } else {
-        lastFrame = t;
-        return;
+        return sched();
       }
 
-      // Re-applied every frame as a self-heal: a React re-render that rewrites the
-      // paragraph HTML drops our classes; the next tick restores them.
-      applyHighlight(body, aseg, index);
-
+      // Apply the highlight only when it CHANGES — the self-heal effect covers React
+      // re-renders (it re-applies appliedRef), so the rAF needn't repaint every frame.
+      // Record it for that effect so a re-render restores exactly this sentence.
       const key = `${aseg}:${index}`;
+      if (key !== lastAppliedKey) {
+        lastAppliedKey = key;
+        appliedRef.current = { segment: aseg, index };
+        applyHighlight(body, aseg, index);
+      }
+
       // Report the highlight on CHANGE (incl. its source), so the logs show when the
       // estimate briefly lit a different sentence than the user's tap.
       if (key !== lastHlKey) {
@@ -271,8 +352,7 @@ export function useSpokenScroll({
         }
         nudgedKey = null;
         nudgingKey = null;
-        lastFrame = t;
-        return;
+        return sched();
       }
 
       // STAGED paused at the resume point: highlight is painted (above) but we do
@@ -281,8 +361,7 @@ export function useSpokenScroll({
       if (suppress) {
         eased = scroller.get();
         nudgingKey = null;
-        lastFrame = t;
-        return;
+        return sched();
       }
 
       // A tap / sentence-seek / scrubber-release (an `ov` override) is a deliberate
@@ -305,20 +384,17 @@ export function useSpokenScroll({
       if (!ov && now() - userAt < USER_IDLE_MS) {
         eased = scroller.get();
         nudgingKey = null;
-        lastFrame = t;
-        return;
+        return sched();
       }
 
       // Already nudged this sentence to the top → STOP (no continuous re-anchor).
       if (key === nudgedKey) {
-        lastFrame = t;
-        return;
+        return sched();
       }
 
       const el = sentenceEl(body, aseg, index);
       if (!el) {
-        lastFrame = t;
-        return;
+        return sched();
       }
       // Nudge the sentence's TOP to just below the sticky bar.
       const target = Math.max(0, scroller.topOf(el) - anchorOffset(scroller));
@@ -333,8 +409,7 @@ export function useSpokenScroll({
         scroller.set(target);
         nudgedKey = key;
         nudgingKey = null;
-        lastFrame = t;
-        return;
+        return sched();
       }
       const dt = lastFrame ? t - lastFrame : 16;
       eased = easeStep(eased ?? scroller.get(), target, dt, TAU_MS);
@@ -344,11 +419,13 @@ export function useSpokenScroll({
         nudgedKey = key;
         nudgingKey = null;
       }
-      lastFrame = t;
+      return sched();
     };
 
-    raf = requestAnimationFrame(loop);
+    start();
     return () => {
+      running = false;
+      wakeRef.current = null;
       cancelAnimationFrame(raf);
       for (const ev of events) window.removeEventListener(ev, onUserAction);
       window.removeEventListener("scroll", onScroll, { capture: true } as EventListenerOptions);
