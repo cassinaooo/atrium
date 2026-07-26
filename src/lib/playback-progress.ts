@@ -59,6 +59,7 @@ export function saveLastSentence(id: string, mark: PlaybackMark): void {
   if (!s || !id || !isValidMark(mark)) return;
   try {
     s.setItem(keyFor(id), JSON.stringify({ seg: mark.seg, sentence: mark.sentence }));
+    notifyProgress(id, mark);
   } catch {
     /* best-effort: quota / blocked store must not break playback */
   }
@@ -70,9 +71,36 @@ export function clearLastSentence(id: string): void {
   if (!s || !id) return;
   try {
     s.removeItem(keyFor(id));
+    notifyProgress(id, null);
   } catch {
     /* ignore */
   }
+}
+
+// A tiny same-tab signal so a mounted "{x}/{n} min listen" label (a Collection
+// card sitting under the reading-view overlay) reflects progress the instant it
+// advances — the card is loaded once on mount, so without this it would stay
+// stale until it remounts. The reading view itself keeps its own live `lastMark`
+// state, so it doesn't need to listen.
+const PROGRESS_EVENT = "playback:progress";
+
+function notifyProgress(id: string, mark: PlaybackMark | null): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent(PROGRESS_EVENT, { detail: { id, mark } }));
+}
+
+/** Subscribe to resume-mark changes for ONE snippet id. Returns an unsubscribe. */
+export function onPlaybackProgress(
+  id: string,
+  cb: (mark: PlaybackMark | null) => void
+): () => void {
+  if (typeof window === "undefined") return () => {};
+  const handler = (e: Event) => {
+    const d = (e as CustomEvent<{ id: string; mark: PlaybackMark | null }>).detail;
+    if (d && d.id === id) cb(d.mark);
+  };
+  window.addEventListener(PROGRESS_EVENT, handler);
+  return () => window.removeEventListener(PROGRESS_EVENT, handler);
 }
 
 /**
