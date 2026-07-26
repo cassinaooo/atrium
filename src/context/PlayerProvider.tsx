@@ -10,6 +10,7 @@ import {
 } from "@/lib/player-queue";
 import type { QueueTrack } from "@/lib/snippet-audio";
 import { createAudioEngine, type AudioEngine } from "@/lib/audio-engine";
+import { createPlayerClock, type PlayerClock } from "@/lib/player-clock";
 import {
   wireMediaSession,
   setMediaSessionMetadata,
@@ -30,6 +31,12 @@ const HOLD_URL = withBase("/sr-hold.m4a");
 
 interface PlayerContextValue {
   state: PlayerState;
+  // The out-of-React playhead store (src/lib/player-clock.ts). Read `getTime()` in a
+  // rAF for a per-frame position with no re-render, or `subscribe` via
+  // useSyncExternalStore where a component genuinely needs to re-render on a tick
+  // (the MiniPlayer scrubber). It is deliberately NOT in `state` — that's the whole
+  // point of the split (a 4–8Hz playhead must not re-render the reading view).
+  clock: PlayerClock;
   canNext: boolean;
   canPrev: boolean;
   // True once the user has pressed pause at least once THIS launch (via the
@@ -141,6 +148,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const engineRef = useRef<AudioEngine | null>(null);
   const playingRef = useRef(false);
+  // The high-frequency playhead lives OUTSIDE React state (see player-clock.ts): the
+  // engine reports time ~4–8×/sec, and routing that through the reducer used to
+  // re-render the whole reading view on every tick. Now onTime writes it here (no
+  // provider render) and only the scrubber/highlight opt in. Stable for the session.
+  const clockRef = useRef<PlayerClock>(undefined as unknown as PlayerClock);
+  if (!clockRef.current) clockRef.current = createPlayerClock();
+  const clock = clockRef.current;
+  // Last clip metadata dispatched to the reducer, so onTime dispatches META ONLY when
+  // one of these actually changes (they change once per clip, not per time report).
+  const lastMetaRef = useRef({ duration: -1, durationFinal: false, cached: false });
   // Armed the first time the user deliberately presses pause this launch (visible
   // control or lock screen) — the install-prompt trigger. `useState` (not a ref)
   // so consumers re-render when it flips; idempotent so re-pauses are cheap.
@@ -239,8 +256,19 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     // of context for the device-only audio bugs CI can't reproduce — record it.
     breadcrumb("audio", "engine.ready", { gapless: engine.gapless });
     engine.attach(audioRef.current, {
-      onTime: (currentTime, duration, durationFinal, cached) =>
-        dispatch({ type: "TIME", currentTime, duration, durationFinal, cached }),
+      onTime: (currentTime, duration, durationFinal, cached) => {
+        // High-freq playhead → the out-of-React clock store (no provider render).
+        clock.set(currentTime);
+        // Low-freq clip metadata → the reducer, but ONLY on a real change (else a
+        // 4–8Hz stream of identical META would re-render exactly what we just moved
+        // OUT of the render path). status also needs the first report to flip
+        // loading→ready, so force a dispatch while still loading.
+        const m = lastMetaRef.current;
+        if (m.duration !== duration || m.durationFinal !== durationFinal || m.cached !== cached) {
+          lastMetaRef.current = { duration, durationFinal, cached };
+          dispatch({ type: "META", duration, durationFinal, cached });
+        }
+      },
       onBuffered: (buffered) => dispatch({ type: "BUFFERED", buffered }),
       onEnded: () => {
         noteListenStop(); // reading-session: listened-time stopwatch closes with the audio
@@ -363,6 +391,18 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   const nextUrl = state.tracks[state.currentIndex + 1]?.url ?? null;
   const tracks = state.tracks;
 
+  // A new clip starts at the origin: reset the out-of-React playhead and the META
+  // dedupe sentinel (so the first onTime of the new clip always dispatches META,
+  // flipping loading→ready even if its duration coincidentally matches the last).
+  // Keyed on the current track's URL so it fires on both an index change and a
+  // whole-queue swap that keeps the same index.
+  useEffect(() => {
+    clock.reset();
+    lastMetaRef.current = { duration: -1, durationFinal: false, cached: false };
+    // clock is a stable session ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUrl]);
+
   // GAPLESS — (re)build the continuous timeline whenever the QUEUE changes.
   useEffect(() => {
     const engine = engineRef.current;
@@ -433,11 +473,16 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Keep the lock-screen scrubber in sync (guarded on finite duration inside).
+  // Keep the lock-screen scrubber in sync (guarded on finite duration inside). The OS
+  // EXTRAPOLATES position from playbackRate between updates, so it doesn't need a
+  // ~4–8Hz feed — we set it when the duration / play-state / rate changes, reading
+  // the live playhead from the clock. (Previously this fired on every time report.)
   useEffect(() => {
     if (typeof navigator === "undefined") return;
-    setMediaSessionPositionState(navigator, { duration: state.duration, position: state.currentTime, playbackRate });
-  }, [state.currentTime, state.duration, playbackRate]);
+    setMediaSessionPositionState(navigator, { duration: state.duration, position: clock.getTime(), playbackRate });
+    // clock is a stable session ref.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.duration, state.isPlaying, playbackRate]);
 
   // FREEZE DIAGNOSTIC (no recovery yet): an ALWAYS-ON detector of intent↔element
   // desync (the earlier isPlaying-gated version missed the wedge — after the freeze
@@ -450,6 +495,12 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const el = audioRef.current;
     if (!el || typeof setInterval !== "function" || typeof performance === "undefined") return;
+    // Only run while the app INTENDS to play: both wedge kinds require intent-to-play
+    // (intent_paused = want-play-but-element-paused; stalled_playing = want-play-but-
+    // clock-frozen). With no intent there's nothing to detect, so gating the interval
+    // on `isPlaying` keeps this 2.5Hz poll from waking the CPU for the whole app
+    // session (idle Home, paused reading) — it now ticks only during playback.
+    if (!state.isPlaying) return;
     let pausedSince = 0; // when intent-play-but-paused began
     let lastT = el.currentTime;
     let lastChangeAt = performance.now();
@@ -512,10 +563,11 @@ export function PlayerProvider({ children }: { children: React.ReactNode }) {
       }
     }, 400);
     return () => clearInterval(id);
-  }, [audioCtx, elState]);
+  }, [state.isPlaying, audioCtx, elState]);
 
   const value: PlayerContextValue = {
     state,
+    clock,
     canNext: canNext(state),
     canPrev: canPrev(state),
     hasPausedOnce,

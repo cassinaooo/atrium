@@ -40,10 +40,10 @@ describe("playerReducer", () => {
 
   it("NEXT advances and resets per-track fields; stops at the last track", () => {
     let s = queued(0);
-    s = playerReducer(s, { type: "TIME", currentTime: 5, duration: 10, durationFinal: true, cached: true });
+    s = playerReducer(s, { type: "META", duration: 10, durationFinal: true, cached: true });
     s = playerReducer(s, { type: "NEXT" });
     expect(s.currentIndex).toBe(1);
-    expect(s.currentTime).toBe(0);
+    expect(s.durationFinal).toBe(false); // per-track fields reset (playhead lives in PlayerClock)
     expect(s.isPlaying).toBe(true);
     const atLast = playerReducer(queued(2), { type: "NEXT" });
     expect(atLast.currentIndex).toBe(2); // no-op at the end
@@ -68,9 +68,8 @@ describe("playerReducer", () => {
     expect(playerReducer(queued(1), { type: "GO_TO", index: -1 }).currentIndex).toBe(1);
   });
 
-  it("TIME updates clock, durationFinal, and flips loading -> ready", () => {
-    const s = playerReducer(queued(0), { type: "TIME", currentTime: 2, duration: 8, durationFinal: true, cached: true });
-    expect(s.currentTime).toBe(2);
+  it("META updates duration/durationFinal/cached and flips loading -> ready", () => {
+    const s = playerReducer(queued(0), { type: "META", duration: 8, durationFinal: true, cached: true });
     expect(s.duration).toBe(8);
     expect(s.durationFinal).toBe(true);
     expect(s.cached).toBe(true);
@@ -78,7 +77,7 @@ describe("playerReducer", () => {
   });
 
   it("startTrack (NEXT/GO_TO/TRACK_CHANGED) resets durationFinal + cached to false", () => {
-    const s = playerReducer(queued(0), { type: "TIME", currentTime: 2, duration: 8, durationFinal: true, cached: true });
+    const s = playerReducer(queued(0), { type: "META", duration: 8, durationFinal: true, cached: true });
     for (const a of [{ type: "NEXT" }, { type: "GO_TO", index: 1 }, { type: "TRACK_CHANGED", index: 1 }] as const) {
       const next = playerReducer(s, a);
       expect(next.durationFinal).toBe(false);
