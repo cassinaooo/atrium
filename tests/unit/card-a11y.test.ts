@@ -71,6 +71,18 @@ describe("cardAccessibleName", () => {
     expect(name).toBe("Passage: The Gift We Give To Tomorrow. 1 minute listen.");
   });
 
+  it("appends listen PROGRESS when a resume mark is passed", () => {
+    // The 2400-word passage is a 12-minute listen; a mid mark reads "x of 12".
+    const name = cardAccessibleName(passage(), { seg: 300, sentence: 0 });
+    expect(name).toMatch(/^Passage: The Gift We Give To Tomorrow\. \d+ of 12 minute listen\.$/);
+  });
+
+  it("stays total-only for the very start (0,0) and for no mark", () => {
+    const total = "Passage: The Gift We Give To Tomorrow. 12 minute listen.";
+    expect(cardAccessibleName(passage(), null)).toBe(total);
+    expect(cardAccessibleName(passage(), { seg: 0, sentence: 0 })).toBe(total);
+  });
+
   it("names an article as its type, title, and host (www stripped)", () => {
     expect(cardAccessibleName(article())).toBe(
       "Article: An Interesting Read. example.com."

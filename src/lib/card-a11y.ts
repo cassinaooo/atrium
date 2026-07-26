@@ -1,6 +1,7 @@
-import { countWords, listenMinutes } from "./snippet-stats";
 import type { CollectionEntry } from "./collection";
 import { firstName } from "./display-name";
+import { listenProgress, formatListenAccessible } from "./listen-progress";
+import type { PlaybackMark } from "./playback-progress";
 
 // A display host for a URL (leading www. stripped), or null if it can't be
 // parsed. Shared by the card's visible meta line and its accessible name so the
@@ -23,7 +24,14 @@ export function hostOf(url: string | null): string | null {
 // TalkBack appends "link, double tap to activate" from the element's role, so the
 // name must NOT bake in the gesture. Mirrors the readout the tester asked for:
 // "Passage: {title}. {N} minute listen." / "Article: {title}. {host}."
-export function cardAccessibleName(entry: CollectionEntry): string {
+//
+// `mark` (a passage's per-device resume point, from localStorage) upgrades the
+// listen clause to "{x} of {n} minute listen" once playback has started — kept in
+// lockstep with the visible "{x}/{n} min listen" so the two never drift.
+export function cardAccessibleName(
+  entry: CollectionEntry,
+  mark?: PlaybackMark | null
+): string {
   // Shared rows carry sender attribution ("From Ana.") wherever they live —
   // Inbox, Collection or Archive.
   const from = (name: string | null | undefined) =>
@@ -40,6 +48,6 @@ export function cardAccessibleName(entry: CollectionEntry): string {
     return `List: ${title}. ${n} ${n === 1 ? "item" : "items"}.` + from(entry.list.shared_by_name);
   }
   const title = entry.snippet.title || "Untitled passage";
-  const minutes = listenMinutes(countWords(entry.snippet.body_markdown));
-  return `Passage: ${title}. ${minutes} minute listen.` + from(entry.snippet.shared_by_name);
+  const listen = formatListenAccessible(listenProgress(entry.snippet.body_markdown, mark ?? null));
+  return `Passage: ${title}. ${listen}.` + from(entry.snippet.shared_by_name);
 }
