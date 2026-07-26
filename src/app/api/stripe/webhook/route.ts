@@ -59,10 +59,15 @@ export async function POST(req: Request): Promise<Response> {
           trial_end: number | null;
         },
       });
-      const result = await applySubscriptionPatch(patch);
+      const result = await applySubscriptionPatch(patch, event.created);
       if (!result) {
         // No user has this customer id — a foreign / cross-delivered sandbox event.
         logger.info("stripe.webhook_no_user", { type: event.type, customer: patch.stripe_customer_id });
+      } else if (!result.applied) {
+        // Out-of-order / redelivered event older than the last one we applied —
+        // ignore so it can't overwrite newer subscription state. Ack (200) so
+        // Stripe stops retrying.
+        logger.info("stripe.webhook_stale", { type: event.type, customer: patch.stripe_customer_id });
       } else {
         logger.info("stripe.webhook_applied", {
           type: event.type,
