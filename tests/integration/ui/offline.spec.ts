@@ -1,4 +1,4 @@
-import { test, expect, supaInsert } from "./_fixtures";
+import { test, expect, supaInsert, pace } from "./_fixtures";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -27,8 +27,9 @@ async function insert(uid: string, row: object): Promise<string> {
 
 // ── Offline download (warm the cache, then read offline) ────────────────────────
 test.describe("Offline download", () => {
-  test.beforeEach(() => {
+  test.beforeEach(async ({ context }) => {
     test.setTimeout(120_000);
+    await pace(context); // short beat for the offline Listen at the end
   });
 
   test("download a passage, then read it offline (text + audio + highlight + scrubber)", async ({

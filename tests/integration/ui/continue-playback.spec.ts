@@ -1,4 +1,4 @@
-import { test, expect, supaInsert } from "./_fixtures";
+import { test, expect, supaInsert, pace } from "./_fixtures";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -105,8 +105,11 @@ const setMark = (page: import("@playwright/test").Page, id: string, seg: number,
   );
 
 test.describe("Continue from last sentence played", () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ context }) => {
     test.setTimeout(90_000);
+    // Short beat + 3× clips: resume marks are written from the highlight loop
+    // WHILE PLAYING the 20s fixture, so faster playback reaches them sooner.
+    await pace(context, { speed: 3 });
   });
 
   test("no record → plain Listen, no restart, no docked player", async ({ page, uid }) => {
@@ -169,6 +172,14 @@ test.describe("Continue from last sentence played", () => {
       )
       .toBe(true);
 
+    // This test observes the REAL lead-in beat below — turn the pace cookie OFF
+    // for the next document load (a later init script wins; see test-pace.ts).
+    await page.context().addInitScript(() => {
+      document.cookie = "test-pace=0;path=/";
+    });
+    await page.reload();
+    await expect(page.getByTestId("snippet-play")).toContainText("Continue", { timeout: 20_000 });
+
     // Continue → resumes at the START of the saved PARAGRAPH (owner's call:
     // paragraph-level resume) after the SR lead-in beat. It stays SILENT (paused)
     // through the beat so a screen reader can announce the paragraph, then plays
@@ -184,7 +195,12 @@ test.describe("Continue from last sentence played", () => {
       .toBe(true);
   });
 
-  test("Continue holds the narration silent for a lead-in beat (a screen reader announces the paragraph before playback starts)", async ({ page, uid }) => {
+  test("Continue holds the narration silent for a lead-in beat (a screen reader announces the paragraph before playback starts)", async ({ page, uid, context }) => {
+    // This test asserts the REAL beat timing (silent ≥600ms, waited ≥900ms) —
+    // override the file-level pace cookie OFF before the page loads.
+    await context.addInitScript(() => {
+      document.cookie = "test-pace=0;path=/";
+    });
     const id = await insert(uid, { title: "Lighthouse leadin", body_markdown: LIGHTHOUSE, position: 1 });
     await stubTts(page);
     // Long fixture so the clip stays PLAYING once it starts (a 0.5s clip would END

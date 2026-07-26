@@ -1,4 +1,4 @@
-import { test, expect, supaInsert, supaGet } from "./_fixtures";
+import { test, expect, supaInsert, supaGet, pace } from "./_fixtures";
 import type { Page } from "@playwright/test";
 import * as fs from "fs";
 import * as path from "path";
@@ -27,8 +27,12 @@ const longPara = (lead: string) =>
 
 // ── Audio queue player ─────────────────────────────────────────────────────────
 test.describe("Audio queue player", () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ context }) => {
     test.setTimeout(90_000);
+    // Short lead-in beat. NO speed preset: at 3× the whole 2-clip queue
+    // (2×20.5s → ~13.6s) can FINISH during this journey's steps, ending
+    // playback under the resume-mark poll.
+    await pace(context);
   });
 
   test("paragraph Play queues a snippet; tap-to-jump, mediaSession, persist across tabs", async ({ page, uid }) => {
@@ -69,11 +73,32 @@ test.describe("Audio queue player", () => {
       .toBe("Queue Test");
 
     // Tap a paragraph to jump within the queue, both directions (no prev/next
-    // buttons now).
+    // buttons now). WAIT until each jump is actually PLAYING before the next
+    // tap — a tap during the prior beat's pause→resume drain gets clobbered
+    // by the late onPaused (#201; see feedback-audio-test-leadin-flake). This
+    // latent race flaked ~1/3 of serial runs even at the REAL 1s beat.
+    await expect
+      .poll(() => page.evaluate(() => {
+        const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+        return !!a && !a.paused;
+      }), { timeout: 20_000 })
+      .toBe(true);
     await page.getByTestId("seg-1").click({ delay: 40 });
     await expect(page.getByTestId("mini-status")).toContainText("2/2");
+    await expect
+      .poll(() => page.evaluate(() => {
+        const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+        return !!a && !a.paused;
+      }), { timeout: 20_000 })
+      .toBe(true);
     await page.getByTestId("seg-0").click({ delay: 40 });
     await expect(page.getByTestId("mini-status")).toContainText("1/2");
+    await expect
+      .poll(() => page.evaluate(() => {
+        const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+        return !!a && !a.paused;
+      }), { timeout: 20_000 })
+      .toBe(true);
 
     // Leave the passage listening PAST the start so there's a real resume point.
     // Leaving a passage clears the live queue by design (the docked player is
@@ -84,6 +109,14 @@ test.describe("Audio queue player", () => {
     // than assume the write beat our navigation.
     await page.getByTestId("seg-1").click({ delay: 40 });
     await expect(page.getByTestId("mini-status")).toContainText("2/2");
+    // Same #201 guard for THIS tap: the mark only writes WHILE playing, so a
+    // clobbered resume here would starve the mark-poll below.
+    await expect
+      .poll(() => page.evaluate(() => {
+        const a = document.querySelector('[data-testid="player-audio"]') as HTMLAudioElement | null;
+        return !!a && !a.paused;
+      }), { timeout: 20_000 })
+      .toBe(true);
     const sid = page.url().match(/passages\/([0-9a-f-]+)/)![1];
     await expect
       .poll(
@@ -127,8 +160,9 @@ async function insertSnippet(uid: string, row: object): Promise<string> {
 }
 
 test.describe("Paragraph playback + highlight", () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ context }) => {
     test.setTimeout(90_000);
+    await pace(context); // short beat; no speed — 0.5s fixture (see pace() docs)
   });
 
   test("Play highlights the current paragraph; tapping paragraphs moves the highlight", async ({ page, uid }) => {
@@ -189,8 +223,9 @@ const readLog = (page: Page) =>
   page.evaluate(() => (window as unknown as { __audioLog: Array<{ type: string; t: number; paused: boolean }> }).__audioLog);
 
 test.describe("Background-audio continuity", () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ context }) => {
     test.setTimeout(90_000);
+    await pace(context); // short beat; no speed — the 0.5s clips ARE the substance here
   });
 
   // A two-clip queue built from a single snippet's TWO PARAGRAPHS. Status reads
@@ -276,8 +311,11 @@ const rateOf = (page: Page) =>
   page.getByTestId("player-audio").evaluate((el: HTMLAudioElement) => el.playbackRate);
 
 test.describe("TTS playback speed control", () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ context }) => {
     test.setTimeout(90_000);
+    // Short beat only — NEVER preset a speed here: these tests assert the 1×
+    // default and drive the cycle themselves.
+    await pace(context);
   });
 
   test("renders as a play-button-sized square, right-aligned, replacing the arrows", async ({ page, uid }) => {
@@ -367,8 +405,9 @@ test.describe("TTS playback speed control", () => {
 
 // ── Snippet text-to-speech (handoff / speech_text override / error) ────────────
 test.describe("Snippet text-to-speech", () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ context }) => {
     test.setTimeout(90_000);
+    await pace(context); // short beat; no speed — asserts load/duration, not progress
   });
 
   test("Play hands off to the global player, which loads and plays the audio", async ({ page, uid }) => {

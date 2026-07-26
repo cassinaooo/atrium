@@ -1,4 +1,4 @@
-import { test, expect, supaInsert } from "./_fixtures";
+import { test, expect, supaInsert, pace } from "./_fixtures";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -20,6 +20,9 @@ const CLEARANCE_PX = 5;
 test.describe("Mastbar auto-scroll clearance", () => {
   test.beforeEach(async () => {
     test.setTimeout(90_000);
+    // Deliberately NOT paced: with a 50ms beat the tap-to-seek lands mid-follow
+    // and the come-to-rest sampling runs LONGER than the 2×1s beats it saves
+    // (measured: file went 13s → 18s paced). Real beat keeps the dynamics stable.
   });
 
   test("the auto-scrolled highlighted sentence clears the masthead + its gradient", async ({

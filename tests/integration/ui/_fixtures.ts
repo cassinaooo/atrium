@@ -138,4 +138,31 @@ export const test = base.extend<{ uid: string }>({
   },
 });
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Test pacing (opt-in, per describe/file — see src/lib/test-pace.ts).
+//
+// `pace(context)` sets the `test-pace=1` cookie BEFORE app JS runs, shrinking the
+// SR lead-in beat (~1s of wall-clock before every playback start) to a 50ms stub.
+// Pass `{ speed: 3 }` to ALSO preset the app's real playback-speed preference
+// (localStorage `playback:speed`, validated against PLAYBACK_SPEEDS — 3 is the
+// app's max), which the engine re-asserts on every clip load: use it in specs that
+// wait on actual clip PROGRESS (resume marks, auto-advance) with the long fixture.
+//
+// DON'T pace: passage-sr (owner SR spec — the beat is the product), the playback
+// speed-control describe (asserts the 1× default), or any spec asserting beat
+// timing itself. Specs on the 0.5s silence fixture should skip `speed` — at 3×
+// the clip ends in ~170ms and "wait until playing" polls start racing the end.
+export async function pace(
+  context: import("@playwright/test").BrowserContext,
+  opts: { speed?: 1 | 1.25 | 1.5 | 2 | 3 } = {}
+): Promise<void> {
+  await context.addInitScript(
+    ({ speed }) => {
+      document.cookie = "test-pace=1;path=/";
+      if (speed) localStorage.setItem("playback:speed", String(speed)); // matches setPlaybackSpeed's format
+    },
+    { speed: opts.speed ?? null }
+  );
+}
+
 export { expect } from "@playwright/test";

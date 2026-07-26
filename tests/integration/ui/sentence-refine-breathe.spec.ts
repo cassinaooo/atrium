@@ -1,4 +1,4 @@
-import { test, expect, supaInsert } from "./_fixtures";
+import { test, expect, supaInsert, pace } from "./_fixtures";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -83,6 +83,7 @@ test.describe("Sentence refining 'breathe' state + audio-certainty gate", () => 
     await context.addCookies([
       { name: "test-alignment", value: "1", domain: url.hostname, path: "/" },
     ]);
+    await pace(context); // short lead-in beat (test-pace cookie); alignment behavior unaffected
   });
 
   test("a sentence pending alignment BREATHES, then stabilizes once aligned", async ({ page, uid }) => {
