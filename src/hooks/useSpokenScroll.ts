@@ -129,6 +129,15 @@ interface Options {
   // segment the store hasn't seen yet; we then fall back to the `weights` prop. Omitted by
   // the unit tests + estimate-mode callers, leaving the prop path byte-for-byte unchanged.
   markerSource?: { weightsAt: (seg: number) => number[] | undefined };
+  // Subscribe to PLAYHEAD changes (the out-of-React clock store). The loop self-stops
+  // when idle and is re-woken by React commits; but the playhead no longer lives in
+  // React (battery pass), so a seek/scrub that moves the clock WHILE PAUSED produces no
+  // commit and the highlight/scroll would go stale. Waking on a clock change closes that
+  // gap: during playback the loop is already running so the wake is a no-op, and a
+  // paused-idle passage gets no ticks (so it stays stopped — the battery win holds). Only
+  // a genuine playhead move (a paused seek) wakes it for one settling pass. Omitted by
+  // unit tests / estimate callers with no store.
+  clockSubscribe?: (cb: () => void) => () => void;
 }
 
 type Scroller = {
@@ -163,12 +172,13 @@ export function useSpokenScroll({
   refining,
   onHighlight,
   markerSource,
+  clockSubscribe,
 }: Options): void {
   // Live state mirrored into a ref so the rAF loop reads fresh values without
   // re-subscribing every render. (Mirrored in an effect, not during render.)
-  const live = useRef({ activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, suppressScroll, refining, onHighlight, markerSource, clockSource });
+  const live = useRef({ activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, suppressScroll, refining, onHighlight, markerSource, clockSource, clockSubscribe });
   useEffect(() => {
-    live.current = { activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, suppressScroll, refining, onHighlight, markerSource, clockSource };
+    live.current = { activeSegment, duration, durationFinal, isPlaying, weights, override, seeking, suppressScroll, refining, onHighlight, markerSource, clockSource, clockSubscribe };
   });
 
   // Last known playhead + when we learned it, for extrapolation. Re-based inside the
@@ -244,6 +254,13 @@ export function useSpokenScroll({
       raf = requestAnimationFrame(loop);
     };
     wakeRef.current = start;
+
+    // Wake the loop whenever the PLAYHEAD moves (out-of-React clock store). While
+    // playing the loop is already running so this is a no-op; while paused the clock
+    // only ticks on a real seek/scrub, which must re-settle the highlight + follow even
+    // though it produced no React commit. Paused-idle gets no ticks, so the loop stays
+    // stopped (battery win preserved).
+    const unsubClock = live.current.clockSubscribe?.(() => start()) ?? null;
 
     // ANY user pointer/scroll/key action releases auto-scroll (and cancels an
     // in-flight nudge); we re-engage only after USER_IDLE_MS of quiet. Our own
@@ -441,6 +458,7 @@ export function useSpokenScroll({
     return () => {
       running = false;
       wakeRef.current = null;
+      unsubClock?.();
       cancelAnimationFrame(raf);
       for (const ev of events) window.removeEventListener(ev, onUserAction);
       window.removeEventListener("scroll", onScroll, { capture: true } as EventListenerOptions);
