@@ -44,6 +44,17 @@ throttled sustained-listen per-transition settle p95 **~690→~334ms**, with UNC
 ~70ms latency + frame smoothness, and FEWER frames per glide (cheaper — snappier ease =
 less work, **not** a battery tradeoff).
 
+**GOTCHA surfaced by the speedup (fixed same PR):** the follow loop self-stops when
+idle (#273) and is re-woken by React COMMITS, but the playhead lives in an out-of-React
+clock store — so a seek/scrub that moves the clock **while PAUSED** produces no commit
+and the highlight/follow can go stale. A faster settle makes the loop stop sooner, which
+turned this latent gap into a flaky `sentence-seek` highlight ("advances with playback",
+line ~642 — a paused raw-`timeupdate` seek). Fix: `useSpokenScroll` now takes an optional
+`clockSubscribe` (wired to `clock.subscribe`) and wakes the loop on any playhead move —
+no-op while playing (already running), zero ticks while paused-idle (battery win holds),
+one re-settle on a paused seek. If you touch the loop's stop/wake policy, keep this: a
+playhead change must be able to wake it.
+
 **Convention this set:** snappiness of the follow-scroll is a single owner-tunable knob
 (`FOLLOW_TAU_MS`), guarded by a pure "responsiveness budget" unit test
 (`followSettleMs`, tests/unit/smooth-follow.test.ts) that FAILS if the follow goes lazy
