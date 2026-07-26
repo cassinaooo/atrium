@@ -39,21 +39,34 @@ const MAX_EXTRAPOLATION_S = 1;
 const OWN_SCROLL_SETTLE_MS = 120;
 
 // Whether the rAF loop still has animation work and should schedule another frame.
-// It runs continuously while PLAYING (the highlight advances + the view follows) or
-// while DRAGGING the scrubber (fast-follow), and while a nudge is still EASING toward
-// its target — otherwise it stops, so a docked-but-PAUSED passage doesn't burn 60fps
-// repainting a stationary highlight. A commit (any state change) re-wakes it. Pure so
-// the stop/keep policy is unit-tested directly.
+// It keeps running while PLAYING (the highlight advances + the view follows), while
+// DRAGGING the scrubber (fast-follow), while a nudge is still EASING, and through the
+// transient PENDING-TRANSITION states — an `override` pinned by a tap/resume (it must
+// glide/hold, and its clearing hands back to the follow) or a STAGED passage (suppress,
+// about to play). It STOPS only in the steady state: a docked passage PAUSED with the
+// highlight settled and nothing pending — the common "reading silently" case, which is
+// the battery win (previously it burned 60fps repainting a stationary highlight). A
+// commit (any state change) re-wakes it. Pure so the stop/keep policy is unit-tested.
 export function shouldContinueSpokenLoop({
   playing,
   seeking,
   nudging,
+  override,
+  suppress,
+  userIdlePending,
 }: {
   playing: boolean;
   seeking: boolean;
   nudging: boolean;
+  override: boolean;
+  suppress: boolean;
+  // A user gesture (incl. the Play tap itself) suspends the follow-scroll for
+  // USER_IDLE_MS; a nudge owed to the current sentence must still fire when that
+  // window LAPSES. Keep the loop alive across it — otherwise a short/fast clip that
+  // ENDS mid-suspension leaves the pending nudge stranded (seg never scrolls up).
+  userIdlePending: boolean;
 }): boolean {
-  return playing || seeking || nudging;
+  return playing || seeking || nudging || override || suppress || userIdlePending;
 }
 
 interface Options {
@@ -279,7 +292,7 @@ export function useSpokenScroll({
       // the LIVE `nudgingKey`, so it's defined per-iteration after the branches set it.
       const sched = () => {
         lastFrame = t;
-        if (shouldContinueSpokenLoop({ playing, seeking: !!seekingNow, nudging: nudgingKey != null })) {
+        if (shouldContinueSpokenLoop({ playing, seeking: !!seekingNow, nudging: nudgingKey != null, override: ov != null, suppress: !!suppress, userIdlePending: now() - userAt < USER_IDLE_MS })) {
           raf = requestAnimationFrame(loop);
         } else {
           running = false;
