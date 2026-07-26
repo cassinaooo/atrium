@@ -41,6 +41,7 @@ import { sentenceStartFraction, activeSentence } from "@/lib/sentence-split";
 import { effectiveDuration } from "@/lib/smooth-follow";
 import { countWords, listenMinutes } from "@/lib/snippet-stats";
 import { paragraphLabel, labelTier, leadInMs, isRealPointer, type LabelTier, type PointerDownRec } from "@/lib/sr-reading";
+import { isTestPace, TEST_PACE_LEAD_IN_MS } from "@/lib/test-pace";
 import { Play, Pause, Sparkle, Share, ArchiveDown, Trash, Pencil, Clock, Restore, Download, Plus, PlusCircle, MinusCircle } from "./atrium-icons";
 import { firstName } from "@/lib/display-name";
 import {
@@ -1002,7 +1003,9 @@ export default function SnippetView({
     leadInRef.current = setTimeout(() => {
       leadInRef.current = null;
       resumePlayback();
-    }, leadInMs(announcement));
+      // Playwright pacing: `test-pace=1` shrinks the beat to a short-but-nonzero
+      // stub (src/lib/test-pace.ts) — the SR specs set no cookie and keep it real.
+    }, isTestPace() ? TEST_PACE_LEAD_IN_MS : leadInMs(announcement));
   }
 
   function play() {

@@ -1,4 +1,4 @@
-import { test, expect, supaInsert } from "./_fixtures";
+import { test, expect, supaInsert, pace } from "./_fixtures";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -94,8 +94,9 @@ async function sentenceWindow(page: import("@playwright/test").Page, seg: number
 }
 
 test.describe("Sentence-level seek (tap a sentence)", () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ context }) => {
     test.setTimeout(90_000);
+    await pace(context); // short beat; no speed — 0.5s fixture (see pace() docs)
   });
 
   test("tapping a sentence in the PLAYING paragraph seeks into that sentence's window", async ({
@@ -545,8 +546,9 @@ test.describe("Sentence-level seek (tap a sentence)", () => {
 
 // ── Spoken-sentence highlight (folded from sentence-highlight.spec.ts) ──────────
 test.describe("Spoken-sentence highlight", () => {
-  test.beforeEach(async () => {
+  test.beforeEach(async ({ context }) => {
     test.setTimeout(90_000);
+    await pace(context); // short beat; no speed — 0.5s fixture
   });
 
   test("highlights the spoken sentence within the paragraph and advances with playback", async ({ page, uid }) => {

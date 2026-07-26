@@ -1,4 +1,4 @@
-import { test, expect, supaInsert } from "./_fixtures";
+import { test, expect, supaInsert, pace } from "./_fixtures";
 import * as fs from "fs";
 import * as path from "path";
 
@@ -133,6 +133,12 @@ const installPrompt = (page: import("@playwright/test").Page) => page.getByTestI
 const notifExplainer = (page: import("@playwright/test").Page) => page.getByTestId("notification-explainer");
 
 test.describe("Install prompt — first-pause trigger", () => {
+  // Every test here runs a real play→pause journey as its trigger — the short
+  // lead-in beat (pace) is what makes that journey cheap. No speed: 0.5s fixture.
+  test.beforeEach(async ({ context }) => {
+    await pace(context);
+  });
+
   test("does NOT show on the first Home render; appears only after the first pause", async ({
     page,
     context,

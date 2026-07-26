@@ -1,4 +1,4 @@
-import { test, expect, supaInsert, supaGet } from "./_fixtures";
+import { test, expect, supaInsert, supaGet, pace } from "./_fixtures";
 import type { Page } from "@playwright/test";
 import * as fs from "fs";
 import * as path from "path";
@@ -44,6 +44,10 @@ function interceptRefine(page: Page, id: string, body = REFINED) {
 }
 
 test.describe("Refine with LLM (inline reader)", () => {
+  test.beforeEach(async ({ context }) => {
+    await pace(context); // short lead-in beat; no speed — 0.5s fixture
+  });
+
   test("refine streams into the STANDARD reader (sentence spans + tap-to-play), promotes once on completion, and revert restores the original", async ({ page, uid }) => {
     const id = await seedSnippet(uid);
     await interceptRefine(page, id);
@@ -66,15 +70,19 @@ test.describe("Refine with LLM (inline reader)", () => {
       await r.fulfill({ status: 200, contentType: "audio/mp4", body: AUDIO });
     });
 
-    // PROMOTE-ON-COMPLETION (all-or-nothing): count + delay the single refined_markdown
-    // PATCH so the streamed reader stays on screen long enough to exercise tap-to-listen.
+    // PROMOTE-ON-COMPLETION (all-or-nothing): count the refined_markdown PATCHes and
+    // GATE the first one on a promise the test releases after the in-window
+    // assertions — deterministic regardless of runner speed, and no 12s fixed delay
+    // (the "gate it, don't time it" convention — see feedback-test-quality).
     let refinedPatches = 0;
+    let releasePromote!: () => void;
+    const promoteGate = new Promise<void>((r) => (releasePromote = r));
     await page.route(`**/api/snippets/${id}`, async (route) => {
       const req = route.request();
       const isRefinePatch =
         req.method() === "PATCH" && "refined_markdown" in (req.postDataJSON() ?? {});
       if (isRefinePatch && ++refinedPatches === 1) {
-        await new Promise((r) => setTimeout(r, 12000));
+        await promoteGate;
       }
       await route.fallback();
     });
@@ -102,6 +110,9 @@ test.describe("Refine with LLM (inline reader)", () => {
     await page.getByTestId("seg-1").click({ delay: 40 });
     await expect.poll(() => previewPosted, { timeout: 15_000 }).toContain("First paragraph.");
     await expect(page.getByTestId("mini-player")).toBeVisible({ timeout: 20_000 });
+
+    // In-window assertions done — let the held promote PATCH proceed.
+    releasePromote();
 
     // PROMOTE happens once, on completion (not progressively): the saved value is the
     // FULL refinement, and only one refined_markdown PATCH ever fires.
@@ -298,6 +309,10 @@ function audioPaused(page: Page) {
 }
 
 test.describe("Refine ↔ player lifecycle", () => {
+  test.beforeEach(async ({ context }) => {
+    await pace(context); // short lead-in beat; no speed — 0.5s fixture
+  });
+
   test("leaving the passage hard-stops its audio (no orphaned playback)", async ({ page, uid }) => {
     const id = await seedLifecycle(uid);
     await page.route(/\/api\/snippets\/[0-9a-f-]+\/tts/, async (r) => {

@@ -3,7 +3,11 @@
 # All measurements run against a PRODUCTION build + `npm run start` (never `next dev`,
 # whose on-demand route compile pollutes timings) with auth stubbed and telemetry off.
 set -u
-PROJECT_DIR="${PROJECT_DIR:-/home/claude/projects/instrumentation}"
+# Default to the repo this skill lives in (four dirs up from scripts/) so the
+# skill works from ANY worktree clone — the old hardcoded clone path broke it
+# on sibling clones. An explicit PROJECT_DIR still overrides.
+_LIB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="${PROJECT_DIR:-$(cd "$_LIB_DIR/../../../.." && pwd)}"
 cd "$PROJECT_DIR"
 
 # Per-working-tree app port (see scripts/worker-ports.mjs) so this harness never
@@ -34,7 +38,23 @@ build_app() {
 # script's duration). Waits until it answers.
 start_app() {
   kill_app; sleep 1
-  DISABLE_AUTH=true NEXT_PUBLIC_SENTRY_DISABLED=1 npm run start >"${SERVER_LOG:-/tmp/perf-server.log}" 2>&1 &
+  # Mirror the playwright.config webServer env (throwaway VAPID test keypair +
+  # MCP secret + auth/posthog stubs): without them exactly two specs fail —
+  # notifications (no VAPID key served → its 20s waitForResponse TIMEOUT also
+  # poisons the "slowest tests" ranking) and the MCP OAuth discovery (500s).
+  # See project-ui-test-run-modes ("BASE_URL runs skip the webServer env").
+  DISABLE_AUTH=true \
+  NEXT_PUBLIC_SENTRY_DISABLED=1 \
+  NEXT_PUBLIC_POSTHOG_DISABLED=1 \
+  POSTHOG_DISABLED=1 \
+  AUTH_SECRET="${AUTH_SECRET:-test-secret-must-be-at-least-32-characters-pad}" \
+  AUTH_GOOGLE_ID="${AUTH_GOOGLE_ID:-dummy-google-client-id}" \
+  AUTH_GOOGLE_SECRET="${AUTH_GOOGLE_SECRET:-dummy-google-client-secret}" \
+  MCP_AUTH_SECRET="${MCP_AUTH_SECRET:-test-mcp-auth-secret-at-least-32-characters-pad}" \
+  VAPID_PUBLIC_KEY="${VAPID_PUBLIC_KEY:-BE9HhsYS3tAHtbcr72fyO8CM6zES-J-ssPRTj-Uqm2DrqrNEEsSwub5Hh257sriMGj6gnOr5mkx-p0hQX7ZArJc}" \
+  VAPID_PRIVATE_KEY="${VAPID_PRIVATE_KEY:-UAn00UmC5Lwmcvt5bwHQQDQQTePcfa6dGERw1c3Bdmc}" \
+  VAPID_SUBJECT="${VAPID_SUBJECT:-mailto:test@test.com}" \
+  npm run start >"${SERVER_LOG:-/tmp/perf-server.log}" 2>&1 &
   for _ in $(seq 1 60); do curl -sf "$BASE_URL/login" -o /dev/null 2>/dev/null && return 0; sleep 1; done
   echo "[perf] server failed to start (see ${SERVER_LOG:-/tmp/perf-server.log})" >&2
   return 1

@@ -1,4 +1,4 @@
-import { test, expect, supaInsert, supaGet } from "./_fixtures";
+import { test, expect, supaInsert, supaGet, pace } from "./_fixtures";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // READING-VIEW DOMAIN — the passage reading screen: the instant client overlay,
@@ -344,8 +344,9 @@ test.describe("Edge padding / safe-area for interactive controls", () => {
   // iPhone-ish portrait width to mimic the rounded-corner device.
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test.beforeEach(async ({ uid }) => {
+  test.beforeEach(async ({ uid, context }) => {
     await seedEdgeSnippet(uid);
+    await pace(context); // short beat for the MiniPlayer-mount play
   });
 
   test("the viewport opts into safe-area insets (viewport-fit=cover)", async ({ page }) => {
