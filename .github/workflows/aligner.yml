@@ -243,6 +243,11 @@ jobs:
           # Tag this preview revision as SENTRY_ENVIRONMENT=preview so its aligner
           # logs/errors don't pollute prod (the live revision resets it to
           # production). Merge so the SENTRY_DSN/Supabase secret envs are preserved.
+          # --min-instances 0 is EXPLICIT: without it the revision inherits the
+          # service template's minScale, and a tagged (0%-traffic) revision with
+          # minScale>0 still holds warm instances 24/7 — a hand scale-up of the live
+          # service once leaked minScale=1 into five previews this way. Previews must
+          # never keep a warm floor.
           gcloud run deploy "${SERVICE}" \
             --image "${IMAGE}" \
             --region "${REGION}" \
@@ -251,6 +256,7 @@ jobs:
             --update-env-vars SENTRY_ENVIRONMENT=preview \
             --tag "${{ steps.tag.outputs.tag }}" \
             --no-traffic \
+            --min-instances 0 \
             --quiet
           URL="$(gcloud run services describe "${SERVICE}" --region "${REGION}" --project "${PROJECT}" \
             --format=json | jq -r --arg t "${{ steps.tag.outputs.tag }}" '.status.traffic[] | select(.tag==$t) | .url' | head -1)"
