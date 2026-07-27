@@ -4,8 +4,10 @@ name: Aligner cleanup
 # deploy-tagged job). Cloud Run has no TTL for tags/revisions, so we tear them down
 # when the PR closes (merged OR not): remove the pr<N> tag (frees its URL + traffic-
 # config slot) and delete the now-untagged, no-traffic revision (frees a slot toward
-# the 1000-revisions cap). Idle revisions cost nothing (scale-to-zero), so this is
-# hygiene, not cost — and it's best-effort (never fails on an already-gone tag).
+# the 1000-revisions cap). This is COST cleanup, not just hygiene: a tagged revision
+# is "active" even at 0% traffic, so if it carries minScale>0 (e.g. inherited from
+# the service template before deploy-tagged pinned --min-instances 0) it holds warm
+# instances 24/7 until the tag is removed. Best-effort (never fails on a gone tag).
 #
 # Separate workflow (not a job in aligner.yml) so the closed-PR event doesn't
 # entangle the build/test/deploy jobs' conditions. Gated on ALIGNER_DEPLOY_ENABLED.
