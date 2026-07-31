@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { useSharedItems } from "@/context/SharedContext";
+import { useReader } from "@/context/ReaderProvider";
 import CollectionRow from "./CollectionRow";
 import { ListSkeleton } from "./skeletons";
 import InboxNotificationGate from "./InboxNotificationGate";
@@ -11,6 +13,26 @@ import InboxNotificationGate from "./InboxNotificationGate";
 // "from {sender}" instead of listening time / host.
 export default function SharedList() {
   const { entries, loading, saveEntry, dismissEntry } = useSharedItems();
+  const { openReader } = useReader();
+
+  // /i/<short> share-link landing: the /i page redirects inbox passages here as
+  // /inbox?open=<rowId> so the reading view opens as the OVERLAY on top of the
+  // Inbox — Back then structurally closes to the Inbox (owner ruling) instead of
+  // re-entering the history's /login entry. window.location (not
+  // useSearchParams) on purpose: one-shot after load, no Suspense boundary
+  // needed. A stale/foreign id just leaves the Inbox showing.
+  const openedRef = useRef(false);
+  useEffect(() => {
+    if (loading || openedRef.current) return;
+    openedRef.current = true;
+    const openId = new URLSearchParams(window.location.search).get("open");
+    if (!openId) return;
+    // Drop the param from the /inbox history entry BEFORE the overlay pushes
+    // /passages/<id>, so Back lands on a clean /inbox.
+    window.history.replaceState(null, "", window.location.pathname);
+    const entry = entries.find((e) => e.kind === "passage" && e.snippet?.id === openId);
+    if (entry?.snippet) openReader(entry.snippet);
+  }, [loading, entries, openReader]);
 
   return (
     <>

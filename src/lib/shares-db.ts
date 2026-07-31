@@ -786,7 +786,11 @@ export async function resolveShareShortId(
   googleId: string,
   shortId: string
 ): Promise<
-  | { ok: true; kind: ShareItemType; rowId: string }
+  // `inbox`: the resolved row still sits in the Inbox ('received') vs an
+  // already-saved row ('accepted' — old links keep working). The /i page uses
+  // it to land inbox rows ON the Inbox (reader opens as the overlay, so Back
+  // structurally returns there instead of into the login history entry).
+  | { ok: true; kind: ShareItemType; rowId: string; inbox: boolean }
   | { ok: false; reason: "not-found" | "not-recipient" | "dismissed" }
 > {
   let share = await queryOne<Share & { recipient_google_id: string | null }>(
@@ -815,7 +819,7 @@ export async function resolveShareShortId(
         : share.inbox_item_id;
   const resolved = rowId ?? (await materializeShare(share));
   if (!resolved) return { ok: false, reason: "not-found" };
-  return { ok: true, kind: share.item_type, rowId: resolved };
+  return { ok: true, kind: share.item_type, rowId: resolved, inbox: share.status === "received" };
 }
 
 // Claim-on-signup: attach any pending shares for this email to the now-known

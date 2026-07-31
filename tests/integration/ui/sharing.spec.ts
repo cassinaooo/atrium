@@ -611,10 +611,19 @@ test.describe("Copy link — claim on open", () => {
       },
     ]);
 
-    // Opening the link materializes MY copy and lands on its reading view.
+    // Opening the link materializes MY copy and lands on the INBOX with the
+    // reading view opening as the overlay (URL becomes /passages/<id> via
+    // pushState) — so Back structurally returns to the Inbox.
     await page.goto(`/app/i/${short}`);
     await expect(page).toHaveURL(/\/app\/passages\//, { timeout: 10_000 });
     await expect(page.getByText("claim me via copy link.")).toBeVisible({ timeout: 10_000 });
+
+    // Back = close the overlay onto the Inbox (owner ruling) — never login.
+    await page.goBack();
+    await expect(page).toHaveURL(/\/app\/inbox$/, { timeout: 10_000 });
+    await expect(
+      page.locator('[data-testid="snippet-card"]', { hasText: "Claimable Gift" })
+    ).toBeVisible({ timeout: 10_000 });
 
     // Claim row: a child share addressed to me, tracking the template.
     const claims = await supaGet<{ id: string; status: string; inbox_snippet_id: string | null }>(
@@ -661,10 +670,12 @@ test.describe("Copy link — claim on open", () => {
 
     // Owner ruling: a self-share behaves like any claim — the copy lands in
     // MY inbox (dedupe-on-save makes saving it a no-op), NOT a special-case
-    // jump to the source row.
+    // jump to the source row. Back closes the overlay onto the Inbox.
     await page.goto(`/app/i/${short}`);
     await expect(page).toHaveURL(/\/app\/passages\//, { timeout: 10_000 });
     expect(page.url()).not.toContain(snip.id);
+    await page.goBack();
+    await expect(page).toHaveURL(/\/app\/inbox$/, { timeout: 10_000 });
 
     const claims = await supaGet<{ id: string; inbox_snippet_id: string | null }>(
       "shares",

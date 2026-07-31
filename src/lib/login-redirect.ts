@@ -12,11 +12,14 @@ export function safeInternalPath(raw: string | undefined): string | null {
 // live session, so a signed-in /login hit is (almost) always browser-back from
 // a deep-link landing (share /i/<short> → login → passage): honoring the
 // callbackUrl there would forward-loop the user straight back to the page they
-// pressed Back to leave — so they go HOME. The one deliberate exception is the
-// MCP connector's OAuth authorize resume (its grant must continue after
-// sign-in), recognizable by its /api/oauth/ target.
+// pressed Back to leave. A share-link callback (/i/…) goes to the INBOX —
+// that's where the claimed copy lives (owner ruling); anything else goes home.
+// The one deliberate exception is the MCP connector's OAuth authorize resume
+// (its grant must continue after sign-in), recognizable by its /api/oauth/
+// target.
 export function signedInRedirectTarget(callbackUrl: string | undefined): string {
   const target = safeInternalPath(callbackUrl);
   if (target && target.startsWith("/api/oauth/")) return target;
+  if (target && (target === "/i" || target.startsWith("/i/"))) return "/inbox";
   return "/";
 }

@@ -295,8 +295,13 @@ test.describe("Login page — signed-in visits go home", () => {
   });
 
   test("a signed-in /login visit with a deep-link callbackUrl lands on home, not the callback", async ({ page }) => {
-    await page.goto("/app/login?callbackUrl=%2Finbox");
+    await page.goto("/app/login?callbackUrl=%2Fpassages%2Fabc");
     await page.waitForURL(/\/app\/?$/, { timeout: 10_000 });
-    expect(page.url()).not.toContain("/inbox");
+    expect(page.url()).not.toContain("/passages");
+  });
+
+  test("a signed-in /login visit with a share-link callbackUrl lands on the Inbox", async ({ page }) => {
+    await page.goto("/app/login?callbackUrl=%2Fi%2Fabc1234");
+    await page.waitForURL(/\/app\/inbox$/, { timeout: 10_000 });
   });
 });
