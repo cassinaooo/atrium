@@ -212,19 +212,15 @@ export default function ShareSheet({
               <button
                 type="button"
                 data-testid="share-copy-link"
+                data-copied={linkState === "copied" || undefined}
                 onClick={copyLink}
                 disabled={linkState === "busy"}
                 className="btn btn-ghost btn-block"
                 style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
               >
-                <LinkIcon />
-                {linkState === "busy" ? "Copying…" : linkState === "copied" ? "Copy link again" : "Copy link"}
+                {linkState === "copied" ? <Check /> : <LinkIcon />}
+                {linkState === "busy" ? "Copying…" : linkState === "copied" ? "Copied" : "Copy link"}
               </button>
-              {linkState === "copied" && (
-                <p data-testid="share-link-copied" style={{ color: "var(--muted)", fontSize: 13, margin: "8px 0 0", textAlign: "center" }}>
-                  Link copied — anyone who opens it gets their own copy.
-                </p>
-              )}
               {linkState === "error" && (
                 <p role="alert" style={{ fontSize: 13, color: "var(--danger)", margin: "8px 0 0", textAlign: "center" }}>
                   Couldn&apos;t copy the link — try again.

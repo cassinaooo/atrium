@@ -16,10 +16,23 @@ payload (post-edit copies share current content). Any signed-in opener of
 find-or-creates a child `received` share (`link_share_id` → template) and the
 normal materialize path runs. **Multi-claim is an owner-approved reversal** of
 the earlier no-claim-by-anyone ruling, scoped to copied links only — addressed
-email shares stay strictly recipient-only. Sender's own tap resolves to their
-source row (no self-claim); deleted source → same "Passage not found" dialog.
+email shares stay strictly recipient-only. **The sender claims too** (owner
+ruling after preview testing: a self-share lands in the INBOX like any claim;
+dedupe-on-save keeps saving it a no-op — do NOT special-case the sender to
+their source row). `source_row_id` exists only for template reuse.
 Signed-out opener: proxy captures attribution → login → post-auth return to
 `/i/<short>` claims (no provisionUser change needed).
+
+**Back-nav after a link landing (owner bug report):** browser-back from the
+claimed passage lands on the `/login?callbackUrl=…` history entry. Signed-in
+`/login` visits now go HOME (`signedInRedirectTarget` in
+`src/lib/login-redirect.ts`, unit-tested) — honoring the callbackUrl would
+forward-loop the user back to the passage; the MCP OAuth authorize resume
+(`/api/oauth/*` callback) is the one exception. bfcache restores skip the
+server render entirely, so `LoginBackGuard` reloads on persisted `pageshow`.
+
+**Sheet UX (owner ruling):** copied state = button label "Copied" + ✓ icon
+only — no extra confirmation line under the button.
 
 **Referrer:** users had NO ref codes; `getOrCreateReferralCode` lazily mints a
 random lowercase 8-char code into the EXISTING `referral_codes` table on first

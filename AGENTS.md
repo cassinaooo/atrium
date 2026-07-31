@@ -355,8 +355,9 @@ query preserved. The deliberate exception is **Copy link** (ShareSheet):
 it mints a claimable TEMPLATE share (`status='link'`, addressed to nobody) and
 copies `atrm.app/i/<short>?utm_source=share&utm_medium=copy_link&ref=<code>` —
 ANY signed-in opener claims their own copy (child `received` row via
-`resolveShareShortId`; multi-claim, idempotent per user), the sender's own tap
-resolves to their source row, and the `ref` is the sharer's lazily-minted
+`resolveShareShortId`; multi-claim, idempotent per user — the sender included:
+a self-share lands in the inbox and dedupe-on-save keeps it a no-op), and the
+`ref` is the sharer's lazily-minted
 `referral_codes` code so driven signups attribute to them through the normal
 attribution pipeline. "from {sender}" shows
 on cards and the reading-view meta wherever `shared_by_name` is set — Inbox,

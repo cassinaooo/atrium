@@ -40,8 +40,8 @@ export interface Share {
   inbox_item_id: string | null;
   inbox_list_id: string | null;
   // Copy-link linkage: a claim row points at its template (link_share_id); a
-  // template remembers its source row (source_row_id, FK-less) so the sender's
-  // own /i/<short> tap resolves back to their passage instead of self-claiming.
+  // template remembers its source row (source_row_id, FK-less) so repeat
+  // Copy-link taps reuse one template per (sender, source row, type).
   link_share_id: string | null;
   source_row_id: string | null;
   created_at: string;
@@ -712,37 +712,17 @@ export async function shareIdForInboxRow(
   return row?.id ?? null;
 }
 
-// A Copy-link template opened by `googleId`. Three outcomes:
-//   sender  → their own source row (no self-claim duplicate; gone source =
-//             not-found, same dialog as everyone else — nothing to leak, the
-//             sender knows the passage existed).
-//   other   → find-or-create their claim row (child 'received' share). The
-//             unique (link_share_id, recipient_user_id) index makes a
-//             concurrent double-open race resolve to one row.
-//   no user → not-found (can't happen behind auth, but never throw).
+// A Copy-link template opened by `googleId`: find-or-create the opener's claim
+// row (a child 'received' share) — EVERY opener claims, the sender included
+// (owner ruling: a self-share lands in the inbox like any other; saving it is
+// a no-op via the existing dedupe-on-save). The unique
+// (link_share_id, recipient_user_id) index makes a concurrent double-open race
+// resolve to one row; an unknown user (can't happen behind auth) → not-found,
+// never a throw.
 async function resolveLinkTemplate(
-  template: Share & { sender_google_id: string | null },
+  template: Share,
   googleId: string
-): Promise<
-  | { ok: true; kind: ShareItemType; rowId: string }
-  | { ok: false; reason: "not-found" }
-  | { claim: Share }
-> {
-  if (template.sender_google_id === googleId) {
-    if (template.source_row_id) {
-      const table =
-        template.item_type === "snippet" ? "snippets" : template.item_type === "list" ? "lists" : "items";
-      const own = await queryOne<{ id: string }>(
-        `select r.id from ${table} r
-           join users u on u.id = r.user_id
-          where r.id = $1 and u.google_id = $2 and r.archival_status <> 'deleted'`,
-        [template.source_row_id, googleId]
-      );
-      if (own) return { ok: true, kind: template.item_type, rowId: own.id };
-    }
-    return { ok: false, reason: "not-found" };
-  }
-
+): Promise<{ ok: false; reason: "not-found" } | { claim: Share }> {
   const me = await queryOne<{ id: string; email: string | null }>(
     `select id, email from users where google_id = $1`,
     [googleId]
@@ -798,9 +778,10 @@ async function resolveLinkTemplate(
 // already-accepted share resolves to its saved row so old links keep
 // working); anyone else gets 'not-recipient' (the caller shows "Passage not
 // found" — we don't leak existence). A Copy-link TEMPLATE (status 'link') is
-// the deliberate exception: ANY signed-in opener claims their own copy (a
-// child 'received' share row, materialized like an email share), the sender's
-// own tap resolves back to their source row, and re-opens are idempotent.
+// the deliberate exception: ANY signed-in opener — the sender included (a
+// self-share lands in the inbox; dedupe-on-save keeps it a no-op) — claims
+// their own copy (a child 'received' share row, materialized like an email
+// share), and re-opens are idempotent.
 export async function resolveShareShortId(
   googleId: string,
   shortId: string
@@ -808,11 +789,10 @@ export async function resolveShareShortId(
   | { ok: true; kind: ShareItemType; rowId: string }
   | { ok: false; reason: "not-found" | "not-recipient" | "dismissed" }
 > {
-  let share = await queryOne<Share & { recipient_google_id: string | null; sender_google_id: string | null }>(
-    `select sh.*, u.google_id as recipient_google_id, su.google_id as sender_google_id
+  let share = await queryOne<Share & { recipient_google_id: string | null }>(
+    `select sh.*, u.google_id as recipient_google_id
        from shares sh
        left join users u on u.id = sh.recipient_user_id
-       left join users su on su.id = sh.sender_user_id
       where sh.short_id = $1`,
     [shortId]
   );
@@ -821,7 +801,7 @@ export async function resolveShareShortId(
     const resolved = await resolveLinkTemplate(share, googleId);
     if (!("claim" in resolved)) return resolved;
     // Fall through to the shared materialize tail with the claimer's row.
-    share = { ...resolved.claim, recipient_google_id: googleId, sender_google_id: share.sender_google_id };
+    share = { ...resolved.claim, recipient_google_id: googleId };
   } else if (share.recipient_google_id !== googleId) {
     return { ok: false, reason: "not-recipient" };
   }
