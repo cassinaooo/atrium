@@ -9,7 +9,9 @@ import type { List } from "./lists-db";
 import { orderOf } from "./collection";
 
 export type ShareItemType = "link" | "snippet" | "list";
-export type ShareStatus = "pending" | "received" | "accepted" | "rejected";
+// 'link' = a Copy-link TEMPLATE row: addressed to nobody, claimable by any
+// signed-in opener of its /i/<short> (each claim is a child 'received' row).
+export type ShareStatus = "pending" | "received" | "accepted" | "rejected" | "link";
 
 // Snapshot copied onto a share at share time (no live reference to the
 // original row). Shape mirrors what materializing a recipient copy needs.

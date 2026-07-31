@@ -280,3 +280,23 @@ test.describe("Login page", () => {
     await expect(page).toHaveURL(/\/login/);
   });
 });
+
+// ── Login page (signed-in back-nav) ─────────────────────────────────────────────
+// Browser-back from a deep-link landing (share /i/<short> → login → passage)
+// re-visits /login?callbackUrl=… WITH a session. That must land HOME — honoring
+// the callbackUrl would forward-loop the user straight back to the passage they
+// pressed Back to leave. (The MCP OAuth resume, callbackUrl=/api/oauth/…, is the
+// one signed-in case that still follows the callback.) Runs under DISABLE_AUTH
+// (every visitor has a session).
+test.describe("Login page — signed-in visits go home", () => {
+  test("a plain signed-in /login visit lands on home", async ({ page }) => {
+    await page.goto("/app/login");
+    await page.waitForURL(/\/app\/?$/, { timeout: 10_000 });
+  });
+
+  test("a signed-in /login visit with a deep-link callbackUrl lands on home, not the callback", async ({ page }) => {
+    await page.goto("/app/login?callbackUrl=%2Finbox");
+    await page.waitForURL(/\/app\/?$/, { timeout: 10_000 });
+    expect(page.url()).not.toContain("/inbox");
+  });
+});

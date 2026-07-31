@@ -541,3 +541,147 @@ test.describe("/i/<short> deep link", () => {
     await expect(page.getByText("Not Yours")).toHaveCount(0);
   });
 });
+
+// ─── Copy link (claimable link shares + sharer referrer) ──────────────────────
+// Copy link puts a SHORT apex link (atrm.app/i/<short>) on the clipboard,
+// carrying the sharer's referral code so driven signups attribute to them.
+// The link is a claimable TEMPLATE: any signed-in opener gets their own copy.
+test.describe("Copy link — sheet action + clipboard payload", () => {
+  test.use({ permissions: ["clipboard-read", "clipboard-write"] });
+
+  test("copies the short attribution link and creates one reusable template", async ({ page, uid }) => {
+    await supaInsert("snippets", [
+      { user_id: uid, title: "Copyable Passage", body_markdown: "copy me", position: 1 },
+    ]);
+    await page.goto("/app");
+    const card = page.locator('[data-testid="snippet-card"]', { hasText: "Copyable Passage" });
+    await expect(card).toBeVisible({ timeout: 10_000 });
+    await card.getByTestId("card-menu-button").click();
+    await card.getByTestId("card-menu-share").click();
+    await expect(page.getByTestId("share-sheet")).toBeVisible({ timeout: 4_000 });
+
+    // Copy → the button itself flips to the "Copied" ✓ state (no extra copy
+    // line — owner ruling) + a short apex link with attribution params.
+    await page.getByTestId("share-copy-link").click();
+    await expect(page.getByTestId("share-copy-link")).toHaveText(/Copied/, { timeout: 10_000 });
+    await expect(page.getByTestId("share-copy-link")).toHaveAttribute("data-copied", "true");
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    expect(copied).toMatch(
+      /^https:\/\/atrm\.app\/i\/[\w-]{7}\?utm_source=share&utm_medium=copy_link&ref=[a-z0-9]{8}$/
+    );
+
+    // One template share row: sender = me, addressed to nobody, status 'link'.
+    const templates = await supaGet<{ id: string; short_id: string; recipient_email: string | null; source_row_id: string }>(
+      "shares",
+      `sender_user_id=eq.${uid}&status=eq.link&select=id,short_id,recipient_email,source_row_id`
+    );
+    expect(templates).toHaveLength(1);
+    expect(templates[0].recipient_email).toBeNull();
+    expect(copied).toContain(`/i/${templates[0].short_id}`);
+
+    // The sharer now owns a referral code, and it's the one in the link.
+    const codes = await supaGet<{ code: string }>("referral_codes", `user_id=eq.${uid}&select=code`);
+    expect(codes).toHaveLength(1);
+    expect(copied.endsWith(`&ref=${codes[0].code}`)).toBe(true);
+
+    // Copying again reuses the SAME template (idempotent — no row churn).
+    await page.getByTestId("share-copy-link").click();
+    await expect(page.getByTestId("share-copy-link")).toHaveText(/Copied/, { timeout: 10_000 });
+    const again = await page.evaluate(() => navigator.clipboard.readText());
+    expect(again).toBe(copied);
+    const templates2 = await supaGet("shares", `sender_user_id=eq.${uid}&status=eq.link&select=id`);
+    expect(templates2).toHaveLength(1);
+  });
+});
+
+test.describe("Copy link — claim on open", () => {
+  test("a signed-in non-sender claims a copy; re-opening is idempotent", async ({ page, uid }) => {
+    const sid = await senderId();
+    const short = `cl${Date.now().toString(36)}`;
+    const [tpl] = await supaInsert<{ id: string }>("shares", [
+      {
+        sender_user_id: sid,
+        sender_name: "Wanda Worker",
+        recipient_email: null,
+        recipient_user_id: null,
+        item_type: "snippet",
+        payload: { title: "Claimable Gift", body_markdown: "claim me via copy link.", speech_text: null, raw_html: null, source_url: null },
+        status: "link",
+        short_id: short,
+      },
+    ]);
+
+    // Opening the link materializes MY copy and lands on its reading view.
+    await page.goto(`/app/i/${short}`);
+    await expect(page).toHaveURL(/\/app\/passages\//, { timeout: 10_000 });
+    await expect(page.getByText("claim me via copy link.")).toBeVisible({ timeout: 10_000 });
+
+    // Claim row: a child share addressed to me, tracking the template.
+    const claims = await supaGet<{ id: string; status: string; inbox_snippet_id: string | null }>(
+      "shares",
+      `link_share_id=eq.${tpl.id}&recipient_user_id=eq.${uid}&select=id,status,inbox_snippet_id`
+    );
+    expect(claims).toHaveLength(1);
+    expect(claims[0].status).toBe("received");
+
+    // The materialized row is a real inbox snippet of mine, sender-attributed.
+    const rows = await supaGet<{ archival_status: string; shared_by_name: string }>(
+      "snippets",
+      `id=eq.${claims[0].inbox_snippet_id}&user_id=eq.${uid}&select=archival_status,shared_by_name`
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].archival_status).toBe("inbox");
+    expect(rows[0].shared_by_name).toBe("Wanda Worker");
+
+    // Re-opening resolves to the SAME copy — no duplicate claim.
+    await page.goto(`/app/i/${short}`);
+    await expect(page).toHaveURL(/\/app\/passages\//, { timeout: 10_000 });
+    const claims2 = await supaGet("shares", `link_share_id=eq.${tpl.id}&recipient_user_id=eq.${uid}&select=id`);
+    expect(claims2).toHaveLength(1);
+  });
+
+  test("the sender's own link claims an inbox copy too (self-share; save dedupes)", async ({ page, uid }) => {
+    const short = `sl${Date.now().toString(36)}`;
+    const [snip] = await supaInsert<{ id: string }>("snippets", [
+      { user_id: uid, title: "My Own Passage", body_markdown: "mine already.", position: 1 },
+    ]);
+    const [tpl] = await supaInsert<{ id: string }>("shares", [
+      {
+        sender_user_id: uid,
+        sender_name: "Me",
+        recipient_email: null,
+        recipient_user_id: null,
+        item_type: "snippet",
+        payload: { title: "My Own Passage", body_markdown: "mine already.", speech_text: null, raw_html: null, source_url: null },
+        status: "link",
+        short_id: short,
+        source_row_id: snip.id,
+      },
+    ]);
+
+    // Owner ruling: a self-share behaves like any claim — the copy lands in
+    // MY inbox (dedupe-on-save makes saving it a no-op), NOT a special-case
+    // jump to the source row.
+    await page.goto(`/app/i/${short}`);
+    await expect(page).toHaveURL(/\/app\/passages\//, { timeout: 10_000 });
+    expect(page.url()).not.toContain(snip.id);
+
+    const claims = await supaGet<{ id: string; inbox_snippet_id: string | null }>(
+      "shares",
+      `link_share_id=eq.${tpl.id}&recipient_user_id=eq.${uid}&select=id,inbox_snippet_id`
+    );
+    expect(claims).toHaveLength(1);
+    const rows = await supaGet<{ archival_status: string }>(
+      "snippets",
+      `id=eq.${claims[0].inbox_snippet_id}&user_id=eq.${uid}&select=archival_status`
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0].archival_status).toBe("inbox");
+
+    // Idempotent for the sender as well.
+    await page.goto(`/app/i/${short}`);
+    await expect(page).toHaveURL(/\/app\/passages\//, { timeout: 10_000 });
+    const claims2 = await supaGet("shares", `link_share_id=eq.${tpl.id}&recipient_user_id=eq.${uid}&select=id`);
+    expect(claims2).toHaveLength(1);
+  });
+});

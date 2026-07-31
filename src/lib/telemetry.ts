@@ -163,6 +163,8 @@ export type TelemetryEvent =
   | "share.sent"
   | "share.accepted"
   | "share.rejected"
+  // Copy link: the sharer put the claimable short link on their clipboard.
+  | "share.link_copied"
   // /i/<short> deep-link outcomes: opened by the recipient, or denied (not the
   // recipient / unknown / dismissed — the visitor saw "Passage not found").
   | "share.link_opened"
@@ -422,6 +424,7 @@ const PRODUCT_ANALYTICS_EVENTS: ReadonlySet<TelemetryEvent> = new Set<TelemetryE
   "share.sent",
   "share.accepted",
   "share.rejected",
+  "share.link_copied",
   "share.link_opened",
   "share.link_denied",
   // Feature adoption
