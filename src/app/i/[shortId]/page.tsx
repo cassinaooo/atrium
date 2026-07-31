@@ -6,10 +6,12 @@ import ShareLinkNotFound from "@/components/ShareLinkNotFound";
 
 // /i/<short> — a shared passage's deep link (the canonical marketing/share URL
 // is apex-level: atrm.app/i/<short>, which the apex redirect forwards here).
-// RECIPIENT-ONLY by design: for the addressed recipient it opens the shared
-// passage (its materialized inbox row — or the saved row if already accepted);
-// anyone else gets a "Passage not found" dialog and lands on home. Existence is
-// never leaked to non-recipients.
+// Addressed (email) shares are RECIPIENT-ONLY: for the addressed recipient it
+// opens the shared passage (its materialized inbox row — or the saved row if
+// already accepted); anyone else gets a "Passage not found" dialog and lands on
+// home. Existence is never leaked to non-recipients. Copy-link TEMPLATE shares
+// (status 'link') are the deliberate exception: any signed-in opener claims
+// their own copy (see resolveShareShortId).
 export default async function ShareLinkPage({
   params,
 }: {
