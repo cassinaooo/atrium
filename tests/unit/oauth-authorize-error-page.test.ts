@@ -102,6 +102,43 @@ describe("GET /authorize — browser-facing error rendering", () => {
   });
 });
 
+describe("GET /authorize — consent form action points at /app (no apex 308 re-POST)", () => {
+  function consentPage(action: string) {
+    return new Response(
+      `<!DOCTYPE html><html><body><form method="POST" action="${action}">` +
+        `<button name="allow" value="true">Allow</button></form></body></html>`,
+      { status: 200, headers: { "content-type": "text/html" } }
+    );
+  }
+
+  it("rewrites an absolute apex action to the /app route", async () => {
+    handlers.GET.mockResolvedValue(
+      consentPage("https://atriumreader.com/api/oauth/authorize?client_id=x&state=y")
+    );
+    const res = await GET(req("text/html"), ctx(["authorize"]));
+    const body = await res.text();
+    expect(body).toContain('action="https://atriumreader.com/app/api/oauth/authorize?client_id=x&state=y"');
+    // No apex (non-/app) action left to force a 308 re-POST.
+    expect(body).not.toContain('action="https://atriumreader.com/api/oauth/');
+  });
+
+  it("rewrites a relative apex action to the /app route", async () => {
+    handlers.GET.mockResolvedValue(consentPage("/api/oauth/authorize?client_id=x"));
+    const res = await GET(req("text/html"), ctx(["authorize"]));
+    expect(await res.text()).toContain('action="/app/api/oauth/authorize?client_id=x"');
+  });
+
+  it("leaves an already-/app action untouched", async () => {
+    handlers.GET.mockResolvedValue(
+      consentPage("https://atriumreader.com/app/api/oauth/authorize?client_id=x")
+    );
+    const res = await GET(req("text/html"), ctx(["authorize"]));
+    const body = await res.text();
+    expect(body).toContain('action="https://atriumreader.com/app/api/oauth/authorize?client_id=x"');
+    expect(body).not.toContain("/app/app/");
+  });
+});
+
 describe("GET /authorize — thrown handler (500)", () => {
   it("renders the HTML error page for a browser when the handler throws", async () => {
     handlers.GET.mockRejectedValue(new Error("boom"));
