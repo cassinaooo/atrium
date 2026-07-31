@@ -175,6 +175,31 @@ async function dispatch(
     logger.warn("oauth.authorize_error", { status: res.status, error, description });
     return authorizeErrorPage(res.status, error, description, origin);
   }
+
+  // Consent page (200 HTML) → make the "Allow" form POST straight at the /app route.
+  // @mcpauth/auth builds the form `action` from issuerUrl WITHOUT Next's /app basePath
+  // (`${origin}/api/oauth/authorize?…`), so submitting Allow POSTs to the APEX and
+  // relies on the next.config `/api/:path*`→`/app/…` **308** to bridge it — the browser
+  // then has to RE-POST its body across that redirect. Some browsers / mobile networks
+  // (reported on iOS) fail to re-submit the POST body across the 308, producing a
+  // connection-level "this site can't be reached" with NO HTTP response — right after
+  // "Allow", which is exactly the reported symptom (every GET before it targets /app
+  // directly and works). Rewriting the action to the absolute /app URL makes the consent
+  // POST a single direct hop (a direct POST to /app/api/oauth/authorize is verified to
+  // 302 to the client callback — no 308 involved).
+  if (method === "GET" && path === AUTHORIZE && res.ok) {
+    const ct = res.headers.get("content-type") ?? "";
+    if (ct.includes("text/html")) {
+      const html = await res.text();
+      const fixed = html
+        .replaceAll(`action="${origin}/api/oauth/`, `action="${origin}/app/api/oauth/`)
+        .replaceAll('action="/api/oauth/', 'action="/app/api/oauth/');
+      const headers = new Headers(res.headers);
+      headers.delete("content-length"); // body length changed
+      if (fixed !== html) logger.info("oauth.consent_action_rewritten", {});
+      return new Response(fixed, { status: res.status, headers });
+    }
+  }
   return res;
 
   async function handle(): Promise<Response> {
