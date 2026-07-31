@@ -56,9 +56,20 @@ grants Secret Manager access to `DATABASE_URL`.
 
 ## Share deep links (`/i/<short>`)
 
-Every share mints a `short_id` (`shares.short_id`, nanoid-7). `/i/<short>` is
-**recipient-only**: the addressed account gets the passage (its materialized
-inbox row — see the sharing section in AGENTS.md); anyone else sees a
-"Passage not found" dialog (identical copy for every failure reason, so links
-can't be probed) and lands on home. `/p/<short>` is the same idea for a user's
-own passages (`snippets.short_id`/`items.short_id`).
+Every share mints a `short_id` (`shares.short_id`, nanoid-7). For ADDRESSED
+(email) shares, `/i/<short>` is **recipient-only**: the addressed account gets
+the passage (its materialized inbox row — see the sharing section in
+AGENTS.md); anyone else sees a "Passage not found" dialog (identical copy for
+every failure reason, so links can't be probed) and lands on home.
+`/p/<short>` is the same idea for a user's own passages
+(`snippets.short_id`/`items.short_id`).
+
+**Copy link** (ShareSheet) is the deliberate exception: it mints a claimable
+TEMPLATE share (`status='link'`, addressed to nobody) and copies
+`atrm.app/i/<short>?utm_source=share&utm_medium=copy_link&ref=<code>`. Any
+signed-in opener claims their own copy (multi-claim, idempotent per user); a
+signed-out opener rides the normal capture → login → claim flow, so signups a
+copied link drives attribute to the sharer. The `ref` is the sharer's
+referral code, lazily minted into `referral_codes` on first copy —
+`utm_source=share` separates these from operator marketing links
+(`utm_source=ref`).

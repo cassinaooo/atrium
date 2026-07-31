@@ -4,6 +4,8 @@ import { type Snippet } from "./snippets-db";
 import { getListChildren, type List, type ListSummary } from "./lists-db";
 import { logger } from "./logger";
 import { mintShortId } from "./short-id";
+import { mintReferralCode } from "./copy-link";
+import { captureServer } from "./telemetry-server";
 import {
   buildLinkPayload,
   buildSnippetPayload,
@@ -22,7 +24,8 @@ export interface Share {
   id: string;
   sender_user_id: string;
   sender_name: string | null;
-  recipient_email: string;
+  // Null on a Copy-link template row (status 'link') — addressed to nobody.
+  recipient_email: string | null;
   recipient_user_id: string | null;
   item_type: ShareItemType;
   payload: SharePayload;
@@ -36,6 +39,11 @@ export interface Share {
   inbox_snippet_id: string | null;
   inbox_item_id: string | null;
   inbox_list_id: string | null;
+  // Copy-link linkage: a claim row points at its template (link_share_id); a
+  // template remembers its source row (source_row_id, FK-less) so repeat
+  // Copy-link taps reuse one template per (sender, source row, type).
+  link_share_id: string | null;
+  source_row_id: string | null;
   created_at: string;
   updated_at: string;
   // Attached by GET /api/shares for snippet shares (not a DB column): the
@@ -104,7 +112,7 @@ export async function getRecentRecipients(
 
   const rows = await query<{ recipient_email: string }>(
     `select recipient_email, created_at from shares
-      where sender_user_id = $1
+      where sender_user_id = $1 and recipient_email is not null
       order by created_at desc`,
     [senderId]
   );
@@ -133,6 +141,40 @@ export async function getRecentRecipients(
   });
 }
 
+// Load the sender-owned source row and snapshot it. Scoped to the sender so
+// you can only share your own items (and not deleted ones) — this is the ONLY
+// authz layer, per the security conventions. Shared by the email-share and
+// Copy-link create paths.
+async function snapshotOwnedItem(
+  senderGoogleId: string,
+  senderId: string,
+  input: { itemType: ShareItemType; itemId: string }
+): Promise<SharePayload | null> {
+  if (input.itemType === "link") {
+    const item = await queryOne<Item>(
+      `select * from items where id = $1 and user_id = $2 and archival_status <> 'deleted'`,
+      [input.itemId, senderId]
+    );
+    return item ? buildLinkPayload(item) : null;
+  }
+  if (input.itemType === "list") {
+    // Sharing a list cascades to the children by design: snapshot the list AND
+    // every non-deleted child, in display order — the recipient gets ONE list.
+    const list = await queryOne<List>(
+      `select * from lists where id = $1 and user_id = $2 and archival_status <> 'deleted'`,
+      [input.itemId, senderId]
+    );
+    if (!list) return null;
+    const { items, snippets } = await getListChildren(senderGoogleId, list.id);
+    return buildListPayload(list, items, snippets);
+  }
+  const snippet = await queryOne<Snippet>(
+    `select * from snippets where id = $1 and user_id = $2 and archival_status <> 'deleted'`,
+    [input.itemId, senderId]
+  );
+  return snippet ? buildSnippetPayload(snippet) : null;
+}
+
 // Share an owned item/snippet with an email. Snapshots a COPY into the share
 // row (no live sync). If the recipient already has an account it lands
 // 'received' (their Shared tab); otherwise 'pending' until they sign up.
@@ -151,34 +193,8 @@ export async function createShare(
   );
   const senderName = senderRow?.name ?? null;
 
-  // Load the owned source row and snapshot it. Scoped to the sender so you can
-  // only share your own items (and not deleted ones).
-  let payload: SharePayload;
-  if (input.itemType === "link") {
-    const item = await queryOne<Item>(
-      `select * from items where id = $1 and user_id = $2 and archival_status <> 'deleted'`,
-      [input.itemId, senderId]
-    );
-    if (!item) return { ok: false, error: "not_found" };
-    payload = buildLinkPayload(item);
-  } else if (input.itemType === "list") {
-    // Sharing a list cascades to the children by design: snapshot the list AND
-    // every non-deleted child, in display order — the recipient gets ONE list.
-    const list = await queryOne<List>(
-      `select * from lists where id = $1 and user_id = $2 and archival_status <> 'deleted'`,
-      [input.itemId, senderId]
-    );
-    if (!list) return { ok: false, error: "not_found" };
-    const { items, snippets } = await getListChildren(senderGoogleId, list.id);
-    payload = buildListPayload(list, items, snippets);
-  } else {
-    const snippet = await queryOne<Snippet>(
-      `select * from snippets where id = $1 and user_id = $2 and archival_status <> 'deleted'`,
-      [input.itemId, senderId]
-    );
-    if (!snippet) return { ok: false, error: "not_found" };
-    payload = buildSnippetPayload(snippet);
-  }
+  const payload = await snapshotOwnedItem(senderGoogleId, senderId, input);
+  if (!payload) return { ok: false, error: "not_found" };
 
   const recipientEmail = normalizeEmail(input.recipientEmail);
   const recipient = await findUserByEmail(recipientEmail);
@@ -219,6 +235,105 @@ export async function createShare(
     senderName,
     title: payload.title ?? "",
   };
+}
+
+export type CreateLinkShareResult =
+  | { ok: true; shortId: string }
+  | { ok: false; error: "not_found" };
+
+// Copy link: create (or reuse) the claimable TEMPLATE share for an owned row.
+// A template is addressed to nobody (null recipient, status 'link'); any
+// signed-in opener of its /i/<short> claims their own copy — multi-claim by
+// design (the sender deliberately copied a link to paste wherever they like,
+// unlike addressed email shares, which stay recipient-only). Repeat taps
+// reuse the one template but re-snapshot the payload, so a link copied after
+// an edit shares the current content.
+export async function createLinkShare(
+  senderGoogleId: string,
+  input: { itemType: ShareItemType; itemId: string }
+): Promise<CreateLinkShareResult> {
+  const senderId = await getUserId(senderGoogleId);
+  if (!senderId) throw new Error("User not found");
+
+  // Snapshot FIRST — it is also the ownership check (a deleted or foreign row
+  // must not produce/refresh a link).
+  const payload = await snapshotOwnedItem(senderGoogleId, senderId, input);
+  if (!payload) return { ok: false, error: "not_found" };
+
+  const senderRow = await queryOne<{ name: string | null }>(
+    `select name from users where id = $1`,
+    [senderId]
+  );
+  const senderName = senderRow?.name ?? null;
+
+  const existing = await queryOne<{ id: string; short_id: string | null }>(
+    `select id, short_id from shares
+      where sender_user_id = $1 and source_row_id = $2 and item_type = $3 and status = 'link'`,
+    [senderId, input.itemId, input.itemType]
+  );
+  if (existing?.short_id) {
+    await execute(`update shares set payload = $2, sender_name = $3 where id = $1`, [
+      existing.id,
+      payload,
+      senderName,
+    ]);
+    logger.info("db.link_share_reused", { item_type: input.itemType });
+    return { ok: true, shortId: existing.short_id };
+  }
+
+  // Retry once on a short_id collision (the unique index makes one loud).
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const created = await queryOne<{ short_id: string }>(
+        `insert into shares
+           (sender_user_id, sender_name, recipient_email, recipient_user_id,
+            item_type, payload, status, short_id, source_row_id)
+         values ($1, $2, null, null, $3, $4, 'link', $5, $6)
+         returning short_id`,
+        [senderId, senderName, input.itemType, payload, mintShortId(), input.itemId]
+      );
+      logger.info("db.create_link_share", { item_type: input.itemType });
+      return { ok: true, shortId: created!.short_id! };
+    } catch (error) {
+      if (attempt > 0) {
+        logger.error("db.create_link_share_failed", {
+          error: error instanceof Error ? error.message : String(error),
+        });
+        throw error;
+      }
+    }
+  }
+}
+
+// The sharer's referral code, minted lazily on first Copy link. Lives in the
+// existing referral_codes table, so the signup attribution pipeline
+// (applySignupAttribution: ref → referred_by_id) resolves it unchanged.
+export async function getOrCreateReferralCode(googleId: string): Promise<string> {
+  const userId = await getUserId(googleId);
+  if (!userId) throw new Error("User not found");
+
+  const existing = await queryOne<{ code: string }>(
+    `select code from referral_codes
+      where user_id = $1 and not disabled
+      order by created_at asc
+      limit 1`,
+    [userId]
+  );
+  if (existing) return existing.code;
+
+  // Retry once on the (astronomically unlikely) code collision.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      const created = await queryOne<{ code: string }>(
+        `insert into referral_codes (code, user_id) values ($1, $2) returning code`,
+        [mintReferralCode(), userId]
+      );
+      logger.info("db.referral_code_minted", {});
+      return created!.code;
+    } catch (error) {
+      if (attempt > 0) throw error;
+    }
+  }
 }
 
 // The recipient's "Shared with me" tab: shares addressed to me, not yet
@@ -597,11 +712,76 @@ export async function shareIdForInboxRow(
   return row?.id ?? null;
 }
 
-// /i/<short> deep link: recipient-only. Returns the passage/article row to
-// open when this signed-in user is the recipient (materializing if needed —
-// an already-accepted share resolves to its saved row so old links keep
-// working); 'not-recipient' when the share exists but is addressed to someone
-// else (the caller shows "Passage not found" — we don't leak existence).
+// A Copy-link template opened by `googleId`: find-or-create the opener's claim
+// row (a child 'received' share) — EVERY opener claims, the sender included
+// (owner ruling: a self-share lands in the inbox like any other; saving it is
+// a no-op via the existing dedupe-on-save). The unique
+// (link_share_id, recipient_user_id) index makes a concurrent double-open race
+// resolve to one row; an unknown user (can't happen behind auth) → not-found,
+// never a throw.
+async function resolveLinkTemplate(
+  template: Share,
+  googleId: string
+): Promise<{ ok: false; reason: "not-found" } | { claim: Share }> {
+  const me = await queryOne<{ id: string; email: string | null }>(
+    `select id, email from users where google_id = $1`,
+    [googleId]
+  );
+  if (!me) return { ok: false, reason: "not-found" };
+
+  const existing = await queryOne<Share>(
+    `select * from shares where link_share_id = $1 and recipient_user_id = $2`,
+    [template.id, me.id]
+  );
+  if (existing) return { claim: existing };
+
+  const claim = await queryOne<Share>(
+    `insert into shares
+       (sender_user_id, sender_name, recipient_email, recipient_user_id,
+        item_type, payload, status, short_id, link_share_id)
+     values ($1, $2, $3, $4, $5, $6, 'received', $7, $8)
+     on conflict (link_share_id, recipient_user_id) where link_share_id is not null
+       do nothing
+     returning *`,
+    [
+      template.sender_user_id,
+      template.sender_name,
+      me.email,
+      me.id,
+      template.item_type,
+      template.payload,
+      mintShortId(),
+      template.id,
+    ]
+  );
+  if (claim) {
+    logger.info("share.link_claimed", { item_type: template.item_type });
+    // Server-authoritative growth-loop signal, same event the email path
+    // emits from the shares POST route. Best-effort — never fails the claim.
+    try {
+      await captureServer(me.id, "share.received", { itemType: template.item_type, via: "copy_link" });
+    } catch {
+      /* best-effort */
+    }
+    return { claim };
+  }
+  // Lost the concurrent-claim race — the winner's row is ours to reuse.
+  const winner = await queryOne<Share>(
+    `select * from shares where link_share_id = $1 and recipient_user_id = $2`,
+    [template.id, me.id]
+  );
+  return winner ? { claim: winner } : { ok: false, reason: "not-found" };
+}
+
+// /i/<short> deep link. Addressed (email) shares stay RECIPIENT-ONLY: the
+// addressed recipient gets the passage row (materializing if needed — an
+// already-accepted share resolves to its saved row so old links keep
+// working); anyone else gets 'not-recipient' (the caller shows "Passage not
+// found" — we don't leak existence). A Copy-link TEMPLATE (status 'link') is
+// the deliberate exception: ANY signed-in opener — the sender included (a
+// self-share lands in the inbox; dedupe-on-save keeps it a no-op) — claims
+// their own copy (a child 'received' share row, materialized like an email
+// share), and re-opens are idempotent.
 export async function resolveShareShortId(
   googleId: string,
   shortId: string
@@ -609,7 +789,7 @@ export async function resolveShareShortId(
   | { ok: true; kind: ShareItemType; rowId: string }
   | { ok: false; reason: "not-found" | "not-recipient" | "dismissed" }
 > {
-  const share = await queryOne<Share & { recipient_google_id: string | null }>(
+  let share = await queryOne<Share & { recipient_google_id: string | null }>(
     `select sh.*, u.google_id as recipient_google_id
        from shares sh
        left join users u on u.id = sh.recipient_user_id
@@ -617,7 +797,14 @@ export async function resolveShareShortId(
     [shortId]
   );
   if (!share) return { ok: false, reason: "not-found" };
-  if (share.recipient_google_id !== googleId) return { ok: false, reason: "not-recipient" };
+  if (share.status === "link") {
+    const resolved = await resolveLinkTemplate(share, googleId);
+    if (!("claim" in resolved)) return resolved;
+    // Fall through to the shared materialize tail with the claimer's row.
+    share = { ...resolved.claim, recipient_google_id: googleId };
+  } else if (share.recipient_google_id !== googleId) {
+    return { ok: false, reason: "not-recipient" };
+  }
   if (share.status === "rejected") return { ok: false, reason: "dismissed" };
 
   const rowId =

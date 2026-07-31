@@ -36,8 +36,10 @@ trial_duration_days 0..N, expires_at, max_redemptions+redeemed_count, disabled);
 promo_codes N:1 (code pk, lowercase); referral_codes(code→user_id). Promo demo =
 **engagement + N days** (per-user users.demo_duration_days override; default stays
 24h). trial=0 ⇒ checkout must OMIT trial_period_days (Stripe rejects 0) → charge at
-card-add. `/i/<short>` is **recipient-only** (non-recipient: "Passage not found"
-dialog + PostHog event + redirect home) — owner does NOT want claim-by-anyone links.
+card-add. `/i/<short>` is **recipient-only** for ADDRESSED shares (non-recipient:
+"Passage not found" dialog + PostHog event + redirect home). The one exception
+(owner-approved 2026-07-31): Copy-link TEMPLATE shares are claim-by-anyone —
+see [[project-copy-link-shares]].
 
 **Routes (PR #241):** `/snippets/*`→`/passages/*`, `/shared`→`/inbox`, shorthands
 `/p/:id`, `/i`; apex forwards `/i/* /p/* /inbox /passages/*` into /app (query

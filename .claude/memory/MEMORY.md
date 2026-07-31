@@ -121,5 +121,6 @@
 - [Stacked-PR CI](feedback-stacked-pr-ci.md) — pull_request CI only fires vs main; base-retarget doesn't trigger it, close/reopen does
 - [Manual test-server env](feedback-manual-test-server-env.md) — BASE_URL servers must replicate playwright webServer + ci.yml env (VAPID/MCP secret); /start-supabase overwrites .env.local; verify port actually released
 - [Attribution capture](project-attribution-capture.md) — PRs #239-241: proxy atrium_attr cookie (basePath matcher gotchas), signup-only persistence, promos/codes/refs model, /passages /inbox /p /i + short ids
+- [Copy-link shares](project-copy-link-shares.md) — PR #283: claimable template shares (multi-claim /i, owner-approved exception), lazy user ref codes; partial-index ON CONFLICT + clipboard-perms gotchas
 - [Inbox unification](project-inbox-unification.md) — PR #242: inbox = real rows ('inbox' status); one CollectionRow/SnippetView w/ variant-only diffs; /i recipient-only; dedupe-on-save kept; archive To-Collection fixes
 - [Vercel CLI auto-creates projects](feedback-vercel-cli-autocreates-project.md) — --yes in an unlinked clone creates+git-connects a cwd-named project; red PR statuses; deletion is owner-only

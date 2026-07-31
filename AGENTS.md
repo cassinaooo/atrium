@@ -348,9 +348,18 @@ the copy); Dismiss soft-deletes it; the share's status tracks
 (`accepted`/`rejected`). The verbatim `body_markdown`/`speech_text` copy means
 the content-addressed TTS cache hits the sender's audio through the NORMAL
 snippet TTS route (the old `/api/shares/[id]/tts` in-tab route is gone). Each
-share carries a `short_id` for the **`/i/<short>` deep link** (recipient-only:
-anyone else gets a "Passage not found" dialog — existence is never leaked;
-apex `atrm.app/i/<short>` redirects in, query preserved). "from {sender}" shows
+share carries a `short_id` for the **`/i/<short>` deep link**. Addressed
+(email) shares are recipient-only: anyone else gets a "Passage not found"
+dialog — existence is never leaked; apex `atrm.app/i/<short>` redirects in,
+query preserved. The deliberate exception is **Copy link** (ShareSheet):
+it mints a claimable TEMPLATE share (`status='link'`, addressed to nobody) and
+copies `atrm.app/i/<short>?utm_source=share&utm_medium=copy_link&ref=<code>` —
+ANY signed-in opener claims their own copy (child `received` row via
+`resolveShareShortId`; multi-claim, idempotent per user — the sender included:
+a self-share lands in the inbox and dedupe-on-save keeps it a no-op), and the
+`ref` is the sharer's lazily-minted
+`referral_codes` code so driven signups attribute to them through the normal
+attribution pipeline. "from {sender}" shows
 on cards and the reading-view meta wherever `shared_by_name` is set — Inbox,
 Collection and Archive. A global `ShareProvider` in the root layout owns the
 `ShareSheet`; cards open it via the card's **3-dots menu** (`CardActionsMenu` →

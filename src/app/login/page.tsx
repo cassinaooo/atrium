@@ -3,14 +3,8 @@ import { signIn } from "@/auth";
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { authErrorMessage } from "@/lib/auth-error";
-
-// Only same-origin RELATIVE paths are allowed as a post-login destination, so a
-// crafted `?callbackUrl=` can't turn login into an open redirect. Rejects
-// absolute URLs and protocol-relative "//evil.com".
-function safeInternalPath(raw: string | undefined): string | null {
-  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return null;
-  return raw;
-}
+import { safeInternalPath, signedInRedirectTarget } from "@/lib/login-redirect";
+import LoginBackGuard from "@/components/LoginBackGuard";
 
 export default async function LoginPage({
   searchParams,
@@ -23,8 +17,11 @@ export default async function LoginPage({
   const { error, callbackUrl } = await searchParams;
   const target = safeInternalPath(callbackUrl);
 
+  // Signed-in visits are (almost always) browser-back from a deep-link landing
+  // — they go HOME, not back into the callbackUrl forward-loop; the MCP OAuth
+  // authorize resume is the one exception. See signedInRedirectTarget.
   const session = await auth();
-  if (session?.user) redirect(target ?? "/");
+  if (session?.user) redirect(signedInRedirectTarget(callbackUrl));
 
   // Auth.js redirects callback failures here as ?error=<code> (pages.error in
   // src/auth.config.ts). Surface a friendly retry banner instead of a 500.
@@ -32,6 +29,9 @@ export default async function LoginPage({
 
   return (
     <div className="landing">
+      {/* Re-runs the signed-in redirect above when this page is restored from
+          the bfcache (browser-back), which skips the server render entirely. */}
+      <LoginBackGuard />
       <div className="landing-hero" style={{ alignItems: "center", textAlign: "center" }}>
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/app/atrium-mark.svg" alt="" width={52} height={52} style={{ marginBottom: 10 }} />
