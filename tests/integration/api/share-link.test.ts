@@ -15,6 +15,8 @@ import { createLinkShare, getOrCreateReferralCode } from "@/lib/shares-db";
 import { rateLimit } from "@/lib/rate-limit";
 import { POST } from "@/app/api/shares/link/route";
 
+const NO_CTX = { params: Promise.resolve({}) };
+
 const MOCK_SESSION = { user: { id: "google-uid-abc", email: "ana@example.com" } };
 
 function jsonReq(body: unknown): Request {
@@ -35,7 +37,7 @@ beforeEach(() => {
 
 describe("POST /api/shares/link", () => {
   it("creates a link share and returns the full copied URL", async () => {
-    const res = await POST(jsonReq({ item_type: "snippet", item_id: "row-1" }));
+    const res = await POST(jsonReq({ item_type: "snippet", item_id: "row-1" }), NO_CTX);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.url).toBe(
@@ -51,7 +53,7 @@ describe("POST /api/shares/link", () => {
 
   it("still returns a link when ref-code minting fails (best-effort ref)", async () => {
     vi.mocked(getOrCreateReferralCode).mockRejectedValue(new Error("db down"));
-    const res = await POST(jsonReq({ item_type: "snippet", item_id: "row-1" }));
+    const res = await POST(jsonReq({ item_type: "snippet", item_id: "row-1" }), NO_CTX);
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.url).toBe("https://atrm.app/i/abc1234?utm_source=share&utm_medium=copy_link");
@@ -59,26 +61,26 @@ describe("POST /api/shares/link", () => {
 
   it("401s without a session", async () => {
     vi.mocked(auth).mockResolvedValue(null as never);
-    const res = await POST(jsonReq({ item_type: "snippet", item_id: "row-1" }));
+    const res = await POST(jsonReq({ item_type: "snippet", item_id: "row-1" }), NO_CTX);
     expect(res.status).toBe(401);
     expect(vi.mocked(createLinkShare)).not.toHaveBeenCalled();
   });
 
   it("400s on an invalid item_type", async () => {
-    const res = await POST(jsonReq({ item_type: "nonsense", item_id: "row-1" }));
+    const res = await POST(jsonReq({ item_type: "nonsense", item_id: "row-1" }), NO_CTX);
     expect(res.status).toBe(400);
     expect(vi.mocked(createLinkShare)).not.toHaveBeenCalled();
   });
 
   it("404s when the item is not owned by the sender", async () => {
     vi.mocked(createLinkShare).mockResolvedValue({ ok: false, error: "not_found" });
-    const res = await POST(jsonReq({ item_type: "snippet", item_id: "someone-elses" }));
+    const res = await POST(jsonReq({ item_type: "snippet", item_id: "someone-elses" }), NO_CTX);
     expect(res.status).toBe(404);
   });
 
   it("429s when rate limited", async () => {
     vi.mocked(rateLimit).mockReturnValue(false);
-    const res = await POST(jsonReq({ item_type: "snippet", item_id: "row-1" }));
+    const res = await POST(jsonReq({ item_type: "snippet", item_id: "row-1" }), NO_CTX);
     expect(res.status).toBe(429);
   });
 });

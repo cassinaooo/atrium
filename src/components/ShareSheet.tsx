@@ -6,7 +6,7 @@ import { isValidEmail } from "@/lib/share-payload";
 import { avatarInitial, firstName } from "@/lib/display-name";
 import { apiFetch } from "@/lib/api-fetch";
 import { trackEvent } from "@/lib/telemetry";
-import { Check, X } from "./atrium-icons";
+import { Check, Link as LinkIcon, X } from "./atrium-icons";
 import type { ShareTarget } from "@/context/ShareProvider";
 
 type Step = "email" | "confirm" | "done";
@@ -80,6 +80,7 @@ export default function ShareSheet({
   const [recents, setRecents] = useState<RecentRecipient[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [linkState, setLinkState] = useState<"idle" | "busy" | "copied" | "error">("idle");
 
   // Move focus into the sheet (respecting the email input's autoFocus), trap Tab,
   // close on Escape, and restore focus to the trigger on close.
@@ -125,6 +126,29 @@ export default function ShareSheet({
       return false;
     } finally {
       setBusy(false);
+    }
+  }
+
+  // Copy link: fetch the claimable short link (server mints the template share
+  // + the sharer's referral code) and put it on the clipboard. Anyone who opens
+  // it gets their own copy; signups it drives attribute to the sharer.
+  async function copyLink() {
+    if (linkState === "busy") return;
+    setLinkState("busy");
+    try {
+      const res = await apiFetch("/api/shares/link", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ item_type: target.type, item_id: target.id }),
+      });
+      if (!res.ok) throw new Error("link failed");
+      const { url } = await res.json();
+      await navigator.clipboard.writeText(url);
+      // Metadata only — never the URL itself (it carries the ref code).
+      trackEvent("share.link_copied", { itemType: target.type });
+      setLinkState("copied");
+    } catch {
+      setLinkState("error");
     }
   }
 
@@ -184,6 +208,29 @@ export default function ShareSheet({
 
         {step === "email" && (
           <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <div>
+              <button
+                type="button"
+                data-testid="share-copy-link"
+                onClick={copyLink}
+                disabled={linkState === "busy"}
+                className="btn btn-ghost btn-block"
+                style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8 }}
+              >
+                <LinkIcon />
+                {linkState === "busy" ? "Copying…" : linkState === "copied" ? "Copy link again" : "Copy link"}
+              </button>
+              {linkState === "copied" && (
+                <p data-testid="share-link-copied" style={{ color: "var(--muted)", fontSize: 13, margin: "8px 0 0", textAlign: "center" }}>
+                  Link copied — anyone who opens it gets their own copy.
+                </p>
+              )}
+              {linkState === "error" && (
+                <p role="alert" style={{ fontSize: 13, color: "var(--danger)", margin: "8px 0 0", textAlign: "center" }}>
+                  Couldn&apos;t copy the link — try again.
+                </p>
+              )}
+            </div>
             {recents.length > 0 && (
               <div data-testid="recent-recipients">
                 <div className="label" style={{ marginBottom: 8 }}>Recent</div>
