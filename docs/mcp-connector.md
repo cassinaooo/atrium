@@ -414,6 +414,20 @@ receives the code (the `authorization_code` row is created and a 302 is returned
 the consent form can reach arbitrary registered https client callbacks. `fetch()` does
 not enforce `form-action`, so only a real-browser test catches this.
 
+### Consent "Allow" must POST straight to `/app` (no apex 308 re-POST) — PR #285
+
+@mcpauth/auth builds the consent form `action` from `issuerUrl` **without** Next's `/app`
+basePath (`${origin}/api/oauth/authorize?…`), so submitting Allow POSTs to the **apex** and
+relies on the next.config `/api/:path*`→`/app/…` **308** to bridge it — which makes the
+browser **re-submit its POST body across a 308**. iOS Chrome (and some mobile networks)
+fail that re-POST, producing a connection-level **"this site can't be reached"** with no
+HTTP response and no error code, right after "Allow" (every GET before it targets `/app`
+directly and works — that asymmetry is the tell). The `oauth/[...route]` dispatch therefore
+**rewrites the consent form `action` to the absolute `/app/api/oauth/authorize` URL**, so
+Allow is a single DIRECT POST (a direct POST there 302s straight to the client callback —
+no apex, no 308, no body re-submission). Rule of thumb: **keep POST targets on `/app`; only
+GET paths may rely on the apex→/app 308.** Guard: `oauth-authorize-error-page.test.ts`.
+
 ### Browser-facing `/authorize` errors are HTML, and the route logs (PR #285)
 
 `/authorize` is the one AS endpoint a client points a **browser** at. When

@@ -135,6 +135,26 @@ discovery). Full flow tested via a headless DCR→token→tools script (DISABLE_
 /authorize resolve to test-user). SNIPPET WRITES 500 under `next dev` (pg toISOString,
 [[project-direct-pg]]) → validate saves on a PROD build.
 
+**ROOT CAUSE of the claude.ai "can't reach this site" after Allow (PR #285, the real
+fix).** The consent form `action` @mcpauth/auth emits is `${issuerUrl}/api/oauth/authorize`
+— **WITHOUT Next's `/app` basePath** (it ignores issuerPath for the action). So clicking
+Allow POSTs to the APEX, and the next.config `/api/:path*`→`/app/…` **308** forces the
+browser to **re-submit its POST body across the 308**. iOS Chrome (signed-in) fails that
+re-POST → Chrome's own "Não é possível acessar esse site … pode estar temporariamente
+indisponível ou pode ter sido movida permanentemente" page — a CONNECTION-level failure
+(no HTTP response, no ERR_ code, NOT the server's HTML error page). The tell: every GET
+before it (login, the consent page) targets `/app` directly and works; only the consent
+POST goes apex→308. Server is 100% healthy for the URL (302→login in ~150ms from a US
+edge; the exact URL is NOT broken — verified repeatedly). Diagnosis nailed via the
+screenshot (Gemini-transcribed the exact URL + confirmed no ERR_ code) + the owner's "this
+happens AFTER consent" detail. **Fix:** the `oauth/[...route]` dispatch rewrites the consent
+page's form `action` to the absolute `/app/api/oauth/authorize` URL → Allow is a single
+DIRECT POST (a direct POST to `/app/api/oauth/authorize` 302s straight to the client
+callback; no apex, no 308, no body re-submission). Verified end-to-end in a real browser:
+consent → Allow → `claude.ai/api/mcp/auth_callback?code=…`, one POST, zero 308 hops. Logs
+`oauth.consent_action_rewritten`. **Lesson: an apex→/app 308 on a POST is fragile — keep
+POST targets on `/app` directly; GET-only paths can rely on the 308.**
+
 **PR #285 (legible + logged /authorize) + how to diagnose the connect flow.** The
 OAuth `[...route]` now (a) LOGS every AS request/response — `oauth.request`,
 `oauth.response{status}`, `oauth.authorize_error{error,description}` — and (b) for a
