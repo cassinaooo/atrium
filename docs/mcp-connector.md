@@ -414,6 +414,20 @@ receives the code (the `authorization_code` row is created and a 302 is returned
 the consent form can reach arbitrary registered https client callbacks. `fetch()` does
 not enforce `form-action`, so only a real-browser test catches this.
 
+### Browser-facing `/authorize` errors are HTML, and the route logs (PR #285)
+
+`/authorize` is the one AS endpoint a client points a **browser** at. When
+@mcpauth/auth rejects the request it answers with a raw JSON body (`{"error":…}`); a
+browser / in-app webview renders that as a dead "page unavailable / may have been
+moved permanently" screen. The `oauth/[...route]` dispatch therefore renders
+browser-facing `/authorize` errors (`Accept: text/html`, incl. thrown 500s) as a small
+branded HTML page (`authorizeErrorPage`) with the reason + a link back to the app;
+machine callers (`Accept: application/json`) and every other endpoint keep the untouched
+OAuth JSON. It also logs `oauth.request` / `oauth.response{status}` /
+`oauth.authorize_error{error,description}` (→ **Vercel logs**, the server `logger`
+convention — the route previously emitted nothing, which is why #198–#200 were so hard
+to pin down). Guard: `tests/unit/oauth-authorize-error-page.test.ts`.
+
 ### Discovery-document endpoints
 
 Endpoint URLs inside the docs (`authorize`/`token`/`register`) stay under `/app/api/oauth`
