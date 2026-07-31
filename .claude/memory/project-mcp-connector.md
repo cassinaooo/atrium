@@ -135,5 +135,47 @@ discovery). Full flow tested via a headless DCR→token→tools script (DISABLE_
 /authorize resolve to test-user). SNIPPET WRITES 500 under `next dev` (pg toISOString,
 [[project-direct-pg]]) → validate saves on a PROD build.
 
+**PR #285 (legible + logged /authorize) + how to diagnose the connect flow.** The
+OAuth `[...route]` now (a) LOGS every AS request/response — `oauth.request`,
+`oauth.response{status}`, `oauth.authorize_error{error,description}` — and (b) for a
+BROWSER (`Accept: text/html`) renders `/authorize` errors as a branded HTML page
+(`authorizeErrorPage`) instead of raw `{"error":…}`, which webviews show as "page
+unavailable / may have been moved permanently". Machine callers (Accept json) + all
+other endpoints keep untouched OAuth JSON; thrown handlers (500) render HTML for
+browsers, re-throw for machines. **These logs go to VERCEL logs, NOT Sentry** (server
+`logger` convention; Sentry only has client + aligner events — a `sentry-logs` query
+for `api.*`/`auth.*`/`oauth.*` returns nothing). Guard: `oauth-authorize-error-page.test.ts`.
+
+**Diagnostic playbook (proved the flow is HEALTHY server-side, could NOT repro a
+break):** the whole flow works end-to-end LOCALLY incl. a real headless Chromium
+(consent → Allow → claude.ai, zero CSP violations). Techniques worth reusing:
+- **Test the signed-IN /authorize WITHOUT DISABLE_AUTH** (which masks prod-only auth
+  bugs — the trap behind #198–#200): mint a real Auth.js session cookie with
+  `@auth/core/jwt` `encode({token:{sub:'test-user'},secret:AUTH_SECRET,salt:'authjs.session-token'})`
+  and send it as the cookie. authenticateUser→nextAuth() reads it → consent renders.
+- **`/token` distinguishes client existence:** bogus client → `401 invalid_client`
+  ("Client authentication failed"); real client + bad code → `400 invalid_grant`. So a
+  no-browser probe can prove a `client_id` still exists in prod without a session.
+- **disconnect (`revokeMcpConnections`) deletes oauth_token + oauth_authorization_code
+  ONLY, never `oauth_client`** — clients persist forever (no TTL), so "stale client
+  after reconnect" is NOT a failure mode; a reused client_id is still valid.
+- **PROD-ONLY code path local `.env.local` misses:** prod sets
+  `AUTH_REDIRECT_PROXY_URL=https://atriumreader.com/api/auth` (terraform env_vars.tf,
+  for Google-consent branding) which activates Auth.js's redirect-proxy + **encrypted
+  `state` cookie** path; without it locally you only exercise the pkce-only path. Set it
+  (+ dummy AUTH_GOOGLE_ID/SECRET) to mimic prod. The one truly untestable step is the
+  real Google identity round-trip (needs prod creds) — but it's proven working by the
+  fact that NORMAL logins work (same machinery; MCP only differs by a longer callbackUrl).
+- **`@auth/core` 0.41.3 (#278) GHSA-x445-f3h2-j279 is a red herring for connect:** its
+  fix only seals `provider.id` into the pkce/state/nonce check cookies + rejects on
+  mismatch — a NO-OP for our single Google provider.
+- The resume after Google lands on the APEX `/api/oauth/authorize` (Next strips /app
+  before @mcpauth/auth builds the callbackUrl) → relies on the next.config
+  `/api/:path*`→`/app/…` **308**; verified session survives that 308 into consent.
+- Known unrelated inconsistency (NOT the connect blocker — user reaches Google, i.e.
+  past discovery): AS metadata advertises OIDC-ish fields + a `jwks_uri` that 404s at
+  apex / 500s at suffix, and serves no `/.well-known/openid-configuration`. Needs a
+  signing key (operator) → own PR.
+
 Relates to [[feedback-random-ports]] (I wrongly used :3000; use a random port next
 time), [[feedback-pr-preview-url]], [[project-direct-pg]], [[project-snippets]].

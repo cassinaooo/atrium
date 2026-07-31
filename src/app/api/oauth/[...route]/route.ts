@@ -45,6 +45,7 @@
 // See docs/mcp-connector.md §7, vercel.json, and src/mcpauth.ts.
 
 import { NextRequest } from "next/server";
+import { logger } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -54,6 +55,74 @@ type RouteCtx = { params: Promise<{ route?: string[] }> };
 const AS_META = ".well-known/oauth-authorization-server";
 const PR_META = ".well-known/oauth-protected-resource";
 const REGISTER = "register";
+const AUTHORIZE = "authorize";
+
+// `/authorize` is the ONLY authorization-server endpoint a client points a BROWSER
+// at. When @mcpauth/auth rejects the request it answers with a raw JSON body
+// (`{"error":…}`); a browser / in-app webview renders that as a dead "page
+// unavailable / may have been moved permanently" screen with no reason and no way
+// back — the reported claude.ai connect-flow symptom. For a browser we instead
+// render a small branded HTML page carrying the failure reason and a link back
+// into the app. Machine callers (Accept: application/json, e.g. a client polling
+// /authorize programmatically) still get the untouched OAuth JSON.
+function acceptsHtml(req: NextRequest): boolean {
+  const accept = req.headers.get("accept") ?? "";
+  return accept.includes("text/html");
+}
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function authorizeErrorPage(
+  status: number,
+  error: string | undefined,
+  description: string | undefined,
+  appOrigin: string
+): Response {
+  const reason = escapeHtml(
+    description || error || "The authorization request could not be completed."
+  );
+  const app = escapeHtml(appOrigin);
+  const html = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Couldn't connect to Atrium</title>
+<style>
+  :root { color-scheme: light; }
+  body { font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    background: #fdfaf7; color: #262219; margin: 0; min-height: 100vh;
+    display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .card { max-width: 420px; width: 100%; text-align: center; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  p { font-size: 15px; line-height: 1.5; color: #5c554a; margin: 0 0 20px; }
+  .reason { font-size: 14px; color: #8a2b1f; background: #fbecea;
+    border-radius: 8px; padding: 10px 14px; margin: 0 0 20px; word-break: break-word; }
+  a.btn { display: inline-block; background: #a75e0c; color: #fff; text-decoration: none;
+    border-radius: 8px; padding: 10px 20px; font-size: 15px; font-weight: 600; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>Couldn't complete the connection</h1>
+    <p>Atrium couldn't authorize this request. You can close this window and try
+       connecting again from your assistant.</p>
+    <div class="reason">${reason}</div>
+    <a class="btn" href="${app}/app">Go to Atrium</a>
+  </div>
+</body>
+</html>`;
+  return new Response(html, {
+    status,
+    headers: { "content-type": "text/html; charset=utf-8" },
+  });
+}
 
 async function dispatch(
   method: "GET" | "POST" | "OPTIONS",
@@ -61,12 +130,58 @@ async function dispatch(
   ctx: RouteCtx
 ): Promise<Response> {
   const { handlers, mcpAuthConfig } = await import("@/mcpauth");
+  const { route } = await ctx.params;
+  const path = (route ?? []).join("/");
+  const origin = String(mcpAuthConfig.issuerUrl).replace(/\/$/, "");
 
+  // Log every AS request/response so the connect flow is diagnosable from the
+  // server logs (this route previously emitted nothing — the class of silent
+  // failure that made the earlier MCP-OAuth bugs so hard to pin down).
+  logger.info("oauth.request", { method, path });
+  let res: Response;
+  try {
+    res = await handle();
+  } catch (err) {
+    // A thrown handler would otherwise surface as a bare Next 500 — for a browser
+    // hitting /authorize that reads as "page unavailable". Log it and, for a
+    // browser, render the same legible page; re-throw for machine callers so the
+    // framework's error contract is unchanged.
+    logger.error("oauth.authorize_error", {
+      method,
+      path,
+      error: err instanceof Error ? err.message : String(err),
+    });
+    if (method === "GET" && path === AUTHORIZE && acceptsHtml(req)) {
+      return authorizeErrorPage(500, "server_error", undefined, origin);
+    }
+    throw err;
+  }
+  logger.info("oauth.response", { method, path, status: res.status });
+
+  // Browser-facing `/authorize` errors → a legible HTML page instead of raw JSON.
+  if (method === "GET" && path === AUTHORIZE && !res.ok && acceptsHtml(req)) {
+    let error: string | undefined;
+    let description: string | undefined;
+    try {
+      const body = (await res.clone().json()) as {
+        error?: string;
+        error_description?: string;
+      };
+      error = body.error;
+      description = body.error_description;
+    } catch {
+      /* non-JSON error body — fall back to the generic message */
+    }
+    logger.warn("oauth.authorize_error", { status: res.status, error, description });
+    return authorizeErrorPage(res.status, error, description, origin);
+  }
+  return res;
+
+  async function handle(): Promise<Response> {
   // PRE-process DCR: force the registered client to be PUBLIC (`none`) so PKCE
   // clients that send no secret at /token aren't rejected as "Client not found".
   if (method === "POST") {
-    const { route } = await ctx.params;
-    if ((route ?? []).join("/") === REGISTER) {
+    if (path === REGISTER) {
       let body: Record<string, unknown> | null = null;
       try {
         body = await req.json();
@@ -88,21 +203,17 @@ async function dispatch(
     }
   }
 
-  const res = await handlers[method](req, ctx);
+  const r = await handlers[method](req, ctx);
 
   // Only GET discovery documents need patching; everything else passes through.
-  if (method !== "GET" || !res.ok) return res;
-  const { route } = await ctx.params;
-  const path = (route ?? []).join("/");
-  if (path !== AS_META && path !== PR_META) return res;
-
-  const origin = String(mcpAuthConfig.issuerUrl).replace(/\/$/, "");
+  if (method !== "GET" || !r.ok) return r;
+  if (path !== AS_META && path !== PR_META) return r;
 
   let doc: Record<string, unknown>;
   try {
-    doc = await res.json();
+    doc = await r.json();
   } catch {
-    return res; // not JSON (shouldn't happen) — leave it be
+    return r; // not JSON (shouldn't happen) — leave it be
   }
 
   if (path === AS_META) {
@@ -118,9 +229,10 @@ async function dispatch(
     doc.resource = `${origin}/app/api/agents/v1/mcp`;
   }
 
-  const headers = new Headers(res.headers);
+  const headers = new Headers(r.headers);
   headers.delete("content-length"); // body length changed
-  return new Response(JSON.stringify(doc), { status: res.status, headers });
+  return new Response(JSON.stringify(doc), { status: r.status, headers });
+  }
 }
 
 export const GET = (req: NextRequest, ctx: RouteCtx) => dispatch("GET", req, ctx);
