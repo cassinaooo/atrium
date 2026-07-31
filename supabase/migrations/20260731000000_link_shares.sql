@@ -41,9 +41,9 @@ alter table shares add column if not exists link_share_id uuid references shares
 create unique index if not exists shares_link_claim
   on shares (link_share_id, recipient_user_id) where link_share_id is not null;
 
--- The sender's own /i/<short> tap resolves back to their source row instead
--- of self-claiming a duplicate. FK-less on purpose: a deleted source just
--- falls back to "Passage not found" for the sender.
+-- The template's source row, so repeat "Copy link" taps reuse one template
+-- per (sender, source row, item_type). FK-less on purpose: the payload is a
+-- snapshot, so a deleted source doesn't need to cascade anything.
 alter table shares add column if not exists source_row_id uuid;
 
 -- Repeat "Copy link" taps on the same item reuse the existing template.
