@@ -21,9 +21,16 @@ describe("safeInternalPath", () => {
 // left. Home is the right destination; the MCP OAuth authorize resume is the
 // one deliberate exception (its grant must continue after sign-in).
 describe("signedInRedirectTarget", () => {
-  it("sends a deep-link callbackUrl visitor home", () => {
-    expect(signedInRedirectTarget("/i/abc1234?ref=xyz")).toBe("/");
+  it("sends a share-link callbackUrl visitor to the Inbox (where the copy lives)", () => {
+    expect(signedInRedirectTarget("/i/abc1234?ref=xyz")).toBe("/inbox");
+    expect(signedInRedirectTarget("/i/abc1234")).toBe("/inbox");
+    // an /inbox-ish prefix is not a share link
+    expect(signedInRedirectTarget("/inboxything")).toBe("/");
+  });
+
+  it("sends other deep-link callbackUrl visitors home", () => {
     expect(signedInRedirectTarget("/inbox")).toBe("/");
+    expect(signedInRedirectTarget("/passages/abc")).toBe("/");
   });
 
   it("sends a plain visit home", () => {
