@@ -31,6 +31,18 @@ forward-loop the user back to the passage; the MCP OAuth authorize resume
 (`/api/oauth/*` callback) is the one exception. bfcache restores skip the
 server render entirely, so `LoginBackGuard` reloads on persisted `pageshow`.
 
+**Round 2 (real-user repro, Chrome-iOS):** the redirect fix wasn't enough —
+Sentry showed her back-target `/login` server-rendering with NO session cookie
+48s after an authed passage render (issue "401 GET /api/profile", culprit
+/app/login — that 401 fires on EVERY signed-out login view; useful as a
+session-presence probe). STRUCTURAL fix (owner ruling "back → Inbox"): `/i`
+lands inbox passages on `/inbox?open=<rowId>`; `SharedList` opens the reader
+as the OVERLAY (strips the param via replaceState, then pushState) so Back
+closes to the Inbox without touching any server route or session. Accepted
+(saved) rows keep the direct `/passages/<id>` route (`resolveShareShortId`
+returns `inbox: boolean`); signed-in `/login?callbackUrl=/i/*` → `/inbox`. If
+"spontaneous logout on iOS WebKit" recurs elsewhere, dig at the cookie.
+
 **Sheet UX (owner ruling):** copied state = button label "Copied" + ✓ icon
 only — no extra confirmation line under the button.
 

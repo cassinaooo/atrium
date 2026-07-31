@@ -25,9 +25,18 @@ export default async function ShareLinkPage({
 
   if (resolved.ok) {
     logger.info("share.link_opened", { kind: resolved.kind });
-    if (resolved.kind === "snippet") redirect(`/passages/${resolved.rowId}`);
-    // A shared list opens its detail screen (works before/after accepting).
-    if (resolved.kind === "list") redirect(`/lists/${resolved.rowId}`);
+    // Inbox rows land ON the Inbox (owner ruling): the passage opens as the
+    // reader OVERLAY (`?open=` → pushState), so Back closes to the Inbox — a
+    // structural guarantee that never touches the login history entry
+    // (the previous server-redirect landing left Back pointing at /login).
+    if (resolved.kind === "snippet") {
+      redirect(resolved.inbox ? `/inbox?open=${resolved.rowId}` : `/passages/${resolved.rowId}`);
+    }
+    // A shared list opens its detail screen once saved; while still in the
+    // Inbox its card is right at the top.
+    if (resolved.kind === "list") {
+      redirect(resolved.inbox ? `/inbox` : `/lists/${resolved.rowId}`);
+    }
     // Article shares have no in-app reader — land on the Inbox where the card is.
     redirect(`/inbox`);
   }

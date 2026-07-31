@@ -356,7 +356,11 @@ it mints a claimable TEMPLATE share (`status='link'`, addressed to nobody) and
 copies `atrm.app/i/<short>?utm_source=share&utm_medium=copy_link&ref=<code>` —
 ANY signed-in opener claims their own copy (child `received` row via
 `resolveShareShortId`; multi-claim, idempotent per user — the sender included:
-a self-share lands in the inbox and dedupe-on-save keeps it a no-op), and the
+a self-share lands in the inbox and dedupe-on-save keeps it a no-op). An /i
+link whose row is still in the Inbox lands ON `/inbox` (`?open=<rowId>` →
+`SharedList` opens the reader OVERLAY via pushState), so **Back closes to the
+Inbox** — never the login history entry (session-independent by construction;
+saved rows keep the direct `/passages/<id>` route). The
 `ref` is the sharer's lazily-minted
 `referral_codes` code so driven signups attribute to them through the normal
 attribution pipeline. "from {sender}" shows
