@@ -21,7 +21,7 @@ from starlette.responses import Response, StreamingResponse
 from . import config, encode, tts
 from .model import warm
 from .service import align_key, backfill, stream_align
-from .storage import AlignStorage
+from .storage import AlignStorage, AudioNotFound
 from .telemetry import capture, init_telemetry, log
 
 app = FastAPI(title="reader-app aligner", version=str(config.ALIGNER_VERSION))
@@ -73,6 +73,14 @@ def align(req: AlignRequest) -> dict:
             snippet_id=req.snippet_id,
             seg=req.seg,
         )
+    except AudioNotFound as e:
+        # The clip's audio isn't cached YET. Expected, not an error: the read-through
+        # /align fires on a client miss, and the reader warms alignment ahead of playback,
+        # so a not-yet-played paragraph legitimately has no audio to align. 409 (not 422 —
+        # this is "not ready", not "rejected"); the client stays on the estimate and
+        # re-polls once synthesis lands. Deliberately NOT captured to Sentry.
+        log("align.audio_missing", audio_key=req.audio_key, snippet_id=req.snippet_id, seg=req.seg)
+        raise HTTPException(status_code=409, detail=str(e))
     except ValueError as e:
         # Transcript/audio mismatch, caps, empty text — client falls back to estimate.
         # Expected, not an error: log for visibility, don't capture to Sentry.

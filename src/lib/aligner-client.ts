@@ -363,6 +363,18 @@ export async function requestAlign(body: AlignRequestBody): Promise<boolean> {
     // job was dispatched and is processing (the result lands in Storage + fires
     // alignment_ready). Log it at info for visibility; genuine wiring errors warn.
     const msg = err instanceof Error ? err.message : String(err);
+    const status = (err as { response?: { status?: number } } | undefined)?.response?.status;
+    if (status === 409) {
+      // The aligner has no cached audio for this clip yet — the read-through fires on a
+      // client miss, which routinely beats synthesis for a not-yet-played paragraph.
+      // Expected: the client stays on the estimate and re-polls once the audio lands.
+      logger.info("align.request_no_audio", {
+        audio_key: body.audio_key,
+        seg: body.seg ?? null,
+        ms: Math.round(performance.now() - t0),
+      });
+      return false;
+    }
     if (/timeout|aborted|ECONNABORTED/i.test(msg)) {
       logger.info("align.request_dispatched", {
         audio_key: body.audio_key,
