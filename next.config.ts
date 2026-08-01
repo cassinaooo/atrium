@@ -198,6 +198,14 @@ const nextConfig: NextConfig = {
         destination: `${LANDING_ORIGIN}/analytics.js`,
         basePath: false,
       },
+      {
+        // The landing's "Read: {Title}" share-CTA script — same apex-proxy rule
+        // as /analytics.js: unlisted, it 404s and the swap silently no-ops.
+        // Keep in step with landing/index.html.
+        source: "/share-cta.js",
+        destination: `${LANDING_ORIGIN}/share-cta.js`,
+        basePath: false,
+      },
     ];
   },
   images: {
