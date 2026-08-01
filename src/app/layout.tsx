@@ -97,6 +97,11 @@ export default async function RootLayout({
   const subscription = session?.user?.id
     ? await getUserSubscription(session.user.id)
     : { tier: "demo" as const };
+  // This layout also wraps the signed-out shell (the login page, /privacy, /terms).
+  // Client effects that call session-only APIs take this so they stay quiet there —
+  // an unauthenticated call can only 401, and apiFetch reports every non-2xx to
+  // Sentry, which made the login page the app's top production error source.
+  const signedIn = Boolean(session?.user?.id);
   return (
     <html lang="en" className={`${inter.variable} ${sourceSerif.variable} h-full overflow-x-hidden`}>
       <body className="h-full antialiased overflow-x-hidden">
@@ -104,7 +109,7 @@ export default async function RootLayout({
             when offline instead of covering it. Renders nothing while online. */}
         <OfflineBanner />
         <ConfirmProvider>
-          <VoiceProvider>
+          <VoiceProvider signedIn={signedIn}>
             <SubscriptionProvider initial={subscription}>
               <PlayerProvider>
                 <ShareProvider>
@@ -131,7 +136,7 @@ export default async function RootLayout({
         <PostHogIdentifier userId={session?.user?.id ?? null} />
         {/* Registers this browser for Web Push (incoming-share notifications).
             No-op without push support / a configured VAPID key / permission. */}
-        <PushRegistrar />
+        <PushRegistrar signedIn={signedIn} />
         {/* Anchor every skeleton pulse to the document timeline so the
             loading.tsx → client-list skeleton handoff doesn't restart (flash)
             the animation on remount. */}
