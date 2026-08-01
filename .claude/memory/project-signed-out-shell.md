@@ -20,8 +20,14 @@ manufactures a high-priority production Issue on every login-page view.
 | Sentry | Error | Events | Caller |
 |---|---|---|---|
 | `READER-APP-18` | `HTTP 401 GET /app/api/profile` | 150 | `VoiceProvider` |
+| `READER-APP-1C` | `HTTP 401 GET /app/api/profile` | 46 | `VoiceProvider` |
 | `READER-APP-B` | `HTTP 401 POST /app/api/push/subscribe` | 17 | `PushRegistrar` |
 | `READER-APP-C` | `push subscribe POST failed (401)` | 18 | `PushRegistrar` |
+
+`-18` and `-1C` are the SAME error in two groups — Sentry splits on stack, and one
+build's frames were un-source-mapped (`chunks/2629-….js :: i` vs
+`api-fetch.ts :: apiFetch`). **Always sweep the unresolved list for duplicate
+titles before declaring an error class fixed**; the ask named only three.
 
 **Why:** The layout already calls `auth()`, so the fix was to pass
 `signedIn={Boolean(session?.user?.id)}` into `VoiceProvider` and `PushRegistrar`
