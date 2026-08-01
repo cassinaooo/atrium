@@ -21,6 +21,29 @@ token hits `…/organizations/<sentry-org>/issues/` (or use the skill pattern). 
 project `<sentry-org>` / `reader-app`, region `https://us.sentry.io`. See
 [[client-instrumentation]] for how the telemetry is wired.
 
+**Working from a SHORT ID (`READER-APP-18`), the 3 endpoints that matter**
+(2026-08-01 — `SENTRY_DEBUG_TOKEN` is enough, it's the same read scope; the Sentry
+**MCP needs interactive OAuth and is unavailable in a headless run**, so don't plan
+around it):
+1. `…/organizations/{org}/shortids/{SHORT_ID}/` → the numeric `groupId` plus title,
+   `culprit`, `count`, `firstSeen`/`lastSeen`, and the `metadata.filename` +
+   `metadata.function` that name the throwing module. Usually enough to diagnose.
+2. `…/organizations/{org}/issues/{groupId}/tags/{tag}/` → **the value distribution
+   for one tag.** This is the decisive move and has no MCP equivalent:
+   `tags/transaction/` answers "is this ONE broken screen or spread across the app?"
+   For #289 it proved all 98 events across three issues were on the login page (and
+   its legacy `/login` 308 alias) — turning three vague 401 issues into one cause.
+   Also useful: `tags/release/`, `tags/os/`, `tags/browser/`.
+3. `…/organizations/{org}/issues/{groupId}/events/latest/` → one full event: `tags`
+   (incl. the real `url`), `contexts`, breadcrumbs.
+
+`culprit` is fixed per group, so it hints at the screen but does NOT prove the
+distribution — always check `tags/transaction/` before concluding "it's only on X".
+
+**Resolve AFTER the fix deploys, not when the PR opens** — Sentry reopens an issue
+on the next matching event, so resolving pre-deploy just regresses it. Mark
+"Resolved in next release" once merged. Note the read token can't write.
+
 **Error category to watch — the gapless audio path.** At first triage the ENTIRE
 unresolved surface was `src/lib/audio-engine.ts` (gapless strategy) on the
 `/snippets/:id` route — no auth/share/RLS/SSR issues at all:

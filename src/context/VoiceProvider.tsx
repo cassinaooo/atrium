@@ -15,6 +15,12 @@ import { DEFAULT_SLOT, isVoiceSlot, type VoiceSlot } from "@/lib/tts-config";
 // resolves it's the default voice; the reader is opened by a tap well after mount,
 // so the value is settled by the time it's needed. The value threads into TTS
 // request URLs as `?voice=` (only when non-default — see snippet-audio).
+//
+// The fetch is gated on `signedIn` because this provider sits in the ROOT layout,
+// which also wraps the signed-out shell (the login page). /api/profile is
+// session-only, so an unauthenticated mount could only ever 401 — and apiFetch
+// turns every non-2xx into a captured Sentry error, so the login page was the top
+// error source in production while asking a question it already knew the answer to.
 interface VoiceContextValue {
   voice: VoiceSlot;
   setVoice: (voice: VoiceSlot) => void;
@@ -22,13 +28,21 @@ interface VoiceContextValue {
 
 const VoiceContext = createContext<VoiceContextValue | null>(null);
 
-export function VoiceProvider({ children }: { children: React.ReactNode }) {
+export function VoiceProvider({
+  signedIn,
+  children,
+}: {
+  signedIn: boolean;
+  children: React.ReactNode;
+}) {
   const [voice, setVoice] = useState<VoiceSlot>(DEFAULT_SLOT);
 
   // Hydrate the real voice once. VoiceProvider lives in the root layout, which stays
   // mounted across client navigations, so this runs once per full page load — not per
   // route change. Best-effort: any failure just leaves the default.
   useEffect(() => {
+    // Signed out (login page / public routes): there is no profile to read.
+    if (!signedIn) return;
     let cancelled = false;
     void (async () => {
       try {
@@ -43,7 +57,7 @@ export function VoiceProvider({ children }: { children: React.ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [signedIn]);
 
   return <VoiceContext.Provider value={{ voice, setVoice }}>{children}</VoiceContext.Provider>;
 }
