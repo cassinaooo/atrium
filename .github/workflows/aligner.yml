@@ -53,7 +53,8 @@ jobs:
         with:
           python-version: "3.11"
       - name: Install (no torch — pure-logic tests only)
-        # httpx is needed for test_pcm_storage (storage.py is torch-free but imports httpx).
+        # httpx is needed for test_pcm_storage / test_audio_storage (storage.py is
+        # torch-free but imports httpx).
         run: pip install num2words==0.5.14 numpy==2.2.6 pytest==9.1.0 httpx==0.28.1
       - name: Test
         # These files import no torch/audio — the heavy gates (+ test_service, which
@@ -64,7 +65,9 @@ jobs:
         # on ubuntu-latest; it self-skips if absent) — guards the PCM->fMP4 wrapper.
         # test_tts mocks Vertex (httpx.MockTransport) + token minting, so it needs no creds
         # and no google-auth (tts.py imports it lazily) — guards the synth wire contract.
-        run: pytest tests/test_normalize.py tests/test_fold.py tests/test_confidence.py tests/test_config.py tests/test_streaming_online.py tests/test_pcm_storage.py tests/test_encode.py tests/test_tts.py tests/test_inflight.py -q
+        # test_audio_storage pins the missing-object classification (Supabase answers a
+        # missing object with 400 + a not_found body, not a 404).
+        run: pytest tests/test_normalize.py tests/test_fold.py tests/test_confidence.py tests/test_config.py tests/test_streaming_online.py tests/test_pcm_storage.py tests/test_encode.py tests/test_tts.py tests/test_inflight.py tests/test_audio_storage.py -q
 
   # Did this branch actually change the aligner SERVICE (services/aligner), vs main?
   # This workflow ALSO triggers on changes to itself (.github/workflows/aligner.yml is a

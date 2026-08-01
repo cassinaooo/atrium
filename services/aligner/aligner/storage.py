@@ -22,6 +22,40 @@ class StorageError(RuntimeError):
     pass
 
 
+class AudioNotFound(StorageError):
+    """The clip's `{key}.m4a` isn't in the cache (yet).
+
+    EXPECTED, not a failure: the app's read-through `/align` fires on a client miss, and
+    the reader warms alignment AHEAD of playback — so a paragraph the user hasn't played
+    routinely has no synthesized audio yet. Callers surface it as a "not ready", never as
+    an error (see app.align / service.backfill).
+    """
+
+
+def _is_missing(r: httpx.Response) -> bool:
+    """Did this object request 404 — under either shape Supabase Storage uses?
+
+    Storage answers a missing object with **400** and a not_found JSON body
+    (`{"statusCode":"404","error":"not_found","message":"Object not found"}`), NOT a bare
+    404. A status-only check therefore never matches, and the 400 escapes `raise_for_status`
+    as an `HTTPStatusError` — which is exactly how a routine cold-clip align turned into
+    hundreds of Sentry errors. Accept both shapes.
+    """
+    if r.status_code == 404:
+        return True
+    if r.status_code != 400:
+        return False
+    try:
+        body = r.json()
+    except ValueError:
+        return False
+    if not isinstance(body, dict):
+        return False
+    if str(body.get("statusCode")) == "404":
+        return True
+    return "not found" in f"{body.get('error', '')} {body.get('message', '')}".lower().replace("_", " ")
+
+
 def _require(name: str) -> str:
     v = os.environ.get(name)
     if not v:
@@ -49,8 +83,10 @@ class AlignStorage:
 
     def get_audio(self, audio_key: str) -> bytes:
         r = self._client.get(self._object_url(f"{audio_key}.m4a"), headers=self._headers())
-        if r.status_code == 404:
-            raise StorageError(f"audio not found: {audio_key}.m4a")
+        if _is_missing(r):
+            raise AudioNotFound(f"audio not cached: {audio_key}.m4a")
+        # Anything else 4xx/5xx (401/403 bad key, 5xx outage) IS a real failure — let it
+        # raise so it reaches Sentry.
         r.raise_for_status()
         return r.content
 
