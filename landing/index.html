@@ -20,6 +20,9 @@
 <!-- Product analytics (PostHog). Self-hosted (not inline) so the CSP needs no
      'unsafe-inline'; gated to the prod domain + privacy-locked. See analytics.js. -->
 <script src="/analytics.js" defer></script>
+<!-- Swaps the hero/close CTA to "Read: {Title}" when arriving from a shared
+     passage — verifies the app-signed title token before trusting it. -->
+<script src="/share-cta.js" defer></script>
 <meta property="og:title" content="Atrium — listen to the things you meant to read">
 <meta property="og:description" content="Atrium reads your saved text aloud, lighting up each sentence as it goes.">
 <meta property="og:image" content="https://atriumreader.com/media/patio11-poster.jpg">
@@ -83,6 +86,12 @@
     padding: 14px 28px; border-radius: 4px;
   }
   .cta:hover { background: #8f4f0a; }
+  /* "Read: {Title}" share CTA: one line, ellipsis if the title is too long. */
+  .cta--read {
+    max-width: min(86vw, 30em);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    vertical-align: bottom;
+  }
 
   /* feature blocks */
   .features {
