@@ -12,7 +12,7 @@ from . import audio as audiolib
 from . import inflight
 from . import config
 from .align import align_waveform
-from .storage import AlignStorage
+from .storage import AlignStorage, AudioNotFound
 from .telemetry import capture
 from .telemetry import log as _log
 
@@ -375,6 +375,11 @@ def backfill(storage: AlignStorage, force: bool = False) -> None:
                 continue
             align_key(storage, key, manifest["speech_text"], manifest["sentence_offsets"], force=force)
             aligned += 1
+        except AudioNotFound:
+            # Manifest without audio (never written / evicted) — nothing to align. A skip,
+            # not a failure: don't burn a Sentry error on it.
+            _log("backfill.audio_missing", audio_key=key)
+            skipped += 1
         except Exception as e:  # noqa: BLE001 — backfill must not abort on one key
             failed += 1
             _log("backfill.failed", audio_key=key, error=str(e)[:200])

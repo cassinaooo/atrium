@@ -125,6 +125,38 @@ with the **Python aligner under `message.parameter.*`** and the **TS app bare**.
 old `info`-string packing is no longer required for MCP-readability (still handy as a
 human-readable summary). See [[reference-sentry-logs]].
 
+**Second triage run (2026-08-01) — top issue was NOT a bug in the feature, but a
+MISCLASSIFIED normal state.** `READER-APP-K` was 289 of ~360 prod error events in 14
+days (45 distinct audio keys, still firing): `HTTPStatusError: 400` from the aligner's
+`storage.get_audio` on the `/align` read-through. PR #288.
+
+- **THE GOTCHA (reusable): Supabase Storage answers a MISSING object with `400` + a
+  not_found JSON body** (`{"statusCode":"404","error":"not_found","message":"Object not
+  found"}`), **NOT a bare `404`.** So any `if status == 404` miss-check is DEAD CODE and
+  the 400 escapes as a real error. It bit `get_audio`; the sibling calls in the same file
+  (`get_pcm16`, `alignment_exists`) were immune only because they test `== 200`. **Write
+  Storage miss-checks as "not 200" or match the not_found BODY — never status-only 404.**
+  The app's TS callers (`getCachedAudio`, `getStoredAlignment`) swallow every error into a
+  null miss, so they were never exposed; the raw-httpx aligner was the only caller that
+  could leak one.
+- **Aligner /align status convention** (set by this PR, keep it): **409** = "not ready"
+  (`AudioNotFound` — audio not synthesized yet), **422** = "rejected" (transcript/audio
+  mismatch, caps), **500** = a real failure, the ONLY one captured to Sentry. App side,
+  `requestAlign` logs `align.request_no_audio` (info) for the 409 instead of warning.
+- **WHY the state is normal:** the read-through `/align` fires on a client MISS and the
+  reader warms alignment AHEAD of playback, so a paragraph the user hasn't played has no
+  audio yet — and each poll minted one error (same key 4–6× within seconds).
+- **Triage lesson:** before "fixing" a high-volume issue, check whether the underlying
+  state is an expected one being reported as a failure. Two of this run's three biggest
+  clusters were classification noise (this one, plus `HTTP 401 GET /app/api/profile` on
+  `/app/login` — client calls firing before a session exists).
+- **Listing ISSUES (not logs):** the `/sentry-logs` skill's `SENTRY_DEBUG_TOKEN` also
+  reads `GET {region}/api/0/organizations/monolith-ya/issues/?query=is:unresolved&
+  statsPeriod=…&environment=…`. `environment=production` vs `preview` matters — half the
+  unresolved surface is preview noise. Per-issue events:
+  `…/organizations/{org}/issues/{id}/events/` (sample it — the issue TITLE shows only the
+  latest event, which made a 45-key problem look like one poison key).
+
 **Prod clip bucket access (verified 2026-06-16).** Clips live in a PRIVATE
 **Supabase Storage** bucket `snippet-audio` (NOT GCS) on prod project
 `guhxfxwgegasigjlqxwx` ("Reader app"). claude-vps is logged into the Supabase CLI
