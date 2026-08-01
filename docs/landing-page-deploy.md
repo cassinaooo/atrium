@@ -51,11 +51,14 @@ serves the landing. Sign-in lands on `/app`.
 - **Source:** `landing/` — one hand-written `index.html` (inline CSS + two
   deferred scripts: `analytics.js`, the self-hosted privacy-locked PostHog
   loader, and `share-cta.js`, which swaps the CTA to "Read: {Title}" when a
-  signed-out share-link opener warm-lands here — it verifies an app-signed
-  title token via Web Crypto, see `src/lib/share-title-token.ts`), `media/`
-  (demo video, poster, VTT captions, fonts, mark), `vercel.json` (security
-  headers + cache), `robots.txt`. Both scripts are proxied at the apex (see the
-  map above); `analytics.js`'s CSP grants the PostHog hosts.
+  signed-out share-link opener warm-lands here — it resolves the title by short
+  id from the same-origin app API `GET /app/api/share-title` (short id = token;
+  titles aren't sensitive)), `media/` (demo video, poster, VTT captions, fonts,
+  mark), `vercel.json` (security headers + cache), `robots.txt`. Both scripts
+  are proxied at the apex (see the map above); `analytics.js`'s CSP grants the
+  PostHog hosts. NB the `share-cta.js` title fetch is same-origin: it works at
+  the real apex (which serves both landing + `/app/api`), not on the landing
+  project's standalone preview.
 - **Vercel project:** `atrium-landing` (terraform/landing.tf), root directory
   `landing`, no framework, git-connected to this repo. `ignore_command` skips
   builds unless `landing/` changed, so app pushes don't redeploy it (and vice

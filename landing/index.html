@@ -21,7 +21,7 @@
      'unsafe-inline'; gated to the prod domain + privacy-locked. See analytics.js. -->
 <script src="/analytics.js" defer></script>
 <!-- Swaps the hero/close CTA to "Read: {Title}" when arriving from a shared
-     passage — verifies the app-signed title token before trusting it. -->
+     passage — resolves the title from /app/api/share-title by the short id. -->
 <script src="/share-cta.js" defer></script>
 <meta property="og:title" content="Atrium — listen to the things you meant to read">
 <meta property="og:description" content="Atrium reads your saved text aloud, lighting up each sentence as it goes.">

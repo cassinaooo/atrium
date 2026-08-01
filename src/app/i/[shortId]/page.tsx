@@ -1,8 +1,7 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import { headers } from "next/headers";
-import { getShareTitleByShortId, resolveShareShortId } from "@/lib/shares-db";
-import { loadSigningKey } from "@/lib/share-title-token";
+import { resolveShareShortId } from "@/lib/shares-db";
 import { buildWarmShareRedirect } from "@/lib/share-warm-redirect";
 import { logger } from "@/lib/logger";
 import ShareLinkNotFound from "@/components/ShareLinkNotFound";
@@ -57,32 +56,25 @@ export default async function ShareLinkPage({
   return <ShareLinkNotFound reason={resolved.reason} />;
 }
 
-// Build the signed warm-landing URL for a signed-out opener, or null to fall
-// back to login. Best-effort: swallows any failure (title lookup, header read,
-// signing) so a share link never dead-ends on an infra hiccup.
+// Build the warm-landing URL for a signed-out opener, or null to fall back to
+// login. Only on Vercel (prod + preview), where the apex actually serves the
+// landing — locally `/` has no landing (the rewrite is off), so we'd redirect
+// into a 404. Best-effort: any header hiccup falls back to login.
 async function warmLandingRedirect(
   shortId: string,
   searchParams: Record<string, string | string[] | undefined>
 ): Promise<string | null> {
   try {
-    const key = await loadSigningKey(process.env.SHARE_TITLE_SIGNING_JWK);
-    if (!key) return null;
+    if (!process.env.VERCEL) return null;
     const h = await headers();
     const host = h.get("host");
     if (!host) return null;
     const proto = h.get("x-forwarded-proto") ?? "https";
-    const title = await getShareTitleByShortId(shortId);
     const search = new URLSearchParams();
     for (const [k, v] of Object.entries(searchParams)) {
       if (typeof v === "string") search.set(k, v);
     }
-    const url = await buildWarmShareRedirect({
-      shortId,
-      title,
-      origin: `${proto}://${host}`,
-      key,
-      search,
-    });
+    const url = buildWarmShareRedirect({ shortId, origin: `${proto}://${host}`, search });
     if (url) logger.info("share.link_warm_landing", {});
     return url;
   } catch (error) {

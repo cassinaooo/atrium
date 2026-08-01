@@ -1,42 +1,32 @@
 // Landing "Read: {Title}" CTA — the warm entry for a shared passage.
 //
 // A signed-out person who opens a share deep link (atrm.app/i/<short>) is
-// bounced by the app to this landing page carrying a SIGNED share-title token
-// (?i=<short>&t=<Title>&s=<sig>&e=<exp>). This script verifies the signature
-// against the embedded PUBLIC key (the private half never leaves the server)
-// and, only on success, swaps the generic "Try the app" CTA to "Read: {Title}"
-// pointing at the login → claim flow. A visitor without share context — or any
-// tampered/expired/forged token — sees "Try the app", unchanged.
+// bounced by the app to this landing page carrying just the share short id
+// (?i=<short>). This script resolves the passage title by asking the app —
+// GET /app/api/share-title?i=<short> — and, on a hit, swaps the generic
+// "Try the app" CTA to "Read: {Title}" pointing at the login → claim flow. A
+// visitor without a valid share id sees "Try the app", unchanged.
 //
-// Why a signature: the title rides the URL because a static page can't query
-// it, but our own domain must not render an attacker-crafted ?t=… . The token
-// is app-minted (see src/lib/share-title-token.ts) and asymmetric, so this
-// public bundle can verify without holding any secret. Titles are not
-// sensitive (owner ruling): anyone holding an app-generated link may see one.
+// The short id IS the token: titles are not sensitive (owner ruling — anyone
+// holding an app-generated link may see the title), and a 7-char nanoid is
+// unguessable, so the app returns the title for a valid id and 404s otherwise.
+// We validate the id SHAPE before fetching so garbage never even hits the API.
 //
-// Message format MUST byte-match src/lib/share-title-token.ts shareTitleMessage;
-// tests/unit/landing-share-cta.test.ts cross-checks the two ends.
+// The fetch is same-origin: in production the apex (atriumreader.com) serves
+// BOTH this landing and /app/api, so a relative /app/api URL resolves and the
+// CSP `connect-src 'self'` covers it. (On the landing project's standalone
+// preview there is no /app/api — the fetch 404s and the CTA stays "Try the
+// app"; the full flow is a same-origin/prod behavior.)
 (function () {
   "use strict";
 
-  // Public key: raw uncompressed P-256 point, base64url (87 chars). The matching
-  // private key lives server-side in SHARE_TITLE_SIGNING_JWK. Tests override via
-  // window.__ATRIUM_SHARE_PUBKEY__.
-  var EMBEDDED_PUBKEY =
-    "BFctFBKOJQNYP2SaGcrKTK8IRrZvSZQX_DixGdRUeCVw5MynBsG52biYT4wZ2v_aYgRfPtf1SdzfydAtzClEBCw";
-  var MESSAGE_PREFIX = "atrium.share-title.v1";
-
-  function b64urlToBytes(s) {
-    var pad = s.length % 4 === 0 ? "" : "====".slice(s.length % 4);
-    var bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + pad);
-    var out = new Uint8Array(bin.length);
-    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-    return out;
-  }
+  var SHORT_ID_RE = /^[A-Za-z0-9_-]{7}$/;
+  // Overridable in tests; production uses the same-origin app API.
+  var API = window.__ATRIUM_SHARE_TITLE_API__ || "/app/api/share-title";
 
   function attributionParams(params) {
-    // Keep the same attribution keys landing/analytics.js forwards, so a share
-    // click still attributes even though this CTA points at /app/login.
+    // Same attribution keys landing/analytics.js forwards, so a share click
+    // still attributes even though this CTA points at /app/login.
     var keep = new URLSearchParams();
     ["utm_source", "utm_medium", "utm_campaign", "utm_term", "utm_content", "ref", "code"].forEach(
       function (k) {
@@ -63,31 +53,16 @@
     try {
       var params = new URLSearchParams(location.search);
       var shortId = params.get("i");
-      var title = params.get("t");
-      var sig = params.get("s");
-      var exp = parseInt(params.get("e"), 10);
-      if (!shortId || !title || !sig || !exp) return;
-      if (Date.now() >= exp) return;
+      if (!shortId || !SHORT_ID_RE.test(shortId)) return;
 
-      var subtle = window.crypto && window.crypto.subtle;
-      if (!subtle) return;
-
-      var pub = window.__ATRIUM_SHARE_PUBKEY__ || EMBEDDED_PUBKEY;
-      var key = await subtle.importKey(
-        "raw",
-        b64urlToBytes(pub),
-        { name: "ECDSA", namedCurve: "P-256" },
-        false,
-        ["verify"]
-      );
-      var message = MESSAGE_PREFIX + "\n" + shortId + "\n" + title + "\n" + exp;
-      var ok = await subtle.verify(
-        { name: "ECDSA", hash: "SHA-256" },
-        key,
-        b64urlToBytes(sig),
-        new TextEncoder().encode(message)
-      );
-      if (ok) swapCtas(shortId, title, params);
+      var res = await fetch(API + "?i=" + encodeURIComponent(shortId), {
+        headers: { accept: "application/json" },
+      });
+      if (!res.ok) return;
+      var data = await res.json();
+      if (data && typeof data.title === "string" && data.title) {
+        swapCtas(shortId, data.title, params);
+      }
     } catch {
       // Best-effort personalization — never break the landing page.
     }
