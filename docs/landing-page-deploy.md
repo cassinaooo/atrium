@@ -16,8 +16,8 @@ atriumreader.com          DNS/domain: attached to the reader-app Vercel project
 │     · session cookie?   → 307 redirect to /app   (logged-in users skip the pitch)
 │     · otherwise         → rewrite (proxy) to the atrium-landing project
 ├── /media/*, /robots.txt, → rewrite to atrium-landing       (landing assets)
-│   /analytics.js            (each landing asset must be listed — the apex is
-│                             served by reader-app, so only proxied paths resolve)
+│   /analytics.js,           (each landing asset must be listed — the apex is
+│   /share-cta.js             served by reader-app, so only proxied paths resolve)
 │                             EXCEPTION: the demo VIDEOS do not use these proxied
 │                             paths — index.html points <source> at the landing
 │                             origin directly (see the video-delivery gotcha below)
@@ -48,11 +48,14 @@ serves the landing. Sign-in lands on `/app`.
 
 ## The landing project
 
-- **Source:** `landing/` — one hand-written `index.html` (inline CSS + a single
-  deferred `analytics.js`, the self-hosted privacy-locked PostHog loader),
-  `media/` (demo video, poster, VTT captions, fonts, mark), `vercel.json`
-  (security headers + cache), `robots.txt`. `analytics.js` is proxied at the apex
-  (see the map above) and its CSP grants the PostHog hosts.
+- **Source:** `landing/` — one hand-written `index.html` (inline CSS + two
+  deferred scripts: `analytics.js`, the self-hosted privacy-locked PostHog
+  loader, and `share-cta.js`, which swaps the CTA to "Read: {Title}" when a
+  signed-out share-link opener warm-lands here — it verifies an app-signed
+  title token via Web Crypto, see `src/lib/share-title-token.ts`), `media/`
+  (demo video, poster, VTT captions, fonts, mark), `vercel.json` (security
+  headers + cache), `robots.txt`. Both scripts are proxied at the apex (see the
+  map above); `analytics.js`'s CSP grants the PostHog hosts.
 - **Vercel project:** `atrium-landing` (terraform/landing.tf), root directory
   `landing`, no framework, git-connected to this repo. `ignore_command` skips
   builds unless `landing/` changed, so app pushes don't redeploy it (and vice
