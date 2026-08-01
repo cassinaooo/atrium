@@ -773,6 +773,20 @@ async function resolveLinkTemplate(
   return winner ? { claim: winner } : { ok: false, reason: "not-found" };
 }
 
+// The passage/list title behind a share short id, for the SIGNED-OUT warm
+// landing ("Read: {Title}"). Reads only the snapshotted payload title — no
+// account, no materialization, no recipient check. Titles are not sensitive
+// (owner ruling: anyone holding an app-generated link may see the title); the
+// signature on the emitted token is the integrity boundary. Null if unknown.
+export async function getShareTitleByShortId(shortId: string): Promise<string | null> {
+  const row = await queryOne<{ title: string | null }>(
+    `select payload->>'title' as title from shares where short_id = $1`,
+    [shortId]
+  );
+  const title = row?.title?.trim();
+  return title ? title : null;
+}
+
 // /i/<short> deep link. Addressed (email) shares stay RECIPIENT-ONLY: the
 // addressed recipient gets the passage row (materializing if needed — an
 // already-accepted share resolves to its saved row so old links keep

@@ -1,6 +1,8 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
+import { headers } from "next/headers";
 import { resolveShareShortId } from "@/lib/shares-db";
+import { buildWarmShareRedirect } from "@/lib/share-warm-redirect";
 import { logger } from "@/lib/logger";
 import ShareLinkNotFound from "@/components/ShareLinkNotFound";
 
@@ -14,12 +16,20 @@ import ShareLinkNotFound from "@/components/ShareLinkNotFound";
 // their own copy (see resolveShareShortId).
 export default async function ShareLinkPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ shortId: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const session = await auth();
   const { shortId } = await params;
-  if (!session?.user) redirect(`/login?callbackUrl=${encodeURIComponent(`/i/${shortId}`)}`);
+  if (!session?.user) {
+    // Signed-out opener: try the WARM landing ("Read: {Title}") before the cold
+    // login. Best-effort — any miss (no signing key, no title, no apex origin)
+    // falls back to the plain login redirect, identical to the previous behavior.
+    const warm = await warmLandingRedirect(shortId, await searchParams);
+    redirect(warm ?? `/login?callbackUrl=${encodeURIComponent(`/i/${shortId}`)}`);
+  }
 
   const resolved = await resolveShareShortId(session.user.id, shortId);
 
@@ -44,4 +54,33 @@ export default async function ShareLinkPage({
   logger.info("share.link_denied", { reason: resolved.reason });
   // Client component: shows the dialog, emits the PostHog event, OK → home.
   return <ShareLinkNotFound reason={resolved.reason} />;
+}
+
+// Build the warm-landing URL for a signed-out opener, or null to fall back to
+// login. Only on Vercel (prod + preview), where the apex actually serves the
+// landing — locally `/` has no landing (the rewrite is off), so we'd redirect
+// into a 404. Best-effort: any header hiccup falls back to login.
+async function warmLandingRedirect(
+  shortId: string,
+  searchParams: Record<string, string | string[] | undefined>
+): Promise<string | null> {
+  try {
+    if (!process.env.VERCEL) return null;
+    const h = await headers();
+    const host = h.get("host");
+    if (!host) return null;
+    const proto = h.get("x-forwarded-proto") ?? "https";
+    const search = new URLSearchParams();
+    for (const [k, v] of Object.entries(searchParams)) {
+      if (typeof v === "string") search.set(k, v);
+    }
+    const url = buildWarmShareRedirect({ shortId, origin: `${proto}://${host}`, search });
+    if (url) logger.info("share.link_warm_landing", {});
+    return url;
+  } catch (error) {
+    logger.warn("share.link_warm_failed", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return null;
+  }
 }

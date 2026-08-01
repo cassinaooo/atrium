@@ -20,3 +20,14 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export function isUuid(value: string): boolean {
   return UUID_RE.test(value);
 }
+
+// nanoid's url-safe alphabet (A–Z a–z 0–9 _ -); the migration's hex backfill is a
+// subset, so this matches both. Exactly SHORT_ID_LENGTH chars.
+const SHORT_ID_RE = new RegExp(`^[A-Za-z0-9_-]{${SHORT_ID_LENGTH}}$`);
+
+/** True if a value has the SHAPE of a short id. Lets an unauthenticated lookup
+ *  (the landing's share-title fetch) reject garbage cheaply — no DB round-trip
+ *  for ids that can't exist. */
+export function isShortId(value: string): boolean {
+  return SHORT_ID_RE.test(value);
+}
