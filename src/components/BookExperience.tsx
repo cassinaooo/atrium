@@ -244,7 +244,6 @@ export default function BookExperience({ book }: { book: BookManifest }) {
 
       {mounted ? (
         <div className="book-player" data-testid="book-player">
-          {/* eslint-disable-next-line jsx-a11y/media-has-caption */}
           <audio ref={audioRef} data-testid="book-audio" playsInline preload="auto" />
           <button
             type="button"

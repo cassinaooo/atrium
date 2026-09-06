@@ -46,10 +46,14 @@ async function waitPlaying(page: Page) {
 
 test.describe("Books player", () => {
   test.beforeEach(async ({ page }) => {
-    // SW-controlled fetches bypass page.route — keep the SW out so the GCS
-    // clip stubs actually intercept.
+    // SW-controlled fetches bypass page.route — keep the SW from registering
+    // so the GCS clip stubs actually intercept. Stub register (never resolves)
+    // rather than deleting the container: layout effects touch
+    // navigator.serviceWorker and must not throw.
     await page.addInitScript(() => {
-      Object.defineProperty(navigator, "serviceWorker", { value: undefined });
+      if (navigator.serviceWorker) {
+        navigator.serviceWorker.register = () => new Promise(() => {});
+      }
     });
     await stubAudio(page);
     await page.goto(ROUTE);
