@@ -124,6 +124,16 @@ export function parseAttribution(raw: string | null | undefined): Attribution | 
 // login (preserving the full target as callbackUrl, so deep links + their
 // params survive the sign-in).
 const PUBLIC_PATHS = new Set(["/login", "/privacy", "/terms"]);
+// Public PREFIXES: the book reader (/books/…) is shareable with the open web,
+// like the legal pages but a whole subtree.
+const PUBLIC_PREFIXES = ["/books"];
+
+function isPublicPath(path: string): boolean {
+  return (
+    PUBLIC_PATHS.has(path) ||
+    PUBLIC_PREFIXES.some((p) => path === p || path.startsWith(`${p}/`))
+  );
+}
 
 export interface ProxyDecision {
   /** Attribution to (over)write into the cookie, or null to leave it alone. */
@@ -149,7 +159,7 @@ export function decideProxyAction(input: {
     input.inApp &&
     !input.hasSession &&
     !input.disableAuth &&
-    !PUBLIC_PATHS.has(input.path)
+    !isPublicPath(input.path)
   ) {
     const qs = input.search.toString();
     const target = input.path + (qs ? `?${qs}` : "");

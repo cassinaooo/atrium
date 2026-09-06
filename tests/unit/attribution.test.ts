@@ -120,9 +120,17 @@ describe("decideProxyAction", () => {
   });
 
   it("never login-redirects public pages or requests outside the app basePath", () => {
-    for (const path of ["/login", "/privacy", "/terms"]) {
+    for (const path of [
+      "/login",
+      "/privacy",
+      "/terms",
+      // The book reader subtree is public (shareable with the open web).
+      "/books/translations/historyes-of-troye",
+    ]) {
       expect(decideProxyAction({ ...base, path }).loginRedirect).toBeNull();
     }
+    // …but a lookalike prefix outside the subtree is NOT public.
+    expect(decideProxyAction({ ...base, path: "/bookshelf" }).loginRedirect).not.toBeNull();
     // Apex requests (landing rewrite) must pass through untouched — a redirect
     // here would break the logged-out landing page — but capture still happens.
     const apex = decideProxyAction({ ...base, path: "/", inApp: false });

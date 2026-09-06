@@ -30,3 +30,11 @@ way, sanity-check with a REST ping:
 → 200.
 
 Relates to [[feedback-shared-supabase]], [[project-first-run-setup]].
+
+**Fresh-clone prod-suite gap (Sep 2026):** `npm run test:ui:full` also needs
+`MCP_AUTH_SECRET` (any ≥32-char value) in `.env.test`/`.env.local` — CI sets it
+in ci.yml but start-supabase doesn't write it, so the MCP OAuth
+discovery-document test in settings-flags.spec.ts fails locally with everything
+else green. Also: PROD=1 does NOT reuse an existing :PORT server — kill your own
+screenshot `next dev` (verify ownership via `readlink /proc/<pid>/cwd`) before a
+full run.
