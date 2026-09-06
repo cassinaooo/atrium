@@ -8,8 +8,10 @@ const CSP = [
   "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' https: data: blob:",
-  // Audio: same-origin TTS responses + the blob: URLs MediaSource (MSE) uses.
-  "media-src 'self' blob:",
+  // Audio: same-origin TTS responses + the blob: URLs MediaSource (MSE) uses +
+  // the public book reader's pre-rendered clips on GCS (native <audio> fallback
+  // plays them directly; the MSE path fetches them — see connect-src).
+  "media-src 'self' blob: https://storage.googleapis.com",
   // Client egress (direct-to-vendor):
   //  • https://*.supabase.co — Supabase REST/auth/Storage over HTTP.
   //  • https://*.sentry.io — Sentry ingest + Structured Logs (covers
@@ -23,7 +25,11 @@ const CSP = [
   // marker stream (same-origin /clip/markers fetch) replaced the Supabase Realtime
   // delivery (PR5) — no browser opens the Realtime WebSocket anymore.
   // Keep in sync with tests/unit/csp-telemetry.test.ts.
-  "connect-src 'self' https://*.supabase.co https://*.sentry.io https://*.posthog.com",
+  //  • https://storage.googleapis.com — the book reader's pre-rendered clips +
+  //    alignment markers (public GCS bucket); the gapless MSE engine fetch()es
+  //    clips, so without this grant book audio silently fails (same class as
+  //    the media-src blob: gotcha).
+  "connect-src 'self' https://*.supabase.co https://*.sentry.io https://*.posthog.com https://storage.googleapis.com",
   "font-src 'self'",
   "frame-ancestors 'none'",
   "base-uri 'self'",

@@ -52,3 +52,23 @@ omit signatures/catchwords; `[CONT]`/cont:true for pages starting mid-sentence;
 frontispiece pages blank:true. Translation: modern literary pt-BR, names in
 standard PT form (Saturno, Titã, Licaão…), abbreviations expanded, virgules →
 modern punctuation, 1:1 paragraph mapping.
+
+**Player (PR 2, Sep 2026):** tap-to-listen with pre-rendered clips
+(gemini-3.1-flash-tts-preview, Orion) from the same public bucket under
+`…/audio/{enm,pt}/pNNN-K.m4a` + `.markers.json`. EMPIRICAL alignment finding:
+diplomatic ME (speakable-normalized) PASSES the aligner's prod quality gate
+(30–110ms starts, wav2vec2 treats it as odd English); **pt-BR FAILS the
+confidence gate** (English acoustic model) — owner chose to ship low-conf pt
+markers anyway; `books-audio.ts` uses markers regardless of quality.ok. ME
+display ranges are PROPORTIONAL (markers index the speakable text, not the
+diplomatic display — þͤ→the shifts offsets). Gotchas: bucket needs GET **CORS**
+for the MSE fetch (operator: storage.buckets.update); the prod aligner Cloud
+Run only grants run.invoker to reader-app-runtime (Google-404s everyone else —
+run alignment LOCALLY via services/aligner venv, uv-installed); Playwright
+page.route does NOT intercept SW fetches — stub navigator.serviceWorker.register
+(never delete the container: layout effects touch it); Opus subagents hit a
+burst session-limit at ~3 concurrent heavy agents (recovers in ~15min, probe
+with a tiny agent). Player semantics: mount-on-tap, close = in-memory flag
+(NOT sessionStorage — reload must re-arm), login prompt once after 2 ended
+clips (claim flow: bulk-import chapters → owner Shares list → /i/<short> in
+manifest claimUrl).
