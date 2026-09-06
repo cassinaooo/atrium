@@ -174,24 +174,22 @@ const nextConfig: NextConfig = {
         basePath: false as const,
         permanent: true,
       })),
-    ];
-  },
-  async rewrites() {
-    // The public book reader is addressed WITHOUT /app
-    // (atriumreader.com/books/…; atrm.app 308s here at the domain level), so
-    // the apex path rewrites into the basePath'd route. Unlike the landing
-    // proxies below this is same-app and must survive with LANDING_ORIGIN
-    // unset (local dev, CI) — guarded by tests/unit/books.test.ts.
-    const books = [
+      // Public book reader — the shareable URL is the bare apex
+      // (atriumreader.com/books/…, and atrm.app/books/… via the domain-level
+      // redirect). Same pattern as /privacy: a same-app rewrite from outside
+      // the basePath is rejected by Next ("invalid external rewrite"), so the
+      // apex path 308s into the /app route. Guarded by tests/unit/books.test.ts.
       {
         source: "/books/:path*",
         destination: `${BASE_PATH}/books/:path*`,
         basePath: false as const,
+        permanent: true,
       },
     ];
-    if (!LANDING_ORIGIN) return books;
+  },
+  async rewrites() {
+    if (!LANDING_ORIGIN) return [];
     return [
-      ...books,
       // The apex and the landing page's assets proxy to the landing project.
       { source: "/", destination: `${LANDING_ORIGIN}/`, basePath: false },
       {

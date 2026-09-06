@@ -45,8 +45,8 @@ export default function HistoryesOfTroyePage() {
           <h1>{book.title}</h1>
           <p className="book-byline">{book.author}</p>
           <p className="book-note">
-            Diplomatic transcription · tradução para o português do Brasil. Toque em
-            &ldquo;Original&rdquo; para ver a página digitalizada.
+            Transcrição diplomática ao lado da tradução para o português do Brasil.
+            Toque em &ldquo;Original&rdquo; para ver a página digitalizada.
           </p>
         </div>
         {book.pages.map((page) => (

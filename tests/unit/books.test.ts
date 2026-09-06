@@ -108,16 +108,16 @@ describe("committed historyes-of-troye manifest", () => {
   });
 });
 
-// The reader must be reachable at the apex (atriumreader.com/books/…) — the
-// user-facing URL has no /app prefix, so next.config.ts must rewrite
-// /books/:path* into the basePath'd route. Same guard style as
+// The reader must be reachable at the bare apex (atriumreader.com/books/…,
+// atrm.app/books/… via the domain redirect). Next rejects same-app REWRITES
+// from outside the basePath ("invalid external rewrite"), so — like /privacy —
+// the apex path 308-redirects into /app. Same guard style as
 // csp-telemetry.test.ts: assert on the config source so a refactor can't
-// silently drop the rewrite (it isn't gated on LANDING_ORIGIN — the books
-// rewrite must survive with the landing proxy disabled).
-describe("apex /books rewrite", () => {
+// silently drop it.
+describe("apex /books redirect", () => {
   const CONFIG = readFileSync(resolve(__dirname, "../../next.config.ts"), "utf8");
 
-  it("rewrites /books/:path* into the /app basePath", () => {
+  it("redirects /books/:path* into the /app basePath", () => {
     expect(CONFIG).toMatch(/source:\s*"\/books\/:path\*"/);
     expect(CONFIG).toMatch(/destination:\s*`\$\{BASE_PATH\}\/books\/:path\*`/);
   });

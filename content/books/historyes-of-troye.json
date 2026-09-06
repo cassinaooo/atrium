@@ -1,0 +1,13 @@
+{
+ "slug": "historyes-of-troye",
+ "title": "The Recuyell of the Historyes of Troye",
+ "author": "Raoul le Fèvre · translated by William Caxton (c. 1473–74)",
+ "imageBase": "https://storage.googleapis.com/reader-app-496702-book-page-images/historyes-of-troye/pages",
+ "pages": [
+  { "n": 1, "image": "page-001.jpg", "blank": true, "note": "front cover", "paragraphs": [] },
+  { "n": 2, "image": "page-002.jpg", "paragraphs": [
+    { "o": "Here begynneth the volume intituled and named the recuyell of the historyes of Troye", "t": "Aqui começa o volume intitulado e chamado a coletânea das histórias de Troia" },
+    { "o": "whyche is moder and nourysshar of vyces", "t": "que é mãe e nutriz dos vícios", "cont": false }
+  ] }
+ ]
+}
