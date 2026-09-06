@@ -70,6 +70,9 @@ const nextConfig: NextConfig = {
   // raw files). Vercel's file tracing can't see those dynamic reads, so
   // include the directory explicitly or the deployed functions 404.
   outputFileTracingIncludes: {
+    // The public book reader renders from a committed manifest read with fs at
+    // request time — trace it in or the deployed route 404s the file.
+    "/books/translations/historyes-of-troye": ["./content/books/**/*"],
     "/api/agents/v1/[transport]": ["./skills/**/*"],
     "/api/agents/v1/skills": ["./skills/**/*"],
     "/api/agents/v1/skills/[skill]/[...path]": ["./skills/**/*"],
@@ -171,6 +174,17 @@ const nextConfig: NextConfig = {
         basePath: false as const,
         permanent: true,
       })),
+      // Public book reader — the shareable URL is the bare apex
+      // (atriumreader.com/books/…, and atrm.app/books/… via the domain-level
+      // redirect). Same pattern as /privacy: a same-app rewrite from outside
+      // the basePath is rejected by Next ("invalid external rewrite"), so the
+      // apex path 308s into the /app route. Guarded by tests/unit/books.test.ts.
+      {
+        source: "/books/:path*",
+        destination: `${BASE_PATH}/books/:path*`,
+        basePath: false as const,
+        permanent: true,
+      },
     ];
   },
   async rewrites() {
