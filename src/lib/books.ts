@@ -72,6 +72,11 @@ export function validateBookManifest(manifest: unknown): string[] {
     }
     p.paragraphs.forEach((par, j) => {
       if (typeof par.o !== "string" || !par.o.trim()) problems.push(`${where}.paragraphs[${j}]: empty original`);
+      // Line-break hyphens are a typesetting artifact the pipeline must join —
+      // one reaching the manifest means a correction batch skipped rule 4.
+      if (typeof par.o === "string" && par.o.includes("⸗")) {
+        problems.push(`${where}.paragraphs[${j}]: unjoined line-break hyphen (⸗) in original`);
+      }
       if (typeof par.t !== "string" || !par.t.trim()) problems.push(`${where}.paragraphs[${j}]: empty translation`);
       if (par.cont && j !== 0) problems.push(`${where}.paragraphs[${j}]: cont is only valid on the first paragraph`);
     });
