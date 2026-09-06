@@ -36,6 +36,42 @@ npx vitest run tests/unit/books.test.ts   # contract check on the result
 
 # 7. Upload page images (bucket created by the operator; public read)
 gcloud storage cp "$WORK/images/*.jpg" gs://<gcp-project>-book-page-images/historyes-of-troye/pages/
+
+# ---- Listening (tap-to-listen player) stages ----
+
+# 8. Speakable pass — Claude subagents normalize each ME paragraph for TTS
+#    (prompts/speakable.md; ſ→s, þͤ→the, u/v modernized) → $WORK/speakable/,
+#    then merge as per-paragraph `os` + publish audioBase:
+node scripts/troye-pipeline/merge-speakable.mjs --work $WORK
+
+# 9. Pre-render clips: Vertex gemini-3.1-flash-tts-preview (Orion) → PCM →
+#    fMP4/AAC via the aligner's byte-identical encoder CLI. ~174 min of audio
+#    for 91 paragraphs × 2 languages; ~$20 one-time.
+node scripts/troye-pipeline/prerender-audio.mjs --work $WORK --concurrency 4
+
+# 10. Sentence markers: LOCAL forced alignment (services/aligner venv — the
+#     prod Cloud Run aligner only grants run.invoker to the Vercel runtime SA).
+#     ME passes the quality gate (~30–110ms starts); pt FAILS the gate (the
+#     acoustic model is English) and ships low-confidence BY OWNER DECISION.
+cd services/aligner && PYTHONPATH=$PWD .venv/bin/python ../../scripts/troye-pipeline/align-clips.py --work $WORK
+
+# 11. Upload clips + markers (never the .pcm intermediates)
+gcloud storage cp "$WORK/audio/enm/*.m4a" "$WORK/audio/enm/*.markers.json" gs://<gcp-project>-book-page-images/historyes-of-troye/audio/enm/
+gcloud storage cp "$WORK/audio/pt/*.m4a" "$WORK/audio/pt/*.markers.json" gs://<gcp-project>-book-page-images/historyes-of-troye/audio/pt/
+
+# 12. Claim-flow passages (login prompt → Inbox): chapter-split the pt-BR text,
+#     import via the bulk-import playbook, owner shares the List → claimUrl.
+node scripts/troye-pipeline/build-claim-passages.mjs
+```
+
+## Operator notes (CORS — REQUIRED for playback)
+
+The browser fetch()es clips/markers cross-origin (gapless MSE), so the bucket
+needs GET CORS — `claude-vps` lacks `storage.buckets.update`:
+
+```bash
+echo '[{"origin":["*"],"method":["GET","HEAD"],"responseHeader":["Content-Type","Range","Content-Range"],"maxAgeSeconds":3600}]' > /tmp/cors.json
+gcloud storage buckets update gs://<gcp-project>-book-page-images --cors-file=/tmp/cors.json
 ```
 
 ## Data contract

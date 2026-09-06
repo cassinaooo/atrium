@@ -121,4 +121,14 @@ describe("apex /books redirect", () => {
     expect(CONFIG).toMatch(/source:\s*"\/books\/:path\*"/);
     expect(CONFIG).toMatch(/destination:\s*`\$\{BASE_PATH\}\/books\/:path\*`/);
   });
+
+  it("CSP grants GCS for the pre-rendered book audio (media-src AND connect-src)", () => {
+    // The gapless MSE engine fetch()es clips (connect-src) and the native
+    // fallback plays them directly (media-src). Dropping either grant makes
+    // book audio fail SILENTLY — same class as the media-src blob: gotcha.
+    const media = CONFIG.match(/"media-src[^"]*"/)?.[0] ?? "";
+    const connect = CONFIG.match(/"connect-src[^"]*"/)?.[0] ?? "";
+    expect(media).toContain("https://storage.googleapis.com");
+    expect(connect).toContain("https://storage.googleapis.com");
+  });
 });
