@@ -17,6 +17,10 @@ function arg(name, fallback) {
   return i >= 0 ? process.argv[i + 1] : fallback;
 }
 const out = arg("out", "/home/claude/troye-work/claim-passages.json");
+// "pt" (translation, default) or "enm" (the diplomatic transcription itself —
+// note Atrium's TTS will stumble on ſ/þͤ; the books page player uses the
+// speakable text instead, but the PASSAGE preserves the real transcription).
+const lang = arg("lang", "pt");
 
 const manifest = JSON.parse(
   fs.readFileSync(path.join(REPO, "content/books/historyes-of-troye.json"), "utf8"),
@@ -26,29 +30,40 @@ const manifest = JSON.parse(
 // (the translators rendered incipits as titles: "Como Saturno foi coroado…").
 const isRubric = (par) => par.o.trimStart().startsWith("¶") && /^Como\b/.test(par.t.trim());
 
+const text = (par) => (lang === "pt" ? par.t : par.o).trim();
+const rubricTitle = (par) =>
+  lang === "pt"
+    ? par.t.trim().replace(/\.$/, "")
+    : par.o.trim().replace(/^¶\s*/, "").replace(/\s*[:.]$/, "");
+
 const chapters = [];
-let current = { title: "Prólogos — Caxton e Raoul le Fèvre", body: [] };
+let current = {
+  title: lang === "pt" ? "Prólogos — Caxton e Raoul le Fèvre" : "Prologues — Caxton & Raoul le Fèvre",
+  body: [],
+};
 for (const page of manifest.pages) {
   if (page.blank) continue;
   for (const par of page.paragraphs) {
     if (isRubric(par)) {
       if (current.body.length) chapters.push(current);
-      current = { title: par.t.trim().replace(/\.$/, ""), body: [] };
+      current = { title: rubricTitle(par), body: [] };
       continue;
     }
     // Continuation fragments glue onto the previous paragraph so passages
     // read as prose, not page-broken fragments.
     if (par.cont && current.body.length) {
-      current.body[current.body.length - 1] += " " + par.t.trim();
+      current.body[current.body.length - 1] += " " + text(par);
     } else {
-      current.body.push(par.t.trim());
+      current.body.push(text(par));
     }
   }
 }
 if (current.body.length) chapters.push(current);
 
+const bookTitle = lang === "pt" ? "As Histórias de Troia" : "The Historyes of Troye";
+const chapterWord = lang === "pt" ? "Cap." : "Ch.";
 const passages = chapters.map((c, i) => ({
-  title: `As Histórias de Troia · ${i === 0 ? c.title : `Cap. ${i}: ${c.title}`}`,
+  title: `${bookTitle} · ${i === 0 ? c.title : `${chapterWord} ${i}: ${c.title}`}`,
   body_markdown: c.body.join("\n\n"),
 }));
 
