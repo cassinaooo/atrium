@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import Link from "next/link";
 import { validateBookManifest, type BookManifest } from "@/lib/books";
-import BookPageSection from "@/components/BookPageSection";
+import BookExperience from "@/components/BookExperience";
 
 // PUBLIC route (like /privacy, /terms): no auth() call — the book is meant to
 // be shared with the open web. Reached without the /app prefix through the
@@ -46,12 +46,11 @@ export default function HistoryesOfTroyePage() {
           <p className="book-byline">{book.author}</p>
           <p className="book-note">
             Transcrição diplomática ao lado da tradução para o português do Brasil.
-            Toque em &ldquo;Original&rdquo; para ver a página digitalizada.
+            Toque em &ldquo;Original&rdquo; para ver a página digitalizada
+            {book.audioBase ? " — ou toque em um parágrafo para ouvir" : ""}.
           </p>
         </div>
-        {book.pages.map((page) => (
-          <BookPageSection key={page.n} page={page} imageBase={book.imageBase} />
-        ))}
+        <BookExperience book={book} />
       </main>
     </div>
   );
