@@ -70,6 +70,9 @@ const nextConfig: NextConfig = {
   // raw files). Vercel's file tracing can't see those dynamic reads, so
   // include the directory explicitly or the deployed functions 404.
   outputFileTracingIncludes: {
+    // The public book reader renders from a committed manifest read with fs at
+    // request time — trace it in or the deployed route 404s the file.
+    "/books/translations/historyes-of-troye": ["./content/books/**/*"],
     "/api/agents/v1/[transport]": ["./skills/**/*"],
     "/api/agents/v1/skills": ["./skills/**/*"],
     "/api/agents/v1/skills/[skill]/[...path]": ["./skills/**/*"],
@@ -174,8 +177,21 @@ const nextConfig: NextConfig = {
     ];
   },
   async rewrites() {
-    if (!LANDING_ORIGIN) return [];
+    // The public book reader is addressed WITHOUT /app
+    // (atriumreader.com/books/…; atrm.app 308s here at the domain level), so
+    // the apex path rewrites into the basePath'd route. Unlike the landing
+    // proxies below this is same-app and must survive with LANDING_ORIGIN
+    // unset (local dev, CI) — guarded by tests/unit/books.test.ts.
+    const books = [
+      {
+        source: "/books/:path*",
+        destination: `${BASE_PATH}/books/:path*`,
+        basePath: false as const,
+      },
+    ];
+    if (!LANDING_ORIGIN) return books;
     return [
+      ...books,
       // The apex and the landing page's assets proxy to the landing project.
       { source: "/", destination: `${LANDING_ORIGIN}/`, basePath: false },
       {

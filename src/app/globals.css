@@ -1610,3 +1610,137 @@ html.is-offline .reader-overlay .masthead {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
+
+/* ============ Public book reader (/books/…, apex-rewritten) ============
+   Side-by-side original ⇄ translation for the Troye MVP. Shares the legal
+   pages' masthead (.legal-head/.legal-home); reading body uses the warm
+   serif. Wide (Fold 6 unfolded) = two aligned columns per paragraph pair;
+   narrow (folded, <720px) = the pair stacks so the translation stays next
+   to its original. */
+.book-reader {
+  min-height: 100dvh;
+  background: var(--paper);
+}
+.book-main {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 26px 22px calc(64px + env(safe-area-inset-bottom));
+}
+.book-titlehead h1 {
+  font-family: var(--font-display);
+  font-size: 26px;
+  line-height: 1.2;
+  margin: 0 0 6px;
+}
+.book-byline {
+  color: var(--ink-soft);
+  font-family: var(--font-display);
+  font-size: 14px;
+  margin: 0 0 10px;
+}
+.book-note {
+  color: var(--ink-soft);
+  font-family: var(--font-body);
+  font-size: 14px;
+  font-style: italic;
+  margin: 0 0 8px;
+}
+.book-page {
+  border-top: 1px solid var(--rule);
+  margin-top: 26px;
+  padding-top: 10px;
+}
+.book-pagehead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+.book-pageno {
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-soft);
+}
+.book-blanknote {
+  font-family: var(--font-display);
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+.book-toggle {
+  font-family: var(--font-display);
+  font-size: 13px;
+  color: var(--accent);
+  background: none;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  padding: 5px 14px;
+  cursor: pointer;
+}
+.book-toggle[aria-pressed="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--paper);
+}
+.book-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px 28px;
+  padding: 8px 0;
+}
+.book-pair p,
+.book-col-t p {
+  font-family: var(--font-body);
+  font-size: 16px;
+  line-height: 1.6;
+  margin: 0;
+  overflow-wrap: break-word; /* Middle English strings + narrow columns */
+}
+.book-o {
+  color: var(--ink);
+}
+.book-t {
+  color: var(--ink-soft);
+}
+.book-cont::before {
+  content: "…";
+  color: var(--accent-soft);
+  margin-right: 2px;
+}
+.book-cols-scan {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 18px 28px;
+  align-items: start;
+}
+.book-col-t {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.book-scan {
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  background: #efe9df;
+}
+.book-page-blank .book-scan {
+  max-width: 560px;
+}
+@media (max-width: 719px) {
+  .book-pair,
+  .book-cols-scan {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .book-pair {
+    padding: 12px 0;
+  }
+  .book-t {
+    border-left: 2px solid var(--rule);
+    padding-left: 12px;
+  }
+}
