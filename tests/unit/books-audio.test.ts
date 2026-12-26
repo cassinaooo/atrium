@@ -12,7 +12,7 @@ import {
 // printed paragraph per language, markers JSON alongside. The names must match
 // what scripts/troye-pipeline/prerender-audio.mjs writes.
 describe("clip addressing", () => {
-  const base = "https://storage.googleapis.com/reader-app-496702-book-page-images/historyes-of-troye/audio";
+  const base = "https://storage.googleapis.com/test-book-assets/historyes-of-troye/audio";
 
   it("builds clip and marker URLs with zero-padded page numbers", () => {
     expect(clipUrl(base, "enm", 4, 0)).toBe(`${base}/enm/p004-0.m4a`);

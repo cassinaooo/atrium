@@ -64,9 +64,9 @@ Manager secret name, the Vercel env var, AND what `next.config.ts` reads. No ali
 (next.config passes `authToken` explicitly, so the non-default name is fine).
 
 **SM→Vercel wiring (terraform).** Sentry env vars are provisioned from Secret Manager via
-terraform (`terraform/main.tf` data sources → `terraform/env_vars.tf` Vercel vars), same
+terraform (`terraform/app/main.tf` data sources → `terraform/app/env_vars.tf` Vercel vars), same
 pattern as `GOOGLE_APPLICATION_CREDENTIALS_JSON` (see [[vertex-tts]]). Secrets in project
-`reader-app-496702`: `SENTRY_DSN` → `NEXT_PUBLIC_SENTRY_DSN` + `SENTRY_DSN`;
+`<gcp-project>`: `SENTRY_DSN` → `NEXT_PUBLIC_SENTRY_DSN` + `SENTRY_DSN`;
 `SENTRY_CI_AUTH_TOKEN`; `SENTRY_ORG`; `SENTRY_PROJECT`. Applied on merge to main
 (`terraform.yml` applies on main, plan-only on PRs) — CONFIRMED `Apply complete! Resources:
 5 added` on the #56 merge; no env-var race (the Vercel build read the vars after TF created
@@ -85,7 +85,7 @@ DISABLE_AUTH test-user; then the Playwright suite). DSN is non-secret; verified 
 via a wire-level canary (`HTTP 200` + event id) tagged `environment=development`.
 `/dev/crash` is a diagnostic route (404s in prod) that exercises the error boundary.
 
-**Sentry dashboard (org `monolith-ya`, project `reader-app`, id 4511519608602624).** Sentry
+**Sentry dashboard (org `<sentry-org>`, project `reader-app`, id <sentry-project-id>).** Sentry
 MCP connector available this session. Ingestion proven by the dev-VM canary (issue
 READER-APP-1, env=development) — now RESOLVED as cleanup. **Pending real traffic, NOT
 verifiable on demand:** events under `environment=production` / `=preview`. As of the merge:

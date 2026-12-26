@@ -56,7 +56,7 @@ on each of `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT`, or
 `terraform plan` 403s ("Permission 'secretmanager.versions.get' denied … or it may
 not exist") only on the VAPID reads while the older secrets read fine.
 `gcloud secrets add-iam-policy-binding <SECRET> --member=serviceAccount:<TF_CI_SA>
---role=roles/secretmanager.secretAccessor`. NOTE: `claude-vps@` has NO
+--role=roles/secretmanager.secretAccessor`. NOTE: `worker-sa@` has NO
 secretmanager perms at all, so an agent can't create/grant/verify these — it's an
 operator step; the only agent-side check is watching the Terraform CI plan succeed.
 

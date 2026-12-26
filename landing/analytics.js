@@ -41,8 +41,12 @@
 })();
 
 (function () {
-  // Only the real prod domain sends — keeps preview/localhost out of the prod project.
-  if (location.hostname !== "atriumreader.com") return;
+  // Optional PostHog analytics for the static landing page.
+  // Configure BOTH values when deploying your own landing page; left empty here
+  // so self-hosted deployments never send events to another instance's project.
+  var PROD_HOSTNAME = "";
+  var POSTHOG_KEY = "";
+  if (!PROD_HOSTNAME || !POSTHOG_KEY || location.hostname !== PROD_HOSTNAME) return;
 
   // Standard PostHog loader stub: queues calls until the async array.js (loaded from
   // us-assets.i.posthog.com) resolves, then replays them.
@@ -91,7 +95,7 @@
   })(document, window.posthog || []);
   /* eslint-enable */
 
-  window.posthog.init("phc_x6aKTnqibVHtakjxxth3q3QiKg2sm89LZXGTLj96m4g6", {
+  window.posthog.init(POSTHOG_KEY, {
     api_host: "https://us.i.posthog.com",
     // capture_pageview defaults on — the landing visit IS the top of the funnel.
     autocapture: false,

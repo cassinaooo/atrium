@@ -20,7 +20,7 @@ describe("book manifest validator", () => {
     slug: "historyes-of-troye",
     title: "The Recuyell of the Historyes of Troye",
     author: "Raoul le Fèvre, translated by William Caxton (1475)",
-    imageBase: "https://storage.googleapis.com/reader-app-496702-books/historyes-of-troye/pages",
+    imageBase: "https://storage.googleapis.com/test-book-assets/historyes-of-troye/pages",
     pages: [
       {
         n: 1,
@@ -83,7 +83,7 @@ describe("book manifest validator", () => {
 
   it("builds page image URLs from imageBase", () => {
     expect(pageImageUrl(valid, valid.pages[0])).toBe(
-      "https://storage.googleapis.com/reader-app-496702-books/historyes-of-troye/pages/page-001.jpg",
+      "https://storage.googleapis.com/test-book-assets/historyes-of-troye/pages/page-001.jpg",
     );
   });
 });

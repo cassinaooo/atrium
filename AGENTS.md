@@ -132,7 +132,7 @@ is set** — tokenless builds (local/CI) get the plain config, fully unchanged (
 `tests/unit/sourcemaps-config.test.ts`). On Vercel (prod+preview) the build sees
 `SENTRY_CI_AUTH_TOKEN` + `SENTRY_ORG` + `SENTRY_PROJECT`, and the runtime sees
 `NEXT_PUBLIC_SENTRY_DSN` + `SENTRY_DSN` — all wired from **Secret Manager** via Terraform
-(`terraform/main.tf` data sources → `terraform/env_vars.tf` Vercel env vars, same pattern
+(`terraform/app/main.tf` data sources → `terraform/app/env_vars.tf` Vercel env vars, same pattern
 as `GOOGLE_APPLICATION_CREDENTIALS_JSON`), not tfvars or manual dashboard entries. Upload failures are non-fatal (a bad
 token / Sentry outage won't break a deploy), and maps are deleted after upload (never
 served to users). Sentry is still init'd manually in the instrumentation files; this
@@ -145,11 +145,10 @@ wrapper is build-time only.
 | `/run-with-logs` | Spin up dev server with `DISABLE_AUTH=true`, optional `--inspect`, logs to `/tmp/server.log`. Almost always step 1. |
 | `/screenshot <path>` | One URL → one PNG at Fold 6 viewport, DPR 0.5. |
 | `/adhoc-ui-screenshot` | Multi-step Playwright flows that produce labelled PNGs. Template: `.claude/skills/adhoc-ui-screenshot/scripts/template.mjs`. |
-| `/upload-to-transfer` | Push a file to `gs://vps-transfer-area` and return a 1-hour signed URL. |
-| `/interpret-screenshot-with-gemini` | Send an image to Vertex AI Gemini 2.5 Flash, return the text answer. Avoid Claude vision tokens. |
 | `/attach-debugger` | Connect to the V8 inspector, set a breakpoint, evaluate an expression, optionally verify against a log file. Needs `/run-with-logs INSPECT=1`. |
 | `/perf-profile` | Measure/maintain performance against a prod build: `suite` (worker-count sweep, CPU-bound vs I/O-bound, slowest tests), `bundle` (client JS by package), `page-load` (server SSR vs client CPU per route). Needs a test Supabase stack. |
-| `/promo-admin` | Create/disable promos, promo codes and refs; signup reports ("create a new ref Z for user ABC"). Local stack or operator-gated prod DB. |
+| `/start-supabase` | Spin up an isolated local Supabase stack (port block + Docker project-id derived from `$PWD`). |
+| `/bulk-import-passages` | Split a Markdown book into chapter passages and bulk-import via API. |
 
 Each `SKILL.md` lists its typical chain at the bottom — read those before invoking.
 
@@ -604,55 +603,3 @@ may use `dompurify` (it has a real `window` there).
 
 To verify after changes: `npx vitest run tests/unit/no-jsdom-in-src.test.ts`, or check
 Vercel runtime logs for `ERR_REQUIRE_ESM`.
-
-## Prefer CLI tools over MCP servers
-
-When both a CLI and an MCP server are available, **use the CLI first**. CLIs return complete output, are pre-approved in the allow list, and have no billing implications. Fall back to the MCP only for operations the CLI cannot do.
-
-| Service | Prefer | MCP fallback only for |
-|---|---|---|
-| Vercel | `vercel logs <url> --json`, `vercel inspect <id>` | cross-project queries |
-| Supabase | `supabase db query`, `supabase status`, `supabase logs` | org-level operations |
-| Google Cloud | `gcloud`, `gsutil` | complex resource graph queries |
-| GitHub | `gh pr list`, `gh pr view`, `gh issue list` | — |
-
-Deployment and traffic-mutating commands (`vercel deploy`, `vercel --prod`, etc.) are denied and require human approval regardless of whether you use CLI or MCP.
-
-## Running shell commands
-
-The VM permission system does **prefix matching on the full command string**.
-
-**Preferred — pass configuration as script flags:**
-
-```bash
-npm run test -- --grep "auth"
-node scripts/seed.js --env staging
-```
-
-**When env vars are unavoidable**, export on a separate line:
-
-```bash
-# Good
-export NODE_ENV=test
-npm run test
-
-# Avoid — matched as NODE_ENV=…, not npm, will prompt
-NODE_ENV=test npm run test
-```
-
-**Leading variable captures** have the same issue:
-
-```bash
-# Good
-TOKEN=ya29.a0AQvPyIP8AIYoxdtzZAUvxra5fr5CHYnBTMr-K1KlouRs8g1JC0YZ58b-akZmNGT6sClmow2xC63k4eqd-Qg5pAqeqb82UODjpuZG62wHWYod8HTITPjZIMJ2nNfozG7KB0jotIuSRv8DErx4sQbrq-9q5c_CZWb5w8Bykzg9Sbd3x6iXDNcxbSJUlk5R8ocWwCEXGGm2CpYvZQaCgYKAZkSARUSFQHGX2Miidm562vcrRF1bevIMVZ0mQ0213
-curl -H "Authorization: Bearer " …
-
-# Avoid — matched as TOKEN=…, will prompt
-TOKEN=ya29.a0AQvPyIP8AIYoxdtzZAUvxra5fr5CHYnBTMr-K1KlouRs8g1JC0YZ58b-akZmNGT6sClmow2xC63k4eqd-Qg5pAqeqb82UODjpuZG62wHWYod8HTITPjZIMJ2nNfozG7KB0jotIuSRv8DErx4sQbrq-9q5c_CZWb5w8Bykzg9Sbd3x6iXDNcxbSJUlk5R8ocWwCEXGGm2CpYvZQaCgYKAZkSARUSFQHGX2Miidm562vcrRF1bevIMVZ0mQ0213 && curl …
-```
-
-**Piped commands** are fine — permission is determined by the first command:
-
-```bash
-gcloud auth print-access-token | jq .   # matched as gcloud:* ✓
-```

@@ -57,24 +57,34 @@ export default async function ShareLinkPage({
 }
 
 // Build the warm-landing URL for a signed-out opener, or null to fall back to
-// login. Only on Vercel (prod + preview), where the apex actually serves the
-// landing — locally `/` has no landing (the rewrite is off), so we'd redirect
-// into a 404. Best-effort: any header hiccup falls back to login.
+// login. Only when LANDING_ORIGIN is configured (where the apex actually serves
+// the landing) — otherwise "/" redirects into /app and we should go straight to
+// login. Best-effort: any header hiccup falls back to login.
+const SAFE_HOST_RE = /^[a-z0-9.-]+(?::\d{1,5})?$/i;
+
 async function warmLandingRedirect(
   shortId: string,
   searchParams: Record<string, string | string[] | undefined>
 ): Promise<string | null> {
   try {
-    if (!process.env.VERCEL) return null;
-    const h = await headers();
-    const host = h.get("host");
-    if (!host) return null;
-    const proto = h.get("x-forwarded-proto") ?? "https";
+    if (!process.env.LANDING_ORIGIN) return null;
+    let origin = process.env.NEXT_PUBLIC_APP_ORIGIN?.replace(/\/+$/, "") || "";
+    if (!origin && process.env.NEXT_PUBLIC_APP_DOMAIN) {
+      origin = `https://${process.env.NEXT_PUBLIC_APP_DOMAIN}`;
+    }
+    if (!origin) {
+      const h = await headers();
+      const host = h.get("host")?.trim() ?? "";
+      if (!host || !SAFE_HOST_RE.test(host)) return null;
+      const rawProto = (h.get("x-forwarded-proto") ?? "https").split(",")[0]?.trim().toLowerCase();
+      const proto = rawProto === "http" ? "http" : "https";
+      origin = `${proto}://${host}`;
+    }
     const search = new URLSearchParams();
     for (const [k, v] of Object.entries(searchParams)) {
       if (typeof v === "string") search.set(k, v);
     }
-    const url = buildWarmShareRedirect({ shortId, origin: `${proto}://${host}`, search });
+    const url = buildWarmShareRedirect({ shortId, origin, search });
     if (url) logger.info("share.link_warm_landing", {});
     return url;
   } catch (error) {

@@ -31,7 +31,6 @@ DEFAULT_VOICE = "Orion"
 TTS_SAMPLE_RATE = 24000
 
 _LOCATION = os.environ.get("VERTEX_LOCATION", "us-central1")
-_FALLBACK_PROJECT = "reader-app-496702"
 _SCOPE = "https://www.googleapis.com/auth/cloud-platform"
 
 
@@ -79,11 +78,11 @@ def _resolve_project_and_token() -> tuple[str, str]:
     creds.refresh(Request())
     if not creds.token:
         raise SynthError("failed to obtain a Google access token for Vertex")
-    project = (
-        os.environ.get("VERTEX_PROJECT_ID")
-        or project_from_key
-        or _FALLBACK_PROJECT
-    )
+    project = os.environ.get("VERTEX_PROJECT_ID") or project_from_key
+    if not project:
+        raise SynthError(
+            "Missing GCP project ID for Vertex AI — set VERTEX_PROJECT_ID or GOOGLE_APPLICATION_CREDENTIALS_JSON"
+        )
     return project, creds.token
 
 

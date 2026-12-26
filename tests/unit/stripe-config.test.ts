@@ -1,9 +1,8 @@
 import { describe, it, expect } from "vitest";
-import { stripeMode, productForKey, STRIPE_PRODUCTS } from "@/lib/stripe-config";
+import { stripeMode, productForKey } from "@/lib/stripe-config";
 
 // The env's Stripe MODE (and thus which product) is inferred from the secret key
-// itself (sk_live_* vs sk_test_*), so there's no separate per-env product var to
-// keep in sync — prod keys resolve the live product, sandbox keys the test one.
+// itself (sk_live_* vs sk_test_*), and product IDs come from environment variables.
 
 describe("stripeMode", () => {
   it("detects live vs sandbox from the key prefix", () => {
@@ -21,17 +20,19 @@ describe("stripeMode", () => {
 });
 
 describe("productForKey", () => {
-  it("resolves the per-mode product id", () => {
-    expect(productForKey("sk_live_x")).toBe(STRIPE_PRODUCTS.live);
-    expect(productForKey("sk_test_x")).toBe(STRIPE_PRODUCTS.sandbox);
+  const env = {
+    STRIPE_LIVE_PRODUCT_ID: "prod_live_example",
+    STRIPE_SANDBOX_PRODUCT_ID: "prod_sandbox_example",
+  };
+
+  it("resolves the per-mode product id from env", () => {
+    expect(productForKey("sk_live_x", env)).toBe("prod_live_example");
+    expect(productForKey("sk_test_x", env)).toBe("prod_sandbox_example");
   });
 
-  it("is null without a usable key", () => {
-    expect(productForKey(undefined)).toBeNull();
-  });
-
-  it("pins the exact product ids", () => {
-    expect(STRIPE_PRODUCTS.live).toBe("prod_Ut5onHe4y7A1xL");
-    expect(STRIPE_PRODUCTS.sandbox).toBe("prod_Ut6jJmExjPSQ4j");
+  it("is null without a usable key or when env product id is unset", () => {
+    expect(productForKey(undefined, env)).toBeNull();
+    expect(productForKey("sk_live_x", {})).toBeNull();
+    expect(productForKey("sk_test_x", {})).toBeNull();
   });
 });

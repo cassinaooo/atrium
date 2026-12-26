@@ -17,6 +17,9 @@ on:
   pull_request:
     types: [closed]
 
+permissions:
+  contents: read
+
 jobs:
   register:
     if: github.event_name == 'push' && vars.STRIPE_PREVIEW_RELAY_ENABLED == 'true'
@@ -33,7 +36,7 @@ jobs:
           test -n "${BYPASS:-}" || { echo "::warning::VERCEL_PROTECTION_BYPASS unset — skipping"; exit 0; }
           # Deterministic alias — MUST match preview-deploy.yml's slug logic.
           SLUG="$(printf '%s' "$REF_NAME" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-' | sed -E 's/-+/-/g; s/^-//; s/-$//')"
-          LABEL="reader-app-${SLUG}"; LABEL="${LABEL:0:63}"; LABEL="${LABEL%-}"
+          LABEL="atrium-${SLUG}"; LABEL="${LABEL:0:63}"; LABEL="${LABEL%-}"
           URL="https://${LABEL}.vercel.app/app/api/stripe/webhook?x-vercel-protection-bypass=${BYPASS}"
           SQL="insert into stripe_webhook_targets (url, expires_at) values (\$\$${URL}\$\$, now() + interval '14 days') on conflict (url) do update set expires_at = excluded.expires_at;"
           jq -nc --arg q "$SQL" '{query: $q}' \
@@ -42,7 +45,10 @@ jobs:
           echo "Registered ${LABEL}.vercel.app (TTL 14d)"
 
   deregister:
-    if: github.event_name == 'pull_request' && vars.STRIPE_PREVIEW_RELAY_ENABLED == 'true'
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && vars.STRIPE_PREVIEW_RELAY_ENABLED == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Delete this branch's webhook target(s)
@@ -53,7 +59,7 @@ jobs:
         run: |
           set -euo pipefail
           SLUG="$(printf '%s' "$HEAD_REF" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-' | sed -E 's/-+/-/g; s/^-//; s/-$//')"
-          LABEL="reader-app-${SLUG}"; LABEL="${LABEL:0:63}"; LABEL="${LABEL%-}"
+          LABEL="atrium-${SLUG}"; LABEL="${LABEL:0:63}"; LABEL="${LABEL%-}"
           # Match by alias prefix — the stored url carries the (variable) bypass token.
           SQL="delete from stripe_webhook_targets where url like \$\$https://${LABEL}.vercel.app/%\$\$;"
           jq -nc --arg q "$SQL" '{query: $q}' \

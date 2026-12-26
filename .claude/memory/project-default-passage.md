@@ -13,9 +13,9 @@ useful + listenable.
 
 - **Copy lives in ONE place:** `src/lib/default-passage.ts` `DEFAULT_PASSAGE` (a plain
   `NewSnippet` = title + `body_markdown`). Swapping the text is a one-line change there.
-  Content pulled verbatim from prod snippet `092f50ad-e129-4e86-8f57-ed93de97ef6c`
+  Content pulled verbatim from prod snippet `<sample-snippet-id>`
   ("How to use the app") — pulled via the **Supabase MCP `execute_sql`** on project
-  `guhxfxwgegasigjlqxwx` (Atrium's MCP is save-only, no fetch).
+  `<supabase-project-ref>` (Atrium's MCP is save-only, no fetch).
 - **Screencaps (public/onboarding/*.png):** the 4 `{Screencap …}` placeholders are real
   iPhone-size captures (Save / editor / Refine / Revert, target control ringed bronze
   #a75e0c). **GOTCHA — standalone markdown images DON'T render in the reader:**

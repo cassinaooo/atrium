@@ -35,7 +35,7 @@ node scripts/troye-pipeline/assemble.mjs --work $WORK
 npx vitest run tests/unit/books.test.ts   # contract check on the result
 
 # 7. Upload page images (bucket created by the operator; public read)
-gcloud storage cp "$WORK/images/*.jpg" gs://reader-app-496702-book-page-images/historyes-of-troye/pages/
+gcloud storage cp "$WORK/images/*.jpg" gs://<your-gcp-project>-book-page-images/historyes-of-troye/pages/
 
 # ---- Listening (tap-to-listen player) stages ----
 
@@ -56,8 +56,8 @@ node scripts/troye-pipeline/prerender-audio.mjs --work $WORK --concurrency 4
 cd services/aligner && PYTHONPATH=$PWD .venv/bin/python ../../scripts/troye-pipeline/align-clips.py --work $WORK
 
 # 11. Upload clips + markers (never the .pcm intermediates)
-gcloud storage cp "$WORK/audio/enm/*.m4a" "$WORK/audio/enm/*.markers.json" gs://reader-app-496702-book-page-images/historyes-of-troye/audio/enm/
-gcloud storage cp "$WORK/audio/pt/*.m4a" "$WORK/audio/pt/*.markers.json" gs://reader-app-496702-book-page-images/historyes-of-troye/audio/pt/
+gcloud storage cp "$WORK/audio/enm/*.m4a" "$WORK/audio/enm/*.markers.json" gs://<your-gcp-project>-book-page-images/historyes-of-troye/audio/enm/
+gcloud storage cp "$WORK/audio/pt/*.m4a" "$WORK/audio/pt/*.markers.json" gs://<your-gcp-project>-book-page-images/historyes-of-troye/audio/pt/
 
 # 12. Claim-flow passages (login prompt → Inbox): chapter-split the pt-BR text,
 #     import via the bulk-import playbook, owner shares the List → claimUrl.
@@ -71,7 +71,7 @@ needs GET CORS — `claude-vps` lacks `storage.buckets.update`:
 
 ```bash
 echo '[{"origin":["*"],"method":["GET","HEAD"],"responseHeader":["Content-Type","Range","Content-Range"],"maxAgeSeconds":3600}]' > /tmp/cors.json
-gcloud storage buckets update gs://reader-app-496702-book-page-images --cors-file=/tmp/cors.json
+gcloud storage buckets update gs://<your-gcp-project>-book-page-images --cors-file=/tmp/cors.json
 ```
 
 ## Data contract
@@ -84,7 +84,7 @@ previous page; `imageBase` + `image` locate the public page scan.
 
 ## Operator notes (GCS)
 
-The bucket `gs://reader-app-496702-book-page-images` was created by the
+The bucket `gs://<your-gcp-project>-book-page-images` was created by the
 operator (the `claude-vps` service account cannot create buckets). It has
 public object read (`allUsers` → `roles/storage.objectViewer`) and the service
 account can write objects. `gcloud storage rm` is deny-listed on the VM —

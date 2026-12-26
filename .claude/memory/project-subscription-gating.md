@@ -34,7 +34,7 @@ user — checkout grants `trial_period_days` only when `payment_status='none'` (
 trial consumption, so any new checkout entry point must preserve this gate. Dunning
 recovery = Settings "Update card" → `POST /api/stripe/portal` → hosted Billing Portal
 (the sandbox's DEFAULT portal config works out of the box — no dashboard step was needed;
-LIVE mode needs the config saved once, operator step). Sandbox price is $9.99/mo.
+LIVE mode needs the config saved once, operator step). Sandbox price is the configured subscription price.
 
 **Account deletion cancels the sub (bug #7):** `DELETE /api/account` immediately cancels a
 live sub (acquired/regular/failure) BEFORE `deleteAccount` — previously the sub billed

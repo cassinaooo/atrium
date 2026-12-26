@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import {
+  COPY_LINK_ORIGIN,
   buildCopyLinkUrl,
   mintReferralCode,
   REFERRAL_CODE_LENGTH,
@@ -13,13 +14,13 @@ describe("buildCopyLinkUrl", () => {
   it("builds the apex /i short link with share attribution params", () => {
     const url = buildCopyLinkUrl("abc1234", "k9m2x7pq");
     expect(url).toBe(
-      "https://atrm.app/i/abc1234?utm_source=share&utm_medium=copy_link&ref=k9m2x7pq"
+      `${COPY_LINK_ORIGIN}/i/abc1234?utm_source=share&utm_medium=copy_link&ref=k9m2x7pq`
     );
   });
 
   it("omits ref when the sharer has no code", () => {
     const url = buildCopyLinkUrl("abc1234", null);
-    expect(url).toBe("https://atrm.app/i/abc1234?utm_source=share&utm_medium=copy_link");
+    expect(url).toBe(`${COPY_LINK_ORIGIN}/i/abc1234?utm_source=share&utm_medium=copy_link`);
   });
 
   it("round-trips through the attribution pipeline's extractor", () => {

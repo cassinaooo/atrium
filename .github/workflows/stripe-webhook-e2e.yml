@@ -24,18 +24,23 @@ concurrency:
   group: stripe-e2e-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   webhook-e2e:
     name: Route sandbox webhooks → localhost, assert lifecycle
     # Repo var flips this on once the sandbox secret is wired (mirrors the gating
     # pattern of ALIGNER_DEPLOY_ENABLED). Off → the job is skipped, PR stays green.
-    if: vars.STRIPE_E2E_ENABLED == 'true'
+    if: >-
+      vars.STRIPE_E2E_ENABLED == 'true'
+      && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     env:
       STRIPE_CLI_VERSION: "1.21.8"
       STRIPE_SANDBOX_SECRET_KEY: ${{ secrets.STRIPE_SANDBOX_SECRET_KEY }}
       # sandbox product (test mode) — the price is read off it at runtime.
-      STRIPE_PRODUCT: prod_Ut6jJmExjPSQ4j
+      STRIPE_PRODUCT: ${{ vars.STRIPE_SANDBOX_PRODUCT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4

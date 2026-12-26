@@ -34,7 +34,7 @@ Key design (so it doesn't drift):
   `NEXT_PUBLIC_POSTHOG_KEY` per target (plain per-env vars via terraform `posthog_key_*`
   count-gated, NOT Secret Manager — tokens are PUBLIC phc_). US Cloud. CSP `connect-src`
   needs `*.posthog.com` (guarded by csp-telemetry.test).
-- Verified end-to-end: sent captures to Atrium Dev project (id 507964) + read back via agent
+- Verified end-to-end: sent captures to Atrium Dev project (id <posthog-project-id>) + read back via agent
   key (HogQL query API `us.posthog.com/api/projects/<id>/query/`, Bearer phx_) — ingestion
   lag ~1-2 min. Operator env `.posthog-operator.env` (gitignored) holds public tokens + agent
   keys (DEV_PREVIEW full, PROD read-only).

@@ -16,14 +16,14 @@ Branch `feat/aligner-url-lineage`. Builds on [[project-streaming-align-unify]] /
 env var via an out-of-band CI curl. It RACED — Vercel binds env at deploy-CREATE time, so the value
 written ~7min later (after the aligner image built) only took effect on the NEXT push (the "auto-wire
 race") — AND it missed aligner INFRA changes (`deploy-tagged` triggers on `services/aligner/**` only,
-not `terraform/aligner.tf`).
+not `terraform/app/aligner.tf`).
 
 **The model (owner-chosen):**
 - App deploy RESOLVES `ALIGNER_URL` from GIT LINEAGE and passes it per-deployment
   (`vercel deploy --prebuilt -e ALIGNER_URL=$(resolver)`) — deterministic, race-free.
 - Resolver SHIPPED + unit-tested: `scripts/resolve-aligner-url.mjs` (+ tests/unit/resolve-aligner-url.test.ts,
   9 green). Pure `resolveAlignerUrl/tagUrl/alignerTag`: last commit on HEAD touching aligner paths
-  (`services/aligner` ∪ `terraform/aligner.tf` ∪ `.github/workflows/aligner.yml`); if it's an ancestor
+  (`services/aligner` ∪ `terraform/app/aligner.tf` ∪ `.github/workflows/aligner.yml`); if it's an ancestor
   of main → prod URL, else → its `sha-<short12>`-tagged Cloud Run revision URL
   (`https://sha-…---<root>`, reversible by aligner-client `tokenAudience`).
 
@@ -38,7 +38,7 @@ broken aligner build = the exact bug class we fight).
 **IMPLEMENTATION GOTCHAS (from #135's first runs):**
 - **`vercel deploy --prebuilt` from a GHA WORKS** (local `vercel build` → upload output; bypasses the
   remote build + `ignore_command`). Inject the per-deploy aligner via `-e ALIGNER_URL=…`.
-- **Don't CONSTRUCT the Vercel branch alias** — `reader-app-git-<slug>-willianscfa-3853s-projects` blows
+- **Don't CONSTRUCT the Vercel branch alias** — `reader-app-git-<slug>-<vercel-team>` blows
   the 63-char DNS host label for long branches → Vercel TRUNCATES the slug + appends a 6-hex hash
   (`feat/aligner-url-lineage` → `reader-app-git-feat-aligner-u-599dd0-…`). Manual `vercel alias set` with
   the full name fails "Invalid alias". Pass `--meta githubCommitRef=<branch>` and let Vercel assign it;
@@ -53,7 +53,7 @@ broken aligner build = the exact bug class we fight).
   single-deployer + preview-aligner path on a fresh aligner branch AFTER merge.
 
 **CORRECTION (owner caught me): terraform MANAGES the Vercel project** — `vercel_project.reader_app`
-(terraform/main.tf:110), so `ignore_command` (Ignored Build Step) is a terraform attribute, NOT a
+(terraform/app/main.tf:110), so `ignore_command` (Ignored Build Step) is a terraform attribute, NOT a
 dashboard-only/operator setting. Plan to disable Vercel's auto PREVIEW git-builds (so the GHA is the
 sole preview deployer) WITHOUT touching prod:
 `ignore_command = "if [ \"$VERCEL_ENV\" = preview ]; then exit 0; else exit 1; fi"` (exit 0 = skip
@@ -63,7 +63,7 @@ WHOLE change is terraform + GHA — no operator step. Prod already deploys from 
 `npx vercel deploy --prod`); previews are still Vercel git-integration auto-deploys today.
 
 **DECISION (2026-06-21): v1 = IMAGE-only preview aligners.** A preview aligner is built only for
-`services/aligner/**` (code) changes. An INFRA-only aligner change (`terraform/aligner.tf`, e.g. the
+`services/aligner/**` (code) changes. An INFRA-only aligner change (`terraform/app/aligner.tf`, e.g. the
 #132 concurrency tweak) does NOT auto-build a preview revision — owner will **tolerate a MANUAL deploy**
 for those previews (rare, and infra is about to change substantially). So skip the genuinely-hard edge
 (a `gcloud --tag sha-X --no-traffic` revision carrying terraform config-as-flags). The resolver still
@@ -90,8 +90,8 @@ workflow; warns + skips on ambiguity. GOTCHA: terraform.yml's workflow triggers 
 NOT `.github/workflows/terraform.yml`, so a fix to the workflow itself is NOT exercised until the next
 real terraform/** apply. So now: code changes re-pin via aligner.yml, config changes via terraform.yml.
 
-**GOTCHA — editing `terraform/aligner.tf` AT ALL trips the lineage gate.** The resolver's ALIGNER_PATHS
-includes `terraform/aligner.tf`, so ANY edit to it (even an output/comment, like #136) makes the resolver
+**GOTCHA — editing `terraform/app/aligner.tf` AT ALL trips the lineage gate.** The resolver's ALIGNER_PATHS
+includes `terraform/app/aligner.tf`, so ANY edit to it (even an output/comment, like #136) makes the resolver
 flag the branch as an aligner change → `preview-deploy` resolves to a `sha-<C>` preview that v1 doesn't
 auto-build → **the preview deploy BLOCKS** (fail-loud, no prod fallback). Expected for real infra changes
 (manual preview deploy); a nuisance for tooling-only aligner.tf edits — validate those via `terraform
@@ -121,15 +121,15 @@ auto-deploy is OFF (ignore_command applied on the #135 merge → the GHA is the 
 
 **BRANCH-STATE AUDIT (verified by inspection, not per-state test):** the sha contract holds by
 construction — resolver and `aligner.yml deploy-tagged` run the IDENTICAL
-`git log -1 --format=%H <head> -- services/aligner terraform/aligner.tf` → `sha-<first12>`. Builds
+`git log -1 --format=%H <head> -- services/aligner terraform/app/aligner.tf` → `sha-<first12>`. Builds
 resolve to the CORRECT aligner in every state: app/workflow-only→prod; aligner-code→sha preview;
 infra-only→fail-loud block (v1); code+infra→sha preview (config not previewed). prod is never served a
 preview (release.yml uses the prod ALIGNER_URL; both re-pin paths pin UNTAGGED revisions only).
 **code+infra MERGE RACE — FIXED (#139).** When ONE merge changed both services/aligner AND
-terraform/aligner.tf, `aligner.yml` LIVE re-pin and `terraform.yml` re-pin ran concurrently
+terraform/app/aligner.tf, `aligner.yml` LIVE re-pin and `terraform.yml` re-pin ran concurrently
 post-merge (last-writer-wins → could serve new code + OLD config). A MERGE QUEUE does NOT fix this
 (serializes PRs, but the race is two workflows on ONE post-merge push). Fix: the LIVE deploy WAITS for
-the terraform apply on that SHA (only when the commit's file list includes terraform/aligner.tf; polls
+the terraform apply on that SHA (only when the commit's file list includes terraform/app/aligner.tf; polls
 `gh run list` for the Terraform run, needs `actions:read`), THEN deploys — `gcloud run deploy` preserves
 the template so the revision inherits terraform's new config AND the new image, and the LIVE re-pin
 (running last) is authoritative. Best-effort (set +e, timeout→proceed). NOT the inverse ("aligner skips

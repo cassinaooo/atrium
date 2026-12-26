@@ -60,7 +60,7 @@ it).
 **`raw_html` is the full-fidelity capture.** The original `b6cd9e14` had
 `raw_html = NULL` (older/plain paste), so FM1/FM2 couldn't be traced. Pulling a fresh
 paste through the editor persists the full untruncated HTML to `raw_html` (here
-253 KB) — pull it from the user's Supabase project `guhxfxwgegasigjlqxwx` via the
+253 KB) — pull it from the user's Supabase project `<supabase-project-ref>` via the
 Management API (`api.supabase.com/v1/projects/<ref>/database/query`, base64-encode
 server-side, write to disk to keep it out of context). The CLI access token is in
 `$SUPABASE_ACCESS_TOKEN`.

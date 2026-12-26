@@ -52,7 +52,7 @@ falls back to the estimate for a flagged (truncated) tail. See [[project-sentenc
   fixture** — the torch-free CI job installs neither, and conftest loads for all tests.
 
 **Infra is authored but NOT applied (operator runs the first privileged apply):**
-`terraform/aligner.tf` is gated behind `enable_aligner` (default false) so the
+`terraform/app/aligner.tf` is gated behind `enable_aligner` (default false) so the
 auto-apply `terraform.yml` stays green; `aligner.yml`'s deploy is gated behind the
 repo variable `ALIGNER_DEPLOY_ENABLED`. Runtime SA `reader-app-runtime` both runs
 the service AND is the SA Vercel invokes with (ID-token path). See the PR's operator
@@ -76,7 +76,7 @@ the WHOLE event's attributes non-queryable in Sentry (message/timestamp/environm
 still show). `telemetry._sentry_attrs` sanitizes the Sentry call (drop None, JSON-
 stringify non-primitives); stdout keeps the full payload. Also `set_tag` does NOT tag
 LOGS (so `service:aligner` won't filter logs — it's a scope tag for errors/spans).
-Verify attribute queries in the Sentry MCP `logs` dataset (org `monolith-ya`). Events:
+Verify attribute queries in the Sentry MCP `logs` dataset (org `<sentry-org>`). Events:
 `aligner.startup`, `align.done` (with a PII per-sentence {i,start,text} preview),
 `align.rejected` (422, expected — logged not captured), `align.failed` (500, captured),
 `backfill.*`, `align.ready_inserted`. terraform mounts `SENTRY_DSN` (reuses the app's

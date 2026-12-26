@@ -87,7 +87,7 @@ describe("synthesizeSpeech", () => {
         getClient: vi.fn().mockResolvedValue({
           getAccessToken: vi.fn().mockResolvedValue({ token: "fake-token" }),
         }),
-        getProjectId: vi.fn().mockResolvedValue("reader-app-496702"),
+        getProjectId: vi.fn().mockResolvedValue("test-gcp-project"),
       } as unknown as GoogleAuth;
     });
   });
@@ -115,7 +115,7 @@ describe("synthesizeSpeech", () => {
   it("POSTs to the Vertex TTS endpoint and returns the audio as fragmented MP4", async () => {
     vi.stubEnv(
       "GOOGLE_APPLICATION_CREDENTIALS_JSON",
-      JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "reader-app-496702" })
+      JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "test-gcp-project" })
     );
 
     // 0.2s of silent PCM — enough to produce at least one AAC frame.
@@ -170,7 +170,7 @@ describe("synthesizeSpeech", () => {
   it("reuses one memoized GoogleAuth across calls (hot token)", async () => {
     vi.stubEnv(
       "GOOGLE_APPLICATION_CREDENTIALS_JSON",
-      JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "reader-app-496702" })
+      JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "test-gcp-project" })
     );
     global.fetch = audioFetchMock() as unknown as typeof fetch;
 
@@ -184,7 +184,7 @@ describe("synthesizeSpeech", () => {
   it("fills the timing marks (token / vertex / encode)", async () => {
     vi.stubEnv(
       "GOOGLE_APPLICATION_CREDENTIALS_JSON",
-      JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "reader-app-496702" })
+      JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "test-gcp-project" })
     );
     global.fetch = audioFetchMock() as unknown as typeof fetch;
 
@@ -207,12 +207,12 @@ describe("streamSpeechFmp4", () => {
         getClient: vi.fn().mockResolvedValue({
           getAccessToken: vi.fn().mockResolvedValue({ token: "fake-token" }),
         }),
-        getProjectId: vi.fn().mockResolvedValue("reader-app-496702"),
+        getProjectId: vi.fn().mockResolvedValue("test-gcp-project"),
       } as unknown as GoogleAuth;
     });
     vi.stubEnv(
       "GOOGLE_APPLICATION_CREDENTIALS_JSON",
-      JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "reader-app-496702" })
+      JSON.stringify({ client_email: "x@y.iam", private_key: "k", project_id: "test-gcp-project" })
     );
   });
 

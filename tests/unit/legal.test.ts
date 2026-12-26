@@ -15,14 +15,14 @@ import {
 // owner's decisions and to the real system. These guards fail the build if the
 // facts drift or the required surfacing is removed.
 
-describe("legal document facts (owner decisions, 2026-07-14)", () => {
-  it("names the operator by product only (Atrium / atriumreader.com)", () => {
+describe("legal document facts", () => {
+  it("names the operator by product and configures a domain", () => {
     expect(LEGAL_ENTITY).toBe("Atrium");
-    expect(LEGAL_DOMAIN).toBe("atriumreader.com");
+    expect(LEGAL_DOMAIN).toMatch(/^[a-z0-9.-]+\.[a-z]{2,}$/);
   });
 
-  it("lists a data-request contact on the brand domain", () => {
-    expect(LEGAL_CONTACT_EMAIL).toBe("privacy@atriumreader.com");
+  it("lists a data-request contact on the configured domain", () => {
+    expect(LEGAL_CONTACT_EMAIL).toBe(`privacy@${LEGAL_DOMAIN}`);
   });
 
   it("is governed by Brazilian law with LGPD framing", () => {

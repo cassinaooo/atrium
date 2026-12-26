@@ -21,13 +21,15 @@ on:
 
 jobs:
   retire-tagged-revision:
-    if: vars.ALIGNER_DEPLOY_ENABLED == 'true'
+    if: >-
+      vars.ALIGNER_DEPLOY_ENABLED == 'true'
+      && github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       contents: read
     env:
-      REGION: us-central1
-      PROJECT: reader-app-496702
+      REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
       SERVICE: aligner
     steps:
       - uses: google-github-actions/auth@v2

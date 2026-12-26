@@ -11,7 +11,7 @@ Vertex AI `generateContent`. Code: `src/lib/tts.ts`, route
 `src/app/api/snippets/[id]/tts/route.ts`.
 
 - Model: `gemini-3.1-flash-tts-preview`
-- Endpoint: `https://us-central1-aiplatform.googleapis.com/v1/projects/reader-app-496702/locations/us-central1/publishers/google/models/gemini-3.1-flash-tts-preview:generateContent`
+- Endpoint: `https://us-central1-aiplatform.googleapis.com/v1/projects/<gcp-project>/locations/us-central1/publishers/google/models/gemini-3.1-flash-tts-preview:generateContent`
 - Request: `generationConfig.responseModalities:["AUDIO"]` +
   `speechConfig.voiceConfig.prebuiltVoiceConfig.voiceName`.
 - **Output is RAW PCM** — `audio/l16; rate=24000; channels=1` (s16le/mono),
@@ -36,15 +36,15 @@ differs from what Vertex serves.)
 **Credential path (deployed) = Secret Manager → terraform → Vercel env var, no
 manual step.** The runtime SA `reader-app-runtime` (has `roles/aiplatform.user`
 — confirmed by a live 200) has its JSON key stored in Secret Manager secret
-`GOOGLE_APPLICATION_CREDENTIALS_JSON` (project `reader-app-496702`). `terraform/`
+`GOOGLE_APPLICATION_CREDENTIALS_JSON` (project `<gcp-project>`). `terraform/`
 reads it via a `google_secret_manager_secret_version` data source and writes it
 to the Vercel env var of the same name (prod+preview, sensitive). The route reads
 the **raw JSON** (not base64, not a file path) from
 `GOOGLE_APPLICATION_CREDENTIALS_JSON` and passes it straight to `GoogleAuth`.
 **Locally**, that env var is unset and `GoogleAuth` falls back to the VM's gcloud
-ADC (`claude-vps`, same identity as [[vertex-ai-gemini]]). Optional overrides:
+ADC (`worker-vm`, same identity as [[vertex-ai-gemini]]). Optional overrides:
 `VERTEX_PROJECT_ID`, `VERTEX_LOCATION`. The terraform state bucket
-(`reader-app-496702-app-tfstate`) is restricted to the CI SA — `claude-vps`
+(`<gcp-project>-app-tfstate`) is restricted to the CI SA — `worker-vm`
 can't `plan` against it, so terraform changes are verified via `validate` + an
 isolated data-source read and the real `plan` runs in CI.
 

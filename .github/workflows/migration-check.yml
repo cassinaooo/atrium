@@ -6,6 +6,9 @@ on:
     paths-ignore:
       - ".claude/memory/**"
 
+permissions:
+  contents: read
+
 jobs:
   migration-check:
     name: Check pending migrations
@@ -15,22 +18,24 @@ jobs:
         with:
           fetch-depth: 0 # need history to diff this PR's new migrations vs the base
 
-      # Backward-compatibility gate: prod rolls back the app, not the DB, so a new
-      # migration must not be destructive unless explicitly acknowledged. See the
-      # script header. (Pure git+grep; no secrets, fails fast before the dry-run.)
+      # Backward-compatibility gate: runs on ALL PRs (including forks; no secrets needed).
       - name: Guard against destructive migrations
         run: bash scripts/check-destructive-migrations.sh
         env:
           BASE_REF: ${{ github.event.pull_request.base.sha }}
 
-      - uses: supabase/setup-cli@v1
+      # Live Supabase dry-run: only on same-repo PRs when MIGRATION_CHECK_ENABLED == 'true'.
+      - if: >-
+          vars.MIGRATION_CHECK_ENABLED == 'true'
+          && github.event.pull_request.head.repo.full_name == github.repository
+        uses: supabase/setup-cli@v1
         with:
-          # Pinned (NOT `latest`): resolving the latest release hits the GitHub releases
-          # API, an external SPOF that rate-limits and fails this job before any work
-          # (matches the ci.yml pin). Bump deliberately.
           version: 2.107.0
 
       - name: Link project
+        if: >-
+          vars.MIGRATION_CHECK_ENABLED == 'true'
+          && github.event.pull_request.head.repo.full_name == github.repository
         run: supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -38,6 +43,9 @@ jobs:
           SUPABASE_DB_PASSWORD: ${{ secrets.SUPABASE_DB_PASSWORD }}
 
       - name: Dry-run pending migrations
+        if: >-
+          vars.MIGRATION_CHECK_ENABLED == 'true'
+          && github.event.pull_request.head.repo.full_name == github.repository
         run: supabase db push --dry-run
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}

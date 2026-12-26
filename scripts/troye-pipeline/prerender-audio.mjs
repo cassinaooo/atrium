@@ -21,7 +21,8 @@ const ENCODER = path.join(REPO, "services/aligner/encoder/encode.mjs");
 
 const MODEL = "gemini-3.1-flash-tts-preview";
 const VOICE = "Orion";
-const ENDPOINT = `https://us-central1-aiplatform.googleapis.com/v1/projects/reader-app-496702/locations/us-central1/publishers/google/models/${MODEL}:generateContent`;
+const PROJECT = process.env.VERTEX_PROJECT_ID || "";
+const ENDPOINT = `https://us-central1-aiplatform.googleapis.com/v1/projects/${PROJECT}/locations/us-central1/publishers/google/models/${MODEL}:generateContent`;
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);

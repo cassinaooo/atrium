@@ -1,4 +1,5 @@
 import { test, expect, supaInsert } from "./_fixtures";
+import { LEGAL_CONTACT_EMAIL } from "../../../src/lib/legal";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // PLATFORM DOMAIN — cross-cutting app chrome & routing: the top bar + loading
@@ -98,7 +99,7 @@ test.describe("legal documents", () => {
     await expect(page.getByRole("heading", { name: /Privacy Policy/i })).toBeVisible();
     // Contact + LGPD framing + the real subprocessors. `.first()` — several of
     // these appear more than once in the document (strict mode otherwise fails).
-    await expect(page.getByText("privacy@atriumreader.com").first()).toBeVisible();
+    await expect(page.getByText(LEGAL_CONTACT_EMAIL).first()).toBeVisible();
     await expect(page.getByText(/LGPD/).first()).toBeVisible();
     await expect(page.getByText(/Google/).first()).toBeVisible();
     await expect(page.getByText(/PostHog/).first()).toBeVisible();

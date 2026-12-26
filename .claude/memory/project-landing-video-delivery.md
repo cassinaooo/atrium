@@ -17,7 +17,7 @@ Proven by two curls on prod; a tail slice has no moov atom → video never loads
 **Rules going forward:**
 - **Never stream range-requested media (video/audio) through the apex proxy rewrite.**
   Demo `<source>` URLs in `landing/index.html` are ABSOLUTE on the landing project's
-  own origin (`https://atrium-landing-willianscfa-3853s-projects.vercel.app` — the
+  own origin (`https://atrium-landing-<vercel-team>.vercel.app` — the
   team-scoped URL, same constant as `LANDING_ORIGIN` in next.config.ts); its native
   static serving handles Range correctly. Landing CSP `media-src` grants that origin.
   Guarded by `tests/unit/landing-media-delivery.test.ts` (also anti-drift vs

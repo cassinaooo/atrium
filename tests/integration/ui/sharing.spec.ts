@@ -1,5 +1,6 @@
 import { test, expect, supaInsert, supaGet, userIdFor } from "./_fixtures";
 import type { Locator } from "@playwright/test";
+import { COPY_LINK_ORIGIN } from "../../../src/lib/copy-link";
 
 // This file also covers the Inbox/Archive unification (folded from
 // inbox-unified.spec.ts): one CollectionRow + one SnippetView everywhere, the
@@ -566,8 +567,9 @@ test.describe("Copy link — sheet action + clipboard payload", () => {
     await expect(page.getByTestId("share-copy-link")).toHaveText(/Copied/, { timeout: 10_000 });
     await expect(page.getByTestId("share-copy-link")).toHaveAttribute("data-copied", "true");
     const copied = await page.evaluate(() => navigator.clipboard.readText());
+    const escapedOrigin = COPY_LINK_ORIGIN.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     expect(copied).toMatch(
-      /^https:\/\/atrm\.app\/i\/[\w-]{7}\?utm_source=share&utm_medium=copy_link&ref=[a-z0-9]{8}$/
+      new RegExp(`^${escapedOrigin}/i/[\\w-]{7}\\?utm_source=share&utm_medium=copy_link&ref=[a-z0-9]{8}$`)
     );
 
     // One template share row: sender = me, addressed to nobody, status 'link'.

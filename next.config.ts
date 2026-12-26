@@ -44,30 +44,13 @@ const CSP = [
   "form-action 'self' https:",
 ].join("; ");
 
-// The app lives under /app; the apex ("/") of atriumreader.com is the static
-// landing page, deployed as its OWN Vercel project (separate bundle — the
-// landing never ships app JS and the app never ships the landing). This
-// project keeps the domain and routes the apex:
-//   • "/" + session cookie      → redirect to /app (logged-in users skip the pitch)
-//   • "/" + landing asset paths → rewrite (proxy) to the landing deployment
-//   • legacy pre-/app paths     → redirect into /app (installed PWAs, old links,
-//     and the Google OAuth callback registered via AUTH_REDIRECT_PROXY_URL —
-//     the /api/:path* 308 keeps the console-registered redirect URI working)
+// The app lives under /app; an optional static landing page can be served at
+// the apex ("/") by setting LANDING_ORIGIN (e.g. a separate Vercel static
+// deployment). When LANDING_ORIGIN is unset (local dev, CI, standalone
+// self-hosting), "/" redirects directly into "/app".
 // See docs/landing-page-deploy.md.
 const BASE_PATH = "/app";
-// The landing project's stable production URL. Defaults ON only on Vercel;
-// local dev / CI have no landing to proxy to, so the apex rewrite is disabled
-// there (hermetic — nothing local ever requests "/"). Override with
-// LANDING_ORIGIN ("" disables anywhere).
-// NB: the TEAM-SCOPED project URL, NOT atrium-landing.vercel.app — bare
-// <project>.vercel.app subdomains are global and that one is squatted by an
-// unrelated third-party site (which the apex briefly proxied on launch day).
-// Only ever point this at a URL we own.
-const LANDING_ORIGIN =
-  process.env.LANDING_ORIGIN ??
-  (process.env.VERCEL
-    ? "https://atrium-landing-willianscfa-3853s-projects.vercel.app"
-    : "");
+const LANDING_ORIGIN = (process.env.LANDING_ORIGIN ?? "").replace(/\/+$/, "");
 
 const nextConfig: NextConfig = {
   basePath: BASE_PATH,
@@ -105,14 +88,24 @@ const nextConfig: NextConfig = {
     return [
       // Logged-in users hitting the apex go straight into the app. (Cookie name
       // is Auth.js v5's; __Secure- prefix on HTTPS.) Logged-out falls through
-      // to the landing rewrite below.
-      ...["authjs.session-token", "__Secure-authjs.session-token"].map((key) => ({
-        source: "/",
-        has: [{ type: "cookie" as const, key }],
-        destination: BASE_PATH,
-        basePath: false as const,
-        permanent: false,
-      })),
+      // to the landing rewrite when LANDING_ORIGIN is configured, or redirects
+      // straight into /app for standalone self-hosted deployments.
+      ...(LANDING_ORIGIN
+        ? ["authjs.session-token", "__Secure-authjs.session-token"].map((key) => ({
+            source: "/",
+            has: [{ type: "cookie" as const, key }],
+            destination: BASE_PATH,
+            basePath: false as const,
+            permanent: false,
+          }))
+        : [
+            {
+              source: "/",
+              destination: BASE_PATH,
+              basePath: false as const,
+              permanent: false,
+            },
+          ]),
       // Legacy paths from before the /app move: old share links, bookmarks,
       // installed-PWA start_urls, and any stale client still calling root APIs.
       // 308 (permanent:true & method-preserving) for APIs — this is also what

@@ -14,6 +14,7 @@ import { auth } from "@/auth";
 import { createLinkShare, getOrCreateReferralCode } from "@/lib/shares-db";
 import { rateLimit } from "@/lib/rate-limit";
 import { POST } from "@/app/api/shares/link/route";
+import { COPY_LINK_ORIGIN } from "@/lib/copy-link";
 
 const NO_CTX = { params: Promise.resolve({}) };
 
@@ -41,7 +42,7 @@ describe("POST /api/shares/link", () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body.url).toBe(
-      "https://atrm.app/i/abc1234?utm_source=share&utm_medium=copy_link&ref=k9m2x7pq"
+      `${COPY_LINK_ORIGIN}/i/abc1234?utm_source=share&utm_medium=copy_link&ref=k9m2x7pq`
     );
     // The share is created scoped to the session user — the ONLY authz layer.
     expect(vi.mocked(createLinkShare)).toHaveBeenCalledWith("google-uid-abc", {
@@ -56,7 +57,7 @@ describe("POST /api/shares/link", () => {
     const res = await POST(jsonReq({ item_type: "snippet", item_id: "row-1" }), NO_CTX);
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.url).toBe("https://atrm.app/i/abc1234?utm_source=share&utm_medium=copy_link");
+    expect(body.url).toBe(`${COPY_LINK_ORIGIN}/i/abc1234?utm_source=share&utm_medium=copy_link`);
   });
 
   it("401s without a session", async () => {

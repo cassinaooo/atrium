@@ -11,8 +11,8 @@ PR #175 (`feat/design-sync-atrium`) ran the `/design-sync` skill to push reader-
 **Atrium** design system to a **claude.ai/design** project so Claude's design agent builds
 on-brand UI. See [[project-atrium-v2-redesign]] [[project-brand-identity]].
 
-**Project:** "Atrium · Reader", projectId `c3701230-c36c-45ad-a32c-099e373056b7`
-(`https://claude.ai/design/p/c3701230-c36c-45ad-a32c-099e373056b7`). Pinned in
+**Project:** "Atrium · Reader", projectId `<design-project-id>`
+(`https://claude.ai/design/p/<design-project-id>`). Pinned in
 `.design-sync/config.json`.
 
 **Key scoping decision:** reader-app is a **Next.js app, NOT a packaged component library**

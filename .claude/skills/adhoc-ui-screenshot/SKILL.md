@@ -7,15 +7,13 @@ allowed-tools: [Bash, Read, Write, Edit]
 
 # Ad-hoc UI Screenshot Flow
 
-For multi-step UI scenarios that need a custom Playwright script. Output is a directory of labelled PNGs ready to be uploaded (`/upload-to-transfer`) or inspected (`/interpret-screenshot-with-gemini`).
+For multi-step UI scenarios that need a custom Playwright script. Output is a directory of labelled PNGs ready to inspect locally.
 
 ## When to use vs related skills
 
 - **`/screenshot <path>`** — one URL, one PNG. Use for "show me the home screen".
 - **`/adhoc-ui-screenshot`** (this) — scripted interaction, N labelled PNGs. Use for "save a URL and screenshot each step".
-- **`/interpret-screenshot-with-gemini`** — interpret a PNG without loading it into context. Pipe outputs of either screenshot skill through this when you need to read the visual but don't need a thumbnail.
 - **`/run-with-logs`** — almost always invoke this *before* this skill so the auth-disabled dev server is running with logs captured.
-- **`/upload-to-transfer`** — for each PNG produced, get a signed share link.
 
 ## Steps
 
@@ -41,7 +39,7 @@ For multi-step UI scenarios that need a custom Playwright script. Output is a di
    OUT_DIR=/tmp/<task>-snaps node /tmp/<task>.mjs
    ```
 
-4. **Report the paths to the user.** Suggest they pair with `/upload-to-transfer` for a shareable link, or `/interpret-screenshot-with-gemini` if they want a Gemini-written description without paying Claude vision tokens.
+4. **Report the paths to the user** so they can inspect the captured PNGs.
 
 ## Notes
 
@@ -54,4 +52,4 @@ For multi-step UI scenarios that need a custom Playwright script. Output is a di
   ```
   First-time setup: `npx playwright install chromium && npx playwright install-deps chromium`
 
-**Typical chain:** `/run-with-logs` → `/adhoc-ui-screenshot` → `/interpret-screenshot-with-gemini` per shot (or `/upload-to-transfer` to share with the user).
+**Typical chain:** `/run-with-logs` → `/adhoc-ui-screenshot`

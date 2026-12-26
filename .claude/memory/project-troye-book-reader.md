@@ -23,7 +23,7 @@ original scan. Built Sep 2026 on branch feat/books-troye-reader.
 **Pipeline** (`scripts/troye-pipeline/`, work dir outside repo): pdf-lib page
 split → Playwright+pdf.js page JPEGs (the scan is JPX+JBIG2; @napi-rs/canvas
 double-frees on it — render in Chromium) → Gemini 2.5 Pro diplomatic OCR
-(~$5/50 pages, ~1.3k doc-tokens/page) → Opus 4.8 correction subagents reading
+(~modest per-page cost, ~1.3k doc-tokens/page) → Opus 4.8 correction subagents reading
 the page PDFs → Opus 4.8 translation subagents → assemble.mjs →
 `content/books/historyes-of-troye.json` (validated by `src/lib/books.ts` +
 tests/unit/books.test.ts).
@@ -40,8 +40,8 @@ only (gemini-3* 404). "Opus 5" doesn't exist — owner accepted Opus 4.8 for
 translation. Opus subagents hit a burst/session limit after ~3 concurrent heavy
 agents (recovered in ~15 min; probe with a tiny agent before relaunching).
 
-**Images:** public GCS bucket `gs://reader-app-496702-book-page-images`
-(operator-created; claude-vps SA can WRITE objects but cannot create buckets or
+**Images:** public GCS bucket `gs://<gcp-project>-book-page-images`
+(operator-created; worker-vm SA can WRITE objects but cannot create buckets or
 `rm`). Page JPEGs at `historyes-of-troye/pages/page-NNN.jpg`, ~13MB/50 pages,
 1400px q0.72. `imageBase` in the manifest points there.
 

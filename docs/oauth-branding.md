@@ -5,7 +5,7 @@ When a user signs in, Google's account-chooser / consent screen shows:
 > **Choose an account**
 > to continue to **_X_**
 
-Historically **_X_** was `reader-app-six-tau.vercel.app` — a throwaway Vercel
+Historically **_X_** was a throwaway `<project>.vercel.app` deploy domain — a Vercel
 deploy domain leaking into the sign-in UI. This doc explains what controls that
 string and how it's now branded to **Atrium**.
 
@@ -42,7 +42,7 @@ the OAuth redirect ever reverts to a bare `*.vercel.app` host.
 
 ## ⚠ Owner steps (Google Cloud Console — required)
 
-These need Console access to the OAuth client (project `reader-app-496702`) and
+These need Console access to your Google Cloud OAuth client and
 **cannot be done from code**.
 
 ### 1. Register the new redirect URI — DO THIS BEFORE THE ENV CHANGE DEPLOYS
@@ -58,7 +58,7 @@ URIs** → Add:
 https://atriumreader.com/api/auth/callback/google
 ```
 
-Keep the existing `https://reader-app-six-tau.vercel.app/api/auth/callback/google`
+Keep any existing `https://<legacy-deploy>.vercel.app/api/auth/callback/google`
 entry registered during the transition (harmless once the env var no longer
 points at it; remove later if desired).
 

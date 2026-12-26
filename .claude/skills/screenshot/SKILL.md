@@ -30,7 +30,7 @@ Path given: $ARGUMENTS
    BASE_URL=http://localhost:3000/login OUTPUT=/tmp/screenshot-$(date +%s).png node .claude/skills/screenshot/scripts/screenshot.mjs
    ```
 
-4. **Report the output path** to the user so they can use it with `/upload-to-transfer` if they want.
+4. **Report the output path** to the user so they can inspect the screenshot.
 
 ## Notes
 
@@ -43,7 +43,5 @@ Path given: $ARGUMENTS
 
 - `/run-with-logs` — start the dev server with `DISABLE_AUTH=true` so the screenshot lands on the authenticated home, not the login page.
 - `/adhoc-ui-screenshot` — when one PNG isn't enough and you need to type/click/navigate through multiple states.
-- `/upload-to-transfer` — turn the PNG into a 1-hour signed link to send to the user.
-- `/interpret-screenshot-with-gemini` — get a text description of the PNG without spending Claude vision tokens.
 
-**Typical chain:** `/run-with-logs` → `/screenshot` → `/upload-to-transfer`
+**Typical chain:** `/run-with-logs` → `/screenshot`

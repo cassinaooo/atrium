@@ -158,7 +158,7 @@ scrambles the repair needs whole-doc context for).
 Report: a Brazilian iOS user got "Refinement failed partway — nothing was
 saved" and NOTHING reached Sentry. Diagnosis:
 - **READER-APP-6 (`PGRST204 refine_prompt_version not in schema cache`) is a RED
-  HERRING.** Verified prod (`guhxfxwgegasigjlqxwx`): all 3 refined_* columns
+  HERRING.** Verified prod (`<supabase-project-ref>`): all 3 refined_* columns
   exist + migration `20260610032836` recorded. PGRST204 was transient PostgREST
   schema-cache staleness on a PREVIEW deploy right after the out-of-band MCP
   `apply_migration` (it self-heals; the column was never actually missing). That

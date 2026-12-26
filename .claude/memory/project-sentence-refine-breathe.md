@@ -73,7 +73,7 @@ token mint + route are unit/SQL-verified.
 After the operator set `SUPABASE_JWT_SECRET` + flag, realtime STILL delivered 0 rows
 (`align.realtime`/`stream_partial` = 0; clients climbing the poll ladder to attempt 5-7) despite
 **68 `alignment_ready` rows inserted in 30 min**. Verified everything in OUR control is correct
-(via Supabase MCP on prod project `guhxfxwgegasigjlqxwx`): the JWT policy + `alignment_ready_is_owner`
+(via Supabase MCP on prod project `<supabase-project-ref>`): the JWT policy + `alignment_ready_is_owner`
 fn + the `supabase_realtime` publication all present, the fn resolves owner→true/other→false, the
 Vercel env var is set + the deploy postdates it, and `release.yml` runs `supabase db push` so
 migrations reach prod. So the Realtime SOCKET is rejecting our minted token, silently.

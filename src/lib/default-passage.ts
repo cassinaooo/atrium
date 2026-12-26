@@ -71,13 +71,5 @@ Test "Refine" and check what happens to the table below:
 You can always go back to the original markdown text at any time by clicking on "Revert to original".
 
 
-We think this covers everything you need to know to enjoy the app. We think you should **try to add your favorite blog post to the app and give it a spin!**
-
-### Pricing
-
-Atrium is free to use for the first 2 weeks. After that we will charge you 9.99 USD per month for the existing features.
-
-### Reach out
-
-For now, Atrium is the work of a solo dev. For inquiries, support and feedback, reach out to cassiano@atriumreader.com. I'd love to hear from you.`,
+We think this covers everything you need to know to enjoy the app. Try adding your favorite essay or blog post and give it a spin!`,
 };

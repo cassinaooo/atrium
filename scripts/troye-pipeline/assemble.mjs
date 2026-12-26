@@ -34,7 +34,7 @@ const out = {
   title: "The Recuyell of the Historyes of Troye",
   author: "Raoul le Fèvre · translated by William Caxton (c. 1473–74)",
   imageBase:
-    "https://storage.googleapis.com/reader-app-496702-book-page-images/historyes-of-troye/pages",
+    process.env.BOOK_IMAGES_BASE_URL || "https://storage.googleapis.com/<your-bucket>/historyes-of-troye/pages",
   pages: [],
 };
 

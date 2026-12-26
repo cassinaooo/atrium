@@ -5,7 +5,7 @@ import { logger } from "./logger";
 const MAX_REDIRECTS = 5;
 export const FETCH_TIMEOUT_MS = 15_000;
 const USER_AGENT =
-  "Mozilla/5.0 (compatible; ReadBot/1.0; +https://github.com/cassinaooo/reader-app)";
+  "Mozilla/5.0 (compatible; ReadBot/1.0; +https://github.com/cassinaooo/atrium)";
 
 async function safeSingleFetch(url: URL, signal: AbortSignal) {
   const { address, family } = await validatePublicUrlWithDns(url.toString());

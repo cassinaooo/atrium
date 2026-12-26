@@ -45,7 +45,7 @@ export const POST = withLogging(async (req) => {
     await setStripeCustomerId(session.user.id, customerId);
   }
 
-  const origin = req.headers.get("origin") ?? new URL(req.url).origin;
+  const origin = (process.env.NEXT_PUBLIC_APP_ORIGIN || new URL(req.url).origin).replace(/\/+$/, "");
   // One trial per user (owner ruling, pairwise bug #5): only a user who has
   // NEVER added a card (payment_status 'none') gets the free trial. A returning
   // 'unsubscribed' user re-subscribes with an immediate charge — otherwise

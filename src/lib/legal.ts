@@ -12,15 +12,14 @@
 //   • Account/data deletion is SELF-SERVE (Settings → Account → Delete account),
 //     backed by DELETE /api/account. Keep this file in step with that feature.
 
-export const LEGAL_ENTITY = "Atrium";
-export const LEGAL_DOMAIN = "atriumreader.com";
-export const LEGAL_CONTACT_EMAIL = "privacy@atriumreader.com";
+export const LEGAL_ENTITY = process.env.NEXT_PUBLIC_APP_NAME || "Atrium";
+export const LEGAL_DOMAIN = process.env.NEXT_PUBLIC_APP_DOMAIN || "example.com";
+export const LEGAL_CONTACT_EMAIL =
+  process.env.NEXT_PUBLIC_LEGAL_CONTACT_EMAIL || `privacy@${LEGAL_DOMAIN}`;
 
-// Governing jurisdiction. LGPD = Lei Geral de Proteção de Dados (Brazil's GDPR
-// analogue) — the data-subject rights language in the Privacy Policy is framed
-// around it.
-export const LEGAL_JURISDICTION = "Brazil";
-export const LEGAL_DATA_LAW = "LGPD";
+// Governing jurisdiction (defaults to Brazil / LGPD; override via env for self-hosted deployments).
+export const LEGAL_JURISDICTION = process.env.NEXT_PUBLIC_LEGAL_JURISDICTION || "Brazil";
+export const LEGAL_DATA_LAW = process.env.NEXT_PUBLIC_LEGAL_DATA_LAW || "LGPD";
 
 // Displayed at the top of each document. Bump when the substance of either
 // document changes (not for typo fixes). ISO for machines, human string for the

@@ -62,4 +62,4 @@ names ONE branch whose preview gets a branch-scoped `DISABLE_AUTH=false` Vercel 
 (beats the project-wide preview stub; OAuth works via the already-preview-targeted
 AUTH_REDIRECT_PROXY_URL + shared AUTH_SECRET). Redeploy the branch's preview after
 terraform applies. Sign in ONLY with the designated test account
-clovisdebarrosbot@gmail.com — previews share the PROD DB. "" = back to stubbed previews.
+test-account@example.com — previews share the PROD DB. "" = back to stubbed previews.

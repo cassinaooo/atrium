@@ -22,7 +22,7 @@ events, stacked then auto-retargeted to main). Extends [[project-posthog-analyti
   run `DISABLE_AUTH=true` against the prod DB, so previews land on this account — that's
   how the owner tests analytics on preview. I seeded it the sample passage
   (`d01c00d7-…`, origin='sample') via the Supabase management API
-  (`POST api.supabase.com/v1/projects/guhxfxwgegasigjlqxwx/database/query`, Bearer
+  (`POST api.supabase.com/v1/projects/<supabase-project-ref>/database/query`, Bearer
   $SUPABASE_ACCESS_TOKEN, dollar-quote strings — plain '' quoting breaks in the JSON
   body). Narrow queries only: dumping prod users' PII gets blocked, rightly.
 

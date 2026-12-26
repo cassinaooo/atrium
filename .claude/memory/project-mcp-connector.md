@@ -103,7 +103,7 @@ Gemini; one active connection (disconnect = delete all user's oauth_token rows).
   form-action 'self'. The request has been blocked" + page never leaves /authorize; with
   https: no violation + navigates to claude.ai. Diagnose the flow via prod DB (Supabase MCP:
   oauth_authorization_code/oauth_token counts) + Vercel MCP get_runtime_logs (project
-  `reader-app`, team `team_ZUV9snRPvaIUeUq4CEKD90LD`).
+  `reader-app`, team `<vercel-team-id>`).
 - **DCR clients MUST be forced PUBLIC/`none` (PR #199) — Claude "Client not found" at
   /token.** Claude's DCR sends `token_endpoint_auth_method: client_secret_post` → the lib
   stores it CONFIDENTIAL with a client_secret. But Claude is PUBLIC (PKCE, sends NO secret
@@ -115,7 +115,7 @@ Gemini; one active connection (disconnect = delete all user's oauth_token rows).
   (drop content-length) → forces every client PUBLIC (PKCE). RFC 7591 §3.2.1 allows the AS
   override. **4th time DISABLE_AUTH/explicit-none e2e masked a prod bug** — my probes all
   sent `none`; only the confidential path (Claude's) was untested. Query prod DB via the
-  Supabase MCP `execute_sql` (project ref `guhxfxwgegasigjlqxwx`).
+  Supabase MCP `execute_sql` (project ref `<supabase-project-ref>`).
 - **`signInUrl` MUST return an ABSOLUTE url (PR #198).** @mcpauth/auth passes it
   straight to `NextResponse.redirect()`, which throws "Please use only absolute URLs"
   on a relative path → **/authorize 500 for any SIGNED-OUT visitor**. Fix: prepend
@@ -125,7 +125,7 @@ Gemini; one active connection (disconnect = delete all user's oauth_token rows).
   (`DISABLE_AUTH=false` on a prod build; unauth /authorize must 302 to /app/login,
   NOT 500). Third time DISABLE_AUTH hid a prod-only MCP bug.
 - **vercel.json is fine alongside the aligner:** the aligner is a Cloud Run service
-  called from app code via the `ALIGNER_URL` env (terraform/aligner.tf), NOT a vercel
+  called from app code via the `ALIGNER_URL` env (terraform/app/aligner.tf), NOT a vercel
   rewrite — adding the discovery `vercel.json` doesn't touch it. (`vercel curl` will
   CONTAMINATE the working-tree vercel.json with pulled build-output `service` rewrites +
   a `-w` file — `git checkout -- vercel.json` and rm them; don't commit.)

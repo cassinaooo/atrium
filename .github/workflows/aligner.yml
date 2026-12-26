@@ -109,8 +109,8 @@ jobs:
       contents: read
       actions: read # poll the Terraform run (the code+infra sequencing below)
     env:
-      REGION: us-central1
-      PROJECT: reader-app-496702
+      REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
       REPO: aligner
       SERVICE: aligner
     steps:
@@ -134,7 +134,7 @@ jobs:
         run: |
           set +e
           CHANGED="$(gh api "repos/${{ github.repository }}/commits/${GITHUB_SHA}" --jq '.files[].filename' 2>/dev/null)"
-          if ! printf '%s\n' "$CHANGED" | grep -qx 'terraform/aligner.tf'; then
+          if ! printf '%s\n' "$CHANGED" | grep -qx 'terraform/app/aligner.tf'; then
             echo "this push did not change terraform/aligner.tf — no wait needed"; exit 0
           fi
           echo "push changed terraform/aligner.tf — waiting for the Terraform apply on ${GITHUB_SHA}…"
@@ -194,7 +194,9 @@ jobs:
     # Only when the branch actually changed services/aligner (needs.changes) — a
     # workflow-only change skips the build (wasteful + leaks an un-cleanable tag).
     if: >-
-      ((github.event_name == 'pull_request' && needs.changes.outputs.aligner_src == 'true')
+      ((github.event_name == 'pull_request'
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && needs.changes.outputs.aligner_src == 'true')
        || (github.event_name == 'workflow_dispatch' && inputs.tag != ''))
       && vars.ALIGNER_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
@@ -202,8 +204,8 @@ jobs:
       contents: read
       pull-requests: write # to comment the preview URL on the PR
     env:
-      REGION: us-central1
-      PROJECT: reader-app-496702
+      REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
       REPO: aligner
       SERVICE: aligner
     steps:
@@ -217,15 +219,18 @@ jobs:
       - uses: google-github-actions/setup-gcloud@v2
       - name: Resolve revision tag (sha of the last aligner-touching commit)
         id: tag
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "${{ inputs.tag }}" ]; then
-            T="${{ inputs.tag }}"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TAG" ]; then
+            T="$INPUT_TAG"
           else
             # IDENTICAL to scripts/resolve-aligner-url.mjs: the last commit (reachable from
             # the branch head) touching an aligner path. The app's preview resolver computes
             # the SAME sha and points its ALIGNER_URL at this revision's tag URL — so the
             # tag is the deterministic contract between the two workflows (no env-var race).
-            C="$(git log -1 --format=%H -- services/aligner terraform/aligner.tf)"
+            C="$(git log -1 --format=%H -- services/aligner terraform/app/aligner.tf)"
             T="sha-${C:0:12}"
           fi
           # Cloud Run tags: lowercase alphanumeric + hyphens, ≤63 chars.
@@ -273,10 +278,13 @@ jobs:
       - name: Comment the preview revision on the PR
         if: github.event_name == 'pull_request' && steps.deploy.outputs.url != ''
         uses: actions/github-script@v7
+        env:
+          DEPLOY_URL: ${{ steps.deploy.outputs.url }}
+          DEPLOY_TAG: ${{ steps.tag.outputs.tag }}
         with:
           script: |
-            const url = '${{ steps.deploy.outputs.url }}';
-            const tag = '${{ steps.tag.outputs.tag }}';
+            const url = process.env.DEPLOY_URL;
+            const tag = process.env.DEPLOY_TAG;
             const body = `🧩 **Aligner preview revision deployed** (no traffic), tag \`${tag}\`.\n\n\`${url}\`\n\nThis branch's app preview resolves to it AUTOMATICALLY from git lineage (no env-var race) — the next app preview deploy points \`ALIGNER_URL\` here. Prod and other previews are unaffected. Removed when the PR closes.`;
             await github.rest.issues.createComment({
               issue_number: context.issue.number, owner: context.repo.owner, repo: context.repo.repo, body,

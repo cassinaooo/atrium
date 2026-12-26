@@ -14,6 +14,7 @@ import InstallSettings from "@/components/InstallSettings";
 import DeleteAccountButton from "@/components/DeleteAccountButton";
 import { signOutAction } from "@/app/actions/auth-actions";
 import { resolveSlot } from "@/lib/tts-config";
+import { isBillingDisabled } from "@/lib/subscription-access";
 
 // Settings is now a primary bottom-nav tab (the shell — masthead + bottom nav —
 // comes from `(tabs)/layout`). Page title sits left (`.rule-flourish`); the
@@ -39,12 +40,16 @@ export default async function SettingsPage() {
         </div>
       </section>
 
-      <div className="label" style={{ margin: "22px 4px 8px" }}>
-        Subscription
-      </div>
-      <section data-testid="settings-section-subscription" className="setting-card">
-        <SubscriptionSettings />
-      </section>
+      {!isBillingDisabled() && (
+        <>
+          <div className="label" style={{ margin: "22px 4px 8px" }}>
+            Subscription
+          </div>
+          <section data-testid="settings-section-subscription" className="setting-card">
+            <SubscriptionSettings />
+          </section>
+        </>
+      )}
 
       <div className="label" style={{ margin: "22px 4px 8px" }}>
         Text to speech

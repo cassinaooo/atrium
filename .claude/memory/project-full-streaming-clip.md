@@ -15,7 +15,7 @@ on [[project-streaming-align-unify]] (#127 server already streams) / [[project-r
 (#128 settle) / [[project-sentence-refine-breathe]] (#122 breathe+gate).
 
 **Stable preview alias (looked up — Vercel truncates+hashes the long branch slug):**
-`reader-app-git-feature-full-s-7d6fae-willianscfa-3853s-projects.vercel.app` (Brave Shields DOWN).
+`reader-app-git-feature-full-s-7d6fae-<vercel-team>.vercel.app` (Brave Shields DOWN).
 
 **LANDED + green (committed/pushed):**
 - **PR1a `renderClip`** (`src/lib/render-clip.ts`): ONE identity per clip

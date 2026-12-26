@@ -3,8 +3,8 @@
 import { signOut } from "@/auth";
 
 // Server action for the "Sign off" button in Settings (`<form action={…}>`).
-// Sign-out lands on the LANDING page (origin "/", outside the /app basePath) —
-// the owner's call: log out of the app, back to the front door.
+// When a separate landing page is wired (LANDING_ORIGIN), sign-out lands on the
+// apex ("/"); in standalone self-hosted deployments it goes straight to /app/login.
 export async function signOutAction() {
-  await signOut({ redirectTo: "/" });
+  await signOut({ redirectTo: process.env.LANDING_ORIGIN ? "/" : "/app/login" });
 }

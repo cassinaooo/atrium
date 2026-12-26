@@ -4,18 +4,23 @@ on:
   push:
     branches: [main]
     paths:
-      - terraform/**
+      - terraform/app/**
       - .github/workflows/terraform.yml
   pull_request:
     branches: [main]
     paths:
-      - terraform/**
+      - terraform/app/**
       - .github/workflows/terraform.yml
-  workflow_dispatch:  # manual run when only secrets change
+  workflow_dispatch:
 
 jobs:
   terraform:
     name: Plan${{ github.ref == 'refs/heads/main' && ' → Apply' || '' }}
+    # Only run on same-repo PRs or pushes when the operator has enabled Terraform CI.
+    if: >-
+      vars.TERRAFORM_ENABLED == 'true'
+      && (github.event_name != 'pull_request'
+          || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -23,56 +28,50 @@ jobs:
 
     defaults:
       run:
-        working-directory: terraform
+        working-directory: terraform/app
 
     env:
+      TFSTATE_BUCKET: ${{ vars.TFSTATE_BUCKET }}
+      TF_VAR_gcp_project_id: ${{ vars.GCP_PROJECT_ID }}
+      TF_VAR_vercel_team_id: ${{ vars.VERCEL_TEAM_ID }}
+      TF_VAR_vercel_project_name: ${{ vars.VERCEL_PROJECT_NAME || 'atrium' }}
+      TF_VAR_landing_project_name: ${{ vars.LANDING_PROJECT_NAME || 'atrium-landing' }}
+      TF_VAR_ci_managed_previews: ${{ vars.TF_CI_MANAGED_PREVIEWS || 'false' }}
+      TF_VAR_github_repo: ${{ github.repository }}
+      TF_VAR_app_domain: ${{ vars.APP_DOMAIN }}
+      TF_VAR_alias_domains: ${{ vars.ALIAS_DOMAINS || '[]' }}
+      TF_VAR_short_link_origin: ${{ vars.SHORT_LINK_ORIGIN }}
+      TF_VAR_landing_origin: ${{ vars.LANDING_ORIGIN }}
+      TF_VAR_legal_contact_email: ${{ vars.LEGAL_CONTACT_EMAIL }}
+      TF_VAR_vercel_cname_target: ${{ vars.VERCEL_CNAME_TARGET || 'cname.vercel-dns.com' }}
       TF_VAR_vercel_api_token: ${{ secrets.VERCEL_TOKEN }}
-      # Cloudflare DNS/zones for all domains — see domains.tf. Scoped CI token
-      # (account token "claude-ci": Zone+DNS read/write, all zones); the broad
-      # claude-operator token no longer exists in GH Actions.
       TF_VAR_cloudflare_api_token: ${{ secrets.CLOUDFLARE_CI_TOKEN }}
+      TF_VAR_cloudflare_account_id: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+      TF_VAR_cloudflare_zone_id: ${{ vars.CLOUDFLARE_ZONE_ID }}
       TF_VAR_auth_secret: ${{ secrets.AUTH_SECRET }}
       TF_VAR_auth_google_id: ${{ secrets.AUTH_GOOGLE_ID }}
       TF_VAR_auth_google_secret: ${{ secrets.AUTH_GOOGLE_SECRET }}
       TF_VAR_supabase_url: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
       TF_VAR_supabase_publishable_key: ${{ secrets.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY }}
       TF_VAR_supabase_secret_key: ${{ secrets.SUPABASE_SECRET_KEY }}
-      # PostHog product analytics (PR #203). PUBLIC per-env project tokens (phc_) →
-      # NEXT_PUBLIC_POSTHOG_KEY per Vercel target. Count-gated in env_vars.tf, so
-      # empty = the app safely no-ops analytics and plan stays green.
       TF_VAR_posthog_project_token_prod: ${{ secrets.POSTHOG_PROJECT_TOKEN_PROD }}
       TF_VAR_posthog_project_token_preview: ${{ secrets.POSTHOG_PROJECT_TOKEN_PREVIEW }}
-      # Web Push enabled now that the VAPID_* secrets exist in Secret Manager
-      # (and the TF CI service account has secretAccessor on them). Flips the
-      # gate in variables.tf so plan/apply wires the VAPID Vercel env vars.
-      TF_VAR_enable_push: "true"
-      # Direct-Postgres data path enabled now that the DATABASE_URL secret
-      # exists in Secret Manager (TF CI SA has secretAccessor + viewer).
-      # Flips the gate in variables.tf so plan/apply wires the DATABASE_URL
-      # Vercel env var consumed by src/lib/pg.ts.
-      TF_VAR_enable_direct_pg: "true"
-      # Stripe enabled now that the six STRIPE_* secrets exist in Secret
-      # Manager (TF CI SA has secretAccessor + viewer on all of them). Flips
-      # the gate in variables.tf so plan/apply wires the Stripe Vercel env
-      # vars: production→live keys, preview/development→sandbox keys.
-      TF_VAR_enable_stripe: "true"
-      # (TF_VAR_enable_realtime_alignment removed in PR5 — the var + SUPABASE_JWT_SECRET
-      # wiring were retired when the marker stream replaced Supabase Realtime.)
-      # Aligner bootstrapped (operator hand-applied the privileged resources).
-      # CI MUST keep these set to match state — without enable_aligner the
-      # gated resources compute count=0 and plan/apply would DESTROY the live
-      # aligner. aligner_ci_service_account keeps terraform@'s deploy grants
-      # (run.developer / AR writer / actAs) in state. terraform@ has
-      # securityReviewer (getIamPolicy) to refresh these read-only.
-      TF_VAR_enable_aligner: "true"
-      TF_VAR_aligner_ci_service_account: "terraform@reader-app-496702.iam.gserviceaccount.com"
-      # Real-auth preview: THIS branch's preview runs real Google OAuth
-      # (branch-scoped DISABLE_AUTH=false override — see env_vars.tf). Sign in
-      # with the designated test account (clovisdebarrosbot@gmail.com), never a
-      # personal one: previews share the PROD DB, so the signed-in user's REAL
-      # row is what preview code reads/writes. Set to "" to return the branch
-      # to the stubbed test user; redeploy the branch's preview after flipping.
-      TF_VAR_real_auth_preview_branch: "test/integration-pairwise"
+      TF_VAR_enable_vertex_tts: ${{ vars.TF_ENABLE_VERTEX_TTS || 'false' }}
+      TF_VAR_enable_sentry: ${{ vars.TF_ENABLE_SENTRY || 'false' }}
+      TF_VAR_enable_mcp: ${{ vars.TF_ENABLE_MCP || 'false' }}
+      TF_VAR_enable_push: ${{ vars.TF_ENABLE_PUSH || 'false' }}
+      TF_VAR_enable_direct_pg: ${{ vars.TF_ENABLE_DIRECT_PG || 'false' }}
+      TF_VAR_enable_stripe: ${{ vars.TF_ENABLE_STRIPE || 'false' }}
+      TF_VAR_enable_aligner: ${{ vars.TF_ENABLE_ALIGNER || 'false' }}
+      TF_VAR_enable_landing: ${{ vars.TF_ENABLE_LANDING || 'false' }}
+      TF_VAR_enable_cloudflare_dns: ${{ vars.TF_ENABLE_CLOUDFLARE_DNS || 'false' }}
+      TF_VAR_disable_billing: ${{ vars.TF_DISABLE_BILLING || 'true' }}
+      TF_VAR_disable_auth_on_preview: ${{ vars.TF_DISABLE_AUTH_ON_PREVIEW || 'false' }}
+      TF_VAR_real_auth_preview_branch: ${{ vars.TF_REAL_AUTH_PREVIEW_BRANCH }}
+      TF_VAR_aligner_runtime_service_account: ${{ vars.ALIGNER_RUNTIME_SERVICE_ACCOUNT }}
+      TF_VAR_aligner_ci_service_account: ${{ vars.ALIGNER_CI_SERVICE_ACCOUNT }}
+      TF_VAR_stripe_live_product_id: ${{ vars.STRIPE_LIVE_PRODUCT_ID }}
+      TF_VAR_stripe_sandbox_product_id: ${{ vars.STRIPE_SANDBOX_PRODUCT_ID }}
 
     steps:
       - uses: actions/checkout@v4
@@ -81,19 +80,18 @@ jobs:
         with:
           credentials_json: ${{ secrets.GOOGLE_CREDENTIALS }}
 
-      - uses: google-github-actions/setup-gcloud@v2 # for the post-apply aligner re-pin
+      - uses: google-github-actions/setup-gcloud@v2
 
       - uses: hashicorp/setup-terraform@v3
 
       - name: Init
-        run: terraform init
+        run: |
+          terraform init \
+            -backend-config="bucket=${TFSTATE_BUCKET}" \
+            -backend-config="prefix=terraform/state"
 
       - name: Plan
         id: plan
-        # pipefail so terraform's exit code survives the `tee` — without it the
-        # pipe always returns tee's 0, so a failed plan reads as outcome=success
-        # and slips past the guard below into Apply ("Cannot apply incomplete
-        # plan"). continue-on-error lets the PR-comment step still post the plan.
         run: |
           set -o pipefail
           terraform plan -no-color -out=tfplan 2>&1 | tee plan.txt
@@ -105,7 +103,7 @@ jobs:
         with:
           script: |
             const fs = require('fs');
-            const raw = fs.readFileSync('terraform/plan.txt', 'utf8');
+            const raw = fs.readFileSync('terraform/app/plan.txt', 'utf8');
             const body = raw.length > 60000 ? raw.slice(0, 60000) + '\n…(truncated)' : raw;
             github.rest.issues.createComment({
               issue_number: context.issue.number,
@@ -119,19 +117,15 @@ jobs:
         run: exit 1
 
       - name: Capture aligner revision before apply
-        # The revision name that exists BEFORE apply — so the re-pin step can tell which
-        # revision THIS apply created (the before/after diff), instead of guessing from
-        # "latest created" (which is polluted by out-of-band sha-* preview revisions and by
-        # stranded older revisions). Never fails the workflow.
         if: github.ref == 'refs/heads/main' && steps.plan.outcome == 'success'
         env:
-          REGION: us-central1
-          PROJECT: reader-app-496702
+          REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
           SERVICE: aligner
         run: |
           set +e
           B=""
-          if [ "${TF_VAR_enable_aligner:-}" = "true" ]; then
+          if [ "${TF_VAR_enable_aligner:-}" = "true" ] && [ -n "$PROJECT" ]; then
             B="$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" \
                   --format='value(status.latestCreatedRevisionName)' 2>/dev/null)"
           fi
@@ -139,45 +133,26 @@ jobs:
           echo "aligner revision before apply: ${B:-<none>}"
 
       - name: Apply
-        # Only on main, and only when the plan actually succeeded — never apply
-        # an incomplete/errored plan.
         if: github.ref == 'refs/heads/main' && steps.plan.outcome == 'success'
         run: terraform apply -auto-approve tfplan
 
       - name: Re-pin aligner traffic to terraform's new revision (best-effort)
-        # A terraform-only CONFIG change to the aligner (concurrency/env/scaling) mints a
-        # new revision that lands at 0% traffic — the service name-pins traffic (#120
-        # preview-isolation) and aligner.yml's re-pin only runs on services/aligner changes,
-        # not terraform. Without this a config change silently never serves (the #132
-        # incident: re-pinned by hand).
-        #
-        # Identify terraform's revision by the BEFORE/AFTER diff (not "latest created",
-        # which is polluted by out-of-band sha-* preview revisions AND by stranded older
-        # revisions — re-pinning to either could serve the wrong code/config). If this apply
-        # created a NEW revision (after != before) and it's UNTAGGED (terraform never tags;
-        # a preview that raced in would be tagged → skip), re-pin to it BY NAME. BEST-EFFORT
-        # + NEVER fails the workflow (set +e; the apply already succeeded).
         if: github.ref == 'refs/heads/main' && steps.plan.outcome == 'success'
         env:
-          REGION: us-central1
-          PROJECT: reader-app-496702
+          REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+          PROJECT: ${{ vars.GCP_PROJECT_ID }}
           SERVICE: aligner
         run: |
           set +e
-          if [ "${TF_VAR_enable_aligner:-}" != "true" ]; then echo "aligner disabled — nothing to re-pin"; exit 0; fi
+          if [ "${TF_VAR_enable_aligner:-}" != "true" ] || [ -z "$PROJECT" ]; then exit 0; fi
           SPEC="$(gcloud run services describe "$SERVICE" --region "$REGION" --project "$PROJECT" --format=json 2>/dev/null)"
-          if [ -z "$SPEC" ]; then echo "no service spec — skip"; exit 0; fi
+          if [ -z "$SPEC" ]; then exit 0; fi
           AFTER="$(echo "$SPEC" | jq -r '.status.latestCreatedRevisionName // empty')"
-          if [ -z "$AFTER" ] || [ "$AFTER" = "${ALIGNER_REV_BEFORE:-}" ]; then
-            echo "this apply created no new aligner revision (before=${ALIGNER_REV_BEFORE:-<none>}, after=${AFTER:-<none>}) — nothing to re-pin"; exit 0
-          fi
+          if [ -z "$AFTER" ] || [ "$AFTER" = "${ALIGNER_REV_BEFORE:-}" ]; then exit 0; fi
           SERVING="$(echo "$SPEC" | jq -r '.status.traffic[]? | select(.percent==100) | .revisionName' | head -1)"
-          if [ "$AFTER" = "$SERVING" ]; then echo "new revision $AFTER already serving — nothing to re-pin"; exit 0; fi
+          if [ "$AFTER" = "$SERVING" ]; then exit 0; fi
           TAG="$(echo "$SPEC" | jq -r --arg r "$AFTER" '.status.traffic[]? | select(.revisionName==$r) | .tag // empty' | head -1)"
-          if [ -n "$TAG" ]; then
-            echo "::warning::the revision created during this apply ($AFTER) is tagged ($TAG) — a preview raced in; skipping re-pin (re-pin by hand if a config change didn't take)"; exit 0
-          fi
-          echo "Re-pinning aligner traffic: ${SERVING:-<none>} → $AFTER"
+          if [ -n "$TAG" ]; then exit 0; fi
           gcloud run services update-traffic "$SERVICE" --region "$REGION" --project "$PROJECT" \
-            --to-revisions "${AFTER}=100" --quiet || echo "::warning::update-traffic failed (non-fatal) — re-pin by hand"
+            --to-revisions "${AFTER}=100" --quiet || echo "::warning::update-traffic failed (non-fatal)"
           exit 0

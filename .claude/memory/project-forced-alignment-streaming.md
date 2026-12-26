@@ -26,9 +26,9 @@ aligner so a cold mid-paragraph play lands real timestamps DURING the first play
    (or a sibling table) so the client applies finalized sentences WITHOUT a refetch. Client
    (`useAlignment.ts`) consumes the Realtime payload + applies progressively; `alignment-weights.ts`
    null-start trust boundary already does progressive apply (estimate for not-yet-finalized).
-4. **Cold start = always-warm `min_instances=1`** (~R$270/mo: 4vCPU+4GiB idle @ $0.0000025/vCPU-s &
+4. **Cold start = always-warm `min_instances=1`** (idle warm-instance cost: 4vCPU+4GiB idle @ $0.0000025/vCPU-s &
    /GiB-s × 730h × 5.15 BRL/USD). Keeps model resident → zero cold start. Authored in
-   `terraform/aligner.tf` (gated by `enable_aligner`, NOT applied).
+   `terraform/app/aligner.tf` (gated by `enable_aligner`, NOT applied).
 
 **Carry-forward invariant:** streaming is ADDITIVE. Char estimate = instant floor; Phase-1 batch =
 backstop. Every failure (timeout/cold/overflow/truncation/aligner-down) degrades silently to estimate

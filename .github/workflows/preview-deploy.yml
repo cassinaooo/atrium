@@ -26,13 +26,14 @@ concurrency:
 jobs:
   deploy:
     name: Resolve aligner + deploy preview
+    if: vars.PREVIEW_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
       issues: write # to open an incident if the aligner preview is missing
     env:
-      REGION: us-central1
-      PROJECT: reader-app-496702
+      REGION: ${{ vars.GCP_REGION || 'us-central1' }}
+      PROJECT: ${{ vars.GCP_PROJECT_ID }}
       SERVICE: aligner
     steps:
       - uses: actions/checkout@v4
@@ -153,7 +154,7 @@ jobs:
           # cancels older in-flight jobs, so the last push's job wins the alias. Best-effort:
           # the deploy itself already succeeded — a failed alias must NOT fail the job.
           SLUG="$(printf '%s' "$GITHUB_REF_NAME" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9' '-' | sed -E 's/-+/-/g; s/^-//; s/-$//')"
-          LABEL="reader-app-${SLUG}"; LABEL="${LABEL:0:63}"; LABEL="${LABEL%-}"
+          LABEL="atrium-${SLUG}"; LABEL="${LABEL:0:63}"; LABEL="${LABEL%-}"
           ALIAS_HOST="${LABEL}.vercel.app"
           if npx vercel@54.14.5 alias set "$DEPLOY_URL" "$ALIAS_HOST" --token "$VERCEL_TOKEN"; then
             echo "Branch alias: https://$ALIAS_HOST"

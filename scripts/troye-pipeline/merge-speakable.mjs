@@ -47,6 +47,6 @@ if (problems.length) {
 // Speakable text present for every printed paragraph → the pre-rendered audio
 // is addressable; publish the base the player builds clip/marker URLs from.
 manifest.audioBase =
-  "https://storage.googleapis.com/reader-app-496702-book-page-images/historyes-of-troye/audio";
+  process.env.BOOK_AUDIO_BASE_URL || "https://storage.googleapis.com/<your-bucket>/historyes-of-troye/audio";
 fs.writeFileSync(target, JSON.stringify(manifest, null, 1) + "\n");
 console.log(`merged speakable text into ${manifest.pages.reduce((a, p) => a + p.paragraphs.length, 0)} paragraphs`);
