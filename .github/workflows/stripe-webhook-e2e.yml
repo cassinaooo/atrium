@@ -88,6 +88,7 @@ jobs:
           export NEXT_PUBLIC_SUPABASE_URL="${API_URL:-http://127.0.0.1:54321}"
           export SUPABASE_SECRET_KEY="$SERVICE_ROLE_KEY"
           export STRIPE_SECRET_KEY="$STRIPE_SANDBOX_SECRET_KEY"
+          export STRIPE_SANDBOX_PRODUCT_ID="$STRIPE_PRODUCT"
           # The forwarder signs with the CLI's OWN webhook secret — the server must
           # verify against the same one, so read it BEFORE starting the server.
           export STRIPE_WEBHOOK_SECRET="$(stripe listen --api-key "$STRIPE_SANDBOX_SECRET_KEY" --print-secret)"
@@ -96,15 +97,24 @@ jobs:
           export AUTH_GOOGLE_ID=dummy-google-client-id
           export AUTH_GOOGLE_SECRET=dummy-google-client-secret
           export MCP_AUTH_SECRET=test-mcp-auth-secret-at-least-32-characters-pad
+          export PORT=3000
 
           # 1) App server on :3000 (reads the env above at runtime).
           npm run start > /tmp/app.log 2>&1 &
           APP_PID=$!
           echo "APP_PID=$APP_PID" >> "$GITHUB_ENV"
+          READY=false
           for i in $(seq 1 60); do
-            curl -fsS "http://localhost:3000/app/api/version" >/dev/null 2>&1 && break
+            if curl -fsS "http://localhost:3000/app/api/version" >/dev/null 2>&1; then
+              READY=true; break
+            fi
             sleep 2
           done
+          if [ "$READY" != "true" ]; then
+            echo "::error::app server failed to start on :3000"
+            cat /tmp/app.log || true
+            exit 1
+          fi
 
           # 2) Forward sandbox events to the LOCAL webhook route (background).
           stripe listen --api-key "$STRIPE_SANDBOX_SECRET_KEY" \
