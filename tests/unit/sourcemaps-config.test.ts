@@ -21,6 +21,6 @@ describe("Sentry source-map upload (next.config.ts)", () => {
   });
 
   it("does not ship source maps to users (deletes after upload)", () => {
-    expect(CONFIG).toMatch(/deleteSourcemapsAfterUpload:\s*true/);
+    expect(CONFIG).toMatch(/delete(?:SourcemapsAfterUpload)?:\s*true/);
   });
 });

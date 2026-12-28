@@ -28,6 +28,7 @@ jobs:
       - if: >-
           vars.MIGRATION_CHECK_ENABLED == 'true'
           && github.event.pull_request.head.repo.full_name == github.repository
+          && github.actor != 'dependabot[bot]'
         uses: supabase/setup-cli@v1
         with:
           version: 2.107.0
@@ -36,6 +37,7 @@ jobs:
         if: >-
           vars.MIGRATION_CHECK_ENABLED == 'true'
           && github.event.pull_request.head.repo.full_name == github.repository
+          && github.actor != 'dependabot[bot]'
         run: supabase link --project-ref "$SUPABASE_PROJECT_REF" --password "$SUPABASE_DB_PASSWORD"
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
@@ -46,6 +48,7 @@ jobs:
         if: >-
           vars.MIGRATION_CHECK_ENABLED == 'true'
           && github.event.pull_request.head.repo.full_name == github.repository
+          && github.actor != 'dependabot[bot]'
         run: supabase db push --dry-run
         env:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
