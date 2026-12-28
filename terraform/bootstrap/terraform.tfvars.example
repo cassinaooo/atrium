@@ -1,0 +1,22 @@
+# Copy to terraform.tfvars (gitignored) and fill in your GCP project values.
+gcp_project_id = "your-gcp-project-id"
+region         = "us-central1"
+
+# Add Secret Manager secret IDs you've created out-of-band that terraform/app/ should read:
+# app_tf_readable_secrets = [
+#   "DATABASE_URL",
+#   "MCP_AUTH_SECRET",
+#   "SENTRY_DSN",
+#   "SENTRY_CI_AUTH_TOKEN",
+#   "SENTRY_ORG",
+#   "SENTRY_PROJECT",
+#   "VAPID_PUBLIC_KEY",
+#   "VAPID_PRIVATE_KEY",
+#   "VAPID_SUBJECT",
+#   "STRIPE_SANDBOX_PUBLISHABLE_KEY",
+#   "STRIPE_SANDBOX_SECRET_KEY",
+#   "STRIPE_SANDBOX_WEBHOOK_SECRET",
+#   "STRIPE_PROD_PUBLISHABLE_KEY",
+#   "STRIPE_PROD_SECRET_KEY",
+#   "STRIPE_PROD_WEBHOOK_SECRET",
+# ]

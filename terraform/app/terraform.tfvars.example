@@ -1,0 +1,31 @@
+# Copy to terraform.tfvars (gitignored) and fill in your values.
+# Get vercel_api_token from: https://vercel.com/account/tokens
+
+vercel_api_token         = ""
+vercel_team_id           = "team_..."
+github_repo              = "your-org/atrium"
+gcp_project_id           = "your-gcp-project-id"
+
+auth_secret              = ""   # openssl rand -base64 32
+auth_google_id           = ""
+auth_google_secret       = ""
+supabase_url             = ""   # https://your-project.supabase.co
+supabase_publishable_key = ""   # sb_publishable_...
+supabase_secret_key      = ""   # sb_secret_...
+
+# Optional: set your brand domain (enables OAuth branding proxy + Vercel custom domain)
+# app_domain               = "atrium.example.com"
+# enable_cloudflare_dns    = false
+# cloudflare_api_token     = ""
+# cloudflare_account_id    = ""
+# cloudflare_zone_id       = ""
+
+# Optional: flip on integrations once their GCP Secret Manager secrets exist
+# disable_billing          = true
+# enable_direct_pg         = true
+# enable_vertex_tts        = true
+# enable_aligner           = false
+# enable_mcp               = false
+# enable_push              = false
+# enable_sentry            = false
+# enable_stripe            = false

@@ -52,7 +52,7 @@ falls back to the estimate for a flagged (truncated) tail. See [[project-sentenc
   fixture** — the torch-free CI job installs neither, and conftest loads for all tests.
 
 **Infra is authored but NOT applied (operator runs the first privileged apply):**
-`terraform/aligner.tf` is gated behind `enable_aligner` (default false) so the
+`terraform/app/aligner.tf` is gated behind `enable_aligner` (default false) so the
 auto-apply `terraform.yml` stays green; `aligner.yml`'s deploy is gated behind the
 repo variable `ALIGNER_DEPLOY_ENABLED`. Runtime SA `reader-app-runtime` both runs
 the service AND is the SA Vercel invokes with (ID-token path). See the PR's operator

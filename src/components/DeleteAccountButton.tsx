@@ -4,6 +4,7 @@ import { useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
 import { useConfirm } from "@/context/ConfirmProvider";
 import { signOutAction } from "@/app/actions/auth-actions";
+import { LEGAL_CONTACT_EMAIL } from "@/lib/legal";
 
 // Settings → Account → Delete account. Self-serve account deletion, gated behind
 // the shared confirm dialog (irreversible). On success we sign the user out (the
@@ -34,7 +35,7 @@ export default function DeleteAccountButton() {
       // Clear the now-dangling session and return to the front door.
       await signOutAction();
     } catch {
-      setError("Couldn't delete your account. Please try again or email privacy@atriumreader.com.");
+      setError(`Couldn't delete your account. Please try again or email ${LEGAL_CONTACT_EMAIL}.`);
       setBusy(false);
     }
   }

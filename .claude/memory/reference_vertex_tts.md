@@ -42,9 +42,9 @@ to the Vercel env var of the same name (prod+preview, sensitive). The route read
 the **raw JSON** (not base64, not a file path) from
 `GOOGLE_APPLICATION_CREDENTIALS_JSON` and passes it straight to `GoogleAuth`.
 **Locally**, that env var is unset and `GoogleAuth` falls back to the VM's gcloud
-ADC (`claude-vps`, same identity as [[vertex-ai-gemini]]). Optional overrides:
+ADC (`worker-vm`, same identity as [[vertex-ai-gemini]]). Optional overrides:
 `VERTEX_PROJECT_ID`, `VERTEX_LOCATION`. The terraform state bucket
-(`<gcp-project>-app-tfstate`) is restricted to the CI SA — `claude-vps`
+(`<gcp-project>-app-tfstate`) is restricted to the CI SA — `worker-vm`
 can't `plan` against it, so terraform changes are verified via `validate` + an
 isolated data-source read and the real `plan` runs in CI.
 

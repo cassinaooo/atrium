@@ -14,6 +14,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   # Is anything UI-suite-relevant in this diff? Docs/infra-only PRs skip the
   # heavy Playwright job entirely (~7.5 min): a skipped required check satisfies

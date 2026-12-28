@@ -9,7 +9,11 @@
 // Pure module: no Next/server imports, safe for unit tests and any runtime.
 import { customAlphabet } from "nanoid";
 
-export const COPY_LINK_ORIGIN = "https://atrm.app";
+export const COPY_LINK_ORIGIN = (
+  process.env.NEXT_PUBLIC_SHORT_LINK_ORIGIN ||
+  process.env.NEXT_PUBLIC_APP_ORIGIN ||
+  "https://example.com"
+).replace(/\/+$/, "");
 
 export const REFERRAL_CODE_LENGTH = 8;
 

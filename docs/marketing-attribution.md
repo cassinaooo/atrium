@@ -49,10 +49,9 @@ the promo behind `code` if it's live.
 - Expiry: `expires_at` (time) and/or `max_redemptions` (count); `disabled` is
   the kill switch. None of them affect already-attributed users.
 
-Administration is a prompt away: the **`/promo-admin` skill**
-(`.claude/skills/promo-admin/SKILL.md`) creates/disables promos, codes and refs
-and runs signup reports — against the local stack, or prod once the operator
-grants Secret Manager access to `DATABASE_URL`.
+Administration (creating/disabling promos, promo codes, and refs, and running
+signup reports) is performed via SQL against the `promos`, `promo_codes`, and
+`referral_codes` tables.
 
 ## Share deep links (`/i/<short>`)
 

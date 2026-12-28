@@ -11,7 +11,7 @@ import path from "node:path";
 // fixture, markers a hand-made JSON — no Vertex/aligner in tests.
 
 const ROUTE = "/app/books/translations/historyes-of-troye";
-const AUDIO_BASE = "https://storage.googleapis.com/<gcp-project>-book-page-images/historyes-of-troye/audio";
+const AUDIO_BASE = "https://storage.googleapis.com/example-book-assets/historyes-of-troye/audio";
 const FIXTURE = path.join(__dirname, "fixtures", "books-clip.m4a");
 
 const MARKERS = JSON.stringify({

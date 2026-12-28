@@ -18,6 +18,14 @@ const MANIFEST_PATH = path.join(process.cwd(), "content/books/historyes-of-troye
 
 function loadManifest(): BookManifest {
   const manifest = JSON.parse(fs.readFileSync(MANIFEST_PATH, "utf8")) as BookManifest;
+  const assetsBase = process.env.BOOK_ASSETS_BASE_URL?.replace(/\/+$/, "");
+  if (assetsBase) {
+    manifest.imageBase = `${assetsBase}/historyes-of-troye/pages`;
+    manifest.audioBase = `${assetsBase}/historyes-of-troye/audio`;
+  }
+  if (process.env.BOOK_TROYE_CLAIM_URL) {
+    manifest.claimUrl = process.env.BOOK_TROYE_CLAIM_URL;
+  }
   const problems = validateBookManifest(manifest);
   if (problems.length) throw new Error(`invalid book manifest: ${problems.join("; ")}`);
   return manifest;

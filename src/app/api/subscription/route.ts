@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { getSubscription } from "@/lib/subscription-db";
 import { deriveSubscription } from "@/lib/subscription";
+import { isBillingDisabled } from "@/lib/subscription-access";
 import { getStripe } from "@/lib/stripe";
 import { subscriptionPeriodInfo, type SubscriptionPeriodInfo } from "@/lib/stripe-status";
 import { logger } from "@/lib/logger";
@@ -24,6 +25,17 @@ export const GET = withLogging(async () => {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+  if (isBillingDisabled()) {
+    return NextResponse.json({
+      tier: "full",
+      freeReason: null,
+      paymentStatus: "gift",
+      cancelable: false,
+      trialEndsAt: null,
+      cancelAtPeriodEnd: false,
+      periodEndsAt: null,
+    });
   }
   const row = await getSubscription(session.user.id);
   if (!row) return NextResponse.json({ error: "Not found" }, { status: 404 });

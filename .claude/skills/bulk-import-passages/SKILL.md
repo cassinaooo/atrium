@@ -17,12 +17,10 @@ counts, and md5s.
 
 ## Why the Management API (not the real `savePassage` lib, not the UI)
 
-- The prod `DATABASE_URL` is a **Vercel "sensitive" env var** — `vercel env pull`
-  returns `[SENSITIVE]`, and `claude-vps` has no Secret Manager access — so you can't
-  point the real `pg`-based lib at prod yourself.
-- The **Supabase CLI is authenticated at the management level**, so
-  `supabase db query --linked` runs SQL against prod as the `postgres` owner role
-  (same role the app's `pg.ts` uses, bypasses RLS) — **no DB password needed**.
+- When `DATABASE_URL` is a write-only sensitive secret in your hosting provider,
+  the **Supabase CLI** (authenticated at the management level) lets
+  `supabase db query --linked` run SQL as the `postgres` owner role (the same
+  role the app's `pg.ts` uses) without needing the raw DB password locally.
 - A hand-built INSERT is byte-equivalent to `createSnippet`: it sets only
   `user_id, title, body_markdown, position=(min-1), archival_status='active',
   origin='user'` and lets `id / collection_position / created_at / updated_at` take

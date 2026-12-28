@@ -1,14 +1,11 @@
 // The Stripe product per environment. The MODE (and thus which product) is
 // inferred from the secret key itself (sk_live_* / rk_live_* vs sk_test_* /
-// rk_test_*), so we don't carry a separate per-env product var that could drift
-// out of sync with the key. Pure + unit-tested; safe to import anywhere.
+// rk_test_*), so callers never guess a mode. Product IDs come from environment
+// variables (STRIPE_LIVE_PRODUCT_ID / STRIPE_SANDBOX_PRODUCT_ID) and are optional
+// if the active recurring price is tagged with the `atrium_monthly` lookup_key.
+// Pure + unit-tested; safe to import anywhere.
 
-export const STRIPE_PRODUCTS = {
-  live: "<stripe-live-product-id>",
-  sandbox: "<stripe-sandbox-product-id>",
-} as const;
-
-export type StripeMode = keyof typeof STRIPE_PRODUCTS;
+export type StripeMode = "live" | "sandbox";
 
 /** Infer the Stripe mode from a secret/restricted key prefix. null when the key is
  *  missing or not a recognizable secret key (so callers never guess a mode). */
@@ -19,8 +16,13 @@ export function stripeMode(secretKey: string | undefined | null): StripeMode | n
   return null;
 }
 
-/** The product id to sell for a given secret key, or null if the key is unusable. */
-export function productForKey(secretKey: string | undefined | null): string | null {
+/** The optional product id to sell for a given secret key, or null when unset/unusable. */
+export function productForKey(
+  secretKey: string | undefined | null,
+  env: Record<string, string | undefined> = process.env,
+): string | null {
   const mode = stripeMode(secretKey);
-  return mode ? STRIPE_PRODUCTS[mode] : null;
+  if (!mode) return null;
+  const id = mode === "live" ? env.STRIPE_LIVE_PRODUCT_ID : env.STRIPE_SANDBOX_PRODUCT_ID;
+  return id?.trim() || null;
 }

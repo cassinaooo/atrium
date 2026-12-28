@@ -34,7 +34,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { execSync } from "node:child_process";
 import { join } from "node:path";
 
-const PROJECT = "<gcp-project>";
+const PROJECT = process.env.VERTEX_PROJECT_ID || "";
 const LOCATION = "us-central1";
 const MODEL = "gemini-2.5-flash";
 const CLIPS_DIR = argVal("--clips-dir", "/tmp/seek-clips");

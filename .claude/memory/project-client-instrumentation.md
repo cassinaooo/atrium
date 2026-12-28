@@ -64,7 +64,7 @@ Manager secret name, the Vercel env var, AND what `next.config.ts` reads. No ali
 (next.config passes `authToken` explicitly, so the non-default name is fine).
 
 **SM→Vercel wiring (terraform).** Sentry env vars are provisioned from Secret Manager via
-terraform (`terraform/main.tf` data sources → `terraform/env_vars.tf` Vercel vars), same
+terraform (`terraform/app/main.tf` data sources → `terraform/app/env_vars.tf` Vercel vars), same
 pattern as `GOOGLE_APPLICATION_CREDENTIALS_JSON` (see [[vertex-tts]]). Secrets in project
 `<gcp-project>`: `SENTRY_DSN` → `NEXT_PUBLIC_SENTRY_DSN` + `SENTRY_DSN`;
 `SENTRY_CI_AUTH_TOKEN`; `SENTRY_ORG`; `SENTRY_PROJECT`. Applied on merge to main

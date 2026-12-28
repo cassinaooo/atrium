@@ -20,7 +20,8 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const MODEL = "gemini-2.5-pro";
-const ENDPOINT = `https://us-central1-aiplatform.googleapis.com/v1/projects/<gcp-project>/locations/us-central1/publishers/google/models/${MODEL}:generateContent`;
+const PROJECT = process.env.VERTEX_PROJECT_ID || "";
+const ENDPOINT = `https://us-central1-aiplatform.googleapis.com/v1/projects/${PROJECT}/locations/us-central1/publishers/google/models/${MODEL}:generateContent`;
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(`--${name}`);

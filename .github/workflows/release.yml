@@ -17,6 +17,9 @@ concurrency:
   group: release-main
   cancel-in-progress: false # never cancel an in-flight deploy/verify
 
+permissions:
+  contents: read
+
 jobs:
   # Full suite (lint/typecheck/unit/api + Playwright), reused from ci.yml.
   # Gated by the SAME filter as the deploy: a docs/tests/CI-only merge deploys
@@ -54,9 +57,10 @@ jobs:
           [ -n "$prod" ] && echo "app=true" >> "$GITHUB_OUTPUT" || echo "app=false" >> "$GITHUB_OUTPUT"
 
   # Migrate + deploy — runs in PARALLEL with `test` (no `needs: test`).
+  # Gated on RELEASE_DEPLOY_ENABLED so fresh forks stay green before wiring prod secrets.
   deploy:
     needs: changes
-    if: needs.changes.outputs.app == 'true'
+    if: needs.changes.outputs.app == 'true' && vars.RELEASE_DEPLOY_ENABLED == 'true'
     runs-on: ubuntu-latest
     outputs:
       prev: ${{ steps.prev.outputs.id }}
@@ -97,7 +101,7 @@ jobs:
           node-version: "20"
 
       - name: Deploy to Vercel (prod)
-        run: npx vercel deploy --prod --token "$VERCEL_TOKEN"
+        run: npx vercel@54.14.5 deploy --prod --token "$VERCEL_TOKEN"
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
@@ -133,7 +137,7 @@ jobs:
         if: steps.eval.outputs.ok == 'false' && needs.deploy.result == 'success' && needs.deploy.outputs.prev != ''
         run: |
           echo "Rolling back prod to ${{ needs.deploy.outputs.prev }}"
-          npx vercel rollback "${{ needs.deploy.outputs.prev }}" --token "$VERCEL_TOKEN" --yes
+          npx vercel@54.14.5 rollback "${{ needs.deploy.outputs.prev }}" --token "$VERCEL_TOKEN" --yes
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}

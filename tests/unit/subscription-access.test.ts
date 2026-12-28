@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 // getUserSubscription must NEVER throw into the root layout: a build-time prerender
 // (DISABLE_AUTH stub session but no DATABASE_URL yet) or a runtime DB blip resolves
@@ -11,8 +11,15 @@ import { getUserSubscription } from "@/lib/subscription-access";
 const NOW = Date.parse("2026-07-15T00:00:00.000Z");
 
 beforeEach(() => vi.clearAllMocks());
+afterEach(() => vi.unstubAllEnvs());
 
 describe("getUserSubscription", () => {
+  it("returns full access without querying the DB when DISABLE_BILLING=true", async () => {
+    vi.stubEnv("DISABLE_BILLING", "true");
+    expect(await getUserSubscription("g", NOW)).toEqual({ tier: "full" });
+    expect(getSubscription).not.toHaveBeenCalled();
+  });
+
   it("derives the tier from the row", () => {
     vi.mocked(getSubscription).mockResolvedValue({
       google_id: "g",

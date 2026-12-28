@@ -21,6 +21,7 @@ describe("getPriceId price selection", () => {
     resetStripePriceCache();
     // sk_test_ → sandbox mode → productForKey resolves to the sandbox product.
     vi.stubEnv("STRIPE_SECRET_KEY", "sk_test_x");
+    vi.stubEnv("STRIPE_SANDBOX_PRODUCT_ID", "prod_sandbox_example");
   });
   afterEach(() => {
     resetStripePriceCache();

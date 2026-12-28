@@ -2,7 +2,7 @@
  "slug": "historyes-of-troye",
  "title": "The Recuyell of the Historyes of Troye",
  "author": "Raoul le Fèvre · translated by William Caxton (c. 1473–74)",
- "imageBase": "https://storage.googleapis.com/<gcp-project>-book-page-images/historyes-of-troye/pages",
+ "imageBase": "https://storage.googleapis.com/example-book-assets/historyes-of-troye/pages",
  "pages": [
   {
    "n": 1,
@@ -805,6 +805,6 @@
    ]
   }
  ],
- "audioBase": "https://storage.googleapis.com/<gcp-project>-book-page-images/historyes-of-troye/audio",
- "claimUrl": "https://atrm.app/i/Bpdc0BK?utm_source=share&utm_medium=copy_link&ref=<ref-code>"
+ "audioBase": "https://storage.googleapis.com/example-book-assets/historyes-of-troye/audio",
+ "claimUrl": "https://example.com/i/sample1"
 }

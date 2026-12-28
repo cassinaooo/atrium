@@ -4,12 +4,14 @@
 // simply switched off — every helper returns null / no-ops, exactly like push.ts.
 // Server-only (pulls the stripe SDK + secret key) — never import from a client bundle.
 import Stripe from "stripe";
-import { productForKey } from "./stripe-config";
+import { productForKey, stripeMode } from "./stripe-config";
+import { isBillingDisabled } from "./subscription-access";
 
 let cached: Stripe | null | undefined;
 
-/** The shared Stripe client, or null when no secret key is configured (billing off). */
+/** The shared Stripe client, or null when billing is disabled / no secret key is configured. */
 export function getStripe(): Stripe | null {
+  if (isBillingDisabled()) return null;
   if (cached !== undefined) return cached;
   const key = process.env.STRIPE_SECRET_KEY;
   cached = key ? new Stripe(key) : null;
@@ -34,12 +36,14 @@ export function resetStripePriceCache(): void {
 /** The active recurring price id for the env's product, or null if none/unusable. */
 export async function getPriceId(stripe: Stripe): Promise<string | null> {
   if (cachedPriceId !== undefined) return cachedPriceId;
-  const product = productForKey(process.env.STRIPE_SECRET_KEY);
-  if (!product) return (cachedPriceId = null);
+  const mode = stripeMode(process.env.STRIPE_SECRET_KEY);
+  if (!mode) return (cachedPriceId = null);
   // Prefer the price tagged with our stable lookup_key (unique among active prices).
   const tagged = await stripe.prices.list({ lookup_keys: [PRICE_LOOKUP_KEY], active: true, limit: 1 });
   if (tagged.data[0]) return (cachedPriceId = tagged.data[0].id);
-  // Fallback: the newest active price on the product (pre-lookup_key behavior).
+  // Fallback: the newest active price on the configured product (if set).
+  const product = productForKey(process.env.STRIPE_SECRET_KEY);
+  if (!product) return (cachedPriceId = null);
   const anyActive = await stripe.prices.list({ product, active: true, limit: 1 });
   return (cachedPriceId = anyActive.data[0]?.id ?? null);
 }

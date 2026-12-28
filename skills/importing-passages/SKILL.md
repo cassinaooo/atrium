@@ -68,7 +68,7 @@ it's a local-only splitter, no network or credentials:
 
 ```bash
 curl -o scripts/split_markdown.py --create-dirs \
-  https://atriumreader.com/app/api/agents/v1/skills/importing-passages/scripts/split_markdown.py
+  https://<your-atrium-host>/app/api/agents/v1/skills/importing-passages/scripts/split_markdown.py
 ```
 
 Then run exactly:

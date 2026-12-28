@@ -28,7 +28,7 @@ export const POST = withLogging(async (req) => {
     return NextResponse.json({ error: "No billing account" }, { status: 400 });
   }
 
-  const origin = req.headers.get("origin") ?? new URL(req.url).origin;
+  const origin = (process.env.NEXT_PUBLIC_APP_ORIGIN || new URL(req.url).origin).replace(/\/+$/, "");
   try {
     const url = await createPortalSession(stripe, {
       customerId: sub.stripe_customer_id,

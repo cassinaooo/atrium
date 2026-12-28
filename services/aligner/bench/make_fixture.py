@@ -35,7 +35,7 @@ from aligner.audio import resample_to_16k  # noqa: E402
 MODEL = "gemini-3.1-flash-tts-preview"
 VOICE = "Orion"
 LOCATION = "us-central1"
-PROJECT = os.environ.get("VERTEX_PROJECT_ID", "<gcp-project>")
+PROJECT = os.environ.get("VERTEX_PROJECT_ID", "")
 SR_IN = 24000
 
 

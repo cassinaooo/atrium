@@ -125,7 +125,7 @@ Gemini; one active connection (disconnect = delete all user's oauth_token rows).
   (`DISABLE_AUTH=false` on a prod build; unauth /authorize must 302 to /app/login,
   NOT 500). Third time DISABLE_AUTH hid a prod-only MCP bug.
 - **vercel.json is fine alongside the aligner:** the aligner is a Cloud Run service
-  called from app code via the `ALIGNER_URL` env (terraform/aligner.tf), NOT a vercel
+  called from app code via the `ALIGNER_URL` env (terraform/app/aligner.tf), NOT a vercel
   rewrite — adding the discovery `vercel.json` doesn't touch it. (`vercel curl` will
   CONTAMINATE the working-tree vercel.json with pulled build-output `service` rewrites +
   a `-w` file — `git checkout -- vercel.json` and rm them; don't commit.)

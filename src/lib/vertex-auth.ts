@@ -16,7 +16,6 @@ import { GoogleAuth } from "google-auth-library";
 // on cold start, as you'd expect on serverless.
 
 const LOCATION = process.env.VERTEX_LOCATION ?? "us-central1";
-const FALLBACK_PROJECT = "<gcp-project>";
 const SCOPE = "https://www.googleapis.com/auth/cloud-platform";
 
 let cachedAuth: { auth: GoogleAuth; projectFromKey?: string } | undefined;
@@ -53,8 +52,12 @@ export async function resolveProjectAndToken(): Promise<{ project: string; token
   const project =
     process.env.VERTEX_PROJECT_ID ||
     projectFromKey ||
-    (await auth.getProjectId().catch(() => undefined)) ||
-    FALLBACK_PROJECT;
+    (await auth.getProjectId().catch(() => undefined));
+  if (!project) {
+    throw new Error(
+      "Missing GCP project ID for Vertex AI — set VERTEX_PROJECT_ID or GOOGLE_APPLICATION_CREDENTIALS_JSON"
+    );
+  }
   const token = await getAccessToken(auth);
   return { project, token };
 }
