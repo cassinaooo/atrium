@@ -39,7 +39,8 @@ provider "google" {
 }
 
 provider "cloudflare" {
-  api_token = var.cloudflare_api_token != "" ? var.cloudflare_api_token : "unused"
+  # Provider v5 validates token format even when enable_cloudflare_dns = false.
+  api_token = var.cloudflare_api_token != "" ? var.cloudflare_api_token : "0000000000000000000000000000000000000000"
 }
 
 # ── Secret Manager Data Sources (gated on feature flags) ─────────────────────

@@ -4,6 +4,12 @@
 
 Atrium is a mobile-first reading and listening Progressive Web App (PWA) for saving passages and articles, listening to them with streaming Gemini text-to-speech and sentence-level highlighting, reading offline, and importing directly from AI assistants via MCP.
 
+<p align="center">
+  <img src="landing/media/patio11-poster.jpg" alt="Atrium reading view with sentence-level read-along highlighting and scrubber" width="260" />
+  &nbsp;&nbsp;&nbsp;
+  <img src="landing/media/screenreader-poster.jpg" alt="Atrium screen-reader focus and synchronized audio playback" width="260" />
+</p>
+
 > **How Atrium is built & operated:** Atrium was built iteratively with autonomous Claude Code workers using our companion open-source harness: [`cassinaooo/claude-vps-operator`](https://github.com/cassinaooo/claude-vps-operator). Architectural invariants and agent notes live in [`AGENTS.md`](AGENTS.md) and [`.claude/memory/`](.claude/memory/).
 
 ---
