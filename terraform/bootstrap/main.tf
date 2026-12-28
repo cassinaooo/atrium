@@ -151,6 +151,13 @@ resource "google_storage_bucket" "book_page_images" {
 
   uniform_bucket_level_access = true
   public_access_prevention    = "inherited"
+
+  cors {
+    origin          = ["*"]
+    method          = ["GET", "HEAD"]
+    response_header = ["Content-Type", "Range", "Content-Range"]
+    max_age_seconds = 3600
+  }
 }
 
 resource "google_storage_bucket_iam_member" "book_page_images_public_read" {
