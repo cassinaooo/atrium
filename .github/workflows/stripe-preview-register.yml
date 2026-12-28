@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   register:
-    if: github.event_name == 'push' && vars.STRIPE_PREVIEW_RELAY_ENABLED == 'true'
+    if: github.event_name == 'push' && vars.STRIPE_PREVIEW_RELAY_ENABLED == 'true' && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - name: Upsert this preview as a webhook target
@@ -48,6 +48,7 @@ jobs:
     if: >-
       github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
+      && github.actor != 'dependabot[bot]'
       && vars.STRIPE_PREVIEW_RELAY_ENABLED == 'true'
     runs-on: ubuntu-latest
     steps:

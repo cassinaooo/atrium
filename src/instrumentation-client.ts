@@ -51,11 +51,8 @@ if (SENTRY_ENABLED) {
         environment: settings.environment,
         // Modest tracing sample — perf signal without flooding the free tier.
         tracesSampleRate: 0.1,
-        // Anonymous posture: never attach IP/cookies/user identifiers.
-        sendDefaultPii: false,
-        // Structured Logs (GA 2025): the durable channel for product events + vitals
-        // (Sentry.logger.*), on a separate quota from errors.
-        enableLogs: true,
+        // Anonymous posture: never auto-attach IP/cookies/user identifiers.
+        dataCollection: { userInfo: false, cookies: false },
         // Survive disconnections: queue offline, flush on reconnect.
         transport: makeBrowserOfflineTransport(makeFetchTransport),
         // Full capture by design (we want to see every request/action/lifecycle event

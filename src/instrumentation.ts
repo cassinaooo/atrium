@@ -20,8 +20,7 @@ export async function register(): Promise<void> {
       dsn: settings.dsn,
       environment: settings.environment,
       tracesSampleRate: 0.1,
-      sendDefaultPii: false,
-      enableLogs: true,
+      dataCollection: { userInfo: false, cookies: false },
     });
   }
 }

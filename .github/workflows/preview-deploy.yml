@@ -26,7 +26,7 @@ concurrency:
 jobs:
   deploy:
     name: Resolve aligner + deploy preview
-    if: vars.PREVIEW_DEPLOY_ENABLED == 'true'
+    if: vars.PREVIEW_DEPLOY_ENABLED == 'true' && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read

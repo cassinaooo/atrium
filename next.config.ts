@@ -1,5 +1,5 @@
 import type { NextConfig } from "next";
-import { withSentryConfig } from "@sentry/nextjs";
+import { withSentryConfig } from "@sentry/nextjs/config";
 
 const CSP = [
   "default-src 'self'",
@@ -292,7 +292,7 @@ export default process.env.SENTRY_CI_AUTH_TOKEN
       // Upload a wider set of client bundles for better stack traces…
       widenClientFileUpload: true,
       // …but don't ship the .map files to users — upload to Sentry then delete.
-      sourcemaps: { deleteSourcemapsAfterUpload: true },
+      sourcemaps: { delete: true },
       // Don't let the plugin phone home about our build.
       telemetry: false,
     })
